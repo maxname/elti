@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use sshterm_core::interaction::{
+    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+};
 use sshterm_core::vault::keystore::{self, KeyStore};
 use sshterm_core::{Core, CoreConfig, Error};
 
@@ -52,8 +54,8 @@ struct Headless;
 
 #[async_trait]
 impl Interaction for Headless {
-    async fn confirm_host_key(&self, _: HostKeyRequest) -> bool {
-        false
+    async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+        HostKeyDecision::Reject
     }
 
     async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {

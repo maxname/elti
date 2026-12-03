@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use sshterm_core::interaction::{
+    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+};
 use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
 use sshterm_core::ssh::SshClient;
 use sshterm_core::vault::keystore;
@@ -34,8 +36,8 @@ struct Trusting;
 
 #[async_trait]
 impl Interaction for Trusting {
-    async fn confirm_host_key(&self, _: HostKeyRequest) -> bool {
-        true
+    async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+        HostKeyDecision::Trust
     }
 
     async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {

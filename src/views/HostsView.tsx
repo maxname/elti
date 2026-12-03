@@ -26,11 +26,12 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
-import { type ForwardStatus, type Group, type Host, type Id, api, errorMessage } from "../lib/api";
+import { type ForwardStatus, type Group, type Host, type Id, type ImportReport, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
+import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
   name: { label: "Name", flex: "1.1 1 170px", sorted: true },
@@ -108,20 +109,14 @@ export function HostsView() {
     if (selected && !ids.includes(selected)) setSelected(null);
   }, [selected, ids]);
 
-  const importConfig = async () => {
-    if (importing) return;
-    setImporting(true);
-    try {
-      const report = await api.sshConfigImport();
-      await useStore.getState().refreshVault();
-      const parts = [`${report.imported} ${report.imported === 1 ? "host" : "hosts"} imported from ~/.ssh/config`];
-      if (report.keys) parts.push(`${report.keys} ${report.keys === 1 ? "key" : "keys"} added`);
-      if (report.skipped) parts.push(`${report.skipped} already here`);
-      notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${report.notes[0]}` : ""}`);
-    } catch (error) {
-      notify(errorMessage(error), "error");
-    }
-    setImporting(false);
+  // The file is read first; what to take from it is chosen in a sheet.
+  const importConfig = () => setImporting(true);
+  const imported = (report: ImportReport) => {
+    void useStore.getState().refreshVault();
+    const parts = [`${report.imported} ${report.imported === 1 ? "host" : "hosts"} imported from ~/.ssh/config`];
+    if (report.keys) parts.push(`${report.keys} ${report.keys === 1 ? "key" : "keys"} added`);
+    if (report.skipped) parts.push(`${report.skipped} already here`);
+    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${report.notes[0]}` : ""}`);
   };
 
   const toggle = (key: string) =>
@@ -288,6 +283,7 @@ export function HostsView() {
         />
       </StatusRow>
 
+      {importing && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
       {editing && (
         <HostEditor
           host={editing === "new" ? null : editing}

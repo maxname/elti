@@ -94,6 +94,7 @@ pub fn run() {
             commands::forward_delete,
             commands::known_host_delete,
             commands::ssh_config_import,
+            commands::ssh_config_preview,
             commands::terminal_open_ssh,
             commands::terminal_open_local,
             commands::terminal_write,

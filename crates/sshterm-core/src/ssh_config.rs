@@ -4,13 +4,13 @@
 //! `IdentityFile` and `ProxyJump`, including defaults from wildcard sections.
 //! `Match` blocks and `Include` are skipped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::model::{HostInput, Id, KeyImport, SecretChange};
+use crate::model::{GroupInput, HostInput, Id, KeyImport, SecretChange};
 use crate::vault::Vault;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -159,16 +159,126 @@ pub struct ImportReport {
     pub notes: Vec<String>,
 }
 
-/// Adds the hosts of a config file to the vault. Identity files are imported
-/// as keys when they can be read without a passphrase.
+/// Why an entry of the config file is or is not offered for import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CandidateState {
+    /// A host to import; ticked to begin with.
+    Ready,
+    /// Most likely a Git remote rather than a server to log in to: offered,
+    /// not ticked.
+    GitRemote,
+    /// The vault has a host by that name already; it is left alone.
+    Exists,
+    /// A pattern such as `*.internal`: it lends options to hosts, it is not one.
+    Pattern,
+}
+
+/// One entry of the config file, as the import would take it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCandidate {
+    pub alias: String,
+    /// `user@address`, with `:port` when it is not 22; empty for a pattern.
+    pub target: String,
+    /// The `ProxyJump` value as written.
+    pub jump: Option<String>,
+    /// File name of the `IdentityFile`, when there is one.
+    pub key_file: Option<String>,
+    pub state: CandidateState,
+}
+
+/// What to take from the file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportChoice {
+    /// The aliases to import; the rest are left out.
+    pub aliases: Vec<String>,
+    /// Whether identity files are copied into the vault as keys. Without
+    /// them the hosts sign in with the SSH agent or a password.
+    pub copy_keys: bool,
+    /// A group for the new hosts, by name; it is made if there is none.
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+/// Lists what a config file holds, and what importing it would do with
+/// each entry. Nothing is written.
+pub fn preview(
+    vault: &Vault,
+    config: &Path,
+    home: &Path,
+    default_user: &str,
+) -> Result<Vec<ImportCandidate>> {
+    let text = std::fs::read_to_string(config)?;
+    let labels: HashSet<String> = vault
+        .snapshot()
+        .hosts
+        .iter()
+        .map(|h| h.label.to_lowercase())
+        .collect();
+
+    let mut candidates: Vec<ImportCandidate> = parse(&text)
+        .iter()
+        .map(|host| ImportCandidate {
+            alias: host.alias.clone(),
+            target: target_of(host, default_user),
+            jump: host.proxy_jump.clone(),
+            key_file: host.identity_file.as_deref().and_then(|file| {
+                expand(file, home)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            }),
+            state: if labels.contains(&host.alias.to_lowercase()) {
+                CandidateState::Exists
+            } else if looks_like_git_remote(host) {
+                CandidateState::GitRemote
+            } else {
+                CandidateState::Ready
+            },
+        })
+        .collect();
+    candidates.extend(patterns(&text).into_iter().map(|alias| ImportCandidate {
+        alias,
+        target: String::new(),
+        jump: None,
+        key_file: None,
+        state: CandidateState::Pattern,
+    }));
+    Ok(candidates)
+}
+
+/// Adds every host of a config file to the vault. Identity files are
+/// imported as keys when they can be read without a passphrase.
 pub fn import(
     vault: &Vault,
     config: &Path,
     home: &Path,
     default_user: &str,
 ) -> Result<ImportReport> {
+    let aliases = parse(&std::fs::read_to_string(config)?)
+        .into_iter()
+        .map(|host| host.alias)
+        .collect();
+    let choice = ImportChoice {
+        aliases,
+        copy_keys: true,
+        group: None,
+    };
+    import_chosen(vault, config, home, default_user, &choice)
+}
+
+/// Adds the hosts the user picked from a config file to the vault.
+pub fn import_chosen(
+    vault: &Vault,
+    config: &Path,
+    home: &Path,
+    default_user: &str,
+    choice: &ImportChoice,
+) -> Result<ImportReport> {
     let parsed = parse(&std::fs::read_to_string(config)?);
     let mut report = ImportReport::default();
+    let wanted: HashSet<&str> = choice.aliases.iter().map(String::as_str).collect();
 
     let snapshot = vault.snapshot();
     let mut by_label: HashMap<String, Id> = snapshot
@@ -178,23 +288,47 @@ pub fn import(
         .collect();
     let known_keys = snapshot.keys.len();
     let mut imported: Vec<(Id, &ConfigHost)> = Vec::new();
+    let mut group_id: Option<Id> = None;
 
-    for entry in &parsed {
+    for entry in parsed.iter().filter(|h| wanted.contains(h.alias.as_str())) {
         if by_label.contains_key(&entry.alias.to_lowercase()) {
             report.skipped += 1;
             continue;
         }
+        // The group is made only once there is a host to put in it.
+        if group_id.is_none()
+            && let Some(name) = choice
+                .group
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+        {
+            let existing = snapshot
+                .groups
+                .iter()
+                .find(|g| g.name.eq_ignore_ascii_case(name))
+                .map(|g| g.id);
+            group_id = Some(match existing {
+                Some(id) => id,
+                None => {
+                    vault
+                        .save_group(GroupInput {
+                            id: None,
+                            name: name.to_string(),
+                        })?
+                        .id
+                }
+            });
+        }
         let key_id = entry
             .identity_file
             .as_deref()
+            .filter(|_| choice.copy_keys)
             .and_then(|file| import_identity(vault, &expand(file, home), &mut report));
         let view = vault.save_host(HostInput {
             id: None,
             label: entry.alias.clone(),
-            address: entry
-                .hostname
-                .clone()
-                .unwrap_or_else(|| entry.alias.clone()),
+            address: address_of(entry),
             port: entry.port.unwrap_or(22),
             username: entry
                 .user
@@ -202,7 +336,7 @@ pub fn import(
                 .unwrap_or_else(|| default_user.to_string()),
             password: SecretChange::Keep,
             key_id,
-            group_id: None,
+            group_id,
             jump_host_id: None,
             tags: Vec::new(),
             color: None,
@@ -237,7 +371,7 @@ pub fn import(
                 })?;
             }
             _ => report.notes.push(format!(
-                "{}: ProxyJump \"{jump}\" is not a single known host and was not set",
+                "{}: ProxyJump \"{jump}\" is not a single host in the vault and was not set",
                 entry.alias
             )),
         }
@@ -245,6 +379,61 @@ pub fn import(
 
     report.keys = vault.snapshot().keys.len() - known_keys;
     Ok(report)
+}
+
+/// The address a host is reached at: `HostName`, with `%h` standing for the
+/// alias as OpenSSH reads it, or the alias itself.
+fn address_of(host: &ConfigHost) -> String {
+    match host.hostname.as_deref() {
+        Some(name) => name.replace("%h", &host.alias).replace("%%", "%"),
+        None => host.alias.clone(),
+    }
+}
+
+fn target_of(host: &ConfigHost, default_user: &str) -> String {
+    let user = host.user.as_deref().unwrap_or(default_user);
+    match host.port {
+        Some(port) if port != 22 => format!("{user}@{}:{port}", address_of(host)),
+        _ => format!("{user}@{}", address_of(host)),
+    }
+}
+
+/// A host one pushes to with Git rather than logs in to.
+fn looks_like_git_remote(host: &ConfigHost) -> bool {
+    const FORGES: [&str; 5] = [
+        "github.com",
+        "gitlab.com",
+        "bitbucket.org",
+        "codeberg.org",
+        "ssh.dev.azure.com",
+    ];
+    let address = address_of(host).to_lowercase();
+    host.user.as_deref() == Some("git")
+        || FORGES
+            .iter()
+            .any(|forge| address == *forge || address.ends_with(&format!(".{forge}")))
+}
+
+/// `Host` patterns that stand for many hosts (`*.internal`), apart from the
+/// catch-all `*` and negations.
+fn patterns(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let (keyword, value) = split_option(line.trim());
+        if !keyword.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        for pattern in value.split_whitespace().map(unquote) {
+            if pattern != "*"
+                && !pattern.starts_with('!')
+                && pattern.contains(['*', '?'])
+                && !found.contains(&pattern)
+            {
+                found.push(pattern);
+            }
+        }
+    }
+    found
 }
 
 fn import_identity(vault: &Vault, path: &Path, report: &mut ImportReport) -> Option<Id> {
@@ -348,6 +537,98 @@ Host *
             "bastion"
         ));
         assert!(section_matches(&["*".into(), "!bastion".into()], "web"));
+    }
+
+    #[test]
+    fn previews_and_imports_only_what_is_chosen() {
+        use crate::vault::keystore::MemoryKeyStore;
+
+        let dir = std::env::temp_dir().join(format!("sshterm-import-{}", Id::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let keystore = MemoryKeyStore::default();
+        let vault = Vault::open(dir.join("vault"), &keystore).unwrap();
+        // A host the vault has already.
+        vault
+            .save_host(HostInput {
+                id: None,
+                label: "db".into(),
+                address: "db.internal".into(),
+                port: 22,
+                username: "deploy".into(),
+                password: SecretChange::Keep,
+                key_id: None,
+                group_id: None,
+                jump_host_id: None,
+                tags: vec![],
+                color: None,
+                agent_access: false,
+            })
+            .unwrap();
+        let config = dir.join("config");
+        std::fs::write(
+            &config,
+            "Host bastion\n  HostName 203.0.113.10\n  User ops\n\
+             Host web db\n  HostName %h.internal\n  ProxyJump bastion\n  IdentityFile ~/.ssh/id_work\n\
+             Host github.com\n  User git\n\
+             Host *.internal !db\n  Port 2200\n",
+        )
+        .unwrap();
+
+        let found = preview(&vault, &config, &dir, "me").unwrap();
+        let states: Vec<(&str, CandidateState)> =
+            found.iter().map(|c| (c.alias.as_str(), c.state)).collect();
+        assert_eq!(
+            states,
+            [
+                ("bastion", CandidateState::Ready),
+                ("web", CandidateState::Ready),
+                ("db", CandidateState::Exists),
+                ("github.com", CandidateState::GitRemote),
+                ("*.internal", CandidateState::Pattern),
+            ]
+        );
+        // %h is the alias, as OpenSSH reads it. Patterns are matched against
+        // the alias too, so `*.internal` lends web nothing.
+        assert_eq!(found[1].target, "me@web.internal");
+        assert_eq!(found[1].key_file.as_deref(), Some("id_work"));
+        assert_eq!(found[1].jump.as_deref(), Some("bastion"));
+        assert!(
+            vault.snapshot().hosts.len() == 1,
+            "a preview writes nothing"
+        );
+
+        let report = import_chosen(
+            &vault,
+            &config,
+            &dir,
+            "me",
+            &ImportChoice {
+                aliases: vec!["bastion".into(), "web".into(), "db".into()],
+                copy_keys: false,
+                group: Some("Imported".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!((report.imported, report.skipped, report.keys), (2, 1, 0));
+
+        let snapshot = vault.snapshot();
+        let group = snapshot
+            .groups
+            .iter()
+            .find(|g| g.name == "Imported")
+            .unwrap();
+        let web = snapshot.hosts.iter().find(|h| h.label == "web").unwrap();
+        let bastion = snapshot
+            .hosts
+            .iter()
+            .find(|h| h.label == "bastion")
+            .unwrap();
+        assert_eq!(web.address, "web.internal");
+        assert_eq!(web.group_id, Some(group.id));
+        assert_eq!(web.jump_host_id, Some(bastion.id));
+        assert_eq!(web.key_id, None, "keys were not to be copied");
+        assert!(!snapshot.hosts.iter().any(|h| h.label == "github.com"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

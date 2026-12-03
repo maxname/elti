@@ -23,7 +23,7 @@ export function Prompts() {
     <HostKeySheet
       key={question.id}
       request={question.request}
-      onAnswer={(accept) => answer(question.id, { kind: "hostKey", accept })}
+      onAnswer={(accept, remember) => answer(question.id, { kind: "hostKey", accept, remember })}
     />
   ) : (
     <AuthSheet
@@ -34,7 +34,22 @@ export function Prompts() {
   );
 }
 
-function HostKeySheet({ request, onAnswer }: { request: HostKeyRequest; onAnswer(accept: boolean): void }) {
+/** Where a server keeps the public half of its host key of this type, to check the fingerprint there. */
+function hostKeyFile(algorithm: string): string | null {
+  if (algorithm.includes("ed25519")) return "/etc/ssh/ssh_host_ed25519_key.pub";
+  if (algorithm.includes("ecdsa")) return "/etc/ssh/ssh_host_ecdsa_key.pub";
+  if (algorithm.includes("rsa")) return "/etc/ssh/ssh_host_rsa_key.pub";
+  return null;
+}
+
+/** "Connect Once" goes in without adding the key to the known hosts, so the next connection asks again. */
+function HostKeySheet({
+  request,
+  onAnswer,
+}: {
+  request: HostKeyRequest;
+  onAnswer(accept: boolean, remember: boolean): void;
+}) {
   const notify = useStore((s) => s.notify);
   const [copied, setCopied] = useState(false);
   const address = request.port === 22 ? request.host : `${request.host}:${request.port}`;
@@ -50,7 +65,7 @@ function HostKeySheet({ request, onAnswer }: { request: HostKeyRequest; onAnswer
   };
 
   return (
-    <Sheet label={title} width={520} onClose={() => onAnswer(false)} onSubmit={() => onAnswer(true)}>
+    <Sheet label={title} width={620} onClose={() => onAnswer(false, false)} onSubmit={() => onAnswer(true, true)}>
       <SheetQuestion icon={<KeyRound size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>
           {request.knownWithOtherKey
@@ -65,15 +80,26 @@ function HostKeySheet({ request, onAnswer }: { request: HostKeyRequest; onAnswer
           <dt className="text-right text-ink3">Fingerprint</dt>
           <dd className="selectable font-mono text-[11.5px] break-all">{request.fingerprint}</dd>
         </dl>
+        {hostKeyFile(request.algorithm) && (
+          <Para className="mt-1 text-[12px] leading-4">
+            To read the fingerprint on the server itself, run{" "}
+            <code className="selectable font-mono text-[11.5px] whitespace-nowrap text-ink">ssh-keygen -lf {hostKeyFile(request.algorithm)}</code>
+          </Para>
+        )}
       </SheetQuestion>
       <SheetFooter
         danger={
-          <Button size="lg" onClick={copy}>
-            {copied ? "Copied" : "Copy Fingerprint"}
-          </Button>
+          <>
+            <Button size="lg" onClick={copy}>
+              {copied ? "Copied" : "Copy Fingerprint"}
+            </Button>
+            <Button size="lg" onClick={() => onAnswer(true, false)}>
+              Connect Once
+            </Button>
+          </>
         }
       >
-        <Button size="lg" keys="esc" onClick={() => onAnswer(false)}>
+        <Button size="lg" keys="esc" onClick={() => onAnswer(false, false)}>
           Cancel
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵">

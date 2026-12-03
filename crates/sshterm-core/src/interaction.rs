@@ -48,10 +48,22 @@ pub struct PromptReply {
     pub remember: bool,
 }
 
+/// What to do with a host key that is not in the vault yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKeyDecision {
+    /// Do not connect.
+    Reject,
+    /// Connect this time, without adding the key to the known hosts: the
+    /// next connection asks again.
+    Once,
+    /// Connect, and keep the key among the known hosts.
+    Trust,
+}
+
 #[async_trait]
 pub trait Interaction: Send + Sync + 'static {
     /// Asks whether to trust a host key that is not in the vault yet.
-    async fn confirm_host_key(&self, request: HostKeyRequest) -> bool;
+    async fn confirm_host_key(&self, request: HostKeyRequest) -> HostKeyDecision;
 
     /// Asks for credentials. `None` means the user cancelled.
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply>;

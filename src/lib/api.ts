@@ -130,6 +130,21 @@ export type ForwardStatus =
   | { state: "active" }
   | { state: "failed"; error: string };
 
+export interface ImportCandidate {
+  alias: string;
+  /** `user@address`, with `:port` when it is not 22; empty for a pattern. */
+  target: string;
+  jump: string | null;
+  keyFile: string | null;
+  state: "ready" | "gitRemote" | "exists" | "pattern";
+}
+
+export interface ImportChoice {
+  aliases: string[];
+  copyKeys: boolean;
+  group: string | null;
+}
+
 export interface ImportReport {
   imported: number;
   skipped: number;
@@ -178,7 +193,7 @@ export type Question =
   | { kind: "auth"; id: Id; prompt: AuthPrompt };
 
 export type Answer =
-  | { kind: "hostKey"; accept: boolean }
+  | { kind: "hostKey"; accept: boolean; remember: boolean }
   | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
@@ -234,7 +249,9 @@ export const api = {
   forwardSave: (input: ForwardInput) => invoke<PortForward>("forward_save", { input }),
   forwardDelete: (id: Id) => invoke<void>("forward_delete", { id }),
   knownHostDelete: (id: Id) => invoke<void>("known_host_delete", { id }),
-  sshConfigImport: () => invoke<ImportReport>("ssh_config_import"),
+  /** Imports everything, or with `choice` only the hosts picked from the preview. */
+  sshConfigImport: (choice?: ImportChoice) => invoke<ImportReport>("ssh_config_import", { choice: choice ?? null }),
+  sshConfigPreview: () => invoke<ImportCandidate[]>("ssh_config_preview"),
 
   terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>) =>
     invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events }),

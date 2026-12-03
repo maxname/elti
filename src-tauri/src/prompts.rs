@@ -9,7 +9,9 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use sshterm_core::interaction::{
+    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -26,11 +28,12 @@ enum Question {
 pub enum Answer {
     HostKey {
         accept: bool,
+        /// Whether an accepted key joins the known hosts; "Connect Once" says no.
+        #[serde(default = "yes")]
+        remember: bool,
     },
     /// `reply` is absent when the user cancelled.
-    Auth {
-        reply: Option<PromptReply>,
-    },
+    Auth { reply: Option<PromptReply> },
 }
 
 pub struct UiPrompts {
@@ -79,11 +82,18 @@ impl UiPrompts {
 
 #[async_trait]
 impl Interaction for UiPrompts {
-    async fn confirm_host_key(&self, request: HostKeyRequest) -> bool {
-        matches!(
-            self.ask(|id| Question::HostKey { id, request }).await,
-            Some(Answer::HostKey { accept: true })
-        )
+    async fn confirm_host_key(&self, request: HostKeyRequest) -> HostKeyDecision {
+        match self.ask(|id| Question::HostKey { id, request }).await {
+            Some(Answer::HostKey {
+                accept: true,
+                remember: true,
+            }) => HostKeyDecision::Trust,
+            Some(Answer::HostKey {
+                accept: true,
+                remember: false,
+            }) => HostKeyDecision::Once,
+            _ => HostKeyDecision::Reject,
+        }
     }
 
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
@@ -92,4 +102,8 @@ impl Interaction for UiPrompts {
             _ => None,
         }
     }
+}
+
+fn yes() -> bool {
+    true
 }

@@ -12,7 +12,7 @@ use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
 use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
-use sshterm_core::ssh_config::{self, ImportReport};
+use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
 use sshterm_core::{Capabilities, Core};
 use tauri::State;
@@ -144,7 +144,10 @@ pub fn key_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
 /// there. Questions about the host key or a password come as prompts.
 #[tauri::command]
 pub async fn key_install(state: State<'_, AppState>, key_id: Id, host_id: Id) -> Cmd<Installed> {
-    core(&state)?.install_key(key_id, host_id).await.map_err(message)
+    core(&state)?
+        .install_key(key_id, host_id)
+        .await
+        .map_err(message)
 }
 
 /// Writes a vault key out the way `ssh-keygen` leaves a pair: the private key
@@ -223,15 +226,42 @@ pub fn known_host_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
 }
 
 #[tauri::command(async)]
-pub fn ssh_config_import(state: State<'_, AppState>) -> Cmd<ImportReport> {
-    let config = state.home.join(".ssh").join("config");
-    if !config.is_file() {
-        return Err(format!("{} does not exist", config.display()));
+pub fn ssh_config_import(
+    state: State<'_, AppState>,
+    choice: Option<ImportChoice>,
+) -> Cmd<ImportReport> {
+    let config = ssh_config_path(&state)?;
+    let vault = &core(&state)?.vault;
+    match choice {
+        Some(choice) => {
+            ssh_config::import_chosen(vault, &config, &state.home, &local_user(), &choice)
+        }
+        None => ssh_config::import(vault, &config, &state.home, &local_user()),
     }
-    let user = std::env::var("USER")
+    .map_err(message)
+}
+
+/// What importing `~/.ssh/config` would do with each of its entries.
+#[tauri::command(async)]
+pub fn ssh_config_preview(state: State<'_, AppState>) -> Cmd<Vec<ImportCandidate>> {
+    let config = ssh_config_path(&state)?;
+    ssh_config::preview(&core(&state)?.vault, &config, &state.home, &local_user()).map_err(message)
+}
+
+fn ssh_config_path(state: &State<'_, AppState>) -> Cmd<PathBuf> {
+    let config = state.home.join(".ssh").join("config");
+    if config.is_file() {
+        Ok(config)
+    } else {
+        Err(format!("{} does not exist", config.display()))
+    }
+}
+
+/// The user a config entry without `User` signs in as, as OpenSSH would.
+fn local_user() -> String {
+    std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "root".into());
-    ssh_config::import(&core(&state)?.vault, &config, &state.home, &user).map_err(message)
+        .unwrap_or_else(|_| "root".into())
 }
 
 // ---- terminals ------------------------------------------------------------
@@ -463,17 +493,28 @@ mod tests {
         }
 
         let path_text = path.to_str().unwrap();
-        export_pair("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----", "ssh-ed25519 AAAA deploy", path_text).unwrap();
+        export_pair(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----",
+            "ssh-ed25519 AAAA deploy",
+            path_text,
+        )
+        .unwrap();
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
         );
-        assert_eq!(std::fs::read_to_string(dir.join("deploy.pub")).unwrap(), "ssh-ed25519 AAAA deploy\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("deploy.pub")).unwrap(),
+            "ssh-ed25519 AAAA deploy\n"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

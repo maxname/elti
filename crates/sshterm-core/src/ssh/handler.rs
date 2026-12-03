@@ -8,7 +8,7 @@ use russh::{Channel, ChannelOpenFailure, client};
 use tokio::net::TcpStream;
 
 use crate::error::Error;
-use crate::interaction::{HostKeyRequest, Interaction};
+use crate::interaction::{HostKeyDecision, HostKeyRequest, Interaction};
 use crate::vault::Vault;
 
 /// Remote forwards requested on a connection: port the server listens on ->
@@ -52,7 +52,7 @@ impl client::Handler for ClientHandler {
             });
         }
 
-        let accepted = self
+        let decision = self
             .interaction
             .confirm_host_key(HostKeyRequest {
                 host: self.host.clone(),
@@ -62,11 +62,16 @@ impl client::Handler for ClientHandler {
                 known_with_other_key: !known.is_empty(),
             })
             .await;
-        if !accepted {
-            return Err(Error::HostKeyRejected {
-                host: self.host.clone(),
-                port: self.port,
-            });
+        match decision {
+            HostKeyDecision::Reject => {
+                return Err(Error::HostKeyRejected {
+                    host: self.host.clone(),
+                    port: self.port,
+                });
+            }
+            // Trusted for this connection only: nothing is written down.
+            HostKeyDecision::Once => return Ok(true),
+            HostKeyDecision::Trust => {}
         }
 
         let public_key = key.to_openssh().unwrap_or_default();

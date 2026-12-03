@@ -17,7 +17,9 @@ use async_trait::async_trait;
 use sshterm_core::authorized_keys::{self, Installed};
 use sshterm_core::exec::{self, Stream};
 use sshterm_core::forward::ForwardStatus;
-use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use sshterm_core::interaction::{
+    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+};
 use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
 use sshterm_core::sftp::{RemoteFiles, TransferProgress, TransferState};
 use sshterm_core::ssh::SshClient;
@@ -44,14 +46,23 @@ fn free_port() -> u16 {
 /// Answers host key prompts and counts them; never has a password to offer.
 struct Auto {
     accept: AtomicBool,
+    /// With `accept`: trust for this connection only ("Connect Once").
+    once: AtomicBool,
     host_key_prompts: AtomicUsize,
 }
 
 #[async_trait]
 impl Interaction for Auto {
-    async fn confirm_host_key(&self, _: HostKeyRequest) -> bool {
+    async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
         self.host_key_prompts.fetch_add(1, Ordering::SeqCst);
-        self.accept.load(Ordering::SeqCst)
+        match (
+            self.accept.load(Ordering::SeqCst),
+            self.once.load(Ordering::SeqCst),
+        ) {
+            (false, _) => HostKeyDecision::Reject,
+            (true, true) => HostKeyDecision::Once,
+            (true, false) => HostKeyDecision::Trust,
+        }
     }
 
     async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
@@ -81,6 +92,7 @@ impl Env {
 
         let interaction = Arc::new(Auto {
             accept: AtomicBool::new(true),
+            once: AtomicBool::new(false),
             host_key_prompts: AtomicUsize::new(0),
         });
         let core = Core::new(CoreConfig {
@@ -326,7 +338,10 @@ async fn host_key_must_be_accepted_and_must_not_change() {
     );
     assert!(env.core.vault.snapshot().known_hosts.is_empty());
 
+    // Connect Once: in, but nothing written down, so the next time asks again.
     env.interaction.accept.store(true, Ordering::SeqCst);
+    env.interaction.once.store(true, Ordering::SeqCst);
+    let asked = env.prompts();
     let (sink, mut events) = collector();
     let id = terminals
         .open_ssh(&ctx, env.host, SIZE, sink)
@@ -334,6 +349,23 @@ async fn host_key_must_be_accepted_and_must_not_change() {
         .unwrap();
     terminals.close(id);
     expect_closed(&mut events).await;
+    assert!(env.core.vault.snapshot().known_hosts.is_empty());
+    assert_eq!(env.prompts(), asked + 1);
+
+    env.interaction.once.store(false, Ordering::SeqCst);
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals.close(id);
+    expect_closed(&mut events).await;
+    assert_eq!(
+        env.prompts(),
+        asked + 2,
+        "a key trusted once is asked about again"
+    );
+    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
 
     env.swap_host_key().await;
     let prompts = env.prompts();
@@ -655,6 +687,7 @@ async fn local_shell_runs_in_a_pty() {
         keystore: Box::new(MemoryKeyStore::default()),
         interaction: Arc::new(Auto {
             accept: AtomicBool::new(false),
+            once: AtomicBool::new(false),
             host_key_prompts: AtomicUsize::new(0),
         }),
         on_forward_status: Arc::new(|_, _| {}),
@@ -789,18 +822,31 @@ async fn installs_a_public_key_once() {
     let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPk4Wm7QxT2cVb9LzN1sRy5HdGa8JoUe3XiC6tYkB0Mf";
 
     // Into a folder that does not exist yet: both are made private.
-    let first = authorized_keys::install(&client, &format!("{key} laptop"), dir).await.unwrap();
+    let first = authorized_keys::install(&client, &format!("{key} laptop"), dir)
+        .await
+        .unwrap();
     assert_eq!(first, Installed::Added);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{key} laptop\n"));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        format!("{key} laptop\n")
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&ssh_dir).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&ssh_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     // The same key under another comment is there already.
-    let again = authorized_keys::install(&client, &format!("{key} desktop"), dir).await.unwrap();
+    let again = authorized_keys::install(&client, &format!("{key} desktop"), dir)
+        .await
+        .unwrap();
     assert_eq!(again, Installed::AlreadyThere);
 
     // A file whose last line has no line break keeps that line whole.
