@@ -5,10 +5,12 @@ import { create } from "zustand";
 
 import {
   type AppInfo,
+  DEFAULT_SETTINGS,
   type ForwardStatus,
   type Host,
   type Id,
   type Question,
+  type Settings,
   type TransferProgress,
   type Vault,
   api,
@@ -55,8 +57,19 @@ export interface TerminalTab extends TabBase {
   retries: number;
 }
 
-/** Seconds to wait before each attempt after a lost connection; after the last, it gives up. */
-export const RECONNECT_DELAYS = [3, 5, 10, 20, 30];
+/** Seconds to wait before each attempt after a lost connection; later ones wait as long as the last. */
+const RECONNECT_STEPS = [3, 5, 10, 20, 30];
+
+/**
+ * Seconds to wait before each attempt after a lost connection, as many as
+ * the settings allow; after the last, it gives up. None when the settings
+ * say not to try again by oneself.
+ */
+export function reconnectDelays(settings: Settings): number[] {
+  const { reconnect, reconnectAttempts } = settings.connections;
+  if (!reconnect) return [];
+  return Array.from({ length: reconnectAttempts }, (_, index) => RECONNECT_STEPS[Math.min(index, RECONNECT_STEPS.length - 1)]);
+}
 
 export interface FilesTab extends TabBase {
   kind: "files";
@@ -93,6 +106,10 @@ const EMPTY_VAULT: Vault = {
   knownHosts: [],
 };
 
+// Changes to the settings on their way to the core, in order.
+let settingsQueue: Promise<void> = Promise.resolve();
+let settingsInFlight = 0;
+
 /** Whether a side pane was left open, remembered between launches. */
 function remembered(key: string): boolean {
   try {
@@ -112,6 +129,8 @@ function remember(key: string, open: boolean) {
 
 interface State {
   info: AppInfo | null;
+  /** As the core keeps them; every window hears of a change. */
+  settings: Settings;
   vault: Vault;
   section: Section;
   hostFilter: HostFilter;
@@ -131,6 +150,14 @@ interface State {
   vaultRequest: VaultRequest | null;
 
   setInfo(info: AppInfo): void;
+  setSettings(settings: Settings): void;
+  /** Settings changed in another window; ignored while this one has changes of its own on the way. */
+  receiveSettings(settings: Settings): void;
+  /**
+   * Changes the settings: at once here, then through the core, one change
+   * after another so that none overtakes the last. A refusal goes to the status bar.
+   */
+  saveSettings(change: (settings: Settings) => Settings): Promise<void>;
   refreshVault(): Promise<void>;
   setSection(section: Section): void;
   setHostFilter(filter: HostFilter): void;
@@ -163,6 +190,7 @@ let noticeCounter = 0;
 
 export const useStore = create<State>((set, get) => ({
   info: null,
+  settings: DEFAULT_SETTINGS,
   vault: EMPTY_VAULT,
   section: "hosts",
   hostFilter: { kind: "all" },
@@ -179,6 +207,28 @@ export const useStore = create<State>((set, get) => ({
   vaultRequest: null,
 
   setInfo: (info) => set({ info }),
+  setSettings: (settings) => set({ settings }),
+  receiveSettings: (settings) => {
+    if (settingsInFlight === 0) set({ settings });
+  },
+  saveSettings: (change) => {
+    const next = change(get().settings);
+    set({ settings: next });
+    settingsInFlight += 1;
+    settingsQueue = settingsQueue.then(async () => {
+      try {
+        const kept = await api.settingsSave(next);
+        // What the core kept (brought into range) shows once nothing newer is on the way.
+        if (settingsInFlight === 1) set({ settings: kept });
+      } catch (error) {
+        get().notify(`The settings could not be saved: ${errorMessage(error)}`, "error");
+        if (settingsInFlight === 1) set({ settings: await api.settings().catch(() => get().settings) });
+      } finally {
+        settingsInFlight -= 1;
+      }
+    });
+    return settingsQueue;
+  },
 
   refreshVault: async () => {
     try {
@@ -273,7 +323,7 @@ export const useStore = create<State>((set, get) => ({
               attempt: tab.attempt + 1,
               initialInput: null,
               // While the connection is lost every attempt counts; one asked for after giving up starts over.
-              retries: tab.lostAt === null ? 0 : tab.retries >= RECONNECT_DELAYS.length ? 1 : tab.retries + 1,
+              retries: tab.lostAt === null ? 0 : tab.retries >= reconnectDelays(state.settings).length ? 1 : tab.retries + 1,
             }
           : tab,
       ),

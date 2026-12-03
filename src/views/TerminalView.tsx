@@ -6,7 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITheme, Terminal } from "@xterm/xterm";
+import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -14,6 +14,7 @@ import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { StatusBar, StatusItem } from "../components/panes";
 import {
   Button,
+  Checkbox,
   HostMark,
   Lamp,
   Para,
@@ -25,40 +26,12 @@ import {
   ToolButton,
   cx,
 } from "../components/ui";
-import { Channel, type Id, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
+import { Channel, type Id, type Settings, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
 import { formatSeconds } from "../lib/format";
-import { RECONNECT_DELAYS, type TerminalTab, useStore } from "../lib/store";
+import { type TerminalTab, reconnectDelays, useStore } from "../lib/store";
+import { terminalColours, terminalFont } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { SnippetSheet } from "./SnippetsView";
-
-// The terminal sits on the window's ground through a dark veil, so the
-// background is clear and the veil is the pane's own.
-const THEME: ITheme = {
-  background: "rgba(0, 0, 0, 0)",
-  foreground: "#E6DEE4",
-  cursor: "#E8703C",
-  cursorAccent: "#16131A",
-  selectionBackground: "rgba(232, 112, 60, 0.36)",
-  selectionInactiveBackground: "rgba(255, 255, 255, 0.14)",
-  // The strip along the right edge where find marks its matches: a hairline.
-  overviewRulerBorder: "rgba(255, 255, 255, 0.07)",
-  black: "#1B1920",
-  red: "#F47C8B",
-  green: "#8BD49C",
-  yellow: "#E8C36A",
-  blue: "#82AAF5",
-  magenta: "#C3A6F5",
-  cyan: "#74CFC6",
-  white: "#C9C3CC",
-  brightBlack: "#9F94A0",
-  brightRed: "#F9A0AB",
-  brightGreen: "#A9E2B5",
-  brightYellow: "#F0D48F",
-  brightBlue: "#A5C2F8",
-  brightMagenta: "#D6C1F8",
-  brightCyan: "#9ADDD6",
-  brightWhite: "#F1EFF4",
-};
 
 /** What the rest of the view can ask of a live screen. */
 interface ScreenControl {
@@ -138,11 +111,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
 
   const remote = tab.hostId !== null;
+  const ground = terminalColours(useStore((s) => s.settings.terminal.colours)).ground;
   // Until a shell has been open there is no output to show, only the connection being made.
   const connecting = tab.status === "connecting" && remote && !tab.opened;
   // A lost connection is tried again a few times on its own, under a banner that counts down.
   const lost = remote && tab.lostAt !== null && tab.status !== "open";
-  const waiting = lost && tab.status === "failed" && tab.retries < RECONNECT_DELAYS.length;
+  const delays = reconnectDelays(useStore((s) => s.settings));
+  const waiting = lost && tab.status === "failed" && tab.retries < delays.length;
   const retrying = lost && tab.status === "connecting";
   const ended = (tab.status === "closed" || tab.status === "failed") && !waiting;
   const state = waiting || retrying ? RECONNECTING : STATE[tab.status];
@@ -157,7 +132,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [waiting, retrying]);
 
   // The next attempt, when its time comes.
-  const due = waiting && tab.failedAt !== null ? tab.failedAt + RECONNECT_DELAYS[tab.retries] * 1000 : null;
+  const due = waiting && tab.failedAt !== null ? tab.failedAt + delays[tab.retries] * 1000 : null;
   useEffect(() => {
     if (due === null) return;
     const timer = setTimeout(() => reconnect(tab.id), Math.max(0, due - Date.now()));
@@ -265,8 +240,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 Connection to {tab.title} lost {formatSeconds(now - tab.lostAt)} ago.
               </strong>{" "}
               {waiting && due !== null
-                ? `Trying again in ${formatSeconds(Math.max(1000, due - now))}, attempt ${tab.retries + 1} of ${RECONNECT_DELAYS.length}.`
-                : `Reconnecting, attempt ${tab.retries} of ${RECONNECT_DELAYS.length}…`}
+                ? `Trying again in ${formatSeconds(Math.max(1000, due - now))}, attempt ${tab.retries + 1} of ${delays.length}.`
+                : delays.length > 0
+                  ? `Reconnecting, attempt ${tab.retries} of ${delays.length}…`
+                  : "Reconnecting…"}
             </p>
             <p className="text-[11px] leading-[15px] text-ink2">
               A new shell starts when the connection is back. Programs that ran outside tmux or screen have been stopped
@@ -307,7 +284,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       )}
 
       <div className="flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1 bg-term">
+        <div className="relative min-w-0 flex-1 bg-term" style={ground ? { background: ground } : undefined}>
           {/* While the connection is being made there is nothing to show but a cursor. */}
           {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
           <div className={cx("h-full transition-opacity", connecting && "invisible", lost && "opacity-[0.62]")}>
@@ -621,7 +598,14 @@ function PasteSheet({
   const shown = lines.slice(0, PASTE_PREVIEW_LINES);
   const more = lines.length - shown.length;
   const digits = String(shown.length).length;
+  // Turning the question off takes effect with the paste; Cancel leaves it on.
+  const [ask, setAsk] = useState(true);
   const paste = () => {
+    if (!ask) {
+      void useStore
+        .getState()
+        .saveSettings((settings) => ({ ...settings, terminal: { ...settings.terminal, askBeforeMultilinePaste: false } }));
+    }
     onPaste();
     onClose();
   };
@@ -654,7 +638,7 @@ function PasteSheet({
           </p>
         )}
       </div>
-      <SheetFooter>
+      <SheetFooter danger={<Checkbox label="Ask before pasting several lines" checked={ask} onChange={setAsk} />}>
         <Button size="lg" keys="esc" onClick={onClose}>
           Cancel
         </Button>
@@ -664,6 +648,20 @@ function PasteSheet({
       </SheetFooter>
     </Sheet>
   );
+}
+
+/** The options of a screen that come from the settings. */
+function lookOf(settings: Settings): ITerminalOptions {
+  const look = settings.terminal;
+  return {
+    fontFamily: terminalFont(look.font).family,
+    fontSize: look.fontSize,
+    theme: terminalColours(look.colours).theme,
+    cursorStyle: look.cursor,
+    cursorBlink: look.cursorBlink,
+    scrollback: look.scrollback,
+    macOptionIsMeta: look.optionIsMeta,
+  };
 }
 
 /** A line of Elti's own in the output, set apart from the shell's in yellow. */
@@ -745,17 +743,11 @@ function Screen({
     const mac = useStore.getState().info?.capabilities.os === "macos";
 
     const term = new Terminal({
-      fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace',
-      fontSize: 13,
+      ...lookOf(useStore.getState().settings),
       lineHeight: 1.12,
-      // A solid block in the accent; it does not blink.
-      cursorBlink: false,
-      cursorStyle: "block",
       cursorInactiveStyle: "outline",
       allowTransparency: true,
-      scrollback: 10_000,
       macOptionClickForcesSelection: true,
-      theme: THEME,
       // Find highlights its matches with decorations, which are still a proposed API.
       allowProposedApi: true,
       // Where the matches are in the whole scrollback, marked along the right edge.
@@ -810,12 +802,28 @@ function Screen({
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text/plain") ?? "";
       const lines = pastedLines(text);
+      if (!useStore.getState().settings.terminal.askBeforeMultilinePaste) return;
       if (lines.length < PASTE_ASK_LINES || term.modes.bracketedPasteMode || !wire.current?.open) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       callbacks.current.onPasteLines(text, lines);
     };
     element.addEventListener("paste", onPaste, true);
+
+    // What is selected goes to the clipboard as it is selected, when the settings say so.
+    const onSelection = term.onSelectionChange(() => {
+      if (!useStore.getState().settings.terminal.copyOnSelect || !term.hasSelection()) return;
+      void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+    });
+
+    // Settings changed in their window apply to the screens already open.
+    let look = useStore.getState().settings.terminal;
+    const offSettings = useStore.subscribe((state) => {
+      if (state.settings.terminal === look) return;
+      look = state.settings.terminal;
+      Object.assign(term.options, lookOf(state.settings));
+      if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+    });
 
     let frame = 0;
     const observer = new ResizeObserver(() => {
@@ -870,6 +878,8 @@ function Screen({
       observer.disconnect();
       cancelAnimationFrame(frame);
       element.removeEventListener("paste", onPaste, true);
+      onSelection.dispose();
+      offSettings();
       onResults.dispose();
       onData.dispose();
       onResize.dispose();

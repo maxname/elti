@@ -63,7 +63,7 @@ pub(super) async fn authenticate(
     }
 
     #[cfg(unix)]
-    if allows(&methods, MethodKind::PublicKey) {
+    if ctx.settings.use_agent && allows(&methods, MethodKind::PublicKey) {
         match agent(handle, user).await {
             Some(AuthResult::Success) => return Ok(()),
             Some(AuthResult::Failure {

@@ -1,0 +1,306 @@
+//! Preferences that are not secret: how terminals look and behave, how
+//! connections are kept up, and what a new host starts with.
+//!
+//! They live in a plain JSON file beside the vault, so that the `elti`
+//! command line connects the way the app does. A file that is missing, or
+//! that cannot be read, means the defaults; a value out of range is brought
+//! back into it rather than refused.
+
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::model::Id;
+use crate::vault::write_private;
+
+const SETTINGS_FILE: &str = "settings.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub terminal: TerminalSettings,
+    pub connections: ConnectionSettings,
+    pub new_host: NewHostDefaults,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TerminalSettings {
+    /// Which face: the app knows the names. One it does not know means its own.
+    pub font: String,
+    /// In points.
+    pub font_size: u8,
+    /// Which set of colours: the app knows the names, as with `font`.
+    pub colours: String,
+    pub cursor: CursorShape,
+    pub cursor_blink: bool,
+    /// Lines kept above the screen, for each session.
+    pub scrollback: u32,
+    /// On a Mac: Option sends Meta (Esc and the key) instead of typing the
+    /// character the keyboard layout puts there.
+    pub option_is_meta: bool,
+    /// Several lines pasted into a shell that would run each one as it
+    /// arrives wait for a yes.
+    pub ask_before_multiline_paste: bool,
+    pub copy_on_select: bool,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font: "jetbrains-mono".into(),
+            font_size: 13,
+            colours: "ember".into(),
+            cursor: CursorShape::Block,
+            cursor_blink: false,
+            scrollback: 10_000,
+            option_is_meta: false,
+            ask_before_multiline_paste: true,
+            copy_on_select: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorShape {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ConnectionSettings {
+    /// Whether to ask the server for a reply when nothing else has been heard.
+    pub keep_alive: bool,
+    pub keep_alive_seconds: u32,
+    /// Unanswered keep-alives after which the connection counts as lost.
+    pub keep_alive_max: u32,
+    /// Whether a terminal tries again by itself after its connection is lost.
+    pub reconnect: bool,
+    pub reconnect_attempts: u32,
+    /// How long to wait for the server to answer at all.
+    pub connect_timeout_seconds: u32,
+    /// Whether the keys held by the SSH agent are offered when signing in.
+    pub use_agent: bool,
+}
+
+impl Default for ConnectionSettings {
+    fn default() -> Self {
+        Self {
+            keep_alive: true,
+            keep_alive_seconds: 30,
+            keep_alive_max: 3,
+            reconnect: true,
+            reconnect_attempts: 5,
+            connect_timeout_seconds: 15,
+            use_agent: true,
+        }
+    }
+}
+
+/// What the form for a new host is filled with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NewHostDefaults {
+    /// Empty: the field starts empty.
+    pub user: String,
+    pub port: u16,
+    pub key_id: Option<Id>,
+}
+
+impl Default for NewHostDefaults {
+    fn default() -> Self {
+        Self {
+            user: String::new(),
+            port: 22,
+            key_id: None,
+        }
+    }
+}
+
+impl Settings {
+    /// The same settings with every number in its range.
+    pub fn normalised(mut self) -> Self {
+        let t = &mut self.terminal;
+        t.font_size = t.font_size.clamp(9, 28);
+        t.scrollback = t.scrollback.min(100_000);
+        if t.font.trim().is_empty() {
+            t.font = TerminalSettings::default().font;
+        }
+        if t.colours.trim().is_empty() {
+            t.colours = TerminalSettings::default().colours;
+        }
+
+        let c = &mut self.connections;
+        c.keep_alive_seconds = c.keep_alive_seconds.clamp(5, 600);
+        c.keep_alive_max = c.keep_alive_max.clamp(1, 20);
+        c.reconnect_attempts = c.reconnect_attempts.clamp(1, 20);
+        c.connect_timeout_seconds = c.connect_timeout_seconds.clamp(3, 120);
+
+        let n = &mut self.new_host;
+        n.user = n.user.trim().to_owned();
+        if n.port == 0 {
+            n.port = 22;
+        }
+        self
+    }
+}
+
+/// The settings file of one data directory, and what it holds now.
+pub struct SettingsStore {
+    file: PathBuf,
+    current: RwLock<Settings>,
+    /// A store opened beside the app that owns the file only reads it, and
+    /// reads it again every time, to follow what is changed there.
+    read_only: bool,
+}
+
+impl SettingsStore {
+    /// The settings in `dir`. Nothing is written until they are changed.
+    pub fn open(dir: &Path) -> Self {
+        let file = dir.join(SETTINGS_FILE);
+        let current = RwLock::new(read(&file));
+        Self {
+            file,
+            current,
+            read_only: false,
+        }
+    }
+
+    /// The settings in `dir`, for a process that may not change them.
+    pub fn open_read_only(dir: &Path) -> Self {
+        Self {
+            read_only: true,
+            ..Self::open(dir)
+        }
+    }
+
+    pub fn get(&self) -> Settings {
+        if self.read_only {
+            return read(&self.file);
+        }
+        self.current
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Writes new settings, brought into range, and returns them as kept.
+    pub fn set(&self, settings: Settings) -> Result<Settings> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let settings = settings.normalised();
+        let json = serde_json::to_vec_pretty(&settings)
+            .map_err(|e| Error::Invalid(format!("the settings could not be written: {e}")))?;
+        write_private(&self.file, &json)?;
+        *self.current.write().unwrap_or_else(|e| e.into_inner()) = settings.clone();
+        Ok(settings)
+    }
+}
+
+fn read(file: &Path) -> Settings {
+    match std::fs::read(file) {
+        Ok(bytes) => match serde_json::from_slice::<Settings>(&bytes) {
+            Ok(settings) => settings.normalised(),
+            Err(e) => {
+                log::warn!(
+                    "{} could not be read, using the defaults: {e}",
+                    file.display()
+                );
+                Settings::default()
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) => {
+            log::warn!(
+                "{} could not be read, using the defaults: {e}",
+                file.display()
+            );
+            Settings::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("elti-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_missing_file_means_the_defaults() {
+        let dir = scratch();
+        let store = SettingsStore::open(&dir);
+        assert_eq!(store.get(), Settings::default());
+        assert!(
+            !dir.join(SETTINGS_FILE).exists(),
+            "nothing is written until a change"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_change_is_kept_in_range_and_read_back() {
+        let dir = scratch();
+        let store = SettingsStore::open(&dir);
+        let mut wanted = Settings::default();
+        wanted.terminal.font_size = 99;
+        wanted.connections.keep_alive_seconds = 1;
+        wanted.connections.reconnect = false;
+        wanted.new_host.user = "  deploy ".into();
+        wanted.new_host.port = 0;
+
+        let kept = store.set(wanted).unwrap();
+        assert_eq!(kept.terminal.font_size, 28);
+        assert_eq!(kept.connections.keep_alive_seconds, 5);
+        assert!(!kept.connections.reconnect);
+        assert_eq!(kept.new_host.user, "deploy");
+        assert_eq!(kept.new_host.port, 22);
+
+        assert_eq!(SettingsStore::open(&dir).get(), kept);
+        assert_eq!(SettingsStore::open_read_only(&dir).get(), kept);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_from_another_version_keeps_what_it_knows() {
+        let dir = scratch();
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "terminal": { "fontSize": 15, "someday": true }, "later": 1 }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert_eq!(settings.terminal.font_size, 15);
+        assert_eq!(settings.terminal.scrollback, 10_000);
+        assert_eq!(settings.connections, ConnectionSettings::default());
+
+        std::fs::write(dir.join(SETTINGS_FILE), "not json").unwrap();
+        assert_eq!(SettingsStore::open(&dir).get(), Settings::default());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_only_store_follows_the_file_and_refuses_changes() {
+        let dir = scratch();
+        let reader = SettingsStore::open_read_only(&dir);
+        let writer = SettingsStore::open(&dir);
+        let mut changed = Settings::default();
+        changed.connections.use_agent = false;
+        writer.set(changed.clone()).unwrap();
+
+        assert_eq!(reader.get(), changed);
+        assert!(matches!(reader.set(changed), Err(Error::ReadOnly)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

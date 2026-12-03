@@ -16,9 +16,9 @@ pub use handler::{ClientHandler, RemoteForwards};
 use crate::error::{Error, Result};
 use crate::interaction::Interaction;
 use crate::model::{Host, Id};
+use crate::settings::ConnectionSettings;
 use crate::vault::Vault;
 
-const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Covers the handshake only as a backstop: it includes the time a person
 /// takes to read a host key prompt.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -28,6 +28,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
 pub struct SshContext {
     pub vault: Arc<Vault>,
     pub interaction: Arc<dyn Interaction>,
+    pub settings: ConnectionSettings,
 }
 
 /// An authenticated connection, plus the jump hosts it runs through.
@@ -45,12 +46,16 @@ impl SshClient {
     /// any, and authenticates on every hop.
     pub async fn connect(ctx: &SshContext, host_id: Id) -> Result<Self> {
         let chain = resolve_chain(&ctx.vault, host_id)?;
+        let settings = &ctx.settings;
         let config = Arc::new(client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
-            keepalive_max: 3,
+            keepalive_interval: settings
+                .keep_alive
+                .then(|| Duration::from_secs(settings.keep_alive_seconds.into())),
+            keepalive_max: settings.keep_alive_max as usize,
             nodelay: true,
             ..Default::default()
         });
+        let connect_timeout = Duration::from_secs(settings.connect_timeout_seconds.into());
 
         let mut upstream = Vec::new();
         let mut current: Option<(client::Handle<ClientHandler>, RemoteForwards, String)> = None;
@@ -70,7 +75,7 @@ impl SshClient {
                 match &current {
                     None => {
                         let socket = timeout(
-                            TCP_CONNECT_TIMEOUT,
+                            connect_timeout,
                             TcpStream::connect((host.address.as_str(), host.port)),
                         )
                         .await

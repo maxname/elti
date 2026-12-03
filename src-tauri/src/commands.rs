@@ -11,17 +11,19 @@ use sshterm_core::authorized_keys::Installed;
 use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
+use sshterm_core::settings::Settings;
 use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
 use sshterm_core::{Capabilities, Core};
-use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::cli_install;
 use crate::prompts::Answer;
+use crate::settings_window;
 
 /// Errors cross the IPC boundary as their message.
 type Cmd<T> = Result<T, String>;
@@ -66,6 +68,56 @@ pub fn prompt_answer(state: State<'_, AppState>, id: Uuid, answer: Answer) {
 #[tauri::command(async)]
 pub fn cli_install(state: State<'_, AppState>, replace: bool) -> Cmd<cli_install::Outcome> {
     cli_install::install(&state.home, replace)
+}
+
+// ---- settings -------------------------------------------------------------
+
+#[tauri::command]
+pub fn settings_get(state: State<'_, AppState>) -> Cmd<Settings> {
+    Ok(core(&state)?.settings.get())
+}
+
+/// Keeps new settings and tells every window, which apply them at once.
+#[tauri::command(async)]
+pub fn settings_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Cmd<Settings> {
+    let kept = core(&state)?.settings.set(settings).map_err(message)?;
+    let _ = app.emit("settings-changed", &kept);
+    Ok(kept)
+}
+
+/// Creating a window from a command that blocks the main thread can hang on
+/// Windows: this one is async.
+#[tauri::command]
+pub async fn settings_open(app: AppHandle) -> Cmd<()> {
+    settings_window::open(&app).map_err(message)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultLocation {
+    file: String,
+    /// Where the key that opens the file is: "keychain", "credentialManager"
+    /// or "keyFile" (development builds, beside the vault).
+    key_kept: &'static str,
+}
+
+#[tauri::command]
+pub fn vault_location(state: State<'_, AppState>) -> Cmd<VaultLocation> {
+    let key_kept = if cfg!(debug_assertions) {
+        "keyFile"
+    } else if cfg!(windows) {
+        "credentialManager"
+    } else {
+        "keychain"
+    };
+    Ok(VaultLocation {
+        file: core(&state)?.vault.file().to_string_lossy().into_owned(),
+        key_kept,
+    })
 }
 
 // ---- vault ----------------------------------------------------------------

@@ -40,14 +40,20 @@ export function HostEditor({
   onClose(): void;
 }) {
   const vault = useStore((s) => s.vault);
+  // A new host starts with what Settings, Connections say; a key deleted since is no key.
+  const fresh = useStore((s) => s.settings.newHost);
+  const freshKey = vault.keys.some((k) => k.id === fresh.keyId) ? fresh.keyId : null;
+  // What signing in falls back on: the agent, unless Settings turned it off or there is none.
+  const agent = useStore((s) => s.settings.connections.useAgent && !!s.info?.capabilities.sshAgent);
+  const fallback = agent ? "your SSH agent is asked" : "the server is asked how else to sign in";
 
   const [label, setLabel] = useState(host?.label ?? "");
   const [address, setAddress] = useState(host?.address ?? "");
-  const [port, setPort] = useState(String(host?.port ?? 22));
-  const [username, setUsername] = useState(host?.username ?? "");
+  const [port, setPort] = useState(String(host?.port ?? fresh.port));
+  const [username, setUsername] = useState(host?.username ?? fresh.user);
   const [password, setPassword] = useState("");
   const [forgetPassword, setForgetPassword] = useState(false);
-  const [keyId, setKeyId] = useState<Id | null>(host?.keyId ?? null);
+  const [keyId, setKeyId] = useState<Id | null>(host ? host.keyId : freshKey);
   const [groupId, setGroupId] = useState<Id | null>(host ? host.groupId : initialGroup);
   const [newGroup, setNewGroup] = useState<string | null>(null);
   const [jumpHostId, setJumpHostId] = useState<Id | null>(host?.jumpHostId ?? null);
@@ -197,8 +203,8 @@ export function HostEditor({
           )}
           <Hint>
             {vault.keys.length === 0
-              ? "No keys in the vault yet; add one under Keys. Without a key or a password, your SSH agent is asked."
-              : "The key is tried first. With neither a key nor a password, your SSH agent is asked."}
+              ? `No keys in the vault yet; add one under Keys. Without a key or a password, ${fallback}.`
+              : `The key is tried first. With neither a key nor a password, ${fallback}.`}
           </Hint>
         </FormRow>
 

@@ -788,6 +788,60 @@
     font-size: 13px;
   }
 
+  /* A section button of the Settings window: an icon over its name; the one in front is pressed in. */
+  .settings-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 92px;
+    height: 48px;
+    border-radius: 6px;
+    color: var(--color-ink2);
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .settings-tab:hover {
+    color: var(--color-ink);
+  }
+  .settings-tab-on {
+    background: rgba(0, 0, 0, 0.32);
+    box-shadow: var(--pressed);
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+  .settings-tab-on > svg {
+    color: var(--color-accent);
+  }
+  .settings-tab:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+  }
+
+  /* A set of terminal colours to pick from; the picked one is ringed in the accent. */
+  .colours-tile {
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      0 1px 0 1px rgba(255, 255, 255, 0.055);
+  }
+  .colours-tile-on {
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      0 0 0 3px var(--color-accent);
+  }
+  button:focus-visible > .colours-tile-on {
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      0 0 0 3px var(--color-accent),
+      0 0 0 6px rgba(232, 112, 60, 0.3);
+  }
+  button:focus-visible > .colours-tile {
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      0 0 0 3px rgba(232, 112, 60, 0.45);
+  }
+
   /* The command palette: middle top, grows in place (docs/ui-rules.md, sections 9 and 12). */
   .palette {
     position: absolute;

@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Server,
+  Settings2,
   ShieldCheck,
   SquareTerminal,
 } from "lucide-react";
@@ -245,6 +246,7 @@ function PalettePanel() {
       ["Go to Snippets", "Go", <Braces key="i" size={14} />, () => go("snippets")],
       ["Go to Keys", "Go", <KeyRound key="i" size={14} />, () => go("keys")],
       ["Go to Known Hosts", "Go", <ShieldCheck key="i" size={14} />, () => go("knownHosts")],
+      ["Settings…", "Open", <Settings2 key="i" size={14} />, () => void api.settingsOpen().catch((error) => store.notify(errorMessage(error), "error"))],
     ];
     commands.forEach(([title, label, icon, run, hidden], index) => {
       if (hidden) return;

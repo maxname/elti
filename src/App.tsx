@@ -11,7 +11,7 @@ import { CliInstall } from "./components/CliInstall";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
 import { LayerProvider, Para, ToolButton, cx } from "./components/ui";
-import { type ForwardStatus, type Id, type Question, api, errorMessage } from "./lib/api";
+import { type ForwardStatus, type Id, type Question, type Settings, api, errorMessage } from "./lib/api";
 import { HOME, type Section, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
@@ -63,10 +63,12 @@ export function App() {
         useStore.getState().setForwardStatus(event.payload.id, event.payload.status),
       ),
     );
+    keep(listen<Settings>("settings-changed", (event) => useStore.getState().receiveSettings(event.payload)));
     keep(
       listen<string>("menu", (event) => {
         if (event.payload === "new-local-terminal") newLocalTerminal();
-        if (event.payload === "close-tab") closeFront();
+        // The Settings window may be the one in front: then it is the one that closes.
+        if (event.payload === "close-tab" && document.hasFocus()) closeFront();
       }),
     );
 
@@ -77,6 +79,7 @@ export function App() {
         const store = useStore.getState();
         store.setInfo(loaded);
         if (loaded.vaultError) return;
+        store.setSettings(await api.settings());
         await store.refreshVault();
         const statuses = await api.forwardStatuses();
         store.setForwardStatuses(statuses);
@@ -117,6 +120,13 @@ export function App() {
         else if (!document.querySelector('[role="dialog"][aria-modal]')) store.setPaletteOpen(true);
         return;
       }
+      // Settings: Ctrl+, elsewhere, as in other Windows apps; on a Mac Cmd+, is in the menu bar.
+      if (!mac && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.code === "Comma") {
+        event.preventDefault();
+        event.stopPropagation();
+        void api.settingsOpen();
+        return;
+      }
       const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
       if (!command || event.altKey) return;
 
@@ -124,7 +134,7 @@ export function App() {
       if (/^Digit[1-9]$/.test(event.code) && (mac ? !event.shiftKey : true)) showTab(Number(event.code.slice(5)) - 1);
       else if (event.code === "BracketRight" && event.shiftKey) stepTab(1);
       else if (event.code === "BracketLeft" && event.shiftKey) stepTab(-1);
-      // On macOS these two come from the menu bar instead.
+      // On macOS these come from the menu bar instead.
       else if (!mac && event.code === "KeyT") newLocalTerminal();
       else if (!mac && event.code === "KeyW") closeFront();
       else handled = false;

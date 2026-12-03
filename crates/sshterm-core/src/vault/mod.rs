@@ -63,6 +63,11 @@ impl Stamp {
 }
 
 impl Vault {
+    /// The encrypted file the vault is kept in.
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
     /// Opens the vault in `dir`, creating it (and its master key) on first use.
     pub fn open(dir: impl AsRef<Path>, keystore: &dyn KeyStore) -> Result<Self> {
         let dir = dir.as_ref();

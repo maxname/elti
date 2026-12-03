@@ -19,6 +19,67 @@ export interface AppInfo {
   vaultError: string | null;
 }
 
+/** Preferences, kept by the core beside the vault (`sshterm-core::settings`). */
+export interface Settings {
+  terminal: {
+    /** A key of `TERMINAL_FONTS`. */
+    font: string;
+    fontSize: number;
+    /** A key of `TERMINAL_COLOURS`. */
+    colours: string;
+    cursor: "block" | "bar" | "underline";
+    cursorBlink: boolean;
+    scrollback: number;
+    optionIsMeta: boolean;
+    askBeforeMultilinePaste: boolean;
+    copyOnSelect: boolean;
+  };
+  connections: {
+    keepAlive: boolean;
+    keepAliveSeconds: number;
+    keepAliveMax: number;
+    reconnect: boolean;
+    reconnectAttempts: number;
+    connectTimeoutSeconds: number;
+    useAgent: boolean;
+  };
+  newHost: {
+    user: string;
+    port: number;
+    keyId: Id | null;
+  };
+}
+
+/** What the core starts with when there is no settings file. */
+export const DEFAULT_SETTINGS: Settings = {
+  terminal: {
+    font: "jetbrains-mono",
+    fontSize: 13,
+    colours: "ember",
+    cursor: "block",
+    cursorBlink: false,
+    scrollback: 10_000,
+    optionIsMeta: false,
+    askBeforeMultilinePaste: true,
+    copyOnSelect: false,
+  },
+  connections: {
+    keepAlive: true,
+    keepAliveSeconds: 30,
+    keepAliveMax: 3,
+    reconnect: true,
+    reconnectAttempts: 5,
+    connectTimeoutSeconds: 15,
+    useAgent: true,
+  },
+  newHost: { user: "", port: 22, keyId: null },
+};
+
+export interface VaultLocation {
+  file: string;
+  keyKept: "keychain" | "credentialManager" | "keyFile";
+}
+
 export interface Group {
   id: Id;
   name: string;
@@ -227,6 +288,11 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   promptAnswer: (id: Id, answer: Answer) => invoke<void>("prompt_answer", { id, answer }),
   cliInstall: (replace: boolean) => invoke<CliInstall>("cli_install", { replace }),
+
+  settings: () => invoke<Settings>("settings_get"),
+  settingsSave: (settings: Settings) => invoke<Settings>("settings_set", { settings }),
+  settingsOpen: () => invoke<void>("settings_open"),
+  vaultLocation: () => invoke<VaultLocation>("vault_location"),
 
   vault: () => invoke<Vault>("vault_snapshot"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),

@@ -17,6 +17,7 @@ pub mod files;
 pub mod forward;
 pub mod interaction;
 pub mod model;
+pub mod settings;
 pub mod sftp;
 pub mod ssh;
 pub mod ssh_config;
@@ -33,6 +34,7 @@ pub use error::{Error, Result};
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
 use model::Id;
+use settings::SettingsStore;
 use sftp::SftpManager;
 use ssh::{SshClient, SshContext};
 use terminal::TerminalManager;
@@ -53,6 +55,8 @@ pub struct CoreConfig {
 /// Everything the application can do, minus the UI.
 pub struct Core {
     pub vault: Arc<Vault>,
+    /// Kept beside the vault, in the same directory.
+    pub settings: Arc<SettingsStore>,
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
     pub forwards: Arc<ForwardManager>,
@@ -62,7 +66,8 @@ pub struct Core {
 impl Core {
     pub fn new(config: CoreConfig) -> Result<Self> {
         let vault = Vault::open(&config.data_dir, config.keystore.as_ref())?;
-        Ok(Self::with_vault(vault, config))
+        let settings = SettingsStore::open(&config.data_dir);
+        Ok(Self::with_vault(vault, settings, config))
     }
 
     /// For a process that works beside the one owning the vault: the vault
@@ -72,12 +77,14 @@ impl Core {
     /// decline those questions.
     pub fn read_only(config: CoreConfig) -> Result<Self> {
         let vault = Vault::open_read_only(&config.data_dir, config.keystore.as_ref())?;
-        Ok(Self::with_vault(vault, config))
+        let settings = SettingsStore::open_read_only(&config.data_dir);
+        Ok(Self::with_vault(vault, settings, config))
     }
 
-    fn with_vault(vault: Vault, config: CoreConfig) -> Self {
+    fn with_vault(vault: Vault, settings: SettingsStore, config: CoreConfig) -> Self {
         Self {
             vault: Arc::new(vault),
+            settings: Arc::new(settings),
             terminals: Arc::default(),
             sftp: Arc::default(),
             forwards: Arc::new(ForwardManager::new(config.on_forward_status)),
@@ -85,11 +92,13 @@ impl Core {
         }
     }
 
-    /// What a new SSH connection needs: the vault and a way to ask the user.
+    /// What a new SSH connection needs: the vault, a way to ask the user and
+    /// the connection settings as they are now.
     pub fn ssh(&self) -> SshContext {
         SshContext {
             vault: self.vault.clone(),
             interaction: self.interaction.clone(),
+            settings: self.settings.get().connections,
         }
     }
 

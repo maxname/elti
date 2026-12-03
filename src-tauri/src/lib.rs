@@ -10,6 +10,7 @@ mod commands;
 #[cfg(target_os = "macos")]
 mod menu;
 mod prompts;
+mod settings_window;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -76,6 +77,10 @@ pub fn run() {
             commands::app_info,
             commands::prompt_answer,
             commands::cli_install,
+            commands::settings_get,
+            commands::settings_set,
+            commands::settings_open,
+            commands::vault_location,
             commands::vault_snapshot,
             commands::host_save,
             commands::host_delete,

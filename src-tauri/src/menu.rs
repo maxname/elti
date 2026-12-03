@@ -9,7 +9,7 @@
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter};
 
-use crate::cli_install;
+use crate::{cli_install, settings_window};
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let new_terminal = MenuItemBuilder::with_id("new-local-terminal", "New Local Terminal")
@@ -19,7 +19,15 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .accelerator("CmdOrCtrl+W")
         .build(app)?;
 
-    let mut application = SubmenuBuilder::new(app, "Elti").about(None).separator();
+    let settings = MenuItemBuilder::with_id("settings", "Settings…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+
+    let mut application = SubmenuBuilder::new(app, "Elti")
+        .about(None)
+        .separator()
+        .item(&settings)
+        .separator();
     // Offered only by a copy of the app that carries the `elti` command; the
     // frontend does the asking and shows where the command went.
     if cli_install::available() {
@@ -62,7 +70,16 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
-        let _ = app.emit("menu", event.id().as_ref());
+        let id = event.id().as_ref();
+        if id == "settings" {
+            if let Err(e) = settings_window::open(app) {
+                log::error!("the Settings window could not be opened: {e}");
+            }
+            return;
+        }
+        // Every window hears it; the one in front acts (Close Tab closes the
+        // Settings window when that is in front, a tab when the main one is).
+        let _ = app.emit("menu", id);
     });
     Ok(())
 }
