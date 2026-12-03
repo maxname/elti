@@ -2,7 +2,15 @@
 // beside it, the strips under them and the status bar at the bottom.
 
 import { ChevronDown, Minus, Plus, TriangleAlert, X } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import { useStore } from "../lib/store";
 import { AppMark, cx } from "./ui";
@@ -264,6 +272,43 @@ export function AddRemove({
 }
 
 // ---- inspector ---------------------------------------------------------------
+
+/** The fixed widths beside a list (docs/ui-rules.md, "Ширины"; App.tsx lays out the sidebar). */
+const SIDEBAR_WIDTH = 212;
+const INSPECTOR_WIDTH = 300;
+/**
+ * Narrower than this a list shows little more than names, so the inspector
+ * steps aside. (Tables keep a wider minimum of their own and scroll sideways
+ * below it.)
+ */
+const LIST_MIN_WIDTH = 420;
+
+function onResize(change: () => void) {
+  window.addEventListener("resize", change);
+  return () => window.removeEventListener("resize", change);
+}
+
+/**
+ * Whether the inspector is on screen, and what its toolbar button does. The
+ * inspector gives way while the window is too narrow to keep a usable list
+ * beside it, and comes back when the window is widened. Asking for it while
+ * there is no room makes room by hiding the sidebar.
+ */
+export function useInspector(): { open: boolean; toggle(): void } {
+  const wanted = useStore((s) => s.inspectorOpen);
+  const sidebarOpen = useStore((s) => s.sidebarOpen);
+  const width = useSyncExternalStore(onResize, () => window.innerWidth);
+  const fits = width - (sidebarOpen ? SIDEBAR_WIDTH : 0) - INSPECTOR_WIDTH >= LIST_MIN_WIDTH;
+  const open = wanted && fits;
+
+  const toggle = () => {
+    const { toggleInspector, toggleSidebar } = useStore.getState();
+    if (open) return toggleInspector();
+    if (!wanted) toggleInspector();
+    if (!fits && sidebarOpen) toggleSidebar();
+  };
+  return { open, toggle };
+}
 
 /** Facts about what is selected and its most frequent actions. Editing happens in a sheet. */
 export function Inspector({ label, children }: { label: string; children: ReactNode }) {

@@ -20,6 +20,7 @@ import {
   StatusBar,
   StatusItem,
   TableHeader,
+  useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Tag, ToolButton, cx } from "../components/ui";
 import { type Id, type KnownHost, api } from "../lib/api";
@@ -42,8 +43,7 @@ function addressOf(known: KnownHost): string {
 export function KnownHostsView() {
   const vault = useStore((s) => s.vault);
   const query = useStore((s) => s.query);
-  const inspectorOpen = useStore((s) => s.inspectorOpen);
-  const toggleInspector = useStore((s) => s.toggleInspector);
+  const inspector = useInspector();
   const notify = useStore((s) => s.notify);
 
   const [selected, setSelected] = useState<Id | null>(null);
@@ -85,7 +85,7 @@ export function KnownHostsView() {
     <>
       <Title>Known Hosts</Title>
       <TitleTools>
-        <ToolButton label={inspectorOpen ? "Hide details" : "Show details"} pressed={inspectorOpen} onClick={toggleInspector}>
+        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder="Search known hosts" />
@@ -149,7 +149,7 @@ export function KnownHostsView() {
           </PaneFooter>
         </main>
 
-        {inspectorOpen && (
+        {inspector.open && (
           <Inspector label={current ? `Key of ${current.name}` : "Details"}>
             {current ? (
               <>

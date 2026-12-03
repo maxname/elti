@@ -23,6 +23,7 @@ import {
   StatusBar,
   StatusItem,
   TableHeader,
+  useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
 import { type ForwardStatus, type Group, type Host, type Id, api, errorMessage } from "../lib/api";
@@ -54,8 +55,7 @@ export function HostsView() {
   const filter = useStore((s) => s.hostFilter);
   const query = useStore((s) => s.query);
   const tabs = useStore((s) => s.tabs);
-  const inspectorOpen = useStore((s) => s.inspectorOpen);
-  const toggleInspector = useStore((s) => s.toggleInspector);
+  const inspector = useInspector();
   const openTerminal = useStore((s) => s.openTerminal);
   const openFiles = useStore((s) => s.openFiles);
   const setHostFilter = useStore((s) => s.setHostFilter);
@@ -151,7 +151,7 @@ export function HostsView() {
             <Download size={16} />
           </ToolButton>
         )}
-        <ToolButton label={inspectorOpen ? "Hide details" : "Show details"} pressed={inspectorOpen} onClick={toggleInspector}>
+        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder="Search hosts" />
@@ -248,7 +248,7 @@ export function HostsView() {
           </PaneFooter>
         </main>
 
-        {inspectorOpen && (
+        {inspector.open && (
           <Inspector label={host ? `Details of ${host.label}` : "Details"}>
             {host ? (
               <HostDetails

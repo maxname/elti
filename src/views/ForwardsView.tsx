@@ -21,6 +21,7 @@ import {
   StatusBar,
   StatusItem,
   TableHeader,
+  useInspector,
 } from "../components/panes";
 import {
   Button,
@@ -84,8 +85,7 @@ export function ForwardsView() {
   const statuses = useStore((s) => s.forwardStatus);
   const query = useStore((s) => s.query);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
-  const inspectorOpen = useStore((s) => s.inspectorOpen);
-  const toggleInspector = useStore((s) => s.toggleInspector);
+  const inspector = useInspector();
   const setSection = useStore((s) => s.setSection);
   const notify = useStore((s) => s.notify);
 
@@ -140,7 +140,7 @@ export function ForwardsView() {
       <Title>Port Forwarding</Title>
       <TitleTools>
         {newRule}
-        <ToolButton label={inspectorOpen ? "Hide details" : "Show details"} pressed={inspectorOpen} onClick={toggleInspector}>
+        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder="Search rules" />
@@ -267,7 +267,7 @@ export function ForwardsView() {
           </PaneFooter>
         </main>
 
-        {inspectorOpen && (
+        {inspector.open && (
           <Inspector label={current ? `The rule ${current.forward.label}` : "Details"}>
             {current ? (
               <RuleDetails

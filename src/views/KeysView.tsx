@@ -22,6 +22,7 @@ import {
   StatusBar,
   StatusItem,
   TableHeader,
+  useInspector,
 } from "../components/panes";
 import {
   Button,
@@ -59,8 +60,7 @@ function hostsWord(count: number): string {
 export function KeysView() {
   const vault = useStore((s) => s.vault);
   const query = useStore((s) => s.query);
-  const inspectorOpen = useStore((s) => s.inspectorOpen);
-  const toggleInspector = useStore((s) => s.toggleInspector);
+  const inspector = useInspector();
   const notify = useStore((s) => s.notify);
 
   const [selected, setSelected] = useState<Id | null>(null);
@@ -115,7 +115,7 @@ export function KeysView() {
         <ToolButton label="Import a key" onClick={() => setImporting(true)}>
           <FileKey size={16} />
         </ToolButton>
-        <ToolButton label={inspectorOpen ? "Hide details" : "Show details"} pressed={inspectorOpen} onClick={toggleInspector}>
+        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder="Search keys" />
@@ -207,7 +207,7 @@ export function KeysView() {
           </PaneFooter>
         </main>
 
-        {inspectorOpen && (
+        {inspector.open && (
           <Inspector label={current ? `The key ${current.name}` : "Details"}>
             {current ? (
               <KeyDetails

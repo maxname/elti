@@ -20,6 +20,7 @@ import {
   StatusBar,
   StatusItem,
   TableHeader,
+  useInspector,
 } from "../components/panes";
 import {
   Button,
@@ -54,8 +55,7 @@ function lineCount(script: string): number {
 export function SnippetsView() {
   const snippets = useStore((s) => s.vault.snippets);
   const query = useStore((s) => s.query);
-  const inspectorOpen = useStore((s) => s.inspectorOpen);
-  const toggleInspector = useStore((s) => s.toggleInspector);
+  const inspector = useInspector();
   const activity = useActivity();
 
   const [selected, setSelected] = useState<Id | null>(null);
@@ -85,7 +85,7 @@ export function SnippetsView() {
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
           New Snippet
         </Button>
-        <ToolButton label={inspectorOpen ? "Hide details" : "Show details"} pressed={inspectorOpen} onClick={toggleInspector}>
+        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder="Search snippets" />
@@ -162,7 +162,7 @@ export function SnippetsView() {
           </PaneFooter>
         </main>
 
-        {inspectorOpen && (
+        {inspector.open && (
           <Inspector label={snippet ? `Details of ${snippet.name}` : "Details"}>
             {snippet ? (
               <>
