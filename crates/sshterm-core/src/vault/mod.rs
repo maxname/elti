@@ -508,6 +508,7 @@ impl Vault {
                 } else {
                     0
                 },
+                start_on_launch: input.start_on_launch,
                 updated_at: now_ms(),
             };
             upsert(&mut data.forwards, forward.clone(), |f| f.id);
@@ -690,6 +691,41 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_starts_with_the_app_only_when_asked() {
+        // Rules saved before the choice existed do not start on their own.
+        let old: PortForward = serde_json::from_str(
+            r#"{"id":"6f1c2a54-9d7e-4a43-8a3b-2a1f0e9c7d11","label":"db","hostId":"0b6a2f1e-3c4d-4e5f-8a9b-1c2d3e4f5a6b",
+                "kind":"local","bindAddress":"127.0.0.1","bindPort":5432,"destHost":"127.0.0.1","destPort":5432,"updatedAt":1}"#,
+        )
+        .unwrap();
+        assert!(!old.start_on_launch);
+
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let id = {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            let host = vault.save_host(host_input("db")).unwrap();
+            vault
+                .save_forward(ForwardInput {
+                    id: None,
+                    label: String::new(),
+                    host_id: host.id,
+                    kind: ForwardKind::Dynamic,
+                    bind_address: String::new(),
+                    bind_port: 1080,
+                    dest_host: String::new(),
+                    dest_port: 0,
+                    start_on_launch: true,
+                })
+                .unwrap()
+                .id
+        };
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert!(vault.forward(id).unwrap().start_on_launch);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn read_only_vault_writes_nothing_and_follows_its_owner() {
         let dir = temp_dir();
         let keystore = MemoryKeyStore::default();
@@ -777,6 +813,7 @@ mod tests {
                 bind_port: 8080,
                 dest_host: "localhost".into(),
                 dest_port: 80,
+                start_on_launch: false,
             })
             .unwrap();
 

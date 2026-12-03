@@ -77,7 +77,17 @@ export function App() {
         store.setInfo(loaded);
         if (loaded.vaultError) return;
         await store.refreshVault();
-        store.setForwardStatuses(await api.forwardStatuses());
+        const statuses = await api.forwardStatuses();
+        store.setForwardStatuses(statuses);
+        // Rules marked to start with Elti start now, one after another, so that a
+        // question about a host key or a password comes one at a time. One that
+        // fails says so in its own row.
+        for (const rule of useStore.getState().vault.forwards) {
+          if (cancelled) return;
+          const state = statuses[rule.id]?.state ?? "stopped";
+          if (!rule.startOnLaunch || state === "active" || state === "starting") continue;
+          await api.forwardStart(rule.id).catch(() => undefined);
+        }
       } catch (error) {
         setStartError(errorMessage(error));
       }

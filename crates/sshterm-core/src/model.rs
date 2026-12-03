@@ -180,6 +180,10 @@ pub struct PortForward {
     pub dest_host: String,
     #[serde(default)]
     pub dest_port: u16,
+    /// Whether the app starts the rule when it opens. Off for rules saved
+    /// before there was a choice.
+    #[serde(default)]
+    pub start_on_launch: bool,
     pub updated_at: i64,
 }
 
@@ -303,4 +307,6 @@ pub struct ForwardInput {
     pub dest_host: String,
     #[serde(default)]
     pub dest_port: u16,
+    #[serde(default)]
+    pub start_on_launch: bool,
 }

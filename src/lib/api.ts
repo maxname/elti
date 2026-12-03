@@ -71,6 +71,8 @@ export interface PortForward {
   bindPort: number;
   destHost: string;
   destPort: number;
+  /** Started by the app as it opens. */
+  startOnLaunch: boolean;
   updatedAt: number;
 }
 
@@ -119,6 +121,7 @@ export interface ForwardInput {
   bindPort: number;
   destHost: string;
   destPort: number;
+  startOnLaunch: boolean;
 }
 
 export type ForwardStatus =

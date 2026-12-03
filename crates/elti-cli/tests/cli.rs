@@ -610,6 +610,7 @@ async fn mcp_session_runs_commands_handles_files_and_obeys_the_app() {
                 bind_port,
                 dest_host: "127.0.0.1".into(),
                 dest_port: echo_port,
+                start_on_launch: false,
             })
             .unwrap();
     }

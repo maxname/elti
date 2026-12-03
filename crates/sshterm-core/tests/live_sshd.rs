@@ -578,6 +578,7 @@ async fn forwards_local_remote_and_dynamic_ports() {
                 bind_port,
                 dest_host: "127.0.0.1".into(),
                 dest_port: echo,
+                start_on_launch: false,
             })
             .unwrap()
             .id

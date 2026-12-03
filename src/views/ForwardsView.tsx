@@ -25,6 +25,7 @@ import {
 } from "../components/panes";
 import {
   Button,
+  Checkbox,
   Confirm,
   FormRow,
   Hint,
@@ -90,7 +91,8 @@ export function ForwardsView() {
   const notify = useStore((s) => s.notify);
 
   const [selected, setSelected] = useState<Id | null>(null);
-  const [editing, setEditing] = useState<PortForward | "new" | null>(null);
+  // A rule to edit, a new one, or a new one made from a copy of another.
+  const [editing, setEditing] = useState<PortForward | "new" | { copyOf: PortForward } | null>(null);
   const [deleting, setDeleting] = useState<PortForward | null>(null);
 
   const rules = useMemo(() => {
@@ -277,7 +279,7 @@ export function ForwardsView() {
                 mac={mac}
                 onTurn={(on) => void turn(current.forward, on)}
                 onEdit={() => setEditing(current.forward)}
-                onDelete={() => setDeleting(current.forward)}
+                onDuplicate={() => setEditing({ copyOf: current.forward })}
               />
             ) : (
               <InspectorEmpty>{total === 0 ? "The selected rule and its route appear here." : "No rule selected"}</InspectorEmpty>
@@ -309,7 +311,8 @@ export function ForwardsView() {
 
       {editing && (
         <RuleSheet
-          forward={editing === "new" ? null : editing}
+          forward={editing === "new" || "copyOf" in editing ? null : editing}
+          template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
           mac={mac}
           onSaved={(saved) => setSelected(saved.id)}
           onDelete={setDeleting}
@@ -384,7 +387,7 @@ function RuleDetails({
   mac,
   onTurn,
   onEdit,
-  onDelete,
+  onDuplicate,
 }: {
   forward: PortForward;
   host: Host | undefined;
@@ -392,7 +395,7 @@ function RuleDetails({
   mac: boolean;
   onTurn(on: boolean): void;
   onEdit(): void;
-  onDelete(): void;
+  onDuplicate(): void;
 }) {
   const state = STATE[status.state];
   const on = isOn(status);
@@ -416,16 +419,17 @@ function RuleDetails({
         }
       >
         <Button kind={on ? "secondary" : "primary"} size="lg" className="flex-1" disabled={!host} onClick={() => onTurn(!on)}>
-          {on ? "Stop" : "Start"}
+          {on ? "Stop" : status.state === "failed" ? "Try Again" : "Start"}
         </Button>
         <Button size="lg" onClick={onEdit}>
           Edit…
         </Button>
-        <Button size="lg" kind="danger" onClick={onDelete}>
-          Delete…
+        <Button size="lg" onClick={onDuplicate}>
+          Duplicate
         </Button>
       </InspectorHead>
-      {status.state === "failed" && <Refusal className="px-3.5 pb-3">{status.error}</Refusal>}
+      {/* Refusal is made for wrapping rows; in the inspector's column it keeps its own height. */}
+      {status.state === "failed" && <Refusal className="flex-none !basis-auto px-3.5 pb-3">{status.error}</Refusal>}
 
       <InspectorSection title="Route">
         <div className="flex flex-col px-3.5">
@@ -464,6 +468,7 @@ function RuleDetails({
             {destinationOf(forward)}
           </Fact>
         )}
+        <Fact label="Starts">{forward.startOnLaunch ? "When Elti opens" : "When you start it"}</Fact>
       </InspectorSection>
     </>
   );
@@ -478,12 +483,15 @@ function validPort(text: string): boolean {
 
 function RuleSheet({
   forward,
+  template,
   mac,
   onSaved,
   onDelete,
   onClose,
 }: {
   forward: PortForward | null;
+  /** For a new rule: the one it starts as a copy of. */
+  template: PortForward | null;
   mac: boolean;
   onSaved(forward: PortForward): void;
   /** Asks to delete the rule; the question is another sheet, so this one closes first. */
@@ -492,13 +500,15 @@ function RuleSheet({
 }) {
   const hosts = useStore((s) => s.vault.hosts);
 
-  const [label, setLabel] = useState(forward?.label ?? "");
-  const [kind, setKind] = useState<ForwardKind>(forward?.kind ?? "local");
-  const [hostId, setHostId] = useState(forward?.hostId ?? hosts[0]?.id ?? "");
-  const [bindAddress, setBindAddress] = useState(forward?.bindAddress ?? "127.0.0.1");
-  const [bindPort, setBindPort] = useState(forward ? String(forward.bindPort) : "");
-  const [destHost, setDestHost] = useState(forward?.destHost || "127.0.0.1");
-  const [destPort, setDestPort] = useState(forward?.destPort ? String(forward.destPort) : "");
+  const from = forward ?? template;
+  const [label, setLabel] = useState(forward?.label ?? (template ? `${template.label} copy` : ""));
+  const [kind, setKind] = useState<ForwardKind>(from?.kind ?? "local");
+  const [hostId, setHostId] = useState(from?.hostId ?? hosts[0]?.id ?? "");
+  const [bindAddress, setBindAddress] = useState(from?.bindAddress ?? "127.0.0.1");
+  const [bindPort, setBindPort] = useState(from ? String(from.bindPort) : "");
+  const [destHost, setDestHost] = useState(from?.destHost || "127.0.0.1");
+  const [destPort, setDestPort] = useState(from?.destPort ? String(from.destPort) : "");
+  const [startOnLaunch, setStartOnLaunch] = useState(from?.startOnLaunch ?? false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -533,6 +543,7 @@ function RuleSheet({
           bindPort: Number(bindPort),
           destHost: needsDestination ? destHost.trim() : "",
           destPort: needsDestination ? Number(destPort) : 0,
+          startOnLaunch,
         }),
       setRefusal,
     );
@@ -637,6 +648,10 @@ function RuleSheet({
             <Hint>{kind === "local" ? `An address as ${host} sees it.` : `An address as ${here} sees it.`}</Hint>
           </FormRow>
         )}
+
+        <div className="pl-[114px]">
+          <Checkbox label="Start when Elti opens" checked={startOnLaunch} onChange={setStartOnLaunch} />
+        </div>
 
         <SheetRule />
 
