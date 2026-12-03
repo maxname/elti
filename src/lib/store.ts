@@ -41,11 +41,22 @@ export interface TerminalTab extends TabBase {
   status: "connecting" | "open" | "closed" | "failed";
   /** Why the session is not open, when it is not. */
   note: string | null;
-  /** Bumped by "Reconnect"; the terminal view is keyed on it. */
+  /** Bumped by every new connection to the shell; the screen and its scrollback stay. */
   attempt: number;
   /** Typed into the shell once it is up (used to run snippets). */
   initialInput: string | null;
+  /** Whether a shell was ever open in this tab: until then there is no output to keep. */
+  opened: boolean;
+  /** When an open connection went away underneath the shell; `null` while it holds. */
+  lostAt: number | null;
+  /** When the last connection or attempt failed, to count the next try from. */
+  failedAt: number | null;
+  /** Attempts made since the connection was lost. */
+  retries: number;
 }
+
+/** Seconds to wait before each attempt after a lost connection; after the last, it gives up. */
+export const RECONNECT_DELAYS = [3, 5, 10, 20, 30];
 
 export interface FilesTab extends TabBase {
   kind: "files";
@@ -200,6 +211,10 @@ export const useStore = create<State>((set, get) => ({
       note: null,
       attempt: 0,
       initialInput: initialInput ?? null,
+      opened: false,
+      lostAt: null,
+      failedAt: null,
+      retries: 0,
     };
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },
@@ -241,7 +256,15 @@ export const useStore = create<State>((set, get) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) =>
         tab.id === id && tab.kind === "terminal"
-          ? { ...tab, status: "connecting", note: null, attempt: tab.attempt + 1, initialInput: null }
+          ? {
+              ...tab,
+              status: "connecting",
+              note: null,
+              attempt: tab.attempt + 1,
+              initialInput: null,
+              // While the connection is lost every attempt counts; one asked for after giving up starts over.
+              retries: tab.lostAt === null ? 0 : tab.retries >= RECONNECT_DELAYS.length ? 1 : tab.retries + 1,
+            }
           : tab,
       ),
     })),

@@ -26,7 +26,8 @@ import {
   cx,
 } from "../components/ui";
 import { Channel, type Id, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
-import { type TerminalTab, useStore } from "../lib/store";
+import { formatSeconds } from "../lib/format";
+import { RECONNECT_DELAYS, type TerminalTab, useStore } from "../lib/store";
 import { SnippetSheet } from "./SnippetsView";
 
 // The terminal sits on the window's ground through a dark veil, so the
@@ -111,6 +112,7 @@ const STATE = {
   closed: { tone: "off", hollow: true, word: "Ended" },
   failed: { tone: "bad", hollow: false, word: "Disconnected" },
 } as const;
+const RECONNECTING = { tone: "warn", hollow: true, word: "Reconnecting" } as const;
 
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
@@ -133,9 +135,31 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
 
   const remote = tab.hostId !== null;
-  const connecting = tab.status === "connecting" && remote;
-  const ended = tab.status === "closed" || tab.status === "failed";
-  const state = STATE[tab.status];
+  // Until a shell has been open there is no output to show, only the connection being made.
+  const connecting = tab.status === "connecting" && remote && !tab.opened;
+  // A lost connection is tried again a few times on its own, under a banner that counts down.
+  const lost = remote && tab.lostAt !== null && tab.status !== "open";
+  const waiting = lost && tab.status === "failed" && tab.retries < RECONNECT_DELAYS.length;
+  const retrying = lost && tab.status === "connecting";
+  const ended = (tab.status === "closed" || tab.status === "failed") && !waiting;
+  const state = waiting || retrying ? RECONNECTING : STATE[tab.status];
+
+  // A clock for the banner's countdown, ticking only while there is one.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!waiting && !retrying) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting, retrying]);
+
+  // The next attempt, when its time comes.
+  const due = waiting && tab.failedAt !== null ? tab.failedAt + RECONNECT_DELAYS[tab.retries] * 1000 : null;
+  useEffect(() => {
+    if (due === null) return;
+    const timer = setTimeout(() => reconnect(tab.id), Math.max(0, due - Date.now()));
+    return () => clearTimeout(timer);
+  }, [due, reconnect, tab.id]);
 
   const find = (text: string, options: FindOptions, step: FindStep) => {
     if (!text) {
@@ -216,6 +240,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </ToolButton>
       </TitleTools>
 
+      {(waiting || retrying) && tab.lostAt !== null && (
+        <div role="status" className="banner">
+          <TriangleAlert size={16} className="text-warn" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] leading-[18px]">
+              <strong className="font-semibold">
+                Connection to {tab.title} lost {formatSeconds(now - tab.lostAt)} ago.
+              </strong>{" "}
+              {waiting && due !== null
+                ? `Trying again in ${formatSeconds(Math.max(1000, due - now))}, attempt ${tab.retries + 1} of ${RECONNECT_DELAYS.length}.`
+                : `Reconnecting, attempt ${tab.retries} of ${RECONNECT_DELAYS.length}…`}
+            </p>
+            <p className="text-[11px] leading-[15px] text-ink2">
+              A new shell starts when the connection is back. Programs that ran outside tmux or screen have been stopped
+              by the server.
+            </p>
+          </div>
+          <Button size="sm" disabled={retrying} onClick={() => reconnect(tab.id)}>
+            Reconnect Now
+          </Button>
+          <Button size="sm" onClick={() => closeTab(tab.id)}>
+            Close Session
+          </Button>
+        </div>
+      )}
+
       {ended && (
         <div role="status" className={cx("banner", tab.status === "failed" && "banner-bad")}>
           <TriangleAlert size={16} className={tab.status === "failed" ? "text-bad" : "text-warn"} />
@@ -243,9 +293,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1 bg-term">
           {/* While the connection is being made there is nothing to show but a cursor. */}
-          <div className={cx("h-full", connecting && "invisible")}>
+          {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
+          <div className={cx("h-full transition-opacity", connecting && "invisible", lost && "opacity-[0.62]")}>
             <Screen
-              key={tab.attempt}
               tab={tab}
               active={active}
               control={control}
@@ -318,7 +368,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
       <StatusBar
         left={[
-          <StatusItem className={tab.status === "connecting" ? "text-warn" : tab.status === "failed" ? "text-bad" : undefined}>
+          <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
             <Lamp tone={state.tone} hollow={state.hollow} />
             <span>{remote ? state.word : tab.status === "open" ? "Running" : state.word}</span>
           </StatusItem>,
@@ -600,6 +650,16 @@ function PasteSheet({
   );
 }
 
+/** A line of Elti's own in the output, set apart from the shell's in yellow. */
+function notice(text: string): string {
+  return `\x1b[33m${text}\x1b[0m`;
+}
+
+/** A time of day to the second, "23:14:02". */
+function clock(time: number): string {
+  return new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 /** The lines a paste would type, without the empty one after a final line break. */
 function pastedLines(text: string): string[] {
   const lines = text.split(/\r\n|\r|\n/);
@@ -624,9 +684,18 @@ function bytesOf(message: TerminalMessage): Uint8Array | null {
   return null;
 }
 
+/** The session a screen is wired to. A new connection brings a new one. */
+interface Wire {
+  send(data: string): void;
+  resize(cols: number, rows: number): void;
+  /** Whether keystrokes go anywhere. */
+  readonly open: boolean;
+}
+
 /**
- * The xterm.js instance and the session behind it. It lives exactly as long
- * as one connection attempt: "Reconnect" remounts it under a new key.
+ * The xterm.js instance and the session behind it. The screen lives as long
+ * as the tab; every connection attempt ("Reconnect", or a retry after the
+ * connection was lost) wires a new session to it, so the scrollback stays.
  */
 function Screen({
   tab,
@@ -646,16 +715,17 @@ function Screen({
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
+  const wire = useRef<Wire | null>(null);
   const isActive = useRef(active);
   isActive.current = active;
   // The callbacks of the latest render, for listeners set up once.
-  const callbacks = useRef({ onFindResults, onPasteLines });
-  callbacks.current = { onFindResults, onPasteLines };
+  const callbacks = useRef({ onFindResults, onPasteLines, onSize });
+  callbacks.current = { onFindResults, onPasteLines, onSize };
 
+  // The screen.
   useEffect(() => {
     const element = mount.current;
     if (!element) return;
-    const { updateTerminal, closeTab } = useStore.getState();
     const mac = useStore.getState().info?.capabilities.os === "macos";
 
     const term = new Terminal({
@@ -699,105 +769,12 @@ function Screen({
       // No WebGL: xterm falls back to its DOM renderer.
     }
     fit.fit();
-    onSize({ cols: term.cols, rows: term.rows });
+    callbacks.current.onSize({ cols: term.cols, rows: term.rows });
 
-    let session: Id | null = null;
-    let disposed = false;
-    let over = false;
-
-    // Keystrokes are sent one request at a time so they cannot overtake each
-    // other; whatever is typed while a request is in flight goes in the next.
-    let outbox = "";
-    let sending = false;
-    const send = (data: string) => {
-      if (!session || over) return;
-      outbox += data;
-      if (sending) return;
-      sending = true;
-      void (async () => {
-        while (outbox && session && !over) {
-          const chunk = outbox;
-          outbox = "";
-          try {
-            await api.terminalWrite(session, chunk);
-          } catch {
-            break;
-          }
-        }
-        sending = false;
-      })();
-    };
-
-    // A snippet to run waits for the shell to say something first.
-    let pending = tab.initialInput;
-    let sawOutput = false;
-    const sendPending = () => {
-      if (!pending || !session) return;
-      const text = asTyped(pending, true);
-      pending = null;
-      send(text);
-    };
-
-    const events = new Channel<TerminalMessage>();
-    events.onmessage = (message) => {
-      if (disposed) return;
-      const bytes = bytesOf(message);
-      if (bytes) {
-        term.write(bytes);
-        if (!sawOutput) {
-          sawOutput = true;
-          sendPending();
-        }
-        return;
-      }
-      if (typeof message === "object" && "type" in message && message.type === "closed") {
-        over = true;
-        if (!message.error && (message.exitCode ?? 0) === 0) {
-          // The shell was left on purpose (`exit`, Ctrl-D): the tab goes with it.
-          closeTab(tab.id);
-        } else {
-          updateTerminal(tab.id, {
-            status: message.error ? "failed" : "closed",
-            note: message.error ?? `The shell exited with code ${message.exitCode}.`,
-          });
-        }
-      }
-    };
-
-    const requested = { cols: term.cols, rows: term.rows };
-    const opening = tab.hostId
-      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events)
-      : api.terminalOpenLocal(requested.cols, requested.rows, events);
-    opening.then(
-      (id) => {
-        if (disposed) {
-          void api.terminalClose(id);
-          return;
-        }
-        session = id;
-        if (over) return;
-        updateTerminal(tab.id, { status: "open", note: null });
-        // Connecting may have added a known host and stamped the host's last use.
-        if (tab.hostId) void useStore.getState().refreshVault();
-        // The window may have been resized while the connection was being made.
-        if (term.cols !== requested.cols || term.rows !== requested.rows) {
-          void api.terminalResize(id, term.cols, term.rows);
-        }
-        if (sawOutput) sendPending();
-        else setTimeout(sendPending, 1500);
-        if (isActive.current) term.focus();
-      },
-      (error) => {
-        if (disposed) return;
-        over = true;
-        updateTerminal(tab.id, { status: "failed", note: errorMessage(error) });
-      },
-    );
-
-    const onData = term.onData(send);
+    const onData = term.onData((data) => wire.current?.send(data));
     const onResize = term.onResize(({ cols, rows }) => {
-      onSize({ cols, rows });
-      if (session && !over) void api.terminalResize(session, cols, rows);
+      callbacks.current.onSize({ cols, rows });
+      wire.current?.resize(cols, rows);
     });
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
@@ -814,7 +791,7 @@ function Screen({
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text/plain") ?? "";
       const lines = pastedLines(text);
-      if (lines.length < PASTE_ASK_LINES || term.modes.bracketedPasteMode || !session || over) return;
+      if (lines.length < PASTE_ASK_LINES || term.modes.bracketedPasteMode || !wire.current?.open) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       callbacks.current.onPasteLines(text, lines);
@@ -835,7 +812,7 @@ function Screen({
     let lastOptions = "";
 
     control.current = {
-      send,
+      send: (text) => wire.current?.send(text),
       focus: () => term.focus(),
       find: (query, options, step) => {
         const optionsKey = `${options.caseSensitive}:${options.regex}`;
@@ -870,7 +847,6 @@ function Screen({
     };
 
     return () => {
-      disposed = true;
       observer.disconnect();
       cancelAnimationFrame(frame);
       element.removeEventListener("paste", onPaste, true);
@@ -879,12 +855,140 @@ function Screen({
       onResize.dispose();
       control.current = null;
       terminal.current = null;
-      if (session) void api.terminalClose(session);
       term.dispose();
     };
-    // One mount is one connection attempt; the tab is read once on purpose.
+    // The screen is made once; what changes is read through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The session: one per connection attempt, wired to the same screen.
+  useEffect(() => {
+    const term = terminal.current;
+    if (!term) return;
+    const { updateTerminal, closeTab } = useStore.getState();
+    const remote = tab.hostId !== null;
+    // A shell that comes back says so, under the output of the one before.
+    const again = tab.opened;
+
+    let session: Id | null = null;
+    let disposed = false;
+    let over = false;
+
+    // Keystrokes are sent one request at a time so they cannot overtake each
+    // other; whatever is typed while a request is in flight goes in the next.
+    let outbox = "";
+    let sending = false;
+    const send = (data: string) => {
+      if (!session || over) return;
+      outbox += data;
+      if (sending) return;
+      sending = true;
+      void (async () => {
+        while (outbox && session && !over) {
+          const chunk = outbox;
+          outbox = "";
+          try {
+            await api.terminalWrite(session, chunk);
+          } catch {
+            break;
+          }
+        }
+        sending = false;
+      })();
+    };
+
+    const here: Wire = {
+      send,
+      resize: (cols, rows) => {
+        if (session && !over) void api.terminalResize(session, cols, rows);
+      },
+      get open() {
+        return session !== null && !over;
+      },
+    };
+    wire.current = here;
+
+    // A snippet to run waits for the shell to say something first.
+    let pending = tab.initialInput;
+    let sawOutput = false;
+    const sendPending = () => {
+      if (!pending || !session) return;
+      const text = asTyped(pending, true);
+      pending = null;
+      send(text);
+    };
+
+    const events = new Channel<TerminalMessage>();
+    events.onmessage = (message) => {
+      if (disposed) return;
+      const bytes = bytesOf(message);
+      if (bytes) {
+        term.write(bytes);
+        if (!sawOutput) {
+          sawOutput = true;
+          sendPending();
+        }
+        return;
+      }
+      if (typeof message === "object" && "type" in message && message.type === "closed") {
+        over = true;
+        const now = Date.now();
+        if (!message.error && (message.exitCode ?? 0) === 0) {
+          // The shell was left on purpose (`exit`, Ctrl-D): the tab goes with it.
+          closeTab(tab.id);
+        } else if (message.error && remote && session) {
+          // The connection went away underneath an open shell. The view tries again.
+          term.write(`\r\n${notice(`Connection lost at ${clock(now)}.`)}\r\n`);
+          updateTerminal(tab.id, { status: "failed", note: message.error, lostAt: now, failedAt: now, retries: 0 });
+        } else {
+          updateTerminal(tab.id, {
+            status: message.error ? "failed" : "closed",
+            note: message.error ?? `The shell exited with code ${message.exitCode}.`,
+            failedAt: now,
+          });
+        }
+      }
+    };
+
+    const requested = { cols: term.cols, rows: term.rows };
+    const opening = tab.hostId
+      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events)
+      : api.terminalOpenLocal(requested.cols, requested.rows, events);
+    opening.then(
+      (id) => {
+        if (disposed) {
+          void api.terminalClose(id);
+          return;
+        }
+        session = id;
+        if (over) return;
+        if (again) term.write(`${notice(`${remote ? "Reconnected" : "Restarted"} at ${clock(Date.now())}.`)}\r\n`);
+        updateTerminal(tab.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0 });
+        // Connecting may have added a known host and stamped the host's last use.
+        if (tab.hostId) void useStore.getState().refreshVault();
+        // The window may have been resized while the connection was being made.
+        if (term.cols !== requested.cols || term.rows !== requested.rows) {
+          void api.terminalResize(id, term.cols, term.rows);
+        }
+        if (sawOutput) sendPending();
+        else setTimeout(sendPending, 1500);
+        if (isActive.current) term.focus();
+      },
+      (error) => {
+        if (disposed) return;
+        over = true;
+        updateTerminal(tab.id, { status: "failed", note: errorMessage(error), failedAt: Date.now() });
+      },
+    );
+
+    return () => {
+      disposed = true;
+      if (wire.current === here) wire.current = null;
+      if (session) void api.terminalClose(session);
+    };
+    // A new attempt is what opens a new session; the tab is read as it was then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.attempt]);
 
   // The tab in front owns the keyboard.
   useEffect(() => {

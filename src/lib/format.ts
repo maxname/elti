@@ -44,6 +44,12 @@ export function formatWhen(timestamp: number, now = Date.now()): string {
 }
 
 /** The date of a record, always with its year: "14 Sep 2026". */
+/** A short span of time as a countdown says it: "4 s", "12 s", "2 min". */
+export function formatSeconds(milliseconds: number): string {
+  const seconds = Math.max(0, Math.round(milliseconds / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
+}
+
 export function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
 }
