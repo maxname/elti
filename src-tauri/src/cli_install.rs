@@ -120,7 +120,10 @@ mod unix {
         )?;
         // An app opened straight from a download runs from a random,
         // read-only place that is gone after a restart.
-        if source.components().any(|c| c.as_os_str() == "AppTranslocation") {
+        if source
+            .components()
+            .any(|c| c.as_os_str() == "AppTranslocation")
+        {
             return Err(
                 "macOS is running Elti from a temporary copy, because it was opened straight \
                  from the download. Move Elti to the Applications folder, open it from there, \
@@ -135,7 +138,9 @@ mod unix {
         let dir = home.join(BIN_DIR);
         // Ask the shell while the link is being made: it is the slow part.
         let shell = std::env::var_os("SHELL").map(PathBuf::from);
-        let asking = shell.clone().map(|shell| thread::spawn(move || shell_path(&shell)));
+        let asking = shell
+            .clone()
+            .map(|shell| thread::spawn(move || shell_path(&shell)));
 
         let linked = link(&source, &dir, replace)?;
         let dest = dir.join(NAME);
@@ -169,7 +174,9 @@ mod unix {
     pub(super) enum Linked {
         Done(Change),
         /// Not ours and not allowed to be replaced. Nothing was touched.
-        Occupied { links_to: Option<PathBuf> },
+        Occupied {
+            links_to: Option<PathBuf>,
+        },
     }
 
     /// Makes `dir/elti` a link to `source`.
@@ -410,7 +417,10 @@ mod tests {
         let source = scratch.app("Elti.app");
         link(&source, &scratch.bin(), false).unwrap();
 
-        assert_eq!(link(&source, &scratch.bin(), false), done(Change::Unchanged));
+        assert_eq!(
+            link(&source, &scratch.bin(), false),
+            done(Change::Unchanged)
+        );
         assert_eq!(fs::read_link(scratch.dest()).unwrap(), source);
         // Nothing is left behind next to the link.
         assert_eq!(fs::read_dir(scratch.bin()).unwrap().count(), 1);
@@ -434,7 +444,10 @@ mod tests {
         fs::create_dir_all(scratch.bin()).unwrap();
         symlink("/nowhere/Elti.app/Contents/MacOS/elti", scratch.dest()).unwrap();
 
-        assert_eq!(link(&source, &scratch.bin(), false), done(Change::Repointed));
+        assert_eq!(
+            link(&source, &scratch.bin(), false),
+            done(Change::Repointed)
+        );
         assert_eq!(fs::read_link(scratch.dest()).unwrap(), source);
     }
 

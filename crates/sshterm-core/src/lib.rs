@@ -32,8 +32,8 @@ pub use error::{Error, Result};
 
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
-use sftp::SftpManager;
 use model::Id;
+use sftp::SftpManager;
 use ssh::{SshClient, SshContext};
 use terminal::TerminalManager;
 use vault::Vault;
@@ -99,7 +99,8 @@ impl Core {
         let key = self.vault.key(key_id).ok_or(Error::NotFound("key"))?;
         let client = SshClient::connect(&self.ssh(), host_id).await?;
         let installed =
-            authorized_keys::install(&client, &key.public_key, authorized_keys::DEFAULT_SSH_DIR).await;
+            authorized_keys::install(&client, &key.public_key, authorized_keys::DEFAULT_SSH_DIR)
+                .await;
         client.disconnect().await;
         installed
     }

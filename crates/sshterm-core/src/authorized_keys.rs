@@ -86,7 +86,9 @@ fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
         .join(" ")
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '@' | '.' | '_' | '-' | '+' | ':' | ',') {
+            if c.is_ascii_alphanumeric()
+                || matches!(c, ' ' | '@' | '.' | '_' | '-' | '+' | ':' | ',')
+            {
                 c
             } else {
                 '_'
@@ -99,7 +101,9 @@ fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
         format!("{kind} {body} {comment}")
     };
     if ssh_dir.contains(['"', '\'', '`', '\\', '\n']) {
-        return Err(Error::invalid("the folder for authorized_keys cannot be used"));
+        return Err(Error::invalid(
+            "the folder for authorized_keys cannot be used",
+        ));
     }
 
     // One line, so that any login shell can pass it on to sh unchanged.
@@ -122,7 +126,8 @@ fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
 mod tests {
     use super::*;
 
-    const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPk4Wm7QxT2cVb9LzN1sRy5HdGa8JoUe3XiC6tYkB0Mf";
+    const KEY: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPk4Wm7QxT2cVb9LzN1sRy5HdGa8JoUe3XiC6tYkB0Mf";
 
     #[test]
     fn a_key_goes_in_as_one_line_with_a_safe_comment() {
@@ -133,7 +138,11 @@ mod tests {
         assert!(plain.contains(&format!("echo \"{KEY} deploy@laptop\"")));
         assert!(plain.contains(&format!("grep -qF \"{KEY}\"")));
 
-        let odd = script(&format!("{KEY} it's $(rm -rf ~) `x` \"q\""), DEFAULT_SSH_DIR).unwrap();
+        let odd = script(
+            &format!("{KEY} it's $(rm -rf ~) `x` \"q\""),
+            DEFAULT_SSH_DIR,
+        )
+        .unwrap();
         assert_eq!(odd.matches('\'').count(), 2, "{odd}");
         assert!(!odd.contains("$(rm") && !odd.contains('`'));
     }

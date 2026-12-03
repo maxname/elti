@@ -23,8 +23,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     // Offered only by a copy of the app that carries the `elti` command; the
     // frontend does the asking and shows where the command went.
     if cli_install::available() {
-        let install_cli = MenuItemBuilder::with_id("install-cli", "Install Command-Line Tool…")
-            .build(app)?;
+        let install_cli =
+            MenuItemBuilder::with_id("install-cli", "Install Command-Line Tool…").build(app)?;
         application = application.item(&install_cli).separator();
     }
     let application = application
