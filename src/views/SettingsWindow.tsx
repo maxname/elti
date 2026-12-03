@@ -5,7 +5,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, SquareTerminal } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, SlidersHorizontal, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { Button, Checkbox, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
@@ -13,9 +13,11 @@ import { type Settings, type VaultLocation, api, errorMessage } from "../lib/api
 import { useStore } from "../lib/store";
 import { TERMINAL_COLOURS, type TerminalColours, fontsFor, terminalColours, terminalFont } from "../lib/terminalLook";
 
-type Pane = "terminal" | "connections" | "vault";
+type Pane = "general" | "terminal" | "connections" | "vault";
 
-const PANES: { id: Pane; label: string; icon: LucideIcon }[] = [
+const PANES: { id: Pane; label: string; icon: LucideIcon; macOnly?: boolean }[] = [
+  // Everything in General is about the menu bar and the Dock, so far.
+  { id: "general", label: "General", icon: SlidersHorizontal, macOnly: true },
   { id: "terminal", label: "Terminal", icon: SquareTerminal },
   { id: "connections", label: "Connections", icon: ArrowLeftRight },
   { id: "vault", label: "Vault", icon: Lock },
@@ -23,20 +25,23 @@ const PANES: { id: Pane; label: string; icon: LucideIcon }[] = [
 
 const PANE_KEY = "settings-pane";
 
-function rememberedPane(): Pane {
+function rememberedPane(): string | null {
   try {
-    const pane = localStorage.getItem(PANE_KEY);
-    return PANES.some((p) => p.id === pane) ? (pane as Pane) : "terminal";
+    return localStorage.getItem(PANE_KEY);
   } catch {
-    return "terminal";
+    return null;
   }
 }
 
 export function SettingsWindow() {
   const info = useStore((s) => s.info);
   const notice = useStore((s) => s.notice);
-  const [pane, setPane] = useState<Pane>(rememberedPane);
+  const [chosen, setPane] = useState<string | null>(rememberedPane);
   const [failure, setFailure] = useState<string | null>(null);
+  const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
+  const panes = PANES.filter((p) => mac || !p.macOnly);
+  // The section last looked at, or the first one.
+  const pane = (panes.find((p) => p.id === chosen) ?? panes[0]).id;
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +84,6 @@ export function SettingsWindow() {
   }, [pane, label]);
 
   // Esc does not close a settings window; Cmd+W (from the menu, above) and Ctrl+W do.
-  const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
   useEffect(() => {
     if (mac) return;
     const onKey = (event: KeyboardEvent) => {
@@ -104,7 +108,7 @@ export function SettingsWindow() {
           <div className="h-2" />
         )}
         <nav aria-label="Settings sections" data-tauri-drag-region className="flex flex-wrap justify-center gap-1">
-          {PANES.map((p) => (
+          {panes.map((p) => (
             <button
               key={p.id}
               type="button"
@@ -126,6 +130,7 @@ export function SettingsWindow() {
           ) : (
             info && (
               <>
+                {pane === "general" && <GeneralPane />}
                 {pane === "terminal" && <TerminalPane />}
                 {pane === "connections" && <ConnectionsPane />}
                 {pane === "vault" && <VaultPane />}
@@ -220,11 +225,37 @@ function useSettings() {
   const save = useStore((s) => s.saveSettings);
   return {
     settings,
+    general: (patch: Partial<Settings["general"]>) => void save((s) => ({ ...s, general: { ...s.general, ...patch } })),
     terminal: (patch: Partial<Settings["terminal"]>) => void save((s) => ({ ...s, terminal: { ...s.terminal, ...patch } })),
     connections: (patch: Partial<Settings["connections"]>) =>
       void save((s) => ({ ...s, connections: { ...s.connections, ...patch } })),
     newHost: (patch: Partial<Settings["newHost"]>) => void save((s) => ({ ...s, newHost: { ...s.newHost, ...patch } })),
   };
+}
+
+// ---- General --------------------------------------------------------------------
+
+function GeneralPane() {
+  const { settings, general } = useSettings();
+  const g = settings.general;
+  return (
+    <>
+      <Row label="Menu bar">
+        <Checkbox label="Show the tunnels in the menu bar" checked={g.menuBar} onChange={(menuBar) => general({ menuBar })} />
+      </Row>
+      <Row>
+        <Checkbox
+          label="Keep the tunnels running after the window is closed"
+          checked={g.keepRunning}
+          onChange={(keepRunning) => general({ keepRunning })}
+        />
+        <Note>
+          Closing the window then only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back.
+          Quitting Elti stops them.
+        </Note>
+      </Row>
+    </>
+  );
 }
 
 // ---- Terminal -------------------------------------------------------------------

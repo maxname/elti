@@ -11,6 +11,8 @@ mod commands;
 mod menu;
 mod prompts;
 mod settings_window;
+#[cfg(target_os = "macos")]
+mod tray;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +20,7 @@ use std::sync::Arc;
 use serde_json::json;
 use sshterm_core::vault::keystore::{self, KeyStore};
 use sshterm_core::{Core, CoreConfig};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 use prompts::UiPrompts;
 
@@ -36,6 +38,42 @@ fn storage(app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
     keystore::desktop_storage(app_data, cfg!(debug_assertions))
 }
 
+/// Brings the main window back: from the Dock, the menu bar, or for a
+/// question the core asks while it is hidden.
+pub(crate) fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Brings the main window back for a question, if it is hidden or in the
+/// Dock; one in sight is left where it is, so that a question does not pull
+/// Elti in front of the app being worked in.
+pub(crate) fn reveal_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main")
+        && (!window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false))
+    {
+        show_main(app);
+    }
+}
+
+/// Whether closing the main window should only hide it (macOS, as Settings say).
+fn keeps_running(app: &AppHandle) -> bool {
+    cfg!(target_os = "macos")
+        && app
+            .try_state::<AppState>()
+            .and_then(|state| {
+                state
+                    .core
+                    .as_ref()
+                    .ok()
+                    .map(|core| core.settings.get().general.keep_running)
+            })
+            .unwrap_or(false)
+}
+
 fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, String> {
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let (data_dir, keystore) = storage(&app_data);
@@ -46,6 +84,8 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Str
         interaction: prompts,
         on_forward_status: Arc::new(move |id, status| {
             let _ = events.emit("forward-status", json!({ "id": id, "status": status }));
+            #[cfg(target_os = "macos")]
+            tray::refresh(&events);
         }),
     })
     .map_err(|e| e.to_string())?;
@@ -57,6 +97,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            // With Keep Running on, closing the main window hides it: tunnels and
+            // sessions go on, and the Dock or the menu bar brings it back.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && keeps_running(window.app_handle())
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]
@@ -71,6 +122,8 @@ pub fn run() {
                 prompts,
                 home: app.path().home_dir().unwrap_or_default(),
             });
+            #[cfg(target_os = "macos")]
+            tray::install(&handle)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -80,6 +133,7 @@ pub fn run() {
             commands::settings_get,
             commands::settings_set,
             commands::settings_open,
+            commands::tray_update,
             commands::vault_location,
             commands::vault_snapshot,
             commands::host_save,
@@ -120,6 +174,19 @@ pub fn run() {
             commands::forward_stop,
             commands::forward_statuses,
         ])
-        .run(tauri::generate_context!())
-        .expect("Elti could not start");
+        .build(tauri::generate_context!())
+        .expect("Elti could not start")
+        .run(|app, event| {
+            // A click on the Dock icon with the window hidden brings it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                show_main(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

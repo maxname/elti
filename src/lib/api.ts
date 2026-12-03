@@ -21,6 +21,11 @@ export interface AppInfo {
 
 /** Preferences, kept by the core beside the vault (`sshterm-core::settings`). */
 export interface Settings {
+  /** How the app sits on the desktop; only macOS has a use for these so far. */
+  general: {
+    menuBar: boolean;
+    keepRunning: boolean;
+  };
   terminal: {
     /** A key of `TERMINAL_FONTS`. */
     font: string;
@@ -52,6 +57,7 @@ export interface Settings {
 
 /** What the core starts with when there is no settings file. */
 export const DEFAULT_SETTINGS: Settings = {
+  general: { menuBar: true, keepRunning: true },
   terminal: {
     font: "jetbrains-mono",
     fontSize: 13,
@@ -293,6 +299,8 @@ export const api = {
   settingsSave: (settings: Settings) => invoke<Settings>("settings_set", { settings }),
   settingsOpen: () => invoke<void>("settings_open"),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
+  /** The terminal tabs the menu bar item lists; it reads the vault itself. */
+  trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),
 
   vault: () => invoke<Vault>("vault_snapshot"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),

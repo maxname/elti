@@ -64,6 +64,18 @@ export function App() {
       ),
     );
     keep(listen<Settings>("settings-changed", (event) => useStore.getState().receiveSettings(event.payload)));
+    // Clicks in the menu bar item's menu that need this window.
+    keep(
+      listen<{ action: "tab" | "connect" | "forwards"; id?: string }>("tray", ({ payload }) => {
+        const store = useStore.getState();
+        if (payload.action === "tab" && payload.id) store.activate(payload.id);
+        if (payload.action === "connect") {
+          const host = store.vault.hosts.find((h) => h.id === payload.id);
+          if (host) store.openTerminal(host);
+        }
+        if (payload.action === "forwards") store.setSection("forwards");
+      }),
+    );
     keep(
       listen<string>("menu", (event) => {
         if (event.payload === "new-local-terminal") newLocalTerminal();
@@ -102,6 +114,32 @@ export function App() {
       for (const stop of stops) stop();
     };
   }, []);
+
+  // The menu bar item (macOS) lists the open sessions and reads the vault
+  // itself: it hears when either changes.
+  const menuBar = info?.capabilities.os === "macos" && !info.vaultError;
+  useEffect(() => {
+    if (!menuBar) return;
+    let timer = 0;
+    const push = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const sessions = useStore
+          .getState()
+          .tabs.filter((tab) => tab.kind === "terminal" && tab.status === "open")
+          .map((tab) => ({ tabId: tab.id, title: tab.title }));
+        void api.trayUpdate(sessions).catch(() => undefined);
+      }, 150);
+    };
+    push();
+    const stop = useStore.subscribe((state, previous) => {
+      if (state.tabs !== previous.tabs || state.vault !== previous.vault) push();
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [menuBar]);
 
   // Tab shortcuts. They are caught before a terminal sees the keys.
   useEffect(() => {

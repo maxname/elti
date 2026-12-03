@@ -16,3 +16,9 @@ cp /tmp/elti-icons-windows/icon.ico /tmp/elti-icons-windows/Square*Logo.png /tmp
 rm -rf src-tauri/icons/ios src-tauri/icons/android
 cp -R /tmp/elti-icons-ios/ios /tmp/elti-icons-ios/android src-tauri/icons/
 ```
+
+The menu bar icon (`src-tauri/icons/tray.png`) is a template image: the glyph cut out of `ios.png` in black on clear, 36 px for an 18 pt bar item. To rebuild it:
+
+```bash
+swift src-tauri/icon-src/tray-template.swift src-tauri/icon-src/ios.png src-tauri/icons/tray.png 36
+```

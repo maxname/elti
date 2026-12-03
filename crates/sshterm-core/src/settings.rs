@@ -20,9 +20,31 @@ const SETTINGS_FILE: &str = "settings.json";
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    pub general: GeneralSettings,
     pub terminal: TerminalSettings,
     pub connections: ConnectionSettings,
     pub new_host: NewHostDefaults,
+}
+
+/// How the app sits on the desktop. Only the macOS shell has a use for these
+/// so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GeneralSettings {
+    /// Elti's item in the menu bar, with the tunnels.
+    pub menu_bar: bool,
+    /// Closing the window hides it instead of quitting, so that tunnels and
+    /// sessions go on.
+    pub keep_running: bool,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            menu_bar: true,
+            keep_running: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

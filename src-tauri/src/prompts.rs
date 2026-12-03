@@ -13,6 +13,8 @@ use sshterm_core::interaction::{
     AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
 };
 use tauri::{AppHandle, Emitter};
+
+use crate::reveal_main;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -68,6 +70,9 @@ impl UiPrompts {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(id, tx);
+        // The question is asked in the main window, which may be hidden (a
+        // tunnel started from the menu bar).
+        reveal_main(&self.app);
         if let Err(e) = self.app.emit("prompt", question(id)) {
             log::error!("cannot show a prompt: {e}");
             self.pending

@@ -86,7 +86,25 @@ pub fn settings_set(
 ) -> Cmd<Settings> {
     let kept = core(&state)?.settings.set(settings).map_err(message)?;
     let _ = app.emit("settings-changed", &kept);
+    #[cfg(target_os = "macos")]
+    crate::tray::refresh(&app);
     Ok(kept)
+}
+
+/// The main window's open sessions changed, or the vault did: the menu bar
+/// item shows them. Nothing to do where there is no menu bar item.
+#[tauri::command]
+pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
+    #[cfg(target_os = "macos")]
+    crate::tray::set_sessions(
+        &app,
+        sessions
+            .into_iter()
+            .filter_map(|s| serde_json::from_value(s).ok())
+            .collect(),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, sessions);
 }
 
 /// Creating a window from a command that blocks the main thread can hang on

@@ -71,6 +71,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
+        // The menu bar item's own menu.
+        if crate::tray::handle(app, id) {
+            return;
+        }
         if id == "settings" {
             if let Err(e) = settings_window::open(app) {
                 log::error!("the Settings window could not be opened: {e}");
