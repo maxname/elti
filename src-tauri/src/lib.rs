@@ -86,6 +86,8 @@ pub fn run() {
             commands::key_generate,
             commands::key_rename,
             commands::key_delete,
+            commands::key_install,
+            commands::key_export,
             commands::snippet_save,
             commands::snippet_delete,
             commands::forward_save,

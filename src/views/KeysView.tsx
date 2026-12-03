@@ -1,6 +1,6 @@
 // SSH keys kept in the vault: a table, and the selected key with its public half on the right.
 
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileKey, KeyRound, PanelRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -26,22 +26,25 @@ import {
 } from "../components/panes";
 import {
   Button,
+  Checkbox,
   Confirm,
   FormRow,
   Hint,
   HostMark,
+  Popup,
   Refusal,
   Segmented,
   Sheet,
   SheetFooter,
   SheetForm,
+  SheetRule,
   SheetTitle,
   TextArea,
   TextField,
   TextPrompt,
   ToolButton,
 } from "../components/ui";
-import { type Host, type Id, type SshKey, api } from "../lib/api";
+import { type Host, type Id, type SshKey, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
@@ -68,7 +71,9 @@ export function KeysView() {
   const [importing, setImporting] = useState(false);
   const [renaming, setRenaming] = useState<SshKey | null>(null);
   const [removing, setRemoving] = useState<SshKey | null>(null);
+  const [installing, setInstalling] = useState<SshKey | null>(null);
   const [copied, setCopied] = useState<Id | null>(null);
+  const home = useStore((s) => s.info?.home ?? null);
 
   const usersOf = (key: SshKey) => vault.hosts.filter((host) => host.keyId === key.id);
 
@@ -102,6 +107,38 @@ export function KeysView() {
       notify(`Public key of “${key.name}” copied. Add it to ~/.ssh/authorized_keys on the server.`);
     } catch {
       notify("The public key could not be copied.", "error");
+    }
+  };
+
+  // The sheet closes first: signing in may ask about the host key or a
+  // password in sheets of its own. How it went is said in the status bar.
+  const install = async (key: SshKey, host: Host, signInWithIt: boolean) => {
+    notify(`Installing “${key.name}” on ${host.label}…`);
+    try {
+      const result = await api.keyInstall(key.id, host.id);
+      if (signInWithIt) await api.hostSave({ ...inputOf(host), keyId: key.id });
+      const then = signInWithIt ? `; ${host.label} now signs in with it` : "";
+      notify(
+        result === "added"
+          ? `“${key.name}” is installed on ${host.label}${then}.`
+          : `“${key.name}” was on ${host.label} already${then}.`,
+      );
+    } catch (error) {
+      notify(`“${key.name}” could not be installed on ${host.label}: ${errorMessage(error)}`, "error");
+    }
+    // Signing in may have added a known host and stamped the host's last use.
+    await useStore.getState().refreshVault();
+  };
+
+  const exportKey = async (key: SshKey) => {
+    const name = fileNameOf(key.name);
+    const path = await save({ title: `Export “${key.name}”`, defaultPath: home ? joinPath(home, name) : name });
+    if (!path) return;
+    try {
+      await api.keyExport(key.id, path);
+      notify(`Saved “${key.name}” to ${tildePath(path, home)}, with the public key beside it. Keep the private key file to yourself.`);
+    } catch (error) {
+      notify(errorMessage(error), "error");
     }
   };
 
@@ -214,8 +251,11 @@ export function KeysView() {
                 keyItem={current}
                 users={usersOf(current)}
                 copied={copied === current.id}
+                canInstall={vault.hosts.length > 0}
                 onCopy={() => void copy(current)}
+                onInstall={() => setInstalling(current)}
                 onRename={() => setRenaming(current)}
+                onExport={() => void exportKey(current)}
                 onDelete={() => setRemoving(current)}
               />
             ) : (
@@ -254,6 +294,14 @@ export function KeysView() {
         />
       )}
       {importing && <ImportSheet onSaved={(key) => setSelected(key.id)} onClose={() => setImporting(false)} />}
+      {installing && (
+        <InstallSheet
+          keyItem={installing}
+          hosts={vault.hosts}
+          onInstall={(host, signInWithIt) => void install(installing, host, signInWithIt)}
+          onClose={() => setInstalling(null)}
+        />
+      )}
       {renaming && (
         <TextPrompt
           title="Rename Key"
@@ -285,15 +333,21 @@ function KeyDetails({
   keyItem,
   users,
   copied,
+  canInstall,
   onCopy,
+  onInstall,
   onRename,
+  onExport,
   onDelete,
 }: {
   keyItem: SshKey;
   users: Host[];
   copied: boolean;
+  canInstall: boolean;
   onCopy(): void;
+  onInstall(): void;
   onRename(): void;
+  onExport(): void;
   onDelete(): void;
 }) {
   return (
@@ -303,11 +357,12 @@ function KeyDetails({
         title={keyItem.name}
         detail={formatAlgorithm(keyItem.algorithm)}
       >
-        <Button kind="primary" size="lg" className="flex-1" keys={copied ? undefined : "↵"} onClick={onCopy}>
-          {copied ? "Copied" : "Copy Public Key"}
+        <Button kind="primary" size="lg" className="flex-1" disabled={!canInstall} onClick={onInstall}>
+          Install on Host…
         </Button>
-        <Button size="lg" onClick={onRename}>
-          Rename…
+        {/* Return on a row copies too; the hint would not fit beside the install button. */}
+        <Button size="lg" onClick={onCopy}>
+          {copied ? "Copied" : "Copy Public Key"}
         </Button>
       </InspectorHead>
 
@@ -338,13 +393,111 @@ function KeyDetails({
       </InspectorSection>
 
       <div className="min-h-0 flex-1" />
-      <PaneFooter className="h-[34px]">
+      <PaneFooter className="h-[34px] gap-2">
+        <Button size="sm" onClick={onRename}>
+          Rename…
+        </Button>
+        <Button size="sm" onClick={onExport}>
+          Export…
+        </Button>
         <span className="flex-1" />
         <Button size="sm" kind="danger" onClick={onDelete}>
           Delete…
         </Button>
       </PaneFooter>
     </>
+  );
+}
+
+/** A host as the editor would save it, with its password left as it is. */
+function inputOf(host: Host) {
+  return {
+    id: host.id,
+    label: host.label,
+    address: host.address,
+    port: host.port,
+    username: host.username,
+    password: { action: "keep" } as const,
+    keyId: host.keyId,
+    groupId: host.groupId,
+    jumpHostId: host.jumpHostId,
+    tags: host.tags,
+    color: host.color,
+    agentAccess: host.agentAccess,
+  };
+}
+
+/** A key name as a file name, the way ssh-keygen would name the pair. */
+function fileNameOf(name: string): string {
+  return name.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "") || "key";
+}
+
+/** Puts the public key on a host, ssh-copy-id style, and can make the host sign in with it. */
+function InstallSheet({
+  keyItem,
+  hosts,
+  onInstall,
+  onClose,
+}: {
+  keyItem: SshKey;
+  hosts: Host[];
+  onInstall(host: Host, signInWithIt: boolean): void;
+  onClose(): void;
+}) {
+  const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
+  // A host that does not sign in with this key yet is the likelier choice.
+  const [hostId, setHostId] = useState(() => (sorted.find((h) => h.keyId !== keyItem.id) ?? sorted[0])?.id ?? "");
+  const [signIn, setSignIn] = useState(true);
+  const host = sorted.find((h) => h.id === hostId);
+  const usesIt = host?.keyId === keyItem.id;
+
+  const submit = () => {
+    if (!host) return;
+    onClose();
+    onInstall(host, signIn && !usesIt);
+  };
+
+  return (
+    <Sheet label={`Install ${keyItem.name} on a host`} onClose={onClose} onSubmit={submit}>
+      <SheetTitle mark={<KeyRound size={16} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>
+        Install “{keyItem.name}” on a Host
+      </SheetTitle>
+      <SheetForm>
+        <FormRow label="Host" htmlFor="install-host">
+          <Popup id="install-host" value={hostId} onChange={(event) => setHostId(event.target.value)}>
+            {sorted.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.label}
+              </option>
+            ))}
+          </Popup>
+          {host && <Hint>{hostTarget(host)}</Hint>}
+        </FormRow>
+        <div className="pl-[114px]">
+          <Checkbox
+            label={usesIt ? `${host?.label} signs in with this key already` : `Then sign in to ${host?.label ?? "it"} with this key`}
+            checked={usesIt || signIn}
+            disabled={usesIt}
+            onChange={setSignIn}
+          />
+        </div>
+
+        <SheetRule />
+
+        <p className="pl-[114px] text-[12px] leading-4 text-ink2">
+          Elti signs in to {host?.label ?? "the host"} the way it always does and adds the public key to
+          ~/.ssh/authorized_keys there, once. A new .ssh folder and file are made readable by that user alone.
+        </p>
+      </SheetForm>
+      <SheetFooter>
+        <Button size="lg" keys="esc" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!host} data-autofocus>
+          Install
+        </Button>
+      </SheetFooter>
+    </Sheet>
   );
 }
 

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use sshterm_core::authorized_keys::{self, Installed};
 use sshterm_core::exec::{self, Stream};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
@@ -771,5 +772,44 @@ async fn reads_and_writes_single_files_on_an_open_connection() {
         .await
         .unwrap();
     assert_eq!(status.exit_code, Some(0));
+    client.disconnect().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn installs_a_public_key_once() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let client = SshClient::connect(&env.core.ssh(), env.host).await.unwrap();
+    // The server runs as the current user: a folder of the test's own stands
+    // in for ~/.ssh, so the user's real one is never touched.
+    let ssh_dir = env.dir.join("home").join(".ssh");
+    let dir = ssh_dir.to_str().unwrap();
+    let file = ssh_dir.join("authorized_keys");
+    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPk4Wm7QxT2cVb9LzN1sRy5HdGa8JoUe3XiC6tYkB0Mf";
+
+    // Into a folder that does not exist yet: both are made private.
+    let first = authorized_keys::install(&client, &format!("{key} laptop"), dir).await.unwrap();
+    assert_eq!(first, Installed::Added);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{key} laptop\n"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&ssh_dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    // The same key under another comment is there already.
+    let again = authorized_keys::install(&client, &format!("{key} desktop"), dir).await.unwrap();
+    assert_eq!(again, Installed::AlreadyThere);
+
+    // A file whose last line has no line break keeps that line whole.
+    std::fs::write(&file, "ssh-rsa AAAAB3NzaC1yc2E other").unwrap();
+    let after = authorized_keys::install(&client, key, dir).await.unwrap();
+    assert_eq!(after, Installed::Added);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        format!("ssh-rsa AAAAB3NzaC1yc2E other\n{key}\n")
+    );
     client.disconnect().await;
 }

@@ -225,6 +225,10 @@ export const api = {
   keyGenerate: (name: string) => invoke<SshKey>("key_generate", { name }),
   keyRename: (id: Id, name: string) => invoke<SshKey>("key_rename", { id, name }),
   keyDelete: (id: Id) => invoke<void>("key_delete", { id }),
+  /** Signs in to the host and adds the public key to its `authorized_keys`. */
+  keyInstall: (keyId: Id, hostId: Id) => invoke<"added" | "alreadyThere">("key_install", { keyId, hostId }),
+  /** Writes the private key to `path` and the public key to `path`.pub. */
+  keyExport: (id: Id, path: string) => invoke<void>("key_export", { id, path }),
   snippetSave: (input: { id?: Id; name: string; script: string }) => invoke<Snippet>("snippet_save", { input }),
   snippetDelete: (id: Id) => invoke<void>("snippet_delete", { id }),
   forwardSave: (input: ForwardInput) => invoke<PortForward>("forward_save", { input }),

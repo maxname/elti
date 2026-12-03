@@ -10,6 +10,7 @@
 //! local terminal (`terminal::local`, absent on mobile) and the SSH agent
 //! lookup in `ssh::auth`. [`Capabilities`] tells the UI what is available.
 
+pub mod authorized_keys;
 pub mod error;
 pub mod exec;
 pub mod files;
@@ -32,7 +33,8 @@ pub use error::{Error, Result};
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
 use sftp::SftpManager;
-use ssh::SshContext;
+use model::Id;
+use ssh::{SshClient, SshContext};
 use terminal::TerminalManager;
 use vault::Vault;
 use vault::keystore::KeyStore;
@@ -89,6 +91,17 @@ impl Core {
             vault: self.vault.clone(),
             interaction: self.interaction.clone(),
         }
+    }
+
+    /// Signs in to a host the way a session would and adds the public half
+    /// of a vault key to the user's `authorized_keys` there.
+    pub async fn install_key(&self, key_id: Id, host_id: Id) -> Result<authorized_keys::Installed> {
+        let key = self.vault.key(key_id).ok_or(Error::NotFound("key"))?;
+        let client = SshClient::connect(&self.ssh(), host_id).await?;
+        let installed =
+            authorized_keys::install(&client, &key.public_key, authorized_keys::DEFAULT_SSH_DIR).await;
+        client.disconnect().await;
+        installed
     }
 }
 

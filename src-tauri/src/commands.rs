@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::json;
+use sshterm_core::authorized_keys::Installed;
 use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
@@ -137,6 +138,61 @@ pub fn key_rename(state: State<'_, AppState>, id: Id, name: String) -> Cmd<KeyVi
 #[tauri::command(async)]
 pub fn key_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
     core(&state)?.vault.delete_key(id).map_err(message)
+}
+
+/// Signs in to the host and adds the key's public half to `authorized_keys`
+/// there. Questions about the host key or a password come as prompts.
+#[tauri::command]
+pub async fn key_install(state: State<'_, AppState>, key_id: Id, host_id: Id) -> Cmd<Installed> {
+    core(&state)?.install_key(key_id, host_id).await.map_err(message)
+}
+
+/// Writes a vault key out the way `ssh-keygen` leaves a pair: the private key
+/// at `path`, readable by the user alone, and the public key beside it with
+/// `.pub` added. The path comes from a save panel, which asked before
+/// replacing a file.
+#[tauri::command(async)]
+pub fn key_export(state: State<'_, AppState>, id: Id, path: String) -> Cmd<()> {
+    let key = core(&state)?
+        .vault
+        .key(id)
+        .ok_or("the key is no longer in the vault")?;
+    export_pair(&key.private_key, &key.public_key, &path)
+}
+
+/// The two files of a key pair: `path` and `path`.pub, each ending in a line break.
+fn export_pair(private_key: &str, public_key: &str, path: &str) -> Cmd<()> {
+    let private = PathBuf::from(path);
+    let public = PathBuf::from(format!("{path}.pub"));
+    let mut private_text = private_key.to_string();
+    if !private_text.ends_with('\n') {
+        private_text.push('\n');
+    }
+    write_private(&private, private_text.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", private.display()))?;
+    std::fs::write(&public, format!("{}\n", public_key.trim_end()))
+        .map_err(|e| format!("cannot write {}: {e}", public.display()))?;
+    Ok(())
+}
+
+/// A file only its owner can read, made so before anything is written to it.
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        let mut file = options.open(path)?;
+        // A file that was there already keeps its old mode through open().
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)
+    }
+    #[cfg(not(unix))]
+    {
+        options.open(path)?.write_all(bytes)
+    }
 }
 
 #[tauri::command(async)]
@@ -387,4 +443,38 @@ pub fn forward_stop(state: State<'_, AppState>, id: Id) -> Cmd<()> {
 #[tauri::command]
 pub fn forward_statuses(state: State<'_, AppState>) -> Cmd<HashMap<Id, ForwardStatus>> {
     Ok(core(&state)?.forwards.statuses())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::export_pair;
+
+    #[test]
+    fn an_exported_pair_is_two_files_and_the_private_one_is_private() {
+        let dir = std::env::temp_dir().join(format!("elti-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("deploy");
+        // A file that was there, readable by anyone, is replaced and closed up.
+        std::fs::write(&path, "old").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        let path_text = path.to_str().unwrap();
+        export_pair("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----", "ssh-ed25519 AAAA deploy", path_text).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
+        );
+        assert_eq!(std::fs::read_to_string(dir.join("deploy.pub")).unwrap(), "ssh-ed25519 AAAA deploy\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
