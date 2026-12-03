@@ -1,0 +1,790 @@
+//! Encrypted store for hosts, keys, snippets, port forwarding rules and known
+//! host keys.
+//!
+//! The whole vault is one JSON document, encrypted as a single blob with a
+//! master key from a [`KeyStore`]. Secrets (passwords, private keys) live
+//! inside it, so a platform only has to protect one small key, and the file can
+//! be copied or synced as is.
+//!
+//! Every change rewrites the whole file, and nothing arbitrates between two
+//! writers. So one process owns a vault; any other process that needs it (the
+//! `elti` command line beside the running app) opens it read-only and follows
+//! the owner's changes with [`Vault::refresh`].
+
+pub mod crypto;
+pub mod keystore;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use russh::keys::ssh_key::LineEnding;
+use russh::keys::{Algorithm, HashAlg, PrivateKey, decode_secret_key};
+
+use crate::error::{Error, Result};
+use crate::model::*;
+use crypto::MasterKey;
+use keystore::KeyStore;
+
+const VAULT_FILE: &str = "vault.bin";
+const VAULT_VERSION: u32 = 1;
+
+pub struct Vault {
+    file: PathBuf,
+    key: MasterKey,
+    data: Mutex<VaultData>,
+    /// Present on a read-only vault: the state of the file when it was last
+    /// read, to notice that its owner has written a newer one.
+    seen: Option<Mutex<Stamp>>,
+}
+
+/// Enough of a file's metadata to tell one written vault from the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    /// Every save replaces the file, so the inode changes even when two
+    /// saves land within the timestamp's resolution.
+    inode: u64,
+}
+
+impl Stamp {
+    fn of(file: &Path) -> Result<Self> {
+        let metadata = std::fs::metadata(file)?;
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&metadata);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Ok(Self {
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+            inode,
+        })
+    }
+}
+
+impl Vault {
+    /// Opens the vault in `dir`, creating it (and its master key) on first use.
+    pub fn open(dir: impl AsRef<Path>, keystore: &dyn KeyStore) -> Result<Self> {
+        let dir = dir.as_ref();
+        std::fs::create_dir_all(dir)?;
+        let file = dir.join(VAULT_FILE);
+
+        let key = match keystore.load()? {
+            Some(key) => key,
+            None if file.exists() => {
+                return Err(Error::Vault(format!(
+                    "{} exists but its master key is missing from the key store",
+                    file.display()
+                )));
+            }
+            None => {
+                let key = crypto::generate_key();
+                keystore.store(&key)?;
+                key
+            }
+        };
+
+        let data = if file.exists() {
+            read_data(&file, &key)?
+        } else {
+            VaultData::default()
+        };
+
+        Ok(Self {
+            file,
+            key,
+            data: Mutex::new(data),
+            seen: None,
+        })
+    }
+
+    /// Opens a vault that another process owns. Nothing is created and
+    /// nothing is ever written: a missing vault or master key is an error,
+    /// and every change is refused with [`Error::ReadOnly`].
+    pub fn open_read_only(dir: impl AsRef<Path>, keystore: &dyn KeyStore) -> Result<Self> {
+        let file = dir.as_ref().join(VAULT_FILE);
+        if !file.exists() {
+            return Err(Error::Vault(format!(
+                "there is no vault at {} yet. Open Elti once to create it",
+                file.display()
+            )));
+        }
+        let key = keystore.load()?.ok_or_else(|| {
+            Error::Vault(format!(
+                "the master key of {} is missing from the key store. Open Elti once to set it up",
+                file.display()
+            ))
+        })?;
+        // Stamped before reading: a save that lands in between is then
+        // picked up by the next refresh instead of being missed.
+        let stamp = Stamp::of(&file)?;
+        let data = read_data(&file, &key)?;
+        Ok(Self {
+            file,
+            key,
+            data: Mutex::new(data),
+            seen: Some(Mutex::new(stamp)),
+        })
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.seen.is_some()
+    }
+
+    /// Re-reads a read-only vault if its owner has saved it since the last
+    /// read. Returns whether anything was loaded. Saves replace the file in
+    /// one step, so a read never sees half of one.
+    pub fn refresh(&self) -> Result<bool> {
+        let Some(seen) = &self.seen else {
+            return Ok(false);
+        };
+        let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+        let stamp = Stamp::of(&self.file)?;
+        if *seen == stamp {
+            return Ok(false);
+        }
+        let data = read_data(&self.file, &self.key)?;
+        *self.lock() = data;
+        *seen = stamp;
+        Ok(true)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, VaultData> {
+        self.data.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Applies a change and writes the vault back to disk.
+    fn mutate<T>(&self, change: impl FnOnce(&mut VaultData) -> Result<T>) -> Result<T> {
+        if self.is_read_only() {
+            return Err(Error::ReadOnly);
+        }
+        let mut data = self.lock();
+        let out = change(&mut data)?;
+        data.version = VAULT_VERSION;
+        let sealed = crypto::seal(&self.key, &serde_json::to_vec(&*data)?)?;
+        write_private(&self.file, &sealed)?;
+        Ok(out)
+    }
+
+    pub fn snapshot(&self) -> VaultSnapshot {
+        let data = self.lock();
+        VaultSnapshot {
+            groups: data.groups.clone(),
+            hosts: data.hosts.iter().map(HostView::from).collect(),
+            keys: data.keys.iter().map(KeyView::from).collect(),
+            snippets: data.snippets.clone(),
+            forwards: data.forwards.clone(),
+            known_hosts: data.known_hosts.clone(),
+        }
+    }
+
+    // ---- groups -----------------------------------------------------------
+
+    pub fn save_group(&self, input: GroupInput) -> Result<Group> {
+        let name = required(&input.name, "group name")?;
+        self.mutate(|data| {
+            let group = Group {
+                id: input.id.unwrap_or_else(Id::new_v4),
+                name,
+                updated_at: now_ms(),
+            };
+            upsert(&mut data.groups, group.clone(), |g| g.id);
+            Ok(group)
+        })
+    }
+
+    /// Deletes a group; its hosts stay and become ungrouped.
+    pub fn delete_group(&self, id: Id) -> Result<()> {
+        self.mutate(|data| {
+            remove(&mut data.groups, |g| g.id == id, "group")?;
+            let now = now_ms();
+            for host in data.hosts.iter_mut().filter(|h| h.group_id == Some(id)) {
+                host.group_id = None;
+                host.updated_at = now;
+            }
+            data.tombstones.insert(id, now);
+            Ok(())
+        })
+    }
+
+    // ---- hosts ------------------------------------------------------------
+
+    pub fn host(&self, id: Id) -> Option<Host> {
+        self.lock().hosts.iter().find(|h| h.id == id).cloned()
+    }
+
+    pub fn save_host(&self, input: HostInput) -> Result<HostView> {
+        let address = required(&input.address, "address")?;
+        let username = required(&input.username, "username")?;
+        if input.port == 0 {
+            return Err(Error::invalid("port must be between 1 and 65535"));
+        }
+        let label = match input.label.trim() {
+            "" => address.clone(),
+            label => label.to_string(),
+        };
+        let tags = input
+            .tags
+            .iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+
+        self.mutate(|data| {
+            let existing = match input.id {
+                Some(id) => Some(
+                    data.hosts
+                        .iter()
+                        .find(|h| h.id == id)
+                        .cloned()
+                        .ok_or(Error::NotFound("host"))?,
+                ),
+                None => None,
+            };
+            let id = input.id.unwrap_or_else(Id::new_v4);
+
+            if input.jump_host_id == Some(id) {
+                return Err(Error::invalid("a host cannot be its own jump host"));
+            }
+            check_ref(input.key_id, &data.keys, |k| k.id, "key")?;
+            check_ref(input.group_id, &data.groups, |g| g.id, "group")?;
+            check_ref(input.jump_host_id, &data.hosts, |h| h.id, "jump host")?;
+
+            let password = match input.password {
+                SecretChange::Keep => existing.as_ref().and_then(|h| h.password.clone()),
+                SecretChange::Clear => None,
+                SecretChange::Set(value) if value.is_empty() => None,
+                SecretChange::Set(value) => Some(value),
+            };
+            let host = Host {
+                id,
+                label,
+                address,
+                port: input.port,
+                username,
+                password,
+                key_id: input.key_id,
+                group_id: input.group_id,
+                jump_host_id: input.jump_host_id,
+                tags,
+                color: input.color.filter(|c| !c.trim().is_empty()),
+                agent_access: input.agent_access,
+                last_connected_at: existing.and_then(|h| h.last_connected_at),
+                updated_at: now_ms(),
+            };
+            let view = HostView::from(&host);
+            upsert(&mut data.hosts, host, |h| h.id);
+            Ok(view)
+        })
+    }
+
+    /// Deletes a host together with its port forwarding rules.
+    pub fn delete_host(&self, id: Id) -> Result<()> {
+        self.mutate(|data| {
+            remove(&mut data.hosts, |h| h.id == id, "host")?;
+            let now = now_ms();
+            for host in data.hosts.iter_mut().filter(|h| h.jump_host_id == Some(id)) {
+                host.jump_host_id = None;
+                host.updated_at = now;
+            }
+            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut data.forwards)
+                .into_iter()
+                .partition(|f| f.host_id == id);
+            data.forwards = kept;
+            for forward in gone {
+                data.tombstones.insert(forward.id, now);
+            }
+            data.tombstones.insert(id, now);
+            Ok(())
+        })
+    }
+
+    pub fn set_host_password(&self, id: Id, password: Option<String>) -> Result<()> {
+        self.mutate(|data| {
+            let host = data
+                .hosts
+                .iter_mut()
+                .find(|h| h.id == id)
+                .ok_or(Error::NotFound("host"))?;
+            host.password = password;
+            host.updated_at = now_ms();
+            Ok(())
+        })
+    }
+
+    pub(crate) fn mark_connected(&self, id: Id) {
+        // The owner of the vault keeps this record; a reader has nowhere to
+        // put it.
+        if self.is_read_only() {
+            return;
+        }
+        let result = self.mutate(|data| {
+            if let Some(host) = data.hosts.iter_mut().find(|h| h.id == id) {
+                host.last_connected_at = Some(now_ms());
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            log::warn!("could not record connection time: {e}");
+        }
+    }
+
+    // ---- keys -------------------------------------------------------------
+
+    pub fn key(&self, id: Id) -> Option<SshKey> {
+        self.lock().keys.iter().find(|k| k.id == id).cloned()
+    }
+
+    /// Imports a private key (OpenSSH, PEM/PKCS#8 or PuTTY). Importing the same
+    /// key twice returns the existing entry.
+    pub fn import_key(&self, input: KeyImport) -> Result<KeyView> {
+        let passphrase = input.passphrase.filter(|p| !p.is_empty());
+        let private =
+            decode_secret_key(&input.private_key, passphrase.as_deref()).map_err(|e| {
+                match (&e, &passphrase) {
+                    (russh::keys::Error::KeyIsEncrypted, None) => {
+                        Error::invalid("this key is encrypted: enter its passphrase")
+                    }
+                    (_, Some(_)) => {
+                        Error::invalid(format!("cannot read the key (wrong passphrase?): {e}"))
+                    }
+                    _ => Error::invalid(format!("cannot read the key: {e}")),
+                }
+            })?;
+        self.store_key(input.name, input.private_key, passphrase, &private)
+    }
+
+    /// Generates a new Ed25519 key pair.
+    pub fn generate_key(&self, name: String) -> Result<KeyView> {
+        let name = required(&name, "key name")?;
+        let mut private = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
+            .map_err(|e| Error::invalid(format!("key generation failed: {e}")))?;
+        private.set_comment(name.as_str());
+        let pem = private
+            .to_openssh(LineEnding::LF)
+            .map_err(|e| Error::invalid(format!("key encoding failed: {e}")))?
+            .to_string();
+        self.store_key(name, pem, None, &private)
+    }
+
+    fn store_key(
+        &self,
+        name: String,
+        pem: String,
+        passphrase: Option<String>,
+        private: &PrivateKey,
+    ) -> Result<KeyView> {
+        let public = private.public_key();
+        let fingerprint = public.fingerprint(HashAlg::Sha256).to_string();
+        let algorithm = public.algorithm().as_str().to_string();
+        let public_key = public
+            .to_openssh()
+            .map_err(|e| Error::invalid(format!("cannot encode the public key: {e}")))?;
+        let name = match name.trim() {
+            "" => format!("{algorithm} {}", short_fingerprint(&fingerprint)),
+            name => name.to_string(),
+        };
+
+        self.mutate(|data| {
+            if let Some(existing) = data.keys.iter().find(|k| k.fingerprint == fingerprint) {
+                return Ok(KeyView::from(existing));
+            }
+            let key = SshKey {
+                id: Id::new_v4(),
+                name,
+                private_key: pem,
+                passphrase,
+                public_key,
+                algorithm,
+                fingerprint,
+                updated_at: now_ms(),
+            };
+            let view = KeyView::from(&key);
+            data.keys.push(key);
+            Ok(view)
+        })
+    }
+
+    pub fn rename_key(&self, id: Id, name: String) -> Result<KeyView> {
+        let name = required(&name, "key name")?;
+        self.mutate(|data| {
+            let key = data
+                .keys
+                .iter_mut()
+                .find(|k| k.id == id)
+                .ok_or(Error::NotFound("key"))?;
+            key.name = name;
+            key.updated_at = now_ms();
+            Ok(KeyView::from(&*key))
+        })
+    }
+
+    /// Deletes a key; hosts that used it fall back to their other credentials.
+    pub fn delete_key(&self, id: Id) -> Result<()> {
+        self.mutate(|data| {
+            remove(&mut data.keys, |k| k.id == id, "key")?;
+            let now = now_ms();
+            for host in data.hosts.iter_mut().filter(|h| h.key_id == Some(id)) {
+                host.key_id = None;
+                host.updated_at = now;
+            }
+            data.tombstones.insert(id, now);
+            Ok(())
+        })
+    }
+
+    // ---- snippets ---------------------------------------------------------
+
+    pub fn save_snippet(&self, input: SnippetInput) -> Result<Snippet> {
+        let name = required(&input.name, "snippet name")?;
+        if input.script.trim().is_empty() {
+            return Err(Error::invalid("the snippet is empty"));
+        }
+        self.mutate(|data| {
+            let snippet = Snippet {
+                id: input.id.unwrap_or_else(Id::new_v4),
+                name,
+                script: input.script,
+                updated_at: now_ms(),
+            };
+            upsert(&mut data.snippets, snippet.clone(), |s| s.id);
+            Ok(snippet)
+        })
+    }
+
+    pub fn delete_snippet(&self, id: Id) -> Result<()> {
+        self.mutate(|data| {
+            remove(&mut data.snippets, |s| s.id == id, "snippet")?;
+            data.tombstones.insert(id, now_ms());
+            Ok(())
+        })
+    }
+
+    // ---- port forwarding rules ---------------------------------------------
+
+    pub fn forward(&self, id: Id) -> Option<PortForward> {
+        self.lock().forwards.iter().find(|f| f.id == id).cloned()
+    }
+
+    pub fn save_forward(&self, input: ForwardInput) -> Result<PortForward> {
+        if input.bind_port == 0 {
+            return Err(Error::invalid(
+                "the listening port must be between 1 and 65535",
+            ));
+        }
+        let needs_destination = input.kind != ForwardKind::Dynamic;
+        let dest_host = input.dest_host.trim().to_string();
+        if needs_destination && (dest_host.is_empty() || input.dest_port == 0) {
+            return Err(Error::invalid("destination host and port are required"));
+        }
+        let bind_address = match input.bind_address.trim() {
+            "" => "127.0.0.1".to_string(),
+            address => address.to_string(),
+        };
+
+        self.mutate(|data| {
+            check_ref(Some(input.host_id), &data.hosts, |h| h.id, "host")?;
+            let label = match input.label.trim() {
+                "" => match input.kind {
+                    ForwardKind::Dynamic => format!("SOCKS :{}", input.bind_port),
+                    _ => format!(":{} → {}:{}", input.bind_port, dest_host, input.dest_port),
+                },
+                label => label.to_string(),
+            };
+            let forward = PortForward {
+                id: input.id.unwrap_or_else(Id::new_v4),
+                label,
+                host_id: input.host_id,
+                kind: input.kind,
+                bind_address,
+                bind_port: input.bind_port,
+                dest_host: if needs_destination {
+                    dest_host
+                } else {
+                    String::new()
+                },
+                dest_port: if needs_destination {
+                    input.dest_port
+                } else {
+                    0
+                },
+                updated_at: now_ms(),
+            };
+            upsert(&mut data.forwards, forward.clone(), |f| f.id);
+            Ok(forward)
+        })
+    }
+
+    pub fn delete_forward(&self, id: Id) -> Result<()> {
+        self.mutate(|data| {
+            remove(&mut data.forwards, |f| f.id == id, "port forwarding rule")?;
+            data.tombstones.insert(id, now_ms());
+            Ok(())
+        })
+    }
+
+    // ---- known hosts ------------------------------------------------------
+
+    pub fn known_hosts_for(&self, host: &str, port: u16) -> Vec<KnownHost> {
+        self.lock()
+            .known_hosts
+            .iter()
+            .filter(|k| k.port == port && k.host.eq_ignore_ascii_case(host))
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn add_known_host(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        public_key: String,
+    ) -> Result<()> {
+        self.mutate(|data| {
+            data.known_hosts.push(KnownHost {
+                id: Id::new_v4(),
+                host: host.to_string(),
+                port,
+                algorithm,
+                fingerprint,
+                public_key,
+                added_at: now_ms(),
+            });
+            Ok(())
+        })
+    }
+
+    pub fn delete_known_host(&self, id: Id) -> Result<()> {
+        self.mutate(|data| remove(&mut data.known_hosts, |k| k.id == id, "known host"))
+    }
+}
+
+fn read_data(file: &Path, key: &MasterKey) -> Result<VaultData> {
+    let plain = crypto::open(key, &std::fs::read(file)?)?;
+    let data: VaultData = serde_json::from_slice(&plain)?;
+    if data.version > VAULT_VERSION {
+        return Err(Error::Vault(format!(
+            "vault version {} is newer than this app supports",
+            data.version
+        )));
+    }
+    Ok(data)
+}
+
+fn required(value: &str, what: &str) -> Result<String> {
+    match value.trim() {
+        "" => Err(Error::invalid(format!("{what} is required"))),
+        value => Ok(value.to_string()),
+    }
+}
+
+fn upsert<T>(items: &mut Vec<T>, item: T, id: impl Fn(&T) -> Id) {
+    match items.iter_mut().find(|existing| id(existing) == id(&item)) {
+        Some(slot) => *slot = item,
+        None => items.push(item),
+    }
+}
+
+fn remove<T>(items: &mut Vec<T>, matches: impl Fn(&T) -> bool, what: &'static str) -> Result<()> {
+    let before = items.len();
+    items.retain(|item| !matches(item));
+    if items.len() == before {
+        return Err(Error::NotFound(what));
+    }
+    Ok(())
+}
+
+fn check_ref<T>(
+    reference: Option<Id>,
+    items: &[T],
+    id: impl Fn(&T) -> Id,
+    what: &'static str,
+) -> Result<()> {
+    match reference {
+        Some(wanted) if !items.iter().any(|item| id(item) == wanted) => Err(Error::NotFound(what)),
+        _ => Ok(()),
+    }
+}
+
+fn short_fingerprint(fingerprint: &str) -> &str {
+    let body = fingerprint.strip_prefix("SHA256:").unwrap_or(fingerprint);
+    &body[..body.len().min(8)]
+}
+
+/// Writes a file atomically (temp file + rename), readable by the owner only.
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+
+    let tmp = path.with_extension("tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keystore::MemoryKeyStore;
+    use super::*;
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sshterm-test-{}", Id::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn host_input(label: &str) -> HostInput {
+        HostInput {
+            id: None,
+            label: label.into(),
+            address: "example.org".into(),
+            port: 22,
+            username: "root".into(),
+            password: SecretChange::Set("hunter2".into()),
+            key_id: None,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![" prod ".into(), "".into()],
+            color: None,
+            agent_access: false,
+        }
+    }
+
+    #[test]
+    fn persists_and_hides_secrets() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let id = {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            let view = vault.save_host(host_input("web")).unwrap();
+            assert!(view.has_password);
+            assert_eq!(view.tags, vec!["prod"]);
+            view.id
+        };
+
+        let on_disk = std::fs::read(dir.join(VAULT_FILE)).unwrap();
+        assert!(
+            !on_disk.windows(7).any(|w| w == b"hunter2"),
+            "password leaked to disk"
+        );
+
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(vault.host(id).unwrap().password.as_deref(), Some("hunter2"));
+        let json = serde_json::to_string(&vault.snapshot()).unwrap();
+        assert!(
+            !json.contains("hunter2"),
+            "password leaked to the UI snapshot"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn read_only_vault_writes_nothing_and_follows_its_owner() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+
+        // Nothing to read yet: it must not create a vault or a key.
+        let absent = dir.join("absent");
+        assert!(Vault::open_read_only(&absent, &keystore).is_err());
+        assert!(!absent.exists());
+        assert!(keystore.load().unwrap().is_none());
+
+        let owner = Vault::open(&dir, &keystore).unwrap();
+        let mut input = host_input("web");
+        input.agent_access = true;
+        let web = owner.save_host(input).unwrap();
+        assert!(web.agent_access);
+
+        // A vault without its key is refused, and no key is made up for it.
+        let stranger = MemoryKeyStore::default();
+        assert!(Vault::open_read_only(&dir, &stranger).is_err());
+        assert!(stranger.load().unwrap().is_none());
+
+        let reader = Vault::open_read_only(&dir, &keystore).unwrap();
+        assert!(reader.host(web.id).unwrap().agent_access);
+        assert!(matches!(
+            reader.save_host(host_input("db")),
+            Err(Error::ReadOnly)
+        ));
+        assert!(matches!(reader.delete_host(web.id), Err(Error::ReadOnly)));
+        let before = std::fs::read(dir.join(VAULT_FILE)).unwrap();
+        reader.mark_connected(web.id);
+        assert_eq!(std::fs::read(dir.join(VAULT_FILE)).unwrap(), before);
+
+        assert!(!reader.refresh().unwrap());
+        let db = owner.save_host(host_input("db")).unwrap();
+        assert!(reader.host(db.id).is_none());
+        assert!(reader.refresh().unwrap());
+        assert!(reader.host(db.id).is_some());
+        assert!(!reader.host(db.id).unwrap().agent_access);
+        assert!(!reader.refresh().unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn refuses_vault_without_its_key() {
+        let dir = temp_dir();
+        Vault::open(&dir, &MemoryKeyStore::default())
+            .unwrap()
+            .save_host(host_input("web"))
+            .unwrap();
+        assert!(Vault::open(&dir, &MemoryKeyStore::default()).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn editing_keeps_password_and_deleting_cleans_references() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let jump = vault.save_host(host_input("jump")).unwrap();
+        let key = vault.generate_key("laptop".into()).unwrap();
+        assert!(key.public_key.starts_with("ssh-ed25519 "));
+
+        let mut input = host_input("db");
+        input.jump_host_id = Some(jump.id);
+        input.key_id = Some(key.id);
+        let db = vault.save_host(input).unwrap();
+
+        let mut edit = host_input("db-renamed");
+        edit.id = Some(db.id);
+        edit.password = SecretChange::Keep;
+        edit.jump_host_id = Some(jump.id);
+        edit.key_id = Some(key.id);
+        vault.save_host(edit).unwrap();
+        assert_eq!(
+            vault.host(db.id).unwrap().password.as_deref(),
+            Some("hunter2")
+        );
+
+        vault
+            .save_forward(ForwardInput {
+                id: None,
+                label: String::new(),
+                host_id: jump.id,
+                kind: ForwardKind::Local,
+                bind_address: String::new(),
+                bind_port: 8080,
+                dest_host: "localhost".into(),
+                dest_port: 80,
+            })
+            .unwrap();
+
+        vault.delete_key(key.id).unwrap();
+        vault.delete_host(jump.id).unwrap();
+        let db = vault.host(db.id).unwrap();
+        assert_eq!((db.key_id, db.jump_host_id), (None, None));
+        assert!(vault.snapshot().forwards.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

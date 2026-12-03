@@ -1,0 +1,28 @@
+[package]
+name = "sshterm-app"
+description = "Elti application shell (Tauri): desktop now, iOS from the same crate later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A library so that the iOS/Android targets, which cannot run a `main`, can
+# load the app; the desktop binary in main.rs is a one-line wrapper.
+[lib]
+name = "sshterm_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sshterm-core = { path = "../crates/sshterm-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+log.workspace = true
+async-trait = "0.1"

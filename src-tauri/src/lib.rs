@@ -1,0 +1,116 @@
+//! The Tauri shell around `sshterm-core`: it wires the core to a window and
+//! contains no SSH logic of its own.
+//!
+//! The same crate is the entry point on desktop and, through
+//! `mobile_entry_point`, on iOS. What differs per platform is decided in the
+//! core (`sshterm_core::capabilities`) and in the choice of key store below.
+
+mod cli_install;
+mod commands;
+#[cfg(target_os = "macos")]
+mod menu;
+mod prompts;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::json;
+use sshterm_core::vault::keystore::{self, KeyStore};
+use sshterm_core::{Core, CoreConfig};
+use tauri::{AppHandle, Emitter, Manager};
+
+use prompts::UiPrompts;
+
+pub struct AppState {
+    /// The core, or why it could not start (shown by the frontend).
+    core: Result<Arc<Core>, String>,
+    prompts: Arc<UiPrompts>,
+    home: PathBuf,
+}
+
+/// Where the vault and its master key live. The core decides, so that the
+/// `elti` command line finds the same vault: release builds use the OS
+/// credential store, debug builds a key file and a separate vault.
+fn storage(app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+    keystore::desktop_storage(app_data, cfg!(debug_assertions))
+}
+
+fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, String> {
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let (data_dir, keystore) = storage(&app_data);
+    let events = app.clone();
+    let core = Core::new(CoreConfig {
+        data_dir,
+        keystore,
+        interaction: prompts,
+        on_forward_status: Arc::new(move |id, status| {
+            let _ = events.emit("forward-status", json!({ "id": id, "status": status }));
+        }),
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(Arc::new(core))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            menu::install(&handle)?;
+            let prompts = Arc::new(UiPrompts::new(handle.clone()));
+            let core = start_core(&handle, prompts.clone());
+            if let Err(e) = &core {
+                log::error!("the vault could not be opened: {e}");
+            }
+            app.manage(AppState {
+                core,
+                prompts,
+                home: app.path().home_dir().unwrap_or_default(),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::prompt_answer,
+            commands::cli_install,
+            commands::vault_snapshot,
+            commands::host_save,
+            commands::host_delete,
+            commands::group_save,
+            commands::group_delete,
+            commands::key_import,
+            commands::key_import_file,
+            commands::key_generate,
+            commands::key_rename,
+            commands::key_delete,
+            commands::snippet_save,
+            commands::snippet_delete,
+            commands::forward_save,
+            commands::forward_delete,
+            commands::known_host_delete,
+            commands::ssh_config_import,
+            commands::terminal_open_ssh,
+            commands::terminal_open_local,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
+            commands::local_list,
+            commands::sftp_open,
+            commands::sftp_close,
+            commands::sftp_list,
+            commands::sftp_mkdir,
+            commands::sftp_rename,
+            commands::sftp_remove,
+            commands::sftp_upload,
+            commands::sftp_download,
+            commands::sftp_cancel,
+            commands::forward_start,
+            commands::forward_stop,
+            commands::forward_statuses,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Elti could not start");
+}

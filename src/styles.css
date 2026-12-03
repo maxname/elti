@@ -1,0 +1,936 @@
+@import "tailwindcss";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@xterm/xterm/css/xterm.css";
+
+/*
+  Design tokens. The rulebook is docs/ui-rules.md; every number here comes
+  from it.
+
+  The window is one sanded ground, lit from above. Surfaces are veils laid on
+  that ground, not separate colours: a white veil raises (panels, bars), a
+  black one sinks (wells, the tab strip, the terminal). Orange is the app's
+  only accent and is used sparingly; every other colour on screen is a state
+  or a host's label.
+*/
+@theme {
+  --color-*: initial;
+  --font-*: initial;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  --color-black: #000;
+  --color-white: #fff;
+
+  /* Ground and the opaque surfaces that float over it. */
+  --color-base-top: #1e1c23;
+  --color-base-bottom: #121017;
+  --color-float: #26242c;
+  --color-raised: #35323b;
+  --color-raised-hi: #423f49;
+  --color-edge: #07060a;
+
+  /* Veils. */
+  --color-panel: rgba(255, 255, 255, 0.028);
+  --color-strip: rgba(0, 0, 0, 0.3);
+  --color-well: rgba(0, 0, 0, 0.36);
+  --color-term: rgba(0, 0, 0, 0.42);
+  --color-hair: rgba(255, 255, 255, 0.07);
+  --color-alt: rgba(255, 255, 255, 0.025);
+  --color-idle: rgba(255, 255, 255, 0.1);
+
+  /* Inks. */
+  --color-ink: #f1eff4;
+  --color-ink2: #bfbbc6;
+  --color-ink3: #9a96a3;
+
+  /* The accent and the states. */
+  --color-accent: #e8703c;
+  --color-accent-hi: #ec7b47;
+  --color-accent-lo: #db5b30;
+  --color-on-accent: #16131a;
+  --color-good: #5fd08a;
+  --color-warn: #e9c063;
+  --color-bad: #f47086;
+}
+
+:root {
+  --bar: linear-gradient(rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.056));
+  --raise: linear-gradient(var(--color-raised-hi), var(--color-raised));
+  --accent-fill: linear-gradient(var(--color-accent-hi), var(--color-accent-lo));
+  --ember: linear-gradient(rgba(232, 112, 60, 0.26), rgba(232, 112, 60, 0.19));
+  --ember-line: rgba(232, 112, 60, 0.5);
+
+  --bezel: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 0 1px var(--color-edge), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --sunk: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-edge), 0 1px 0 1px rgba(255, 255, 255, 0.055);
+  --focus: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-accent), 0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  --pressed: inset 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.07);
+
+  /* Motion: docs/ui-rules.md, section 12. */
+  --t-quick: 90ms;
+  --t-leave: 130ms;
+  --t-change: 150ms;
+  --t-arrive: 200ms;
+  --t-shift: 240ms;
+  --ease-arrive: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
+  --ease-travel: cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  :root {
+    /* Native scrollbars and menus, drawn for a dark window. */
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-base-bottom);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 16px;
+    -webkit-font-smoothing: antialiased;
+    /* A desktop tool: text is not selectable unless it is worth copying. */
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+
+  button {
+    cursor: default;
+  }
+
+  ::placeholder {
+    color: var(--color-ink3);
+    opacity: 1;
+  }
+
+  ::selection {
+    background: rgba(232, 112, 60, 0.4);
+  }
+
+  :focus-visible {
+    outline: none;
+  }
+
+  /* Icons: a 1.7 px line with round caps on a 24 grid. */
+  .lucide {
+    flex: none;
+    stroke-width: 1.7;
+  }
+}
+
+@layer components {
+  .selectable {
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- ground ---------------------------------------------------------- */
+
+  /* The window: the lit ground with the sand under everything. */
+  .window {
+    position: relative;
+    isolation: isolate;
+    background: linear-gradient(var(--color-base-top), var(--color-base-bottom));
+  }
+
+  /* Fine grain laid under a surface. The parent is positioned and isolated. */
+  .sand {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: url("./assets/sand.png");
+    background-size: 256px 256px;
+  }
+
+  /* A raised strip: title bar, column headers, pane and status bars. */
+  .bar {
+    background: var(--bar);
+    box-shadow:
+      inset 0 1px 0 var(--color-hair),
+      inset 0 -1px 0 var(--color-edge);
+  }
+  /* The same strip at the bottom of a pane: the hard line is on top. */
+  .bar-foot {
+    background: var(--bar);
+    box-shadow:
+      inset 0 1px 0 var(--color-edge),
+      inset 0 2px 0 var(--color-hair);
+  }
+
+  /* ---- buttons --------------------------------------------------------- */
+
+  .btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    height: 24px;
+    padding: 0 12px;
+    border-radius: 6px;
+    background: var(--raise);
+    box-shadow: var(--bezel);
+    color: var(--color-ink);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .btn-xs {
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+  .btn-sm {
+    height: 22px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .btn-lg {
+    height: 28px;
+    padding: 0 16px;
+  }
+  /* Pressed: darker, and the thread of light on top is gone. */
+  .btn:active:not(:disabled) {
+    background: linear-gradient(#2e2b34, #2a2830);
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .btn:focus-visible {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.13),
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+  }
+  .btn-danger {
+    color: var(--color-bad);
+  }
+  .btn-primary {
+    background: var(--accent-fill);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      0 0 0 1px var(--color-edge),
+      0 1px 2px rgba(0, 0, 0, 0.45);
+    color: var(--color-on-accent);
+    font-weight: 600;
+  }
+  .btn-primary:active:not(:disabled) {
+    background: linear-gradient(#cf6537, #bf4f29);
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+  .btn-primary:focus-visible {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      0 0 0 1px var(--color-edge),
+      0 0 0 3.5px rgba(232, 112, 60, 0.45);
+  }
+
+  /* A key cap on a button or beside a command. */
+  .kbd {
+    flex: none;
+    min-width: 8px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--raise);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 0 0 1px var(--color-edge);
+    color: var(--color-ink2);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .btn-primary .kbd {
+    background: rgba(22, 19, 26, 0.14);
+    box-shadow: 0 0 0 1px rgba(22, 19, 26, 0.45);
+    color: var(--color-on-accent);
+  }
+
+  /* An icon button in the title bar or a pane header. On is pressed in. */
+  .tool {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--color-ink2);
+  }
+  .tool:hover:not(:disabled) {
+    color: var(--color-ink);
+  }
+  .tool:active:not(:disabled),
+  .tool[aria-pressed="true"] {
+    background: rgba(0, 0, 0, 0.32);
+    box-shadow: var(--pressed);
+    color: var(--color-ink);
+  }
+  .tool:focus-visible {
+    box-shadow:
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+  .tool:disabled {
+    opacity: 0.4;
+  }
+
+  /* Joined buttons under a list: add, remove. */
+  .joined {
+    display: flex;
+    flex: none;
+    border-radius: 5px;
+    background: var(--raise);
+    box-shadow: var(--bezel);
+  }
+  .joined > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 20px;
+    color: var(--color-ink);
+  }
+  .joined > button + button {
+    border-left: 1px solid var(--color-edge);
+  }
+  .joined > button:first-child {
+    border-radius: 5px 0 0 5px;
+  }
+  .joined > button:last-child {
+    border-radius: 0 5px 5px 0;
+  }
+  .joined > button:active:not(:disabled) {
+    background: rgba(0, 0, 0, 0.3);
+  }
+  .joined > button:disabled {
+    color: rgba(241, 239, 244, 0.35);
+  }
+
+  /* ---- fields ---------------------------------------------------------- */
+
+  .field {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 5px;
+    outline: 0;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    appearance: none;
+    transition: box-shadow 120ms var(--ease-arrive);
+    cursor: text;
+  }
+  .field:focus,
+  .field:focus-within {
+    box-shadow: var(--focus);
+  }
+  .field:disabled {
+    opacity: 0.5;
+  }
+  .field[aria-invalid="true"] {
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.6),
+      0 0 0 1px var(--color-bad);
+  }
+  .field-mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  textarea.field {
+    display: block;
+    height: auto;
+    padding: 4px 7px;
+    line-height: 18px;
+    resize: none;
+  }
+
+  /* A pop-up button: a bezel with the small cap native pop-ups carry. */
+  .popup {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+  .popup > select {
+    box-sizing: border-box;
+    width: 100%;
+    height: 24px;
+    padding: 0 28px 0 9px;
+    border: 0;
+    border-radius: 6px;
+    outline: 0;
+    background: var(--raise);
+    box-shadow: var(--bezel);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    appearance: none;
+  }
+  .popup > select:focus-visible {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.13),
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+  .popup > select:disabled {
+    opacity: 0.45;
+  }
+  .popup > span {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: linear-gradient(#5a5763, #4b4853);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 0 0 1px rgba(0, 0, 0, 0.5);
+    color: var(--color-ink);
+    pointer-events: none;
+  }
+
+  /* A segmented control: one segment raised out of a well. */
+  .seg {
+    display: flex;
+    flex: none;
+    padding: 1px;
+    border-radius: 6px;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+  }
+  .seg > button {
+    flex: 1 1 0;
+    height: 22px;
+    padding: 0 12px;
+    border-radius: 5px;
+    color: var(--color-ink2);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .seg > button[aria-checked="true"] {
+    background: linear-gradient(#514e59, var(--color-raised-hi));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 1px 2px rgba(0, 0, 0, 0.5);
+    color: var(--color-ink);
+  }
+  .seg > button:focus-visible {
+    box-shadow:
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+
+  .check {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border-radius: 3.5px;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+    appearance: none;
+  }
+  .check:checked {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316131A' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+        center / 12px 12px no-repeat,
+      var(--accent-fill);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 0 0 1px var(--color-edge);
+  }
+  .check:focus-visible {
+    box-shadow:
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+  .check:disabled {
+    opacity: 0.45;
+  }
+
+  /* An on/off switch, for what is running right now. */
+  .switch {
+    display: flex;
+    flex: none;
+    box-sizing: border-box;
+    width: 28px;
+    height: 16px;
+    padding: 1px;
+    border-radius: 8px;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+  }
+  .switch::before {
+    content: "";
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: linear-gradient(#8a8792, #72707a);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+    transition: transform var(--t-change) var(--ease-travel);
+  }
+  .switch[aria-checked="true"] {
+    background: linear-gradient(var(--color-accent-lo), var(--color-accent-hi));
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.35),
+      0 0 0 1px var(--color-edge);
+  }
+  .switch[aria-checked="true"]::before {
+    background: linear-gradient(#fff, #e4e1e8);
+    transform: translateX(12px);
+  }
+  .switch:focus-visible {
+    box-shadow:
+      0 0 0 1px var(--color-accent),
+      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  }
+  .switch:disabled {
+    opacity: 0.45;
+  }
+
+  /* ---- small marks ----------------------------------------------------- */
+
+  /* A status lamp. --lamp is its colour. */
+  .lamp {
+    display: block;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--lamp);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.5),
+      0 0 6px color-mix(in srgb, var(--lamp) 50%, transparent);
+  }
+  .lamp-hollow {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--lamp);
+  }
+
+  /* A host's colour label: a small square, like a file tag. */
+  .mark {
+    display: block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 2.5px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  }
+
+  .tag {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 0 0 1px var(--tag-line, rgba(255, 255, 255, 0.16));
+    color: var(--i2, var(--color-ink2));
+    font-size: 11px;
+    line-height: 15px;
+    white-space: nowrap;
+  }
+
+  /* ---- tables ---------------------------------------------------------- */
+
+  /* Column headers. */
+  .th {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    height: 23px;
+    color: var(--color-ink2);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .th > * {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0 10px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .th > * + * {
+    border-left: 1px solid var(--color-hair);
+  }
+  /* Headers stay put while the rows scroll under them, so they cannot be see-through. */
+  .th-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background:
+      var(--bar),
+      url("./assets/sand.png") 0 0 / 256px 256px,
+      var(--under, #1d1b22);
+  }
+
+  /* A row. Selected, it is grey; in the pane that has the keyboard it glows. */
+  .tr {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 28px;
+    color: var(--color-ink);
+    /* Brought into view by the keyboard, a row stops below the column headers. */
+    scroll-margin-top: 23px;
+  }
+  .tr > * {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tr-alt {
+    background: var(--color-alt);
+  }
+  .tr[aria-selected="true"] {
+    background: var(--color-idle);
+  }
+  .list:focus .tr[aria-selected="true"],
+  .list:focus-within .tr[aria-selected="true"] {
+    --i2: var(--color-ink);
+    --i3: var(--color-ink2);
+    --tag-line: rgba(255, 255, 255, 0.26);
+    background: var(--ember);
+    box-shadow:
+      inset 0 1px 0 var(--ember-line),
+      inset 0 -1px 0 var(--ember-line);
+  }
+  /* Secondary inks of a row: on the ember tint they step up one grade. */
+  .r2 {
+    color: var(--i2, var(--color-ink2));
+  }
+  .r3 {
+    color: var(--i3, var(--color-ink3));
+  }
+
+  /* A group inside a table: a triangle, a name, a count. */
+  .gr {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    padding: 0 10px;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow:
+      inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgba(0, 0, 0, 0.35);
+    color: var(--color-ink2);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  /* Empty striped rows that carry a table down to the edge of its pane. */
+  .filler {
+    flex: 1 1 0;
+    min-height: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent var(--row, 28px),
+      var(--color-alt) var(--row, 28px),
+      var(--color-alt) calc(var(--row, 28px) * 2)
+    );
+  }
+  .filler-odd {
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--color-alt) 0,
+      var(--color-alt) var(--row, 28px),
+      transparent var(--row, 28px),
+      transparent calc(var(--row, 28px) * 2)
+    );
+  }
+
+  /* An item of the source list. */
+  .side-item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+    color: var(--color-ink);
+    font-size: 13px;
+    text-align: left;
+  }
+  .side-item > .lucide {
+    color: var(--color-ink2);
+  }
+  .side-item[aria-current="page"] {
+    background: var(--color-idle);
+  }
+  .side-item[aria-current="page"] > .lucide {
+    color: var(--color-accent);
+  }
+  .side-item:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+
+  /* ---- window chrome --------------------------------------------------- */
+
+  /* Window tabs the native way: one strip under the title bar, shared out evenly. */
+  .tab {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 27px;
+    border-right: 1px solid var(--color-edge);
+    color: var(--color-ink3);
+    font-size: 12px;
+  }
+  .tab-active {
+    background: var(--bar);
+    box-shadow: inset 0 1px 0 var(--color-hair);
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+  .tab > button:first-child:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+  .tab-close {
+    position: absolute;
+    top: 5px;
+    left: 6px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 4px;
+    color: var(--color-ink3);
+  }
+  .tab-active .tab-close,
+  .tab:hover .tab-close {
+    display: flex;
+  }
+  .tab-close:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--color-ink);
+  }
+
+  /* The search field in the title bar: sunk into the bar. */
+  .search {
+    display: flex;
+    flex: 0 1 210px;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    min-width: 120px;
+    height: 24px;
+    padding: 0 4px 0 7px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.3);
+    box-shadow: var(--pressed);
+    color: var(--color-ink3);
+    transition: box-shadow 120ms var(--ease-arrive);
+    cursor: text;
+  }
+  .search:focus-within {
+    box-shadow: var(--focus);
+  }
+  .search > input {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font-size: 13px;
+  }
+
+  /* ---- sheets ---------------------------------------------------------- */
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(8, 5, 9, 0.55);
+    animation: fade-in var(--t-arrive) var(--ease-arrive);
+  }
+
+  /* A sheet: an opaque sanded panel that comes out from under the title bar. */
+  .sheet-pos {
+    position: absolute;
+    top: 92px;
+    left: 50%;
+    display: flex;
+    max-height: calc(100% - 116px);
+    transform: translateX(-50%);
+    animation: sheet-in var(--t-arrive) var(--ease-arrive);
+  }
+  .sheet {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--color-float);
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 28px 80px rgba(0, 0, 0, 0.7);
+  }
+  /* A refusal: the sheet flinches once, and the reason appears under the field. */
+  .sheet-refused {
+    animation: refuse 280ms var(--ease-travel);
+  }
+  .sheet-foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 24px 14px;
+    background: rgba(0, 0, 0, 0.18);
+    box-shadow: inset 0 1px 0 var(--color-edge);
+  }
+  .sheet-rule {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--color-edge);
+    box-shadow: 0 1px 0 var(--color-hair);
+  }
+
+  /* The warning strip over a terminal whose session has ended. */
+  .banner {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 6px 10px 6px 14px;
+    background: linear-gradient(rgba(233, 192, 99, 0.13), rgba(233, 192, 99, 0.09));
+    box-shadow: inset 0 -1px 0 var(--color-edge);
+    animation: fade-in var(--t-arrive) var(--ease-arrive);
+  }
+  .banner-bad {
+    background: linear-gradient(rgba(244, 112, 134, 0.14), rgba(244, 112, 134, 0.09));
+  }
+
+  .spin {
+    animation: spin 0.9s linear infinite;
+  }
+  /* A wait shorter than 300 ms shows nothing at all. */
+  .after-wait {
+    animation: fade-in var(--t-change) var(--ease-arrive) 300ms backwards;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -18px);
+  }
+}
+
+@keyframes refuse {
+  20% {
+    transform: translateX(-7px);
+  }
+  45% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lamp-pulse {
+  from {
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.5),
+      0 0 0 0 color-mix(in srgb, var(--lamp) 70%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.5),
+      0 0 0 7px transparent;
+  }
+}
+
+/* The terminal sits on the ground through a dark veil, so xterm paints no background of its own. */
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+
+/* Reduce Motion: movement becomes a 100 ms fade; progress keeps turning. */
+@media (prefers-reduced-motion: reduce) {
+  .sheet-pos {
+    animation: fade-in 100ms linear;
+  }
+  .sheet-refused {
+    animation: none;
+  }
+  .switch::before {
+    transition: none;
+  }
+  .scrim,
+  .banner,
+  .after-wait {
+    animation-duration: 100ms;
+  }
+}

@@ -1,0 +1,306 @@
+//! Data model of the vault.
+//!
+//! Every record carries a random UUID and an `updated_at` timestamp, and
+//! deletions leave a tombstone in [`VaultData`]. Nothing uses that yet, but it
+//! is what a future sync needs to merge two devices without a migration.
+//!
+//! Types that hold secrets (`Host`, `SshKey`) never leave the core as is: the
+//! UI gets the `*View` variants, which only say whether a secret is present.
+
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub type Id = Uuid;
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub id: Id,
+    pub name: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Host {
+    pub id: Id,
+    pub label: String,
+    pub address: String,
+    pub port: u16,
+    pub username: String,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub key_id: Option<Id>,
+    #[serde(default)]
+    pub group_id: Option<Id>,
+    /// Host to tunnel through (ProxyJump). Chains are followed recursively.
+    #[serde(default)]
+    pub jump_host_id: Option<Id>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Name of the colour that marks this host's sessions in the UI. `None`
+    /// lets the UI derive one from the host id.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Whether tools acting for the user without a window (the `elti`
+    /// command line and its MCP server) may use this host. Off until the
+    /// user turns it on for the host.
+    #[serde(default)]
+    pub agent_access: bool,
+    #[serde(default)]
+    pub last_connected_at: Option<i64>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostView {
+    pub id: Id,
+    pub label: String,
+    pub address: String,
+    pub port: u16,
+    pub username: String,
+    pub has_password: bool,
+    pub key_id: Option<Id>,
+    pub group_id: Option<Id>,
+    pub jump_host_id: Option<Id>,
+    pub tags: Vec<String>,
+    pub color: Option<String>,
+    pub agent_access: bool,
+    pub last_connected_at: Option<i64>,
+    pub updated_at: i64,
+}
+
+impl From<&Host> for HostView {
+    fn from(h: &Host) -> Self {
+        Self {
+            id: h.id,
+            label: h.label.clone(),
+            address: h.address.clone(),
+            port: h.port,
+            username: h.username.clone(),
+            has_password: h.password.is_some(),
+            key_id: h.key_id,
+            group_id: h.group_id,
+            jump_host_id: h.jump_host_id,
+            tags: h.tags.clone(),
+            color: h.color.clone(),
+            agent_access: h.agent_access,
+            last_connected_at: h.last_connected_at,
+            updated_at: h.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKey {
+    pub id: Id,
+    pub name: String,
+    /// Private key exactly as imported (OpenSSH, PEM or PuTTY format).
+    pub private_key: String,
+    #[serde(default)]
+    pub passphrase: Option<String>,
+    /// Public half in OpenSSH `authorized_keys` format.
+    pub public_key: String,
+    pub algorithm: String,
+    pub fingerprint: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyView {
+    pub id: Id,
+    pub name: String,
+    pub public_key: String,
+    pub algorithm: String,
+    pub fingerprint: String,
+    pub has_passphrase: bool,
+    pub updated_at: i64,
+}
+
+impl From<&SshKey> for KeyView {
+    fn from(k: &SshKey) -> Self {
+        Self {
+            id: k.id,
+            name: k.name.clone(),
+            public_key: k.public_key.clone(),
+            algorithm: k.algorithm.clone(),
+            fingerprint: k.fingerprint.clone(),
+            has_passphrase: k.passphrase.is_some(),
+            updated_at: k.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snippet {
+    pub id: Id,
+    pub name: String,
+    pub script: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ForwardKind {
+    /// Listen locally, connect from the server side (`ssh -L`).
+    Local,
+    /// Listen on the server, connect from this machine (`ssh -R`).
+    Remote,
+    /// Local SOCKS5 proxy that exits on the server (`ssh -D`).
+    Dynamic,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortForward {
+    pub id: Id,
+    pub label: String,
+    pub host_id: Id,
+    pub kind: ForwardKind,
+    pub bind_address: String,
+    pub bind_port: u16,
+    /// Unused for [`ForwardKind::Dynamic`].
+    #[serde(default)]
+    pub dest_host: String,
+    #[serde(default)]
+    pub dest_port: u16,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownHost {
+    pub id: Id,
+    pub host: String,
+    pub port: u16,
+    pub algorithm: String,
+    pub fingerprint: String,
+    pub public_key: String,
+    pub added_at: i64,
+}
+
+/// Everything that is persisted, in the shape it is encrypted in.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct VaultData {
+    pub version: u32,
+    pub groups: Vec<Group>,
+    pub hosts: Vec<Host>,
+    pub keys: Vec<SshKey>,
+    pub snippets: Vec<Snippet>,
+    pub forwards: Vec<PortForward>,
+    pub known_hosts: Vec<KnownHost>,
+    /// Deleted record id -> deletion time.
+    pub tombstones: HashMap<Id, i64>,
+}
+
+/// What the UI sees of the vault: no passwords, no private keys.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultSnapshot {
+    pub groups: Vec<Group>,
+    pub hosts: Vec<HostView>,
+    pub keys: Vec<KeyView>,
+    pub snippets: Vec<Snippet>,
+    pub forwards: Vec<PortForward>,
+    pub known_hosts: Vec<KnownHost>,
+}
+
+// ---- inputs ---------------------------------------------------------------
+
+/// How an edit form wants a stored secret to change.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(tag = "action", content = "value", rename_all = "camelCase")]
+pub enum SecretChange {
+    #[default]
+    Keep,
+    Clear,
+    Set(String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupInput {
+    #[serde(default)]
+    pub id: Option<Id>,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInput {
+    #[serde(default)]
+    pub id: Option<Id>,
+    #[serde(default)]
+    pub label: String,
+    pub address: String,
+    pub port: u16,
+    pub username: String,
+    #[serde(default)]
+    pub password: SecretChange,
+    #[serde(default)]
+    pub key_id: Option<Id>,
+    #[serde(default)]
+    pub group_id: Option<Id>,
+    #[serde(default)]
+    pub jump_host_id: Option<Id>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub agent_access: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyImport {
+    #[serde(default)]
+    pub name: String,
+    pub private_key: String,
+    #[serde(default)]
+    pub passphrase: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetInput {
+    #[serde(default)]
+    pub id: Option<Id>,
+    pub name: String,
+    pub script: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForwardInput {
+    #[serde(default)]
+    pub id: Option<Id>,
+    #[serde(default)]
+    pub label: String,
+    pub host_id: Id,
+    pub kind: ForwardKind,
+    #[serde(default)]
+    pub bind_address: String,
+    pub bind_port: u16,
+    #[serde(default)]
+    pub dest_host: String,
+    #[serde(default)]
+    pub dest_port: u16,
+}

@@ -1,0 +1,114 @@
+//! The callbacks russh invokes on a client connection.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
+use russh::{Channel, ChannelOpenFailure, client};
+use tokio::net::TcpStream;
+
+use crate::error::Error;
+use crate::interaction::{HostKeyRequest, Interaction};
+use crate::vault::Vault;
+
+/// Remote forwards requested on a connection: port the server listens on ->
+/// where to connect on this side when someone reaches it.
+pub type RemoteForwards = Arc<Mutex<HashMap<u32, (String, u16)>>>;
+
+pub struct ClientHandler {
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) vault: Arc<Vault>,
+    pub(super) interaction: Arc<dyn Interaction>,
+    pub(super) forwards: RemoteForwards,
+}
+
+impl client::Handler for ClientHandler {
+    type Error = Error;
+
+    /// Trust on first use, backed by the vault's known hosts: a known key
+    /// passes silently, an unknown one is put to the user, and a key that
+    /// differs from the stored one of the same type aborts the connection.
+    async fn check_server_key(&mut self, offered: &PublicKeyOrCertificate) -> Result<bool, Error> {
+        let key = match offered {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
+            // Host certificates would need a trusted CA list; until there is
+            // one, pin the certified key itself like any other host key.
+            PublicKeyOrCertificate::Certificate(cert) => PublicKey::from(cert.public_key().clone()),
+        };
+        let algorithm = key.algorithm().as_str().to_string();
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+
+        let known = self.vault.known_hosts_for(&self.host, self.port);
+        if let Some(entry) = known.iter().find(|k| k.algorithm == algorithm) {
+            if entry.fingerprint == fingerprint {
+                return Ok(true);
+            }
+            return Err(Error::HostKeyChanged {
+                host: self.host.clone(),
+                port: self.port,
+                expected: entry.fingerprint.clone(),
+                actual: fingerprint,
+            });
+        }
+
+        let accepted = self
+            .interaction
+            .confirm_host_key(HostKeyRequest {
+                host: self.host.clone(),
+                port: self.port,
+                algorithm: algorithm.clone(),
+                fingerprint: fingerprint.clone(),
+                known_with_other_key: !known.is_empty(),
+            })
+            .await;
+        if !accepted {
+            return Err(Error::HostKeyRejected {
+                host: self.host.clone(),
+                port: self.port,
+            });
+        }
+
+        let public_key = key.to_openssh().unwrap_or_default();
+        self.vault
+            .add_known_host(&self.host, self.port, algorithm, fingerprint, public_key)?;
+        Ok(true)
+    }
+
+    /// A connection arrived on a port the server listens on for us (`-R`).
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Error> {
+        let target = self
+            .forwards
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&connected_port)
+            .cloned();
+        let Some((host, port)) = target else {
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        };
+
+        reply.accept().await;
+        tokio::spawn(async move {
+            match TcpStream::connect((host.as_str(), port)).await {
+                Ok(mut socket) => {
+                    let mut stream = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
+                }
+                Err(e) => log::warn!("remote forward: cannot reach {host}:{port}: {e}"),
+            }
+        });
+        Ok(())
+    }
+}

@@ -1,0 +1,95 @@
+//! The core's questions (trust this host key? password?) as UI round trips.
+//!
+//! A question is emitted to the frontend as a `prompt` event carrying an id;
+//! the dialog answers with the `prompt_answer` command and the waiting
+//! connection attempt continues.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Question {
+    HostKey { id: Uuid, request: HostKeyRequest },
+    Auth { id: Uuid, prompt: AuthPrompt },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Answer {
+    HostKey {
+        accept: bool,
+    },
+    /// `reply` is absent when the user cancelled.
+    Auth {
+        reply: Option<PromptReply>,
+    },
+}
+
+pub struct UiPrompts {
+    app: AppHandle,
+    pending: Mutex<HashMap<Uuid, oneshot::Sender<Answer>>>,
+}
+
+impl UiPrompts {
+    pub fn new(app: AppHandle) -> Self {
+        Self {
+            app,
+            pending: Mutex::default(),
+        }
+    }
+
+    pub fn answer(&self, id: Uuid, answer: Answer) {
+        let waiting = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(answer);
+        }
+    }
+
+    /// `None` when the question could not be delivered or was dropped.
+    async fn ask(&self, question: impl FnOnce(Uuid) -> Question) -> Option<Answer> {
+        let id = Uuid::new_v4();
+        let (tx, rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, tx);
+        if let Err(e) = self.app.emit("prompt", question(id)) {
+            log::error!("cannot show a prompt: {e}");
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+            return None;
+        }
+        rx.await.ok()
+    }
+}
+
+#[async_trait]
+impl Interaction for UiPrompts {
+    async fn confirm_host_key(&self, request: HostKeyRequest) -> bool {
+        matches!(
+            self.ask(|id| Question::HostKey { id, request }).await,
+            Some(Answer::HostKey { accept: true })
+        )
+    }
+
+    async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
+        match self.ask(|id| Question::Auth { id, prompt }).await {
+            Some(Answer::Auth { reply }) => reply,
+            _ => None,
+        }
+    }
+}

@@ -1,0 +1,225 @@
+// The window: a title bar, a strip of tabs, and whichever tab is in front.
+// The first tab is the vault; the rest are sessions.
+
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { PanelLeft } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
+import { CliInstall } from "./components/CliInstall";
+import { Prompts } from "./components/Prompts";
+import { LayerProvider, Para, ToolButton, cx } from "./components/ui";
+import { type ForwardStatus, type Id, type Question, api, errorMessage } from "./lib/api";
+import { HOME, type Section, useStore } from "./lib/store";
+import { FilesView } from "./views/FilesView";
+import { ForwardsView } from "./views/ForwardsView";
+import { HostsView } from "./views/HostsView";
+import { KeysView } from "./views/KeysView";
+import { KnownHostsView } from "./views/KnownHostsView";
+import { SnippetsView } from "./views/SnippetsView";
+import { TerminalView } from "./views/TerminalView";
+
+function newLocalTerminal() {
+  const { info, openTerminal } = useStore.getState();
+  if (info?.capabilities.localTerminal) openTerminal(null);
+}
+
+/** Closes the tab in front; on the vault, which cannot be closed, the window. */
+function closeFront() {
+  const { activeTab, closeTab } = useStore.getState();
+  if (activeTab === HOME) void getCurrentWindow().close();
+  else closeTab(activeTab);
+}
+
+function showTab(index: number) {
+  const { tabs, activate } = useStore.getState();
+  const ids = [HOME, ...tabs.map((tab) => tab.id)];
+  if (ids[index]) activate(ids[index]);
+}
+
+function stepTab(by: number) {
+  const { tabs, activeTab } = useStore.getState();
+  const ids = [HOME, ...tabs.map((tab) => tab.id)];
+  showTab((ids.indexOf(activeTab) + by + ids.length) % ids.length);
+}
+
+export function App() {
+  const info = useStore((s) => s.info);
+  const tabs = useStore((s) => s.tabs);
+  const activeTab = useStore((s) => s.activeTab);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const stops: (() => void)[] = [];
+    const keep = (listening: Promise<() => void>) =>
+      void listening.then((stop) => (cancelled ? stop() : stops.push(stop)));
+
+    keep(listen<Question>("prompt", (event) => useStore.getState().ask(event.payload)));
+    keep(
+      listen<{ id: Id; status: ForwardStatus }>("forward-status", (event) =>
+        useStore.getState().setForwardStatus(event.payload.id, event.payload.status),
+      ),
+    );
+    keep(
+      listen<string>("menu", (event) => {
+        if (event.payload === "new-local-terminal") newLocalTerminal();
+        if (event.payload === "close-tab") closeFront();
+      }),
+    );
+
+    void (async () => {
+      try {
+        const loaded = await api.appInfo();
+        if (cancelled) return;
+        const store = useStore.getState();
+        store.setInfo(loaded);
+        if (loaded.vaultError) return;
+        await store.refreshVault();
+        store.setForwardStatuses(await api.forwardStatuses());
+      } catch (error) {
+        setStartError(errorMessage(error));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const stop of stops) stop();
+    };
+  }, []);
+
+  // Tab shortcuts. They are caught before a terminal sees the keys.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mac = useStore.getState().info?.capabilities.os === "macos";
+      const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
+      if (!command || event.altKey) return;
+
+      let handled = true;
+      if (/^Digit[1-9]$/.test(event.code) && (mac ? !event.shiftKey : true)) showTab(Number(event.code.slice(5)) - 1);
+      else if (event.code === "BracketRight" && event.shiftKey) stepTab(1);
+      else if (event.code === "BracketLeft" && event.shiftKey) stepTab(-1);
+      // On macOS these two come from the menu bar instead.
+      else if (!mac && event.code === "KeyT") newLocalTerminal();
+      else if (!mac && event.code === "KeyW") closeFront();
+      else handled = false;
+
+      if (handled) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  const failure = startError ?? info?.vaultError ?? null;
+  // Until the core has answered, the bar is laid out for the platform this was most likely built for.
+  const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
+
+  return (
+    <div className="window flex h-full flex-col overflow-hidden">
+      <div className="sand" />
+      <WindowChrome mac={mac}>
+        {failure ? (
+          <VaultFailure error={failure} />
+        ) : (
+          info && (
+            <>
+              <TabStrip />
+              <main className="relative min-h-0 flex-1">
+                <Layer active={activeTab === HOME}>
+                  <Vault />
+                </Layer>
+                {tabs.map((tab) => (
+                  <Layer key={tab.id} active={activeTab === tab.id}>
+                    {tab.kind === "terminal" ? (
+                      <TerminalView tab={tab} active={activeTab === tab.id} />
+                    ) : (
+                      <FilesView tab={tab} active={activeTab === tab.id} />
+                    )}
+                  </Layer>
+                ))}
+              </main>
+            </>
+          )
+        )}
+        {/* Sheets are drawn here, over the whole window. */}
+        <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
+        <Prompts />
+        <CliInstall />
+      </WindowChrome>
+    </div>
+  );
+}
+
+/** One tab's view. All of them stay mounted; the one in front is the one you see. */
+function Layer({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <LayerProvider value={active}>
+      <div aria-hidden={!active} className={cx("absolute inset-0 flex flex-col", !active && "invisible")}>
+        {children}
+      </div>
+    </LayerProvider>
+  );
+}
+
+/** The vault: the source list on the left, and the section it points at. */
+function Vault() {
+  const section = useStore((s) => s.section);
+  const sidebarOpen = useStore((s) => s.sidebarOpen);
+  const toggleSidebar = useStore((s) => s.toggleSidebar);
+
+  return (
+    <>
+      <TitleLead>
+        <ToolButton label={sidebarOpen ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar}>
+          <PanelLeft size={16} />
+        </ToolButton>
+      </TitleLead>
+      <div
+        className="grid min-h-0 flex-1"
+        style={{
+          gridTemplateColumns: sidebarOpen ? "212px minmax(0, 1fr)" : "minmax(0, 1fr)",
+          gridTemplateRows: "minmax(0, 1fr) auto",
+        }}
+      >
+        {sidebarOpen && <Sidebar />}
+        <SectionView section={section} />
+      </div>
+    </>
+  );
+}
+
+function SectionView({ section }: { section: Section }) {
+  switch (section) {
+    case "hosts":
+      return <HostsView />;
+    case "forwards":
+      return <ForwardsView />;
+    case "snippets":
+      return <SnippetsView />;
+    case "keys":
+      return <KeysView />;
+    case "knownHosts":
+      return <KnownHostsView />;
+  }
+}
+
+function VaultFailure({ error }: { error: string }) {
+  return (
+    <>
+      <Title>Elti</Title>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-16 text-center">
+        <h1 className="text-[17px] leading-[22px] font-semibold">The vault could not be opened</h1>
+        <p className="field field-mono selectable mt-3 h-auto max-w-[520px] px-3 py-2 text-left leading-[18px] break-words">
+          {error}
+        </p>
+        <Para className="mt-3 max-w-[460px]">
+          Nothing was changed. Your hosts and keys are still in the vault file; fix the cause above and open Elti again.
+        </Para>
+      </div>
+    </>
+  );
+}

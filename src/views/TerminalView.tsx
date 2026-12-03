@@ -1,0 +1,502 @@
+// A terminal session: an xterm.js screen wired to a shell in the core. The
+// title bar says whose it is, the status bar how it is doing.
+
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { type ITheme, Terminal } from "@xterm/xterm";
+import { Braces, Folder, Plus, SquareTerminal, TriangleAlert } from "lucide-react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+
+import { Title, TitleTools } from "../components/chrome";
+import { StatusBar, StatusItem } from "../components/panes";
+import { Button, HostMark, Lamp, Spinner, TextField, ToolButton, cx } from "../components/ui";
+import { Channel, type Id, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
+import { type TerminalTab, useStore } from "../lib/store";
+import { SnippetSheet } from "./SnippetsView";
+
+// The terminal sits on the window's ground through a dark veil, so the
+// background is clear and the veil is the pane's own.
+const THEME: ITheme = {
+  background: "rgba(0, 0, 0, 0)",
+  foreground: "#E6DEE4",
+  cursor: "#E8703C",
+  cursorAccent: "#16131A",
+  selectionBackground: "rgba(232, 112, 60, 0.36)",
+  selectionInactiveBackground: "rgba(255, 255, 255, 0.14)",
+  black: "#1B1920",
+  red: "#F47C8B",
+  green: "#8BD49C",
+  yellow: "#E8C36A",
+  blue: "#82AAF5",
+  magenta: "#C3A6F5",
+  cyan: "#74CFC6",
+  white: "#C9C3CC",
+  brightBlack: "#9F94A0",
+  brightRed: "#F9A0AB",
+  brightGreen: "#A9E2B5",
+  brightYellow: "#F0D48F",
+  brightBlue: "#A5C2F8",
+  brightMagenta: "#D6C1F8",
+  brightCyan: "#9ADDD6",
+  brightWhite: "#F1EFF4",
+};
+
+/** What the rest of the view can ask of a live screen. */
+interface ScreenControl {
+  /** Types text into the shell, as if from the keyboard. */
+  send(text: string): void;
+  focus(): void;
+}
+
+const STATE = {
+  connecting: { tone: "warn", hollow: true, word: "Connecting" },
+  open: { tone: "good", hollow: false, word: "Connected" },
+  closed: { tone: "off", hollow: true, word: "Ended" },
+  failed: { tone: "bad", hollow: false, word: "Disconnected" },
+} as const;
+
+export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
+  const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
+  const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
+  const openFiles = useStore((s) => s.openFiles);
+  const closeTab = useStore((s) => s.closeTab);
+  const reconnect = useStore((s) => s.reconnect);
+  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+
+  const control = useRef<ScreenControl | null>(null);
+  const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
+
+  const remote = tab.hostId !== null;
+  const connecting = tab.status === "connecting" && remote;
+  const ended = tab.status === "closed" || tab.status === "failed";
+  const state = STATE[tab.status];
+
+  return (
+    <>
+      <Title
+        mark={tab.color ? <HostMark color={tab.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
+        detail={remote ? tab.target : undefined}
+      >
+        {tab.title}
+      </Title>
+      <TitleTools>
+        {host && (
+          <ToolButton label="Browse files" onClick={() => openFiles(host)}>
+            <Folder size={16} />
+          </ToolButton>
+        )}
+        <ToolButton
+          label={snippetsOpen ? "Hide snippets" : "Show snippets"}
+          pressed={snippetsOpen}
+          onClick={() => setSnippetsOpen(!snippetsOpen)}
+        >
+          <Braces size={16} />
+        </ToolButton>
+      </TitleTools>
+
+      {ended && (
+        <div role="status" className={cx("banner", tab.status === "failed" && "banner-bad")}>
+          <TriangleAlert size={16} className={tab.status === "failed" ? "text-bad" : "text-warn"} />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] leading-[18px] font-semibold">
+              {tab.status === "failed"
+                ? remote
+                  ? `Not connected to ${tab.title}.`
+                  : "The shell could not be started."
+                : remote
+                  ? `The session on ${tab.title} has ended.`
+                  : "The shell has ended."}
+            </p>
+            {tab.note && <p className="selectable text-[11px] leading-[14px] break-words text-ink2">{tab.note}</p>}
+          </div>
+          <Button size="sm" onClick={() => reconnect(tab.id)}>
+            {remote ? "Reconnect" : "Restart Shell"}
+          </Button>
+          <Button size="sm" onClick={() => closeTab(tab.id)}>
+            Close Tab
+          </Button>
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1 bg-term">
+          {/* While the connection is being made there is nothing to show but a cursor. */}
+          <div className={cx("h-full", connecting && "invisible")}>
+            <Screen key={tab.attempt} tab={tab} active={active} control={control} onSize={setSize} />
+          </div>
+
+          {connecting && (
+            <div className="absolute inset-0 flex flex-col items-start gap-1 p-6">
+              <div className="flex items-center gap-2">
+                {tab.color && <HostMark color={tab.color} size={11} />}
+                <h2 className="text-[15px] leading-5 font-semibold">Connecting to {tab.title}</h2>
+              </div>
+              <p className="selectable font-mono text-[12px] leading-4 text-ink3">{tab.target}</p>
+              <p className="after-wait mt-3 flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
+                <Spinner />
+                Waiting for the server
+              </p>
+              <Button className="mt-3" onClick={() => closeTab(tab.id)}>
+                Cancel
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {snippetsOpen && (
+          <SnippetPanel
+            enabled={tab.status === "open"}
+            onSend={(text) => {
+              control.current?.send(text);
+              control.current?.focus();
+            }}
+          />
+        )}
+      </div>
+
+      <StatusBar
+        left={[
+          <StatusItem className={tab.status === "connecting" ? "text-warn" : tab.status === "failed" ? "text-bad" : undefined}>
+            <Lamp tone={state.tone} hollow={state.hollow} />
+            <span>{remote ? state.word : tab.status === "open" ? "Running" : state.word}</span>
+          </StatusItem>,
+          <StatusItem className="selectable font-mono">{remote ? tab.target : `Shell on this ${mac ? "Mac" : "computer"}`}</StatusItem>,
+          jump && <StatusItem>via {jump.label}</StatusItem>,
+        ]}
+        right={[
+          size && (
+            <StatusItem className="font-mono">
+              {size.cols} × {size.rows}
+            </StatusItem>
+          ),
+          <StatusItem className="font-mono">xterm-256color</StatusItem>,
+          <StatusItem className="font-mono">UTF-8</StatusItem>,
+        ]}
+      />
+    </>
+  );
+}
+
+/** Snippets beside the terminal: run one here without leaving the session. */
+function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: string): void }) {
+  const snippets = useStore((s) => s.vault.snippets);
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState<Id | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const shown = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return [...snippets]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .filter((s) => !needle || s.name.toLowerCase().includes(needle) || s.script.toLowerCase().includes(needle));
+  }, [snippets, filter]);
+  const snippet = shown.find((s) => s.id === selected) ?? null;
+
+  const run = (target: Snippet) => enabled && onSend(asTyped(target.script, true));
+  const paste = (target: Snippet) => enabled && onSend(asTyped(target.script, false));
+
+  return (
+    <aside aria-label="Snippets" className="flex w-[282px] flex-none flex-col border-l border-edge bg-panel">
+      <div className="bar flex h-7 flex-none items-center gap-2 pr-0.5 pl-2.5 text-[12px]">
+        <h2 className="font-semibold">Snippets</h2>
+        <span className="tnum text-[11px] text-ink3">{snippets.length}</span>
+        <span className="flex-1" />
+        <ToolButton label="New snippet" onClick={() => setAdding(true)}>
+          <Plus size={14} style={{ strokeWidth: 1.9 }} />
+        </ToolButton>
+      </div>
+
+      {snippets.length === 0 ? (
+        <div className="flex flex-1 flex-col items-start gap-3 p-3.5">
+          <p className="text-[12px] leading-4 text-ink2">
+            Commands you save as snippets show up here, ready to run in this session.
+          </p>
+          <Button size="sm" onClick={() => setAdding(true)}>
+            New Snippet
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex-none p-1.5">
+            <TextField value={filter} placeholder="Filter" aria-label="Filter snippets" onChange={(event) => setFilter(event.target.value)} />
+          </div>
+          <div
+            role="listbox"
+            aria-label="Snippets"
+            tabIndex={0}
+            className="list min-h-0 flex-1 overflow-y-auto border-t border-edge outline-none"
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              const at = shown.findIndex((s) => s.id === selected);
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const next = Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
+                if (shown[next]) setSelected(shown[next].id);
+              } else if (event.key === "Enter" && snippet) {
+                event.preventDefault();
+                run(snippet);
+              }
+            }}
+          >
+            {shown.map((s) => (
+              <div
+                key={s.id}
+                role="option"
+                aria-selected={s.id === selected}
+                title="Double-click to run in this session"
+                className="tr !h-[42px] flex-col !items-stretch justify-center gap-px border-b border-edge"
+                onMouseDown={() => setSelected(s.id)}
+                onDoubleClick={() => run(s)}
+              >
+                <span className="text-[13px] leading-4 font-medium">{s.name}</span>
+                <span className="r3 font-mono text-[11px] leading-[14px]">{firstLine(s.script)}</span>
+              </div>
+            ))}
+            {shown.length === 0 && <p className="p-3.5 text-[12px] leading-4 text-ink3">No snippet matches “{filter.trim()}”.</p>}
+          </div>
+          <div className="bar-foot flex h-9 flex-none items-center gap-2 pr-2 pl-2.5">
+            <span className="min-w-0 flex-1 truncate text-[11px] text-ink2">
+              {snippet ? snippet.name : enabled ? "Select a snippet" : "The session is not open"}
+            </span>
+            <Button size="sm" disabled={!snippet || !enabled} onClick={() => snippet && paste(snippet)}>
+              Paste
+            </Button>
+            <Button size="sm" kind="primary" disabled={!snippet || !enabled} onClick={() => snippet && run(snippet)}>
+              Run
+            </Button>
+          </div>
+        </>
+      )}
+
+      {adding && <SnippetSheet snippet={null} onSaved={(saved) => setSelected(saved.id)} onClose={() => setAdding(false)} />}
+    </aside>
+  );
+}
+
+function firstLine(script: string): string {
+  return script.trim().split("\n", 1)[0];
+}
+
+/** A script as keystrokes: Enter is a carriage return to a terminal. */
+function asTyped(script: string, run: boolean): string {
+  const typed = script.replace(/\r?\n/g, "\r");
+  if (!run) return typed.replace(/\r+$/, "");
+  return typed.endsWith("\r") ? typed : `${typed}\r`;
+}
+
+function bytesOf(message: TerminalMessage): Uint8Array | null {
+  if (message instanceof ArrayBuffer) return new Uint8Array(message);
+  if (ArrayBuffer.isView(message)) return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+  return null;
+}
+
+/**
+ * The xterm.js instance and the session behind it. It lives exactly as long
+ * as one connection attempt: "Reconnect" remounts it under a new key.
+ */
+function Screen({
+  tab,
+  active,
+  control,
+  onSize,
+}: {
+  tab: TerminalTab;
+  active: boolean;
+  control: RefObject<ScreenControl | null>;
+  onSize(size: { cols: number; rows: number }): void;
+}) {
+  const mount = useRef<HTMLDivElement>(null);
+  const terminal = useRef<Terminal | null>(null);
+  const isActive = useRef(active);
+  isActive.current = active;
+
+  useEffect(() => {
+    const element = mount.current;
+    if (!element) return;
+    const { updateTerminal, closeTab } = useStore.getState();
+    const mac = useStore.getState().info?.capabilities.os === "macos";
+
+    const term = new Terminal({
+      fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace',
+      fontSize: 13,
+      lineHeight: 1.12,
+      // A solid block in the accent; it does not blink.
+      cursorBlink: false,
+      cursorStyle: "block",
+      cursorInactiveStyle: "outline",
+      allowTransparency: true,
+      scrollback: 10_000,
+      macOptionClickForcesSelection: true,
+      theme: THEME,
+    });
+    terminal.current = term;
+
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    // Links open with Cmd/Ctrl held, so that selecting text never launches a browser.
+    term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (event.metaKey || event.ctrlKey) void openUrl(uri);
+      }),
+    );
+    term.open(element);
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      term.loadAddon(webgl);
+    } catch {
+      // No WebGL: xterm falls back to its DOM renderer.
+    }
+    fit.fit();
+    onSize({ cols: term.cols, rows: term.rows });
+
+    let session: Id | null = null;
+    let disposed = false;
+    let over = false;
+
+    // Keystrokes are sent one request at a time so they cannot overtake each
+    // other; whatever is typed while a request is in flight goes in the next.
+    let outbox = "";
+    let sending = false;
+    const send = (data: string) => {
+      if (!session || over) return;
+      outbox += data;
+      if (sending) return;
+      sending = true;
+      void (async () => {
+        while (outbox && session && !over) {
+          const chunk = outbox;
+          outbox = "";
+          try {
+            await api.terminalWrite(session, chunk);
+          } catch {
+            break;
+          }
+        }
+        sending = false;
+      })();
+    };
+
+    // A snippet to run waits for the shell to say something first.
+    let pending = tab.initialInput;
+    let sawOutput = false;
+    const sendPending = () => {
+      if (!pending || !session) return;
+      const text = asTyped(pending, true);
+      pending = null;
+      send(text);
+    };
+
+    const events = new Channel<TerminalMessage>();
+    events.onmessage = (message) => {
+      if (disposed) return;
+      const bytes = bytesOf(message);
+      if (bytes) {
+        term.write(bytes);
+        if (!sawOutput) {
+          sawOutput = true;
+          sendPending();
+        }
+        return;
+      }
+      if (typeof message === "object" && "type" in message && message.type === "closed") {
+        over = true;
+        if (!message.error && (message.exitCode ?? 0) === 0) {
+          // The shell was left on purpose (`exit`, Ctrl-D): the tab goes with it.
+          closeTab(tab.id);
+        } else {
+          updateTerminal(tab.id, {
+            status: message.error ? "failed" : "closed",
+            note: message.error ?? `The shell exited with code ${message.exitCode}.`,
+          });
+        }
+      }
+    };
+
+    const requested = { cols: term.cols, rows: term.rows };
+    const opening = tab.hostId
+      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events)
+      : api.terminalOpenLocal(requested.cols, requested.rows, events);
+    opening.then(
+      (id) => {
+        if (disposed) {
+          void api.terminalClose(id);
+          return;
+        }
+        session = id;
+        if (over) return;
+        updateTerminal(tab.id, { status: "open", note: null });
+        // Connecting may have added a known host and stamped the host's last use.
+        if (tab.hostId) void useStore.getState().refreshVault();
+        // The window may have been resized while the connection was being made.
+        if (term.cols !== requested.cols || term.rows !== requested.rows) {
+          void api.terminalResize(id, term.cols, term.rows);
+        }
+        if (sawOutput) sendPending();
+        else setTimeout(sendPending, 1500);
+        if (isActive.current) term.focus();
+      },
+      (error) => {
+        if (disposed) return;
+        over = true;
+        updateTerminal(tab.id, { status: "failed", note: errorMessage(error) });
+      },
+    );
+
+    const onData = term.onData(send);
+    const onResize = term.onResize(({ cols, rows }) => {
+      onSize({ cols, rows });
+      if (session && !over) void api.terminalResize(session, cols, rows);
+    });
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true;
+      const clear = mac ? event.metaKey && !event.shiftKey : event.ctrlKey && event.shiftKey;
+      if (clear && event.key.toLowerCase() === "k") {
+        term.clear();
+        return false;
+      }
+      return true;
+    });
+
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+      });
+    });
+    observer.observe(element);
+
+    control.current = { send, focus: () => term.focus() };
+
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      onData.dispose();
+      onResize.dispose();
+      control.current = null;
+      terminal.current = null;
+      if (session) void api.terminalClose(session);
+      term.dispose();
+    };
+    // One mount is one connection attempt; the tab is read once on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The tab in front owns the keyboard.
+  useEffect(() => {
+    if (!active) return;
+    const frame = requestAnimationFrame(() => terminal.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+
+  return (
+    <div className="h-full w-full pt-3 pr-1 pb-1 pl-3">
+      <div ref={mount} className="h-full w-full" />
+    </div>
+  );
+}

@@ -1,0 +1,774 @@
+//! End-to-end tests against a real OpenSSH server.
+//!
+//! Each test starts its own `sshd` as the current user on a random loopback
+//! port, with a throwaway host key and a single authorized key, and removes it
+//! afterwards. Where no `sshd` binary is installed the tests pass vacuously.
+
+#![cfg(unix)]
+
+use std::net::TcpListener as StdListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use sshterm_core::exec::{self, Stream};
+use sshterm_core::forward::ForwardStatus;
+use sshterm_core::interaction::{AuthPrompt, HostKeyRequest, Interaction, PromptReply};
+use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
+use sshterm_core::sftp::{RemoteFiles, TransferProgress, TransferState};
+use sshterm_core::ssh::SshClient;
+use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
+use sshterm_core::vault::keystore::MemoryKeyStore;
+use sshterm_core::{Core, CoreConfig, Error};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+const SSHD: &str = "/usr/sbin/sshd";
+const WAIT: Duration = Duration::from_secs(20);
+const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
+
+fn free_port() -> u16 {
+    StdListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Answers host key prompts and counts them; never has a password to offer.
+struct Auto {
+    accept: AtomicBool,
+    host_key_prompts: AtomicUsize,
+}
+
+#[async_trait]
+impl Interaction for Auto {
+    async fn confirm_host_key(&self, _: HostKeyRequest) -> bool {
+        self.host_key_prompts.fetch_add(1, Ordering::SeqCst);
+        self.accept.load(Ordering::SeqCst)
+    }
+
+    async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
+        None
+    }
+}
+
+struct Env {
+    core: Core,
+    interaction: Arc<Auto>,
+    host: Id,
+    dir: PathBuf,
+    port: u16,
+    authorized_key: String,
+    sshd: Child,
+}
+
+impl Env {
+    /// `None` when there is no sshd to test against.
+    async fn start() -> Option<Self> {
+        if !Path::new(SSHD).exists() {
+            eprintln!("skipped: {SSHD} not found");
+            return None;
+        }
+        let dir = std::env::temp_dir().join(format!("sshterm-live-{}", Id::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let interaction = Arc::new(Auto {
+            accept: AtomicBool::new(true),
+            host_key_prompts: AtomicUsize::new(0),
+        });
+        let core = Core::new(CoreConfig {
+            data_dir: dir.join("data"),
+            keystore: Box::new(MemoryKeyStore::default()),
+            interaction: interaction.clone(),
+            on_forward_status: Arc::new(|_, _| {}),
+        })
+        .unwrap();
+
+        let key = core.vault.generate_key("test".into()).unwrap();
+        let port = free_port();
+        let sshd = spawn_sshd(&dir, port, &key.public_key).await;
+
+        let host = core
+            .vault
+            .save_host(HostInput {
+                id: None,
+                label: "local".into(),
+                address: "127.0.0.1".into(),
+                port,
+                username: std::env::var("USER").expect("USER is set"),
+                password: SecretChange::Keep,
+                key_id: Some(key.id),
+                group_id: None,
+                jump_host_id: None,
+                tags: vec![],
+                color: None,
+                agent_access: false,
+            })
+            .unwrap()
+            .id;
+
+        Some(Self {
+            core,
+            interaction,
+            host,
+            dir,
+            port,
+            authorized_key: key.public_key,
+            sshd,
+        })
+    }
+
+    fn prompts(&self) -> usize {
+        self.interaction.host_key_prompts.load(Ordering::SeqCst)
+    }
+
+    /// Replaces the server with one that has a different host key.
+    async fn swap_host_key(&mut self) {
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        std::fs::remove_file(self.dir.join("host_key")).unwrap();
+        self.sshd = spawn_sshd(&self.dir, self.port, &self.authorized_key).await;
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
+    let host_key = dir.join("host_key");
+    let status = Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&host_key)
+        .status()
+        .unwrap();
+    assert!(status.success(), "ssh-keygen failed");
+    std::fs::write(dir.join("authorized_keys"), format!("{authorized_key}\n")).unwrap();
+
+    let config = dir.join("sshd_config");
+    std::fs::write(
+        &config,
+        format!(
+            "Port {port}\n\
+             ListenAddress 127.0.0.1\n\
+             HostKey {host_key}\n\
+             PidFile {pid}\n\
+             AuthorizedKeysFile {keys}\n\
+             StrictModes no\n\
+             UsePAM no\n\
+             PasswordAuthentication no\n\
+             KbdInteractiveAuthentication no\n\
+             AllowTcpForwarding yes\n\
+             Subsystem sftp internal-sftp\n",
+            host_key = host_key.display(),
+            pid = dir.join("sshd.pid").display(),
+            keys = dir.join("authorized_keys").display(),
+        ),
+    )
+    .unwrap();
+
+    let child = Command::new(SSHD)
+        .arg("-D")
+        .arg("-e")
+        .arg("-f")
+        .arg(&config)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(
+            std::fs::File::create(dir.join("sshd.log")).unwrap(),
+        ))
+        .spawn()
+        .unwrap();
+
+    for _ in 0..100 {
+        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            return child;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!(
+        "sshd did not start:\n{}",
+        std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default()
+    );
+}
+
+fn collector() -> (TerminalSink, mpsc::UnboundedReceiver<TerminalEvent>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let sink: TerminalSink = Arc::new(move |event| {
+        let _ = tx.send(event);
+    });
+    (sink, rx)
+}
+
+/// Reads terminal output until `needle` shows up.
+async fn expect_output(events: &mut mpsc::UnboundedReceiver<TerminalEvent>, needle: &str) {
+    let mut seen = String::new();
+    let found = timeout(WAIT, async {
+        while let Some(event) = events.recv().await {
+            match event {
+                TerminalEvent::Output(bytes) => {
+                    seen.push_str(&String::from_utf8_lossy(&bytes));
+                    if seen.contains(needle) {
+                        return true;
+                    }
+                }
+                TerminalEvent::Closed { .. } => return false,
+            }
+        }
+        false
+    })
+    .await;
+    assert!(
+        matches!(found, Ok(true)),
+        "no {needle:?} in terminal output: {seen:?}"
+    );
+}
+
+async fn expect_closed(
+    events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
+) -> (Option<u32>, Option<String>) {
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Some(TerminalEvent::Closed { exit_code, error }) => return (exit_code, error),
+                Some(TerminalEvent::Output(_)) => {}
+                None => panic!("terminal vanished without a Closed event"),
+            }
+        }
+    })
+    .await
+    .expect("terminal did not close")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_runs_commands_resizes_and_reports_exit() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = &env.core.terminals;
+
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    assert_eq!(env.prompts(), 1, "an unknown host key must be confirmed");
+
+    // The expansion only appears in the command's output, never in its echo.
+    terminals
+        .write(id, b"echo marker-$((40+2))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "marker-42").await;
+
+    terminals
+        .resize(
+            id,
+            TerminalSize {
+                cols: 100,
+                rows: 30,
+            },
+        )
+        .unwrap();
+    terminals.write(id, b"stty size\n".to_vec()).unwrap();
+    expect_output(&mut events, "30 100").await;
+
+    terminals.write(id, b"exit 7\n".to_vec()).unwrap();
+    assert_eq!(expect_closed(&mut events).await, (Some(7), None));
+    assert!(
+        terminals.write(id, b"x".to_vec()).is_err(),
+        "closed session still accepts input"
+    );
+
+    // The key is remembered: a second connection asks nothing.
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    assert_eq!(env.prompts(), 1);
+    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
+    assert!(
+        env.core.vault.snapshot().hosts[0]
+            .last_connected_at
+            .is_some()
+    );
+
+    terminals.close(id);
+    assert_eq!(expect_closed(&mut events).await, (None, None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn host_key_must_be_accepted_and_must_not_change() {
+    let Some(mut env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = env.core.terminals.clone();
+
+    env.interaction.accept.store(false, Ordering::SeqCst);
+    let (sink, _events) = collector();
+    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    assert!(
+        matches!(refused, Err(Error::HostKeyRejected { .. })),
+        "{refused:?}"
+    );
+    assert!(env.core.vault.snapshot().known_hosts.is_empty());
+
+    env.interaction.accept.store(true, Ordering::SeqCst);
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals.close(id);
+    expect_closed(&mut events).await;
+
+    env.swap_host_key().await;
+    let prompts = env.prompts();
+    let (sink, _events) = collector();
+    let changed = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    assert!(
+        matches!(changed, Err(Error::HostKeyChanged { .. })),
+        "{changed:?}"
+    );
+    assert_eq!(
+        env.prompts(),
+        prompts,
+        "a changed key must fail without asking"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connects_through_a_jump_host() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let target = env.core.vault.host(env.host).unwrap();
+    let behind_jump = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "behind".into(),
+            // "localhost" rather than 127.0.0.1, so the second hop is a
+            // distinct known host and proves the handshake ran twice.
+            address: "localhost".into(),
+            port: target.port,
+            username: target.username,
+            password: SecretChange::Keep,
+            key_id: target.key_id,
+            group_id: None,
+            jump_host_id: Some(env.host),
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+
+    let (sink, mut events) = collector();
+    let id = env
+        .core
+        .terminals
+        .open_ssh(&env.core.ssh(), behind_jump, SIZE, sink)
+        .await
+        .unwrap();
+    assert_eq!(env.prompts(), 2, "both hops verify their host key");
+
+    env.core
+        .terminals
+        .write(id, b"echo jumped-$((1+1))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "jumped-2").await;
+    env.core.terminals.close(id);
+    expect_closed(&mut events).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_transfers_trees_and_manages_files() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let sftp = &env.core.sftp;
+    let opened = sftp.open(&env.core.ssh(), env.host).await.unwrap();
+    assert!(opened.home.starts_with('/'), "home is {:?}", opened.home);
+    let session = opened.id;
+
+    // local/tree/{a.txt, sub/b.bin}; the server side is this machine too.
+    let tree = env.dir.join("local/tree");
+    std::fs::create_dir_all(tree.join("sub")).unwrap();
+    std::fs::write(tree.join("a.txt"), b"hello").unwrap();
+    let big: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(tree.join("sub/b.bin"), &big).unwrap();
+    let remote = env.dir.join("remote");
+    std::fs::create_dir_all(&remote).unwrap();
+    let remote_dir = remote.to_string_lossy().into_owned();
+
+    let (progress, mut reports) = mpsc::unbounded_channel::<TransferProgress>();
+    let sink = Arc::new(move |p: TransferProgress| {
+        let _ = progress.send(p);
+    });
+
+    sftp.upload(
+        session,
+        Id::new_v4(),
+        tree.clone(),
+        remote_dir.clone(),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    let mut last = None;
+    while let Ok(report) = reports.try_recv() {
+        last = Some(report);
+    }
+    let last = last.expect("no progress reported");
+    assert_eq!(last.state, TransferState::Done);
+    assert_eq!((last.transferred, last.total), (1_500_005, 1_500_005));
+    assert_eq!(std::fs::read(remote.join("tree/sub/b.bin")).unwrap(), big);
+
+    let listing = sftp
+        .list(session, &format!("{remote_dir}/tree"))
+        .await
+        .unwrap();
+    let names: Vec<_> = listing.iter().map(|e| (e.name.as_str(), e.size)).collect();
+    assert_eq!(
+        names,
+        [("sub", listing[0].size), ("a.txt", 5)],
+        "directories come first"
+    );
+
+    let out = env.dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    sftp.download(
+        session,
+        Id::new_v4(),
+        format!("{remote_dir}/tree"),
+        out.clone(),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(out.join("tree/a.txt")).unwrap(), b"hello");
+    assert_eq!(std::fs::read(out.join("tree/sub/b.bin")).unwrap(), big);
+
+    sftp.create_dir(session, &format!("{remote_dir}/made"))
+        .await
+        .unwrap();
+    sftp.rename(
+        session,
+        &format!("{remote_dir}/tree/a.txt"),
+        &format!("{remote_dir}/made/c.txt"),
+    )
+    .await
+    .unwrap();
+    assert!(remote.join("made/c.txt").is_file());
+    sftp.remove(session, &format!("{remote_dir}/tree"))
+        .await
+        .unwrap();
+    assert!(
+        !remote.join("tree").exists(),
+        "recursive remove left files behind"
+    );
+    sftp.remove(session, &format!("{remote_dir}/made/c.txt"))
+        .await
+        .unwrap();
+    assert!(!remote.join("made/c.txt").exists());
+
+    // A cancelled transfer stops and says so.
+    let cancelled = Id::new_v4();
+    sftp.cancel(cancelled); // unknown id: no effect
+    let flagging = sftp.clone();
+    let cancel_sink = Arc::new(move |p: TransferProgress| {
+        if p.state == TransferState::Running {
+            flagging.cancel(p.id);
+        }
+    });
+    let result = sftp
+        .upload(
+            session,
+            cancelled,
+            tree.join("sub/b.bin"),
+            remote_dir.clone(),
+            cancel_sink,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+
+    sftp.close(session).await;
+    assert!(sftp.list(session, &remote_dir).await.is_err());
+}
+
+/// A TCP server that sends back what it receives, prefixed with "echo:".
+async fn echo_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buffer = [0u8; 256];
+                while let Ok(n) = socket.read(&mut buffer).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut reply = b"echo:".to_vec();
+                    reply.extend_from_slice(&buffer[..n]);
+                    if socket.write_all(&reply).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+async fn round_trip(mut socket: TcpStream, message: &str) {
+    socket.write_all(message.as_bytes()).await.unwrap();
+    let expected = format!("echo:{message}");
+    let mut reply = vec![0u8; expected.len()];
+    timeout(WAIT, socket.read_exact(&mut reply))
+        .await
+        .expect("no reply through the tunnel")
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&reply), expected);
+}
+
+async fn wait_for_status(core: &Core, rule: Id, wanted: ForwardStatus) {
+    for _ in 0..200 {
+        if core.forwards.statuses().get(&rule) == Some(&wanted) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!(
+        "rule never became {wanted:?}: {:?}",
+        core.forwards.statuses().get(&rule)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forwards_local_remote_and_dynamic_ports() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let echo = echo_server().await;
+
+    let rule = |kind, bind_port| {
+        env.core
+            .vault
+            .save_forward(ForwardInput {
+                id: None,
+                label: String::new(),
+                host_id: env.host,
+                kind,
+                bind_address: "127.0.0.1".into(),
+                bind_port,
+                dest_host: "127.0.0.1".into(),
+                dest_port: echo,
+            })
+            .unwrap()
+            .id
+    };
+
+    // -L: a local port that comes out on the server side.
+    let local_port = free_port();
+    let local = rule(ForwardKind::Local, local_port);
+    env.core.forwards.start(&ctx, local).await.unwrap();
+    assert_eq!(env.core.forwards.statuses()[&local], ForwardStatus::Active);
+    round_trip(
+        TcpStream::connect(("127.0.0.1", local_port)).await.unwrap(),
+        "local",
+    )
+    .await;
+
+    // -R: a port on the server that comes out here.
+    let remote_port = free_port();
+    let remote = rule(ForwardKind::Remote, remote_port);
+    env.core.forwards.start(&ctx, remote).await.unwrap();
+    round_trip(
+        TcpStream::connect(("127.0.0.1", remote_port))
+            .await
+            .unwrap(),
+        "remote",
+    )
+    .await;
+
+    // -D: SOCKS5, with the destination named by the client.
+    let socks_port = free_port();
+    let dynamic = rule(ForwardKind::Dynamic, socks_port);
+    env.core.forwards.start(&ctx, dynamic).await.unwrap();
+    let mut socks = TcpStream::connect(("127.0.0.1", socks_port)).await.unwrap();
+    socks.write_all(&[5, 1, 0]).await.unwrap();
+    let mut greeting = [0u8; 2];
+    socks.read_exact(&mut greeting).await.unwrap();
+    assert_eq!(greeting, [5, 0]);
+    let mut request = vec![5, 1, 0, 3, 9];
+    request.extend_from_slice(b"localhost");
+    request.extend_from_slice(&echo.to_be_bytes());
+    socks.write_all(&request).await.unwrap();
+    let mut reply = [0u8; 10];
+    socks.read_exact(&mut reply).await.unwrap();
+    assert_eq!(reply[1], 0, "SOCKS connect was refused");
+    round_trip(socks, "dynamic").await;
+
+    // Stopping frees the port.
+    env.core.forwards.stop(local);
+    wait_for_status(&env.core, local, ForwardStatus::Stopped).await;
+    assert!(TcpStream::connect(("127.0.0.1", local_port)).await.is_err());
+
+    // A port that is taken is reported, not silently ignored.
+    let taken = rule(ForwardKind::Local, socks_port);
+    let error = env.core.forwards.start(&ctx, taken).await.unwrap_err();
+    assert!(error.to_string().contains("cannot listen"), "{error}");
+    assert!(matches!(
+        env.core.forwards.statuses()[&taken],
+        ForwardStatus::Failed { .. }
+    ));
+
+    env.core.forwards.stop(remote);
+    env.core.forwards.stop(dynamic);
+    wait_for_status(&env.core, remote, ForwardStatus::Stopped).await;
+    wait_for_status(&env.core, dynamic, ForwardStatus::Stopped).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_shell_runs_in_a_pty() {
+    let dir = std::env::temp_dir();
+    let data_dir = dir.join(format!("sshterm-local-{}", Id::new_v4()));
+    let core = Core::new(CoreConfig {
+        data_dir: data_dir.clone(),
+        keystore: Box::new(MemoryKeyStore::default()),
+        interaction: Arc::new(Auto {
+            accept: AtomicBool::new(false),
+            host_key_prompts: AtomicUsize::new(0),
+        }),
+        on_forward_status: Arc::new(|_, _| {}),
+    })
+    .unwrap();
+
+    let (sink, mut events) = collector();
+    let id = core.terminals.open_local(SIZE, Some(dir), sink).unwrap();
+    core.terminals
+        .write(id, b"echo local-$((2*21))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "local-42").await;
+    core.terminals.write(id, b"exit 3\n".to_vec()).unwrap();
+    assert_eq!(expect_closed(&mut events).await, (Some(3), None));
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_single_commands_without_a_terminal() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let client = SshClient::connect(&env.core.ssh(), env.host).await.unwrap();
+
+    // Output and errors arrive apart, and the exit code comes back.
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = exec::run(
+        &client,
+        "echo to-out; echo to-err >&2; exit 7",
+        Some(WAIT),
+        |stream, bytes| match stream {
+            Stream::Stdout => out.extend_from_slice(bytes),
+            Stream::Stderr => err.extend_from_slice(bytes),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(status.exit_code, Some(7));
+    assert!(!status.timed_out);
+    assert_eq!(String::from_utf8_lossy(&out), "to-out\n");
+    assert_eq!(String::from_utf8_lossy(&err), "to-err\n");
+
+    // There is no input: something that reads it ends at once.
+    let status = exec::run(&client, "cat", Some(WAIT), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+
+    // A command that outlives its limit is cut off without an exit code...
+    let started = Instant::now();
+    let status = exec::run(
+        &client,
+        "sleep 5",
+        Some(Duration::from_millis(400)),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert!(status.timed_out);
+    assert_eq!(status.exit_code, None);
+    assert!(started.elapsed() < Duration::from_secs(4));
+
+    // ...and the connection is good for the next one.
+    let status = exec::run(&client, "true", Some(WAIT), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+
+    let status = exec::run(&client, "kill -TERM $$", Some(WAIT), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(status.signal.as_deref(), Some("TERM"));
+    assert_eq!(status.exit_code, None);
+
+    client.disconnect().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_and_writes_single_files_on_an_open_connection() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let client = SshClient::connect(&env.core.ssh(), env.host).await.unwrap();
+    let files = RemoteFiles::open(&client).await.unwrap();
+
+    let dir = env.dir.join("remote");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir_path = dir.to_string_lossy().into_owned();
+    let path = dir.join("note.txt").to_string_lossy().into_owned();
+
+    files.write(&path, b"hello world").await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"hello world");
+    // Writing replaces the file, it does not overlay it.
+    files.write(&path, b"short").await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"short");
+
+    let whole = files.read(&path, 1024).await.unwrap();
+    assert_eq!(whole.bytes, b"short");
+    assert_eq!((whole.size, whole.truncated), (5, false));
+    let exact = files.read(&path, 5).await.unwrap();
+    assert_eq!((exact.bytes.len(), exact.truncated), (5, false));
+    let part = files.read(&path, 3).await.unwrap();
+    assert_eq!(part.bytes, b"sho");
+    assert_eq!((part.size, part.truncated), (5, true));
+
+    let listing = files.list(&dir_path).await.unwrap();
+    let names: Vec<_> = listing.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["note.txt"]);
+    assert!(files.read(&dir_path, 16).await.is_err());
+    assert!(files.home().await.starts_with('/'));
+
+    // The connection was only borrowed: it outlives the file channel.
+    files.close().await;
+    let status = exec::run(&client, "true", Some(WAIT), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+    client.disconnect().await;
+}

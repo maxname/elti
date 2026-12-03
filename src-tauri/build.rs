@@ -1,0 +1,24 @@
+use std::path::Path;
+
+fn main() {
+    // The app ships the `elti` command line as a sidecar (`bundle.externalBin`
+    // in tauri.conf.json), and tauri-build wants the binary in place even for
+    // `cargo check`. `tauri dev` and `tauri build` put it there themselves;
+    // anything else has to be told how.
+    let target = std::env::var("TARGET").unwrap_or_default();
+    let extension = if target.contains("windows") {
+        ".exe"
+    } else {
+        ""
+    };
+    let sidecar = format!("binaries/elti-{target}{extension}");
+    println!("cargo:rerun-if-changed={sidecar}");
+    if !Path::new(&sidecar).exists() {
+        panic!(
+            "src-tauri/{sidecar} is missing: run `pnpm sidecar` in the repository root once \
+             (it builds crates/elti-cli and copies the binary there), then build again"
+        );
+    }
+
+    tauri_build::build()
+}

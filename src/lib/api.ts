@@ -1,0 +1,273 @@
+// Typed access to the Rust side. The shapes mirror the serde output of
+// `sshterm-core` (camelCase); this file is the only place that names commands.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+export type Id = string;
+
+export interface Capabilities {
+  os: string;
+  localTerminal: boolean;
+  sshAgent: boolean;
+  sshConfigImport: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  capabilities: Capabilities;
+  home: string;
+  vaultError: string | null;
+}
+
+export interface Group {
+  id: Id;
+  name: string;
+  updatedAt: number;
+}
+
+export interface Host {
+  id: Id;
+  label: string;
+  address: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  keyId: Id | null;
+  groupId: Id | null;
+  jumpHostId: Id | null;
+  tags: string[];
+  color: string | null;
+  /** Whether the `elti` command line and its MCP server may use this host. */
+  agentAccess: boolean;
+  lastConnectedAt: number | null;
+  updatedAt: number;
+}
+
+export interface SshKey {
+  id: Id;
+  name: string;
+  publicKey: string;
+  algorithm: string;
+  fingerprint: string;
+  hasPassphrase: boolean;
+  updatedAt: number;
+}
+
+export interface Snippet {
+  id: Id;
+  name: string;
+  script: string;
+  updatedAt: number;
+}
+
+export type ForwardKind = "local" | "remote" | "dynamic";
+
+export interface PortForward {
+  id: Id;
+  label: string;
+  hostId: Id;
+  kind: ForwardKind;
+  bindAddress: string;
+  bindPort: number;
+  destHost: string;
+  destPort: number;
+  updatedAt: number;
+}
+
+export interface KnownHost {
+  id: Id;
+  host: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+  publicKey: string;
+  addedAt: number;
+}
+
+export interface Vault {
+  groups: Group[];
+  hosts: Host[];
+  keys: SshKey[];
+  snippets: Snippet[];
+  forwards: PortForward[];
+  knownHosts: KnownHost[];
+}
+
+export type SecretChange = { action: "keep" } | { action: "clear" } | { action: "set"; value: string };
+
+export interface HostInput {
+  id?: Id;
+  label: string;
+  address: string;
+  port: number;
+  username: string;
+  password: SecretChange;
+  keyId: Id | null;
+  groupId: Id | null;
+  jumpHostId: Id | null;
+  tags: string[];
+  color: string | null;
+  agentAccess: boolean;
+}
+
+export interface ForwardInput {
+  id?: Id;
+  label: string;
+  hostId: Id;
+  kind: ForwardKind;
+  bindAddress: string;
+  bindPort: number;
+  destHost: string;
+  destPort: number;
+}
+
+export type ForwardStatus =
+  | { state: "stopped" }
+  | { state: "starting" }
+  | { state: "active" }
+  | { state: "failed"; error: string };
+
+export interface ImportReport {
+  imported: number;
+  skipped: number;
+  keys: number;
+  notes: string[];
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: "dir" | "file" | "symlink" | "other";
+  isLink: boolean;
+  size: number;
+  modified: number | null;
+  permissions: number | null;
+}
+
+export interface TransferProgress {
+  id: Id;
+  state: "running" | "done" | "failed" | "cancelled";
+  transferred: number;
+  total: number;
+  current: string;
+  error: string | null;
+}
+
+export interface HostKeyRequest {
+  host: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+  knownWithOtherKey: boolean;
+}
+
+export interface AuthPrompt {
+  target: string;
+  title: string;
+  instructions: string;
+  fields: { label: string; secret: boolean }[];
+  canRemember: boolean;
+}
+
+/** A question from the core that blocks a connection attempt until answered. */
+export type Question =
+  | { kind: "hostKey"; id: Id; request: HostKeyRequest }
+  | { kind: "auth"; id: Id; prompt: AuthPrompt };
+
+export type Answer =
+  | { kind: "hostKey"; accept: boolean }
+  | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
+
+/** Terminal output arrives as raw bytes, everything else as an object. */
+export type TerminalMessage = ArrayBuffer | { type: "closed"; exitCode: number | null; error: string | null };
+
+/** What "Install Command-Line Tool…" did, or what has the name `elti` already. */
+export type CliInstall =
+  | {
+      state: "installed";
+      /** The link: what to type, and what MCP clients are given. */
+      path: string;
+      /** The binary inside this copy of the app that the link points at. */
+      target: string;
+      change: "created" | "repointed" | "replaced" | "unchanged";
+      /** How to put the link's directory on the PATH; null when it is there. */
+      pathHint: {
+        /** False when the shell did not answer and the hint is a precaution. */
+        checked: boolean;
+        dir: string;
+        line: string;
+        file: string | null;
+        /** A command to run once, not a line for a start-up file. */
+        once: boolean;
+      } | null;
+    }
+  | { state: "occupied"; path: string; linksTo: string | null };
+
+export { Channel };
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  promptAnswer: (id: Id, answer: Answer) => invoke<void>("prompt_answer", { id, answer }),
+  cliInstall: (replace: boolean) => invoke<CliInstall>("cli_install", { replace }),
+
+  vault: () => invoke<Vault>("vault_snapshot"),
+  hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
+  hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
+  groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),
+  groupDelete: (id: Id) => invoke<void>("group_delete", { id }),
+  keyImport: (input: { name: string; privateKey: string; passphrase: string | null }) =>
+    invoke<SshKey>("key_import", { input }),
+  keyImportFile: (path: string, passphrase: string | null) =>
+    invoke<SshKey>("key_import_file", { path, passphrase }),
+  keyGenerate: (name: string) => invoke<SshKey>("key_generate", { name }),
+  keyRename: (id: Id, name: string) => invoke<SshKey>("key_rename", { id, name }),
+  keyDelete: (id: Id) => invoke<void>("key_delete", { id }),
+  snippetSave: (input: { id?: Id; name: string; script: string }) => invoke<Snippet>("snippet_save", { input }),
+  snippetDelete: (id: Id) => invoke<void>("snippet_delete", { id }),
+  forwardSave: (input: ForwardInput) => invoke<PortForward>("forward_save", { input }),
+  forwardDelete: (id: Id) => invoke<void>("forward_delete", { id }),
+  knownHostDelete: (id: Id) => invoke<void>("known_host_delete", { id }),
+  sshConfigImport: () => invoke<ImportReport>("ssh_config_import"),
+
+  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>) =>
+    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events }),
+  terminalOpenLocal: (cols: number, rows: number, events: Channel<TerminalMessage>) =>
+    invoke<Id>("terminal_open_local", { cols, rows, events }),
+  terminalWrite: (id: Id, data: string) => invoke<void>("terminal_write", { id, data }),
+  terminalResize: (id: Id, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),
+
+  localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
+  sftpOpen: (hostId: Id) => invoke<{ id: Id; home: string }>("sftp_open", { hostId }),
+  sftpClose: (id: Id) => invoke<void>("sftp_close", { id }),
+  sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
+  sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),
+  sftpRename: (id: Id, from: string, to: string) => invoke<void>("sftp_rename", { id, from, to }),
+  sftpRemove: (id: Id, path: string) => invoke<void>("sftp_remove", { id, path }),
+  sftpUpload: (
+    id: Id,
+    transferId: Id,
+    localPath: string,
+    remoteDir: string,
+    progress: Channel<TransferProgress>,
+  ) => invoke<void>("sftp_upload", { id, transferId, localPath, remoteDir, progress }),
+  sftpDownload: (
+    id: Id,
+    transferId: Id,
+    remotePath: string,
+    localDir: string,
+    progress: Channel<TransferProgress>,
+  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, progress }),
+  sftpCancel: (transferId: Id) => invoke<void>("sftp_cancel", { transferId }),
+
+  forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
+  forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),
+  forwardStatuses: () => invoke<Record<Id, ForwardStatus>>("forward_statuses"),
+};
+
+/** Commands reject with a plain message; anything else is a bug worth seeing. */
+export function errorMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}

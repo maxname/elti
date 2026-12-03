@@ -1,0 +1,116 @@
+//! UI-independent core of Elti.
+//!
+//! Nothing in this crate knows about Tauri, windows or widgets. A shell
+//! (desktop today, iOS and Windows later) supplies a data directory, a
+//! [`vault::keystore::KeyStore`] and an [`interaction::Interaction`] for the
+//! questions only a person can answer, and gets hosts, terminals, SFTP and
+//! port forwarding back.
+//!
+//! Platform differences are confined to three places: the key store, the
+//! local terminal (`terminal::local`, absent on mobile) and the SSH agent
+//! lookup in `ssh::auth`. [`Capabilities`] tells the UI what is available.
+
+pub mod error;
+pub mod exec;
+pub mod files;
+pub mod forward;
+pub mod interaction;
+pub mod model;
+pub mod sftp;
+pub mod ssh;
+pub mod ssh_config;
+pub mod terminal;
+pub mod vault;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+
+pub use error::{Error, Result};
+
+use forward::{ForwardManager, ForwardSink};
+use interaction::Interaction;
+use sftp::SftpManager;
+use ssh::SshContext;
+use terminal::TerminalManager;
+use vault::Vault;
+use vault::keystore::KeyStore;
+
+/// What the shell has to provide.
+pub struct CoreConfig {
+    /// Where the vault file is kept. Created if missing, unless the core is
+    /// started with [`Core::read_only`].
+    pub data_dir: PathBuf,
+    pub keystore: Box<dyn KeyStore>,
+    pub interaction: Arc<dyn Interaction>,
+    /// Receives state changes of port forwarding rules.
+    pub on_forward_status: ForwardSink,
+}
+
+/// Everything the application can do, minus the UI.
+pub struct Core {
+    pub vault: Arc<Vault>,
+    pub terminals: Arc<TerminalManager>,
+    pub sftp: Arc<SftpManager>,
+    pub forwards: Arc<ForwardManager>,
+    interaction: Arc<dyn Interaction>,
+}
+
+impl Core {
+    pub fn new(config: CoreConfig) -> Result<Self> {
+        let vault = Vault::open(&config.data_dir, config.keystore.as_ref())?;
+        Ok(Self::with_vault(vault, config))
+    }
+
+    /// For a process that works beside the one owning the vault: the vault
+    /// in `data_dir` must exist already and is never written. Connections
+    /// work as usual, except that nothing they learn (a new host key, a
+    /// password to remember) can be saved, so the `interaction` should
+    /// decline those questions.
+    pub fn read_only(config: CoreConfig) -> Result<Self> {
+        let vault = Vault::open_read_only(&config.data_dir, config.keystore.as_ref())?;
+        Ok(Self::with_vault(vault, config))
+    }
+
+    fn with_vault(vault: Vault, config: CoreConfig) -> Self {
+        Self {
+            vault: Arc::new(vault),
+            terminals: Arc::default(),
+            sftp: Arc::default(),
+            forwards: Arc::new(ForwardManager::new(config.on_forward_status)),
+            interaction: config.interaction,
+        }
+    }
+
+    /// What a new SSH connection needs: the vault and a way to ask the user.
+    pub fn ssh(&self) -> SshContext {
+        SshContext {
+            vault: self.vault.clone(),
+            interaction: self.interaction.clone(),
+        }
+    }
+}
+
+/// Features that depend on the platform the core was built for.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub os: &'static str,
+    /// A shell on this device (not on iOS/Android).
+    pub local_terminal: bool,
+    /// Keys from a running SSH agent are tried when connecting.
+    pub ssh_agent: bool,
+    /// There is a `~/.ssh/config` to import from.
+    pub ssh_config_import: bool,
+}
+
+pub const fn capabilities() -> Capabilities {
+    let mobile = cfg!(any(target_os = "ios", target_os = "android"));
+    Capabilities {
+        os: std::env::consts::OS,
+        local_terminal: !mobile,
+        ssh_agent: cfg!(unix) && !mobile,
+        ssh_config_import: !mobile,
+    }
+}

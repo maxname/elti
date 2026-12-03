@@ -1,0 +1,405 @@
+// What a pane is built from: a table with column headers, the inspector
+// beside it, the strips under them and the status bar at the bottom.
+
+import { ChevronDown, Minus, Plus, TriangleAlert, X } from "lucide-react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+
+import { useStore } from "../lib/store";
+import { AppMark, cx } from "./ui";
+
+// ---- tables ------------------------------------------------------------------
+
+export interface Column {
+  label: string;
+  /** A flexible column, as a CSS `flex` value; otherwise `width` in pixels. */
+  flex?: string;
+  width?: number;
+  align?: "right";
+  /** The column the rows are ordered by carries the arrow. */
+  sorted?: boolean;
+}
+
+/** Geometry shared by a header cell and the cells under it. */
+function columnStyle(column: Column): CSSProperties {
+  return {
+    flex: column.flex ?? `0 0 ${column.width}px`,
+    textAlign: column.align,
+    justifyContent: column.align === "right" ? "flex-end" : undefined,
+  };
+}
+
+export function TableHeader({ columns }: { columns: Column[] }) {
+  return (
+    <div role="row" className="th bar th-sticky">
+      {columns.map((column) => (
+        <div key={column.label} role="columnheader" style={columnStyle(column)} className={column.sorted ? "text-ink" : undefined}>
+          <span className="truncate">{column.label}</span>
+          {column.sorted && <ChevronDown size={10} className="text-ink2" style={{ strokeWidth: 2.4 }} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A cell under `column`. `row` lays its children out in a line. */
+export function Cell({
+  column,
+  row,
+  role = "cell",
+  className,
+  children,
+  title,
+}: {
+  column: Column;
+  row?: boolean;
+  role?: "cell" | "gridcell";
+  className?: string;
+  children?: ReactNode;
+  title?: string;
+}) {
+  return (
+    <div role={role} title={title} style={columnStyle(column)} className={cx(row && "flex items-center gap-[7px]", "tnum", className)}>
+      {children}
+    </div>
+  );
+}
+
+/** Clicks on a control inside a row belong to the control, not to the row. */
+function onControl(event: MouseEvent): boolean {
+  return event.target instanceof Element && event.target.closest("button, input, select, a") !== null;
+}
+
+export function Row({
+  id,
+  selected,
+  alt,
+  height,
+  className,
+  onSelect,
+  onActivate,
+  children,
+}: {
+  id: string;
+  selected: boolean;
+  /** Every second row is a tone lighter. */
+  alt?: boolean;
+  height?: number;
+  className?: string;
+  onSelect(event: MouseEvent): void;
+  /** The row's main action: a double click, or Enter. */
+  onActivate?(): void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="row"
+      data-row={id}
+      aria-selected={selected}
+      className={cx("tr", alt && "tr-alt", className)}
+      style={height ? { height } : undefined}
+      onMouseDown={(event) => {
+        if (!onControl(event) && event.button === 0) onSelect(event);
+      }}
+      onDoubleClick={(event) => {
+        if (!onControl(event)) onActivate?.();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A list that fills its pane and owns the keyboard while it has the focus:
+ * arrows move the selection, Enter does the selected row's main action.
+ * The selection glows only while the keyboard is here.
+ */
+export function List({
+  label,
+  ids,
+  selected,
+  onSelect,
+  onActivate,
+  onDelete,
+  header,
+  rowHeight = 28,
+  minWidth = 640,
+  focusOnMount,
+  empty,
+  children,
+}: {
+  label: string;
+  /** Row ids in the order they are shown. */
+  ids: string[];
+  selected: string | null;
+  onSelect(id: string | null): void;
+  onActivate?(id: string): void;
+  onDelete?(id: string): void;
+  header: ReactNode;
+  rowHeight?: number;
+  minWidth?: number;
+  focusOnMount?: boolean;
+  /** Shown over the stripes when there are no rows. */
+  empty?: ReactNode;
+  children: ReactNode;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (focusOnMount) node.current?.focus();
+  }, [focusOnMount]);
+
+  const keyDown = (event: KeyboardEvent) => {
+    if (event.target !== event.currentTarget) return;
+    const at = selected ? ids.indexOf(selected) : -1;
+    let next = at;
+    if (event.key === "ArrowDown") next = Math.min(ids.length - 1, at + 1);
+    else if (event.key === "ArrowUp") next = at < 0 ? ids.length - 1 : Math.max(0, at - 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = ids.length - 1;
+    else if (event.key === "Enter" && selected) {
+      event.preventDefault();
+      onActivate?.(selected);
+      return;
+    } else if ((event.key === "Backspace" || event.key === "Delete") && selected && onDelete) {
+      event.preventDefault();
+      onDelete(selected);
+      return;
+    } else return;
+    event.preventDefault();
+    if (ids.length === 0 || next === at) return;
+    onSelect(ids[next]);
+    node.current?.querySelector(`[data-row="${CSS.escape(ids[next])}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+
+  return (
+    <div
+      ref={node}
+      role="table"
+      aria-label={label}
+      tabIndex={0}
+      onKeyDown={keyDown}
+      className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
+    >
+      <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth }}>
+        {header}
+        {children}
+        <div
+          aria-hidden
+          className={cx("filler", ids.length % 2 === 1 && "filler-odd")}
+          style={{ "--row": `${rowHeight}px` } as CSSProperties}
+          onMouseDown={() => onSelect(null)}
+        />
+      </div>
+      {empty && <div className="pointer-events-none absolute inset-x-0 top-[23px] bottom-0 flex items-center justify-center">{empty}</div>}
+    </div>
+  );
+}
+
+/** A group inside a table: a triangle, a name, a count, and its own small actions. */
+export function GroupRow({
+  name,
+  count,
+  open,
+  onToggle,
+  children,
+}: {
+  name: string;
+  count: number;
+  open: boolean;
+  onToggle(): void;
+  children?: ReactNode;
+}) {
+  return (
+    <div role="row" className="gr group/gr">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 items-center gap-1.5">
+        <svg aria-hidden width="9" height="9" viewBox="0 0 10 10" className="flex-none fill-ink3">
+          <path d={open ? "M1 2.5h8L5 8.5Z" : "M2.5 1v8L8.5 5Z"} />
+        </svg>
+        <span className="truncate">{name}</span>
+        <span className="tnum font-normal text-ink3">{count}</span>
+      </button>
+      <span className="flex-1" />
+      <span className="hidden items-center gap-1 group-focus-within/gr:flex group-hover/gr:flex">{children}</span>
+    </div>
+  );
+}
+
+/** A note laid over an empty table. */
+export function ListNote({ children }: { children: ReactNode }) {
+  return <p className="pointer-events-auto max-w-[360px] px-6 text-center text-[13px] leading-[18px] text-ink3">{children}</p>;
+}
+
+/** The strip under a pane. */
+export function PaneFooter({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cx("bar-foot tnum flex min-h-7 flex-none items-center gap-2 pr-2 pl-2.5 text-[11px] text-ink2", className)}>
+      {children}
+    </div>
+  );
+}
+
+/** Joined buttons under a list: add, remove. */
+export function AddRemove({
+  addLabel,
+  removeLabel,
+  onAdd,
+  onRemove,
+}: {
+  addLabel: string;
+  removeLabel: string;
+  onAdd?(): void;
+  onRemove?(): void;
+}) {
+  return (
+    <div className="joined">
+      <button type="button" aria-label={addLabel} title={addLabel} disabled={!onAdd} onClick={onAdd}>
+        <Plus size={13} style={{ strokeWidth: 2 }} />
+      </button>
+      <button type="button" aria-label={removeLabel} title={removeLabel} disabled={!onRemove} onClick={onRemove}>
+        <Minus size={13} style={{ strokeWidth: 2 }} />
+      </button>
+    </div>
+  );
+}
+
+// ---- inspector ---------------------------------------------------------------
+
+/** Facts about what is selected and its most frequent actions. Editing happens in a sheet. */
+export function Inspector({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <aside aria-label={label} className="flex w-[300px] flex-none flex-col overflow-y-auto border-l border-edge bg-panel">
+      {children}
+    </aside>
+  );
+}
+
+/** The top of an inspector: what is selected, a line about it, and its actions. */
+export function InspectorHead({
+  mark,
+  title,
+  detail,
+  children,
+}: {
+  mark?: ReactNode;
+  title: ReactNode;
+  detail?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-none flex-col gap-1 p-3.5">
+      <div className="flex items-center gap-2">
+        {mark}
+        <h2 className="selectable min-w-0 truncate text-[15px] leading-5 font-semibold">{title}</h2>
+      </div>
+      {detail && <div className="text-[12px] leading-4 text-ink2">{detail}</div>}
+      {children && <div className="mt-2 flex gap-2">{children}</div>}
+    </div>
+  );
+}
+
+export function InspectorSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-none flex-col border-t border-edge pb-3 shadow-[inset_0_1px_0_var(--color-hair)]">
+      <h3 className="px-3.5 pt-2.5 pb-[5px] text-[11px] leading-[14px] font-semibold text-ink3">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** A fact: its name on the left, right-aligned, and the value. */
+export function Fact({
+  label,
+  mono,
+  faint,
+  children,
+}: {
+  label: string;
+  mono?: boolean;
+  faint?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-baseline gap-2.5 px-3.5 py-0.5 text-[12px] leading-[18px]">
+      <span className="w-[86px] flex-none text-right text-ink3">{label}</span>
+      <span className={cx("selectable min-w-0 flex-1 break-all", mono && "font-mono text-[11.5px]", faint ? "text-ink3" : "text-ink")}>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+/** What an inspector says when nothing is selected. */
+export function InspectorEmpty({ children }: { children: ReactNode }) {
+  return <p className="px-6 pt-10 text-center text-[12px] leading-4 text-ink3">{children}</p>;
+}
+
+// ---- status bar --------------------------------------------------------------
+
+export function StatusItem({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={cx("flex min-w-0 items-center gap-1.5 whitespace-nowrap", className)}>{children}</span>;
+}
+
+function joined(items: ReactNode[]): ReactNode[] {
+  return items.filter(Boolean).flatMap((item, index) =>
+    index
+      ? [<span key={`rule-${index}`} aria-hidden className="h-3 w-px flex-none bg-white/12" />, <span key={index} className="contents">{item}</span>]
+      : [<span key={index} className="contents">{item}</span>],
+  );
+}
+
+/**
+ * The strip at the bottom of the window: state on the left (a lamp and a
+ * word), facts on the right. How the last action went is said here too.
+ */
+export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: ReactNode[] }) {
+  const notice = useStore((s) => s.notice);
+  const dismiss = useStore((s) => s.dismissNotice);
+
+  return (
+    <footer className="bar-foot tnum flex min-h-6 flex-none items-center gap-x-2.5 overflow-hidden px-3 text-[11px] leading-[14px] text-ink2">
+      {notice ? (
+        <span
+          key={notice.id}
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={cx("flex min-w-0 items-center gap-1.5", notice.tone === "error" ? "text-bad" : "text-ink")}
+        >
+          {notice.tone === "error" && <TriangleAlert size={12} style={{ strokeWidth: 2 }} />}
+          <span className="selectable truncate">{notice.text}</span>
+          <button type="button" aria-label="Dismiss" className="flex-none text-ink3 hover:text-ink" onClick={() => dismiss(notice.id)}>
+            <X size={11} style={{ strokeWidth: 2 }} />
+          </button>
+        </span>
+      ) : (
+        joined(left)
+      )}
+      <span className="min-w-0 flex-1" />
+      {joined(right)}
+    </footer>
+  );
+}
+
+// ---- empty state -------------------------------------------------------------
+
+/** An invitation to act: a title, one paragraph, one default button and one plain one. */
+export function EmptyState({
+  title,
+  children,
+  actions,
+  footnote,
+}: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+  footnote?: ReactNode;
+}) {
+  return (
+    <div className="pointer-events-auto flex max-w-[480px] flex-col items-center px-6 text-center">
+      <AppMark size={42} className="text-white/12" />
+      <h2 className="mt-5 text-[17px] leading-[22px] font-semibold">{title}</h2>
+      <p className="mt-2 max-w-[400px] text-[13px] leading-[18px] text-ink2">{children}</p>
+      {actions && <div className="mt-4 flex flex-wrap justify-center gap-2">{actions}</div>}
+      {footnote && <p className="mt-5 text-[11px] leading-[14px] text-ink3">{footnote}</p>}
+    </div>
+  );
+}
