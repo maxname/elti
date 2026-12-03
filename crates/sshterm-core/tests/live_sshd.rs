@@ -507,6 +507,21 @@ async fn sftp_transfers_trees_and_manages_files() {
     .await
     .unwrap();
     assert!(remote.join("made/c.txt").is_file());
+
+    // Permissions: the nine bits change, set-user-id stays.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = remote.join("made/c.txt");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4755)).unwrap();
+        sftp.set_permissions(session, &format!("{remote_dir}/made/c.txt"), 0o640)
+            .await
+            .unwrap();
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o4640, "{mode:o}");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
     sftp.remove(session, &format!("{remote_dir}/tree"))
         .await
         .unwrap();

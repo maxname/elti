@@ -80,7 +80,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
       <div className="flex min-h-0 flex-col gap-3 px-6 pb-5">
         {!candidates ? (
           failure ? (
-            <Refusal>{failure}</Refusal>
+            <Refusal className="flex-none !basis-auto">{failure}</Refusal>
           ) : (
             <p className="flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
               <Spinner />
@@ -184,6 +184,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
                 </Popup>
               </label>
             </div>
+            <Refusal className="flex-none !basis-auto">{failure}</Refusal>
           </>
         )}
       </div>

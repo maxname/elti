@@ -106,6 +106,7 @@ pub fn run() {
             commands::sftp_list,
             commands::sftp_mkdir,
             commands::sftp_rename,
+            commands::sftp_chmod,
             commands::sftp_remove,
             commands::sftp_upload,
             commands::sftp_download,

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::FileType;
+use russh_sftp::protocol::{FileAttributes, FileType};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
@@ -112,6 +112,19 @@ impl SftpManager {
 
     pub async fn rename(&self, id: SftpId, from: &str, to: &str) -> Result<()> {
         Ok(self.session(id)?.sftp.rename(from, to).await?)
+    }
+
+    /// Sets who may read, write and run a file (`chmod`). Only the nine
+    /// read/write/run bits are taken from `mode`; set-user-id, set-group-id
+    /// and sticky stay as they were.
+    pub async fn set_permissions(&self, id: SftpId, path: &str, mode: u32) -> Result<()> {
+        let sftp = &self.session(id)?.sftp;
+        let current = sftp.metadata(path).await?.permissions.unwrap_or(0);
+        let attributes = FileAttributes {
+            permissions: Some((current & 0o7000) | (mode & 0o777)),
+            ..FileAttributes::default()
+        };
+        Ok(sftp.set_metadata(path, attributes).await?)
     }
 
     /// Removes a file, or a directory with everything in it.

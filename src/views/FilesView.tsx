@@ -16,6 +16,7 @@ import {
   FolderSymlink,
   House,
   Laptop,
+  LockKeyhole,
   Pencil,
   RefreshCw,
   SquareTerminal,
@@ -41,6 +42,7 @@ import { Button, Confirm, HostMark, Lamp, Spinner, TextPrompt, ToolButton, cx } 
 import { Channel, type FileEntry, type Id, type TransferProgress, api, errorMessage } from "../lib/api";
 import { formatBytes, formatDateTime, formatMode, joinPath, parentPath, pathCrumbs, tildePath } from "../lib/format";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
+import { PermissionsSheet } from "./PermissionsSheet";
 
 /** Something to transfer: an entry of a list, or a file dropped from Finder. */
 interface Source {
@@ -116,7 +118,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   /** The pane the keyboard was in last: its action is the window's default. */
   const [front, setFront] = useState<Side>("local");
-  const [prompt, setPrompt] = useState<"newFolder" | "rename" | "delete" | null>(null);
+  const [prompt, setPrompt] = useState<"newFolder" | "rename" | "permissions" | "delete" | null>(null);
   const [replacing, setReplacing] = useState<{
     direction: Transfer["direction"];
     sources: Source[];
@@ -250,6 +252,13 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         </ToolButton>
         <ToolButton label="Rename" disabled={remotePicked.length !== 1} onClick={() => setPrompt("rename")}>
           <Pencil size={16} />
+        </ToolButton>
+        <ToolButton
+          label="Permissions"
+          disabled={remotePicked.length !== 1 || remotePicked[0].permissions === null || remotePicked[0].isLink}
+          onClick={() => setPrompt("permissions")}
+        >
+          <LockKeyhole size={16} />
         </ToolButton>
         <ToolButton label={`Delete from ${tab.title}`} disabled={remotePicked.length === 0} onClick={() => setPrompt("delete")}>
           <Trash2 size={16} />
@@ -442,6 +451,17 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onSubmit={(name, refuse) =>
             remoteAction(() => api.sftpRename(sessionId, remotePicked[0].path, joinPath(remote.path, name)), refuse)
           }
+          onClose={() => setPrompt(null)}
+        />
+      )}
+      {prompt === "permissions" && sessionId && remotePicked.length === 1 && (
+        <PermissionsSheet
+          entry={remotePicked[0]}
+          host={tab.title}
+          onApply={async (mode) => {
+            await api.sftpChmod(sessionId, remotePicked[0].path, mode);
+            remote.refresh();
+          }}
           onClose={() => setPrompt(null)}
         />
       )}

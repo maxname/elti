@@ -401,6 +401,21 @@ pub async fn sftp_rename(
         .map_err(message)
 }
 
+/// Sets the read, write and run bits of a file on the server.
+#[tauri::command]
+pub async fn sftp_chmod(
+    state: State<'_, AppState>,
+    id: SftpId,
+    path: String,
+    mode: u32,
+) -> Cmd<()> {
+    core(&state)?
+        .sftp
+        .set_permissions(id, &path, mode)
+        .await
+        .map_err(message)
+}
+
 #[tauri::command]
 pub async fn sftp_remove(state: State<'_, AppState>, id: SftpId, path: String) -> Cmd<()> {
     core(&state)?.sftp.remove(id, &path).await.map_err(message)

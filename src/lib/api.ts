@@ -267,6 +267,8 @@ export const api = {
   sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
   sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),
   sftpRename: (id: Id, from: string, to: string) => invoke<void>("sftp_rename", { id, from, to }),
+  /** Sets the read, write and run bits (`mode & 0o777`) of a file on the server. */
+  sftpChmod: (id: Id, path: string, mode: number) => invoke<void>("sftp_chmod", { id, path, mode }),
   sftpRemove: (id: Id, path: string) => invoke<void>("sftp_remove", { id, path }),
   sftpUpload: (
     id: Id,
