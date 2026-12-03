@@ -8,6 +8,10 @@
 //!
 //! Only macOS offers this (see `menu.rs`); the code below is plain Unix.
 
+// Elsewhere the command answers that it is unsupported, and the Unix half
+// stays unused.
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use std::path::PathBuf;
 
 use serde::Serialize;
