@@ -10,7 +10,7 @@ import { type ITheme, Terminal } from "@xterm/xterm";
 import { ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { Title, TitleTools } from "../components/chrome";
+import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { StatusBar, StatusItem } from "../components/panes";
 import {
   Button,
@@ -28,6 +28,7 @@ import {
 import { Channel, type Id, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
 import { formatSeconds } from "../lib/format";
 import { RECONNECT_DELAYS, type TerminalTab, useStore } from "../lib/store";
+import { onTerminalRequest } from "../lib/terminalRequests";
 import { SnippetSheet } from "./SnippetsView";
 
 // The terminal sits on the window's ground through a dark veil, so the
@@ -74,6 +75,8 @@ interface ScreenControl {
   stopFinding(): void;
   /** Pastes text the way the clipboard would, in the shell's bracketed paste if it asked for it. */
   paste(text: string): void;
+  /** Clears the screen and the scrollback. */
+  clear(): void;
 }
 
 interface FindOptions {
@@ -179,6 +182,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     control.current?.focus();
   };
 
+  // The palette runs snippets and clears the screen of the session in front.
+  useEffect(
+    () =>
+      onTerminalRequest((request) => {
+        if (request.tabId !== tab.id) return;
+        if (request.kind === "clear") control.current?.clear();
+        else control.current?.send(asTyped(request.script, request.run));
+        control.current?.focus();
+      }),
+    [tab.id],
+  );
+
   // The latest of these, for the key handler below.
   const latest = useRef({ finding, query, findOptions, find });
   latest.current = { finding, query, findOptions, find };
@@ -226,6 +241,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {tab.title}
       </Title>
       <TitleTools>
+        <PaletteButton />
         {host && (
           <ToolButton label="Browse files" onClick={() => openFiles(host)}>
             <Folder size={16} />
@@ -778,8 +794,11 @@ function Screen({
     });
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
-      const clear = mac ? event.metaKey && !event.shiftKey : event.ctrlKey && event.shiftKey;
-      if (clear && event.key.toLowerCase() === "k") {
+      // Option+Cmd+K on a Mac, where Cmd+K opens the palette; Ctrl+Shift+K elsewhere.
+      const clear = mac
+        ? event.metaKey && event.altKey && !event.shiftKey && !event.ctrlKey
+        : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey;
+      if (clear && event.code === "KeyK") {
         term.clear();
         return false;
       }
@@ -844,6 +863,7 @@ function Screen({
         term.clearSelection();
       },
       paste: (text) => term.paste(text),
+      clear: () => term.clear(),
     };
 
     return () => {

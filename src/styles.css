@@ -788,6 +788,41 @@
     font-size: 13px;
   }
 
+  /* The command palette: middle top, grows in place (docs/ui-rules.md, sections 9 and 12). */
+  .palette {
+    position: absolute;
+    top: 108px;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    width: min(640px, calc(100% - 32px));
+    max-height: min(520px, calc(100% - 140px));
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 10px;
+    background: var(--color-float);
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 28px 80px rgba(0, 0, 0, 0.7);
+    transform: translateX(-50%);
+    animation: palette-in var(--t-quick) var(--ease-arrive);
+  }
+  .palette-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
+    margin: 0 6px;
+    padding: 0 8px;
+    border-radius: 5px;
+    cursor: default;
+  }
+  .palette-row-on {
+    background: var(--ember);
+    box-shadow: inset 0 0 0 1px var(--ember-line);
+  }
+
   /* Find in a terminal: a bar floating over its top right corner. */
   .findbar {
     position: absolute;
@@ -893,6 +928,13 @@
   }
 }
 
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.97);
+  }
+}
+
 @keyframes sheet-in {
   from {
     opacity: 0;
@@ -938,7 +980,8 @@
 
 /* Reduce Motion: movement becomes a 100 ms fade; progress keeps turning. */
 @media (prefers-reduced-motion: reduce) {
-  .sheet-pos {
+  .sheet-pos,
+  .palette {
     animation: fade-in 100ms linear;
   }
   .sheet-refused {

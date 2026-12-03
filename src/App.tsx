@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
 import { CliInstall } from "./components/CliInstall";
 import { Prompts } from "./components/Prompts";
+import { Palette } from "./components/Palette";
 import { LayerProvider, Para, ToolButton, cx } from "./components/ui";
 import { type ForwardStatus, type Id, type Question, api, errorMessage } from "./lib/api";
 import { HOME, type Section, useStore } from "./lib/store";
@@ -103,6 +104,19 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mac = useStore.getState().info?.capabilities.os === "macos";
+      // The palette: Cmd+K on a Mac; Ctrl+Shift+P elsewhere, as in Windows
+      // Terminal, since Ctrl+K belongs to the shell. Not over a sheet.
+      const palette = mac
+        ? event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && event.code === "KeyK"
+        : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "KeyP";
+      if (palette) {
+        event.preventDefault();
+        event.stopPropagation();
+        const store = useStore.getState();
+        if (store.paletteOpen) store.setPaletteOpen(false);
+        else if (!document.querySelector('[role="dialog"][aria-modal]')) store.setPaletteOpen(true);
+        return;
+      }
       const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
       if (!command || event.altKey) return;
 
@@ -159,6 +173,7 @@ export function App() {
         <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
         <Prompts />
         <CliInstall />
+        <Palette />
       </WindowChrome>
     </div>
   );

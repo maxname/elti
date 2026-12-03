@@ -36,7 +36,7 @@ import {
   useState,
 } from "react";
 
-import { Title, TitleTools } from "../components/chrome";
+import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { Cell, type Column, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Spinner, TextPrompt, ToolButton, cx } from "../components/ui";
 import { Channel, type FileEntry, type Id, type TransferProgress, api, errorMessage } from "../lib/api";
@@ -247,6 +247,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         {tab.title}
       </Title>
       <TitleTools>
+        <PaletteButton />
         <ToolButton label={`New folder on ${tab.title}`} disabled={!ready} onClick={() => setPrompt("newFolder")}>
           <FolderPlus size={16} />
         </ToolButton>

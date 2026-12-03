@@ -109,6 +109,15 @@ export function HostsView() {
     if (selected && !ids.includes(selected)) setSelected(null);
   }, [selected, ids]);
 
+  // The command palette asks for these sheets from any tab.
+  const vaultRequest = useStore((s) => s.vaultRequest);
+  useEffect(() => {
+    if (!vaultRequest) return;
+    if (vaultRequest === "newHost") setEditing("new");
+    else setImporting(true);
+    useStore.getState().requestVaultSheet(null);
+  }, [vaultRequest]);
+
   // The file is read first; what to take from it is chosen in a sheet.
   const importConfig = () => setImporting(true);
   const imported = (report: ImportReport) => {

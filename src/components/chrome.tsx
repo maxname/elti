@@ -132,9 +132,33 @@ export function SearchField({ placeholder }: { placeholder: string }) {
           <X size={12} style={{ strokeWidth: 2 }} />
         </button>
       ) : (
-        <kbd className="kbd">{mac ? "⌘F" : "Ctrl F"}</kbd>
+        <kbd className="kbd">{mac ? "⌘F" : "Ctrl+F"}</kbd>
       )}
     </label>
+  );
+}
+
+/**
+ * Where a session tab has no list to narrow: the title bar's search opens the
+ * command palette instead, as Cmd+K does.
+ */
+export function PaletteButton() {
+  const setPaletteOpen = useStore((s) => s.setPaletteOpen);
+  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  return (
+    <button
+      type="button"
+      className="search cursor-default"
+      // The Windows keys take more room than Cmd+K.
+      style={mac ? undefined : { flexBasis: 260 }}
+      aria-haspopup="dialog"
+      aria-keyshortcuts={mac ? "Meta+K" : "Control+Shift+P"}
+      onClick={() => setPaletteOpen(true)}
+    >
+      <Search size={13} style={{ strokeWidth: 2 }} />
+      <span className="min-w-0 flex-1 truncate text-left text-[13px]">Search or jump to…</span>
+      <kbd className="kbd">{mac ? "⌘K" : "Ctrl+Shift+P"}</kbd>
+    </button>
   );
 }
 

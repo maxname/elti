@@ -1,0 +1,431 @@
+// The command palette (Cmd+K): jump to a host, run a snippet in the session in
+// front, turn a tunnel on or off, or go anywhere in the vault, from the keyboard.
+
+import {
+  ArrowRightLeft,
+  Braces,
+  Download,
+  Eraser,
+  KeyRound,
+  Plus,
+  Search,
+  Server,
+  ShieldCheck,
+  SquareTerminal,
+} from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { type ForwardStatus, type Host, type PortForward, api, errorMessage } from "../lib/api";
+import { hostColor } from "../lib/colors";
+import { hostTarget } from "../lib/format";
+import { type Section, type TerminalTab, useStore } from "../lib/store";
+import { askTerminal } from "../lib/terminalRequests";
+import { HostMark, Lamp, cx } from "./ui";
+
+type Group = "Hosts" | "Snippets" | "Port Forwarding" | "Commands";
+const GROUPS: Group[] = ["Hosts", "Snippets", "Port Forwarding", "Commands"];
+/** How many of each group show, so that one long list does not bury the rest. */
+const LIMIT: Record<Group, number> = { Hosts: 8, Snippets: 5, "Port Forwarding": 5, Commands: 6 };
+
+interface Action {
+  label: string;
+  run(): void;
+}
+
+interface Item {
+  id: string;
+  group: Group;
+  title: string;
+  /** Searched too, after the title, but only for the query as typed: letters strewn over an address or a script are noise. */
+  detail?: string;
+  mono?: boolean;
+  mark: ReactNode;
+  /** What an unselected row says on its right: a selected one shows its keys instead. */
+  state?: ReactNode;
+  primary: Action;
+  secondary?: Action;
+  /** Order before any query is typed; lower first. */
+  rank: number;
+}
+
+interface Found {
+  item: Item;
+  score: number;
+  /** Letters of the title the query matched. */
+  marks: number[];
+}
+
+/**
+ * The query's letters, in order, somewhere in `text`. Runs of letters and
+ * letters at the start of a word score higher; `null` when they are not all there.
+ */
+export function fuzzy(query: string, text: string): { score: number; marks: number[] } | null {
+  const needle = query.toLowerCase().replace(/\s+/g, "");
+  if (!needle) return { score: 0, marks: [] };
+  const hay = text.toLowerCase();
+  const marks: number[] = [];
+  let score = 0;
+  let from = 0;
+  for (const letter of needle) {
+    const at = hay.indexOf(letter, from);
+    if (at < 0) return null;
+    const previous = marks[marks.length - 1];
+    if (previous !== undefined && at === previous + 1) score += 3;
+    if (at === 0 || /[\s._@/:-]/.test(hay[at - 1])) score += 2;
+    score -= Math.min(at - from, 4) * 0.25;
+    marks.push(at);
+    from = at + 1;
+  }
+  // A shorter text that matches is the likelier one.
+  return { score: score - text.length * 0.01, marks };
+}
+
+function Title({ text, marks }: { text: string; marks: number[] }) {
+  if (marks.length === 0) return <>{text}</>;
+  const set = new Set(marks);
+  return (
+    <>
+      {[...text].map((letter, index) =>
+        set.has(index) ? (
+          <span key={index} className="font-bold underline underline-offset-2">
+            {letter}
+          </span>
+        ) : (
+          letter
+        ),
+      )}
+    </>
+  );
+}
+
+function forwardRoute(forward: PortForward, host: Host | undefined): string {
+  const bind = `${forward.bindAddress}:${forward.bindPort}`;
+  const through = host?.label ?? "deleted host";
+  if (forward.kind === "dynamic") return `${bind} → ${through}`;
+  return `${bind} → ${through} → ${forward.destHost}:${forward.destPort}`;
+}
+
+const FORWARD_STATE: Record<ForwardStatus["state"], { word: string; tone: "good" | "warn" | "bad" | "off" }> = {
+  active: { word: "Running", tone: "good" },
+  starting: { word: "Starting", tone: "warn" },
+  failed: { word: "Failed", tone: "bad" },
+  stopped: { word: "Off", tone: "off" },
+};
+
+export function Palette() {
+  const open = useStore((s) => s.paletteOpen);
+  return open ? <PalettePanel /> : null;
+}
+
+function PalettePanel() {
+  const vault = useStore((s) => s.vault);
+  const tabs = useStore((s) => s.tabs);
+  const activeTab = useStore((s) => s.activeTab);
+  const forwardStatus = useStore((s) => s.forwardStatus);
+  const info = useStore((s) => s.info);
+  const mac = info?.capabilities.os === "macos";
+
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  // The keyboard comes into the query, and goes back where it was afterwards.
+  useLayoutEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    input.current?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  const close = () => useStore.getState().setPaletteOpen(false);
+
+  const items = useMemo<Item[]>(() => {
+    const store = useStore.getState();
+    const front = tabs.find((t) => t.id === activeTab);
+    const session = front?.kind === "terminal" && front.status === "open" ? (front as TerminalTab) : null;
+    const go = (section: Section) => store.setSection(section);
+    const out: Item[] = [];
+
+    const recent = [...vault.hosts].sort((a, b) => (b.lastConnectedAt ?? 0) - (a.lastConnectedAt ?? 0));
+    recent.forEach((host, index) => {
+      const jump = vault.hosts.find((h) => h.id === host.jumpHostId);
+      const connected = tabs.some((t) => t.kind === "terminal" && t.hostId === host.id && t.status === "open");
+      out.push({
+        id: `host:${host.id}`,
+        group: "Hosts",
+        title: host.label,
+        detail: `${hostTarget(host)}${jump ? ` via ${jump.label}` : ""}`,
+        mono: true,
+        mark: <HostMark color={hostColor(host)} size={9} />,
+        state: connected ? (
+          <span className="flex items-center gap-1.5 text-good">
+            <Lamp tone="good" />
+            Connected
+          </span>
+        ) : undefined,
+        primary: { label: "Connect", run: () => store.openTerminal(host) },
+        secondary: { label: "Files", run: () => store.openFiles(host) },
+        rank: index,
+      });
+    });
+
+    // Snippets go into the session in front, so they are offered only with one.
+    if (session) {
+      [...vault.snippets]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .forEach((snippet, index) => {
+          out.push({
+            id: `snippet:${snippet.id}`,
+            group: "Snippets",
+            title: snippet.name,
+            detail: snippet.script.trim().split("\n", 1)[0],
+            mono: true,
+            mark: <Braces size={14} className="text-ink2" />,
+            primary: { label: "Run", run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: true }) },
+            secondary: {
+              label: "Paste",
+              run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: false }),
+            },
+            rank: index,
+          });
+        });
+    }
+
+    vault.forwards.forEach((forward, index) => {
+      const status = forwardStatus[forward.id] ?? { state: "stopped" };
+      const on = status.state === "active" || status.state === "starting";
+      const host = vault.hosts.find((h) => h.id === forward.hostId);
+      const state = FORWARD_STATE[status.state];
+      out.push({
+        id: `forward:${forward.id}`,
+        group: "Port Forwarding",
+        title: forward.label,
+        detail: forwardRoute(forward, host),
+        mono: true,
+        mark: <ArrowRightLeft size={14} className="text-ink2" />,
+        state: (
+          <span className={cx("flex items-center gap-1.5", state.tone === "good" ? "text-good" : state.tone === "bad" ? "text-bad" : "text-ink3")}>
+            <Lamp tone={state.tone} hollow={state.tone === "off"} />
+            {state.word}
+          </span>
+        ),
+        primary: {
+          label: on ? "Stop" : status.state === "failed" ? "Try Again" : "Start",
+          run: () =>
+            void (on ? api.forwardStop(forward.id) : api.forwardStart(forward.id)).catch((error) =>
+              store.notify(errorMessage(error), "error"),
+            ),
+        },
+        // Running ones first.
+        rank: (on ? 0 : 1000) + index,
+      });
+    });
+
+    // [title, what Return does, icon, action, left out]
+    const commands: [string, string, ReactNode, () => void, boolean?][] = [
+      ["New Host…", "Open", <Plus key="i" size={14} />, () => store.requestVaultSheet("newHost")],
+      ["New Local Terminal", "Open", <SquareTerminal key="i" size={14} />, () => store.openTerminal(null), !info?.capabilities.localTerminal],
+      [
+        "Import from ~/.ssh/config…",
+        "Open",
+        <Download key="i" size={14} />,
+        () => store.requestVaultSheet("importConfig"),
+        !info?.capabilities.sshConfigImport,
+      ],
+      [
+        "Clear the Terminal",
+        "Clear",
+        <Eraser key="i" size={14} />,
+        () => session && askTerminal({ tabId: session.id, kind: "clear" }),
+        !session,
+      ],
+      ["Go to Hosts", "Go", <Server key="i" size={14} />, () => go("hosts")],
+      ["Go to Port Forwarding", "Go", <ArrowRightLeft key="i" size={14} />, () => go("forwards")],
+      ["Go to Snippets", "Go", <Braces key="i" size={14} />, () => go("snippets")],
+      ["Go to Keys", "Go", <KeyRound key="i" size={14} />, () => go("keys")],
+      ["Go to Known Hosts", "Go", <ShieldCheck key="i" size={14} />, () => go("knownHosts")],
+    ];
+    commands.forEach(([title, label, icon, run, hidden], index) => {
+      if (hidden) return;
+      out.push({
+        id: `command:${title}`,
+        group: "Commands",
+        title,
+        mark: <span className="text-ink2">{icon}</span>,
+        primary: { label, run },
+        rank: index,
+      });
+    });
+    return out;
+  }, [vault, tabs, activeTab, forwardStatus, info]);
+
+  const found = useMemo<Found[]>(() => {
+    const typed = query.trim();
+    const groups = GROUPS.map((group) => {
+      const matches: Found[] = [];
+      for (const item of items.filter((i) => i.group === group)) {
+        if (!typed) {
+          matches.push({ item, score: -item.rank, marks: [] });
+          continue;
+        }
+        const title = fuzzy(typed, item.title);
+        if (title) {
+          matches.push({ item, score: title.score + 10, marks: title.marks });
+          continue;
+        }
+        const at = item.detail?.toLowerCase().indexOf(typed.toLowerCase()) ?? -1;
+        if (at >= 0) matches.push({ item, score: typed.length - at * 0.05, marks: [] });
+      }
+      matches.sort((a, b) => b.score - a.score);
+      // Before anything is typed, places to go are only a few keys away anyway.
+      const limit = !typed && group === "Commands" ? 4 : LIMIT[group];
+      return matches.slice(0, limit);
+    });
+    // Once something is typed, the group with the best match comes first, so that the
+    // top row, the one Return runs, is the best match there is.
+    if (typed) groups.sort((a, b) => (b[0]?.score ?? -Infinity) - (a[0]?.score ?? -Infinity));
+    return groups.flat();
+  }, [items, query]);
+
+  // A new query starts from the top.
+  useEffect(() => setSelected(0), [query]);
+  const current = found[Math.min(selected, found.length - 1)];
+
+  // The selected row stays in sight.
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
+  const runAction = (entry: Found | undefined, secondary: boolean) => {
+    const action = secondary ? entry?.item.secondary : entry?.item.primary;
+    if (!action) return;
+    close();
+    action.run();
+  };
+
+  const command = mac ? "⌘" : "Ctrl+";
+  let lastGroup: Group | null = null;
+
+  const root = document.getElementById("overlay");
+  if (!root) return null;
+
+  return createPortal(
+    <div className="pointer-events-auto absolute inset-0 z-50" onMouseDown={close}>
+      <div
+        role="dialog"
+        aria-label="Command palette"
+        className="palette"
+        onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (found.length === 0) return;
+            const by = event.key === "ArrowDown" ? 1 : -1;
+            setSelected((at) => (Math.min(at, found.length - 1) + by + found.length) % found.length);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            runAction(current, mac ? event.metaKey : event.ctrlKey);
+          }
+        }}
+      >
+        <div className="sand" />
+        <div className="flex h-[52px] flex-none items-center gap-3 border-b border-edge px-4">
+          <Search size={17} className="flex-none text-ink3" style={{ strokeWidth: 2 }} />
+          <input
+            ref={input}
+            type="text"
+            role="combobox"
+            aria-expanded
+            aria-controls="palette-results"
+            aria-activedescendant={current ? `palette-${current.item.id}` : undefined}
+            value={query}
+            placeholder="Search hosts, snippets and commands"
+            aria-label="Search hosts, snippets and commands"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            className="h-[30px] min-w-0 flex-1 border-0 bg-transparent p-0 text-[17px] text-ink outline-0 placeholder:text-ink3"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <kbd className="kbd">esc</kbd>
+        </div>
+
+        <div ref={list} id="palette-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto pb-1.5">
+          {found.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-ink3">Nothing matches “{query.trim()}”.</p>}
+          {found.map((entry, index) => {
+            const header = entry.item.group !== lastGroup ? entry.item.group : null;
+            lastGroup = entry.item.group;
+            const isSelected = entry === current;
+            return (
+              <div key={entry.item.id}>
+                {header && <div className="px-3.5 pt-[9px] pb-1 text-[11px] leading-[14px] font-semibold text-ink3">{header}</div>}
+                <div
+                  id={`palette-${entry.item.id}`}
+                  role="option"
+                  aria-selected={isSelected}
+                  className={cx("palette-row", isSelected && "palette-row-on")}
+                  onMouseMove={() => index !== selected && setSelected(index)}
+                  onClick={(event) => runAction(entry, mac ? event.metaKey : event.ctrlKey)}
+                >
+                  <span className="flex w-4 flex-none justify-center">{entry.item.mark}</span>
+                  <span className="flex-none text-[13px] font-medium whitespace-nowrap">
+                    <Title text={entry.item.title} marks={entry.marks} />
+                  </span>
+                  <span className={cx("min-w-0 flex-1 truncate text-[12px] text-ink3", entry.item.mono && "font-mono text-[11.5px]")}>
+                    {entry.item.detail}
+                  </span>
+                  {isSelected ? (
+                    <span aria-hidden className="flex flex-none items-center gap-2.5 text-[11px] text-ink2">
+                      <span className="flex items-center gap-1.5">
+                        {entry.item.primary.label}
+                        <kbd className="kbd">↵</kbd>
+                      </span>
+                      {entry.item.secondary && (
+                        <span className="flex items-center gap-1.5">
+                          {entry.item.secondary.label}
+                          <kbd className="kbd">{command}↵</kbd>
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    entry.item.state && <span className="flex-none text-[11px]">{entry.item.state}</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="bar-foot flex h-[30px] flex-none items-center gap-4 px-4 text-[11px] text-ink2">
+          <span className="flex items-center gap-1.5">
+            <kbd className="kbd">↑</kbd>
+            <kbd className="kbd">↓</kbd>
+            Move
+          </span>
+          {current && (
+            <span className="flex items-center gap-1.5">
+              <kbd className="kbd">↵</kbd>
+              {current.item.primary.label}
+            </span>
+          )}
+          {current?.item.secondary && (
+            <span className="flex items-center gap-1.5">
+              <kbd className="kbd">{command}↵</kbd>
+              {current.item.secondary.label}
+            </span>
+          )}
+          <span className="flex-1" />
+          <span className="tnum">
+            {found.length} {found.length === 1 ? "result" : "results"}
+          </span>
+        </div>
+      </div>
+    </div>,
+    root,
+  );
+}

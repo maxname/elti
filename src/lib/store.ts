@@ -125,6 +125,10 @@ interface State {
   questions: Question[];
   notice: Notice | null;
   transfers: Transfer[];
+  /** The command palette is open. */
+  paletteOpen: boolean;
+  /** A sheet of the vault's views asked for from outside them (by the palette); the view opens it and clears this. */
+  vaultRequest: VaultRequest | null;
 
   setInfo(info: AppInfo): void;
   refreshVault(): Promise<void>;
@@ -149,7 +153,11 @@ interface State {
   updateTransfer(progress: TransferProgress): void;
   removeTransfer(id: Id): void;
   clearTransfers(tabId: string): void;
+  setPaletteOpen(open: boolean): void;
+  requestVaultSheet(request: VaultRequest | null): void;
 }
+
+export type VaultRequest = "newHost" | "importConfig";
 
 let noticeCounter = 0;
 
@@ -167,6 +175,8 @@ export const useStore = create<State>((set, get) => ({
   questions: [],
   notice: null,
   transfers: [],
+  paletteOpen: false,
+  vaultRequest: null,
 
   setInfo: (info) => set({ info }),
 
@@ -296,6 +306,10 @@ export const useStore = create<State>((set, get) => ({
         (t) => t.tabId !== tabId || !t.progress || t.progress.state === "running",
       ),
     })),
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  // The sheet belongs to the hosts list, so the vault comes to the front with it.
+  requestVaultSheet: (vaultRequest) =>
+    set(vaultRequest ? { vaultRequest, section: "hosts", hostFilter: { kind: "all" }, activeTab: HOME } : { vaultRequest }),
 }));
 
 /**
