@@ -4,6 +4,7 @@ description = "Elti from the command line and as an MCP server, for the hosts th
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]

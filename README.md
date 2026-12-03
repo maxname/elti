@@ -1,0 +1,87 @@
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Elti icon">
+</p>
+
+# Elti
+
+An SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
+
+Elti is at version 0.1 and there are no downloads yet, so for now it is built from source. It runs on macOS. Windows and iOS are planned and the core is written with them in mind, but neither is built or tested today.
+
+## What it does
+
+- **Hosts.** Label, address, user, port, group, tags and a colour. A host can be reached through another host (ProxyJump, chains included). Existing hosts and keys can be imported from `~/.ssh/config`.
+- **Terminal.** SSH sessions and local shells in tabs. A lost connection is shown as lost and can be reconnected in place.
+- **Files.** Two panes, this computer and the server, with uploads and downloads over SFTP and a list of transfers.
+- **Port forwarding.** Local, remote and dynamic (SOCKS5) rules that are saved per host and started and stopped by hand.
+- **Snippets.** Saved commands that are typed into the shell of the open session.
+- **Keys.** Ed25519 keys can be generated in the app; existing private keys can be imported. The public key is one click away.
+- **Known hosts.** A new server's key is shown for you to accept before signing in, and a changed key stops the connection until you decide.
+
+Signing in follows the order OpenSSH users expect: the key saved for the host, the saved password, the SSH agent, then whatever the server asks for (one-time codes and the like).
+
+## How secrets are kept
+
+Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The 32-byte key to it is kept in the macOS Keychain, so the file on its own is of no use to anyone. Development builds use a separate vault with a key file beside it and never touch the Keychain or the vault of an installed app.
+
+## For scripts and AI agents
+
+The app ships with a command-line tool, `elti`, for the hosts you choose to share. Sharing is off for every host until you turn on **Share this host with agents** in its editor. `elti` opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run.
+
+```text
+elti hosts [--json]                         list the shared hosts
+elti exec <host> [--timeout <s>] <command>  run a command, pass its output and exit code through
+elti log [-n <count>]                       show what was done through elti
+elti mcp                                    serve the Model Context Protocol on stdin and stdout
+```
+
+**Elti → Install Command-Line Tool…** links the command into `~/.local/bin`.
+
+As an MCP server it offers `list_hosts`, `run_command`, `list_directory`, `read_file`, `write_file`, `list_port_forwards`, `start_port_forward` and `stop_port_forward`. A client is pointed at it like this:
+
+```json
+{
+  "mcpServers": {
+    "elti": { "command": "elti", "args": ["mcp"] }
+  }
+}
+```
+
+Clients that are not started from a shell may need the full path, `~/.local/bin/elti`, spelled out.
+
+## Building
+
+You need Rust 1.94 or newer, Node.js with pnpm, and the Xcode command line tools.
+
+```bash
+pnpm install
+pnpm tauri dev      # run the app with live reload
+pnpm tauri build    # build Elti.app and a disk image
+```
+
+Both commands build the `elti` command first and place it inside the app.
+
+## Tests
+
+```bash
+cargo test -p sshterm-core -p elti-cli
+pnpm typecheck
+```
+
+The Rust tests include end-to-end runs against a real OpenSSH server: each test starts its own `sshd` on a loopback port with throwaway keys and removes it afterwards. They use a vault in a temporary directory, never yours. Where no `sshd` is installed these tests pass without checking anything.
+
+## Layout
+
+| Path | What is there |
+| --- | --- |
+| `crates/sshterm-core` | The core: vault, SSH sessions, SFTP, port forwarding, local terminal, `~/.ssh/config` import |
+| `crates/elti-cli` | The `elti` command and its MCP server |
+| `src-tauri` | The app shell: Tauri commands, menu, prompts, icons |
+| `src` | The interface: React, Tailwind, xterm.js |
+| `docs/ui-rules.md` | The interface rulebook: surfaces, colour, type, controls, motion (in Russian) |
+
+Some internal names still say `sshterm`, the working name: the two crates and the bundle identifier `dev.sshterm.app`. They are kept so that existing vaults stay where the app looks for them.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

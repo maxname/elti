@@ -4,6 +4,7 @@ description = "Elti application shell (Tauri): desktop now, iOS from the same cr
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 # A library so that the iOS/Android targets, which cannot run a `main`, can
