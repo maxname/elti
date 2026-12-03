@@ -788,6 +788,25 @@
     font-size: 13px;
   }
 
+  /* Find in a terminal: a bar floating over its top right corner. */
+  .findbar {
+    position: absolute;
+    top: 8px;
+    right: 20px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px 5px 9px;
+    border-radius: 8px;
+    background: var(--color-float);
+    box-shadow:
+      0 0 0 1px var(--color-edge),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 10px 30px rgba(0, 0, 0, 0.6);
+    animation: fade-in var(--t-arrive) var(--ease-arrive);
+  }
+
   /* ---- sheets ---------------------------------------------------------- */
 
   .scrim {

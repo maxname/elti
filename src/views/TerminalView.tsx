@@ -3,15 +3,28 @@
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FitAddon } from "@xterm/addon-fit";
+import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITheme, Terminal } from "@xterm/xterm";
-import { Braces, Folder, Plus, SquareTerminal, TriangleAlert } from "lucide-react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Title, TitleTools } from "../components/chrome";
 import { StatusBar, StatusItem } from "../components/panes";
-import { Button, HostMark, Lamp, Spinner, TextField, ToolButton, cx } from "../components/ui";
+import {
+  Button,
+  HostMark,
+  Lamp,
+  Para,
+  Sheet,
+  SheetFooter,
+  SheetQuestion,
+  Spinner,
+  TextField,
+  ToolButton,
+  cx,
+} from "../components/ui";
 import { Channel, type Id, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
 import { type TerminalTab, useStore } from "../lib/store";
 import { SnippetSheet } from "./SnippetsView";
@@ -25,6 +38,8 @@ const THEME: ITheme = {
   cursorAccent: "#16131A",
   selectionBackground: "rgba(232, 112, 60, 0.36)",
   selectionInactiveBackground: "rgba(255, 255, 255, 0.14)",
+  // The strip along the right edge where find marks its matches: a hairline.
+  overviewRulerBorder: "rgba(255, 255, 255, 0.07)",
   black: "#1B1920",
   red: "#F47C8B",
   green: "#8BD49C",
@@ -48,7 +63,47 @@ interface ScreenControl {
   /** Types text into the shell, as if from the keyboard. */
   send(text: string): void;
   focus(): void;
+  /**
+   * Highlights every match of `query` in the output and moves to one:
+   * the nearest as the query is typed, or the next or previous one.
+   * False when `query` is not a valid regular expression.
+   */
+  find(query: string, options: FindOptions, step: FindStep): boolean;
+  /** Takes the highlights away. */
+  stopFinding(): void;
+  /** Pastes text the way the clipboard would, in the shell's bracketed paste if it asked for it. */
+  paste(text: string): void;
 }
+
+interface FindOptions {
+  caseSensitive: boolean;
+  regex: boolean;
+}
+type FindStep = "here" | "next" | "previous";
+/** Where the find bar is: match `index` (from 0) of `count`; -1 when none is current. */
+interface FindResults {
+  index: number;
+  count: number;
+}
+
+/** Matches beyond this many are found but not all highlighted. */
+const FIND_LIMIT = 1000;
+
+// Matches are tinted sand, the current one gets the ember tint and accent
+// line of a selected row. The addon wants opaque colours: these are the
+// tints laid over the terminal's ground.
+const FIND_DECORATIONS: ISearchOptions["decorations"] = {
+  matchBackground: "#55472D",
+  matchOverviewRuler: "#E9C063",
+  activeMatchBackground: "#8A3F22",
+  activeMatchBorder: "#E8703C",
+  activeMatchColorOverviewRuler: "#E8703C",
+};
+
+/** A paste of this many lines or more asks first, unless the shell takes pastes as text. */
+const PASTE_ASK_LINES = 2;
+/** How many of the lines the paste sheet shows. */
+const PASTE_PREVIEW_LINES = 100;
 
 const STATE = {
   connecting: { tone: "warn", hollow: true, word: "Connecting" },
@@ -69,10 +124,74 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
 
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [findOptions, setFindOptions] = useState<FindOptions>({ caseSensitive: false, regex: false });
+  const [results, setResults] = useState<FindResults | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const findField = useRef<HTMLInputElement>(null);
+  const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
+
   const remote = tab.hostId !== null;
   const connecting = tab.status === "connecting" && remote;
   const ended = tab.status === "closed" || tab.status === "failed";
   const state = STATE[tab.status];
+
+  const find = (text: string, options: FindOptions, step: FindStep) => {
+    if (!text) {
+      control.current?.stopFinding();
+      setResults(null);
+      setInvalid(false);
+      return;
+    }
+    const valid = control.current?.find(text, options, step) ?? true;
+    setInvalid(!valid);
+    if (!valid) setResults(null);
+  };
+  const closeFind = () => {
+    setFinding(false);
+    control.current?.stopFinding();
+    setResults(null);
+    control.current?.focus();
+  };
+
+  // The latest of these, for the key handler below.
+  const latest = useRef({ finding, query, findOptions, find });
+  latest.current = { finding, query, findOptions, find };
+
+  // Find: Cmd+F on a Mac and Ctrl+Shift+F elsewhere, where Ctrl+F belongs to
+  // the shell. Cmd+G and F3 step to the next match, with Shift to the previous.
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.defaultPrevented) return;
+      const mac = useStore.getState().info?.capabilities.os === "macos";
+      const key = event.key.toLowerCase();
+      const open = mac
+        ? event.metaKey && !event.ctrlKey && !event.shiftKey && key === "f"
+        : event.ctrlKey && event.shiftKey && !event.metaKey && key === "f";
+      const again = mac ? event.metaKey && !event.ctrlKey && key === "g" : event.key === "F3" && !event.ctrlKey && !event.metaKey;
+      const now = latest.current;
+      if (open) {
+        event.preventDefault();
+        event.stopPropagation();
+        // An open bar takes the keyboard back; a new one takes it as it appears.
+        if (findField.current) {
+          findField.current.focus();
+          findField.current.select();
+        } else {
+          setFinding(true);
+        }
+        if (now.query) now.find(now.query, now.findOptions, "here");
+      } else if (again && now.finding && now.query) {
+        event.preventDefault();
+        event.stopPropagation();
+        now.find(now.query, now.findOptions, event.shiftKey ? "previous" : "next");
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active]);
 
   return (
     <>
@@ -125,8 +244,36 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <div className="relative min-w-0 flex-1 bg-term">
           {/* While the connection is being made there is nothing to show but a cursor. */}
           <div className={cx("h-full", connecting && "invisible")}>
-            <Screen key={tab.attempt} tab={tab} active={active} control={control} onSize={setSize} />
+            <Screen
+              key={tab.attempt}
+              tab={tab}
+              active={active}
+              control={control}
+              onSize={setSize}
+              onFindResults={setResults}
+              onPasteLines={(text, lines) => setPasting({ text, lines })}
+            />
           </div>
+
+          {finding && !connecting && (
+            <FindBar
+              field={findField}
+              query={query}
+              options={findOptions}
+              results={results}
+              invalid={invalid}
+              onQuery={(text) => {
+                setQuery(text);
+                find(text, findOptions, "here");
+              }}
+              onOptions={(options) => {
+                setFindOptions(options);
+                find(query, options, "here");
+              }}
+              onStep={(step) => find(query, findOptions, step)}
+              onClose={closeFind}
+            />
+          )}
 
           {connecting && (
             <div className="absolute inset-0 flex flex-col items-start gap-1 p-6">
@@ -156,6 +303,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           />
         )}
       </div>
+
+      {pasting && (
+        <PasteSheet
+          lines={pasting.lines}
+          target={remote ? tab.title : "this shell"}
+          onPaste={() => control.current?.paste(pasting.text)}
+          onClose={() => {
+            setPasting(null);
+            control.current?.focus();
+          }}
+        />
+      )}
 
       <StatusBar
         left={[
@@ -276,6 +435,178 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
   );
 }
 
+/** Find in the output: a bar floating over the top right of the terminal. */
+function FindBar({
+  field,
+  query,
+  options,
+  results,
+  invalid,
+  onQuery,
+  onOptions,
+  onStep,
+  onClose,
+}: {
+  field: RefObject<HTMLInputElement | null>;
+  query: string;
+  options: FindOptions;
+  results: FindResults | null;
+  invalid: boolean;
+  onQuery(query: string): void;
+  onOptions(options: FindOptions): void;
+  onStep(step: FindStep): void;
+  onClose(): void;
+}) {
+  // The keyboard moves into the field before the next keystroke can reach the shell.
+  useLayoutEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, [field]);
+
+  const found = !invalid && results !== null && results.count > 0;
+  const count = !query
+    ? ""
+    : invalid
+      ? "Invalid pattern"
+      : !results || results.count === 0
+        ? "No matches"
+        : results.index < 0
+          ? `${results.count >= FIND_LIMIT ? `${FIND_LIMIT}+` : results.count} matches`
+          : `${results.index + 1} of ${results.count}`;
+
+  return (
+    <div
+      role="search"
+      className="findbar"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <Search size={14} className="flex-none text-ink3" style={{ strokeWidth: 2 }} />
+      <TextField
+        ref={field}
+        mono
+        value={query}
+        aria-label="Find in the output"
+        aria-invalid={invalid || undefined}
+        className="!w-[180px]"
+        onChange={(event) => onQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          onStep(event.shiftKey ? "previous" : "next");
+        }}
+      />
+      <span
+        role="status"
+        className={cx("min-w-[52px] text-center text-[11px] whitespace-nowrap tnum", invalid ? "text-bad" : "text-ink2")}
+      >
+        {count}
+      </span>
+      <ToolButton
+        label="Match case"
+        pressed={options.caseSensitive}
+        className="!w-[26px] font-mono text-[12px]"
+        onClick={() => onOptions({ ...options, caseSensitive: !options.caseSensitive })}
+      >
+        Aa
+      </ToolButton>
+      <ToolButton
+        label="Regular expression"
+        pressed={options.regex}
+        className="!w-[26px] font-mono text-[12px]"
+        onClick={() => onOptions({ ...options, regex: !options.regex })}
+      >
+        .*
+      </ToolButton>
+      <span aria-hidden="true" className="h-4 w-px flex-none bg-white/12" />
+      <ToolButton label="Previous match" className="!w-[26px]" disabled={!found} onClick={() => onStep("previous")}>
+        <ArrowUp size={14} />
+      </ToolButton>
+      <ToolButton label="Next match" className="!w-[26px]" disabled={!found} onClick={() => onStep("next")}>
+        <ArrowDown size={14} />
+      </ToolButton>
+      <ToolButton label="Close the search" className="!w-[26px]" onClick={onClose}>
+        <X size={14} />
+      </ToolButton>
+    </div>
+  );
+}
+
+/**
+ * Asks before several lines go into a shell that would run each one as it
+ * arrives. Shells that asked for bracketed paste take a paste as text, and
+ * are not asked about.
+ */
+function PasteSheet({
+  lines,
+  target,
+  onPaste,
+  onClose,
+}: {
+  lines: string[];
+  target: string;
+  onPaste(): void;
+  onClose(): void;
+}) {
+  const shown = lines.slice(0, PASTE_PREVIEW_LINES);
+  const more = lines.length - shown.length;
+  const digits = String(shown.length).length;
+  const paste = () => {
+    onPaste();
+    onClose();
+  };
+
+  return (
+    <Sheet label={`Paste ${lines.length} lines`} width={620} onClose={onClose} onSubmit={paste}>
+      <SheetQuestion
+        icon={<TriangleAlert size={30} className="text-warn" style={{ strokeWidth: 1.6 }} />}
+        title={`Paste ${lines.length} lines into ${target}?`}
+      >
+        <Para>Each line runs as soon as it arrives, as if you had pressed Return after it.</Para>
+      </SheetQuestion>
+      <div className="min-h-0 overflow-y-auto pr-6 pb-5 pl-[68px]">
+        <ol
+          aria-label="The lines on the clipboard"
+          className="selectable rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[19px] shadow-[var(--sunk)]"
+        >
+          {shown.map((line, index) => (
+            <li key={index} className="flex gap-3">
+              <span className="flex-none text-right text-ink3 tnum" style={{ width: `${digits}ch` }}>
+                {index + 1}
+              </span>
+              <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{line || " "}</span>
+            </li>
+          ))}
+        </ol>
+        {more > 0 && (
+          <p className="mt-1.5 text-[12px] leading-4 text-ink3">
+            and {more} more {more === 1 ? "line" : "lines"}
+          </p>
+        )}
+      </div>
+      <SheetFooter>
+        <Button size="lg" keys="esc" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
+          Paste {lines.length} Lines
+        </Button>
+      </SheetFooter>
+    </Sheet>
+  );
+}
+
+/** The lines a paste would type, without the empty one after a final line break. */
+function pastedLines(text: string): string[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
 function firstLine(script: string): string {
   return script.trim().split("\n", 1)[0];
 }
@@ -302,16 +633,24 @@ function Screen({
   active,
   control,
   onSize,
+  onFindResults,
+  onPasteLines,
 }: {
   tab: TerminalTab;
   active: boolean;
   control: RefObject<ScreenControl | null>;
   onSize(size: { cols: number; rows: number }): void;
+  onFindResults(results: FindResults): void;
+  /** A paste of several lines that the shell would run line by line: it waits for a yes. */
+  onPasteLines(text: string, lines: string[]): void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const isActive = useRef(active);
   isActive.current = active;
+  // The callbacks of the latest render, for listeners set up once.
+  const callbacks = useRef({ onFindResults, onPasteLines });
+  callbacks.current = { onFindResults, onPasteLines };
 
   useEffect(() => {
     const element = mount.current;
@@ -331,11 +670,20 @@ function Screen({
       scrollback: 10_000,
       macOptionClickForcesSelection: true,
       theme: THEME,
+      // Find highlights its matches with decorations, which are still a proposed API.
+      allowProposedApi: true,
+      // Where the matches are in the whole scrollback, marked along the right edge.
+      overviewRuler: { width: 10 },
     });
     terminal.current = term;
 
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon({ highlightLimit: FIND_LIMIT });
+    term.loadAddon(search);
+    const onResults = search.onDidChangeResults(({ resultIndex, resultCount }) =>
+      callbacks.current.onFindResults({ index: resultIndex, count: resultCount }),
+    );
     // Links open with Cmd/Ctrl held, so that selecting text never launches a browser.
     term.loadAddon(
       new WebLinksAddon((event, uri) => {
@@ -461,6 +809,18 @@ function Screen({
       return true;
     });
 
+    // A paste of several lines into a shell that would run them one by one
+    // waits for a yes. This listener comes before xterm's own, on its textarea.
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      const lines = pastedLines(text);
+      if (lines.length < PASTE_ASK_LINES || term.modes.bracketedPasteMode || !session || over) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      callbacks.current.onPasteLines(text, lines);
+    };
+    element.addEventListener("paste", onPaste, true);
+
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -470,12 +830,51 @@ function Screen({
     });
     observer.observe(element);
 
-    control.current = { send, focus: () => term.focus() };
+    // The addon redraws its highlights when the query changes but not when
+    // only the options do: those are cleared by hand.
+    let lastOptions = "";
+
+    control.current = {
+      send,
+      focus: () => term.focus(),
+      find: (query, options, step) => {
+        const optionsKey = `${options.caseSensitive}:${options.regex}`;
+        if (optionsKey !== lastOptions) {
+          lastOptions = optionsKey;
+          search.clearDecorations();
+        }
+        const searchOptions: ISearchOptions = {
+          caseSensitive: options.caseSensitive,
+          regex: options.regex,
+          // As the query is typed the current match stays put while it still fits.
+          incremental: step === "here",
+          decorations: FIND_DECORATIONS,
+        };
+        try {
+          // A pattern that does not compile is reported, before the addon trips over it.
+          if (options.regex) new RegExp(query);
+          if (step === "previous") search.findPrevious(query, searchOptions);
+          else search.findNext(query, searchOptions);
+          return true;
+        } catch {
+          search.clearDecorations();
+          term.clearSelection();
+          return false;
+        }
+      },
+      stopFinding: () => {
+        search.clearDecorations();
+        term.clearSelection();
+      },
+      paste: (text) => term.paste(text),
+    };
 
     return () => {
       disposed = true;
       observer.disconnect();
       cancelAnimationFrame(frame);
+      element.removeEventListener("paste", onPaste, true);
+      onResults.dispose();
       onData.dispose();
       onResize.dispose();
       control.current = null;
