@@ -10,7 +10,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
-import { type Settings, type VaultLocation, type VaultLock, api, errorMessage } from "../lib/api";
+import { type Settings, type VaultLocation, type VaultLock, api, errorMessage, isCancelled } from "../lib/api";
 import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
@@ -596,7 +596,8 @@ export function VaultPane() {
     try {
       await action();
     } catch (error) {
-      setFailure(errorMessage(error));
+      // Closing the system's dialog (asked before erasing) is not a failure.
+      if (!isCancelled(error)) setFailure(errorMessage(error));
     }
   };
 
