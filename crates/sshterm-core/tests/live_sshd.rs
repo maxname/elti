@@ -68,30 +68,37 @@ fn sshd_available() -> bool {
 }
 
 /// A port for a server these tests start later (sshd, a forward), that no
-/// other test of this run is handed and nothing listens on now.
+/// other test, here or in another run going on at the same time, is handed,
+/// and nothing listens on now.
 ///
 /// It is not one from `bind(…:0)`: such a port is free again once the probe
 /// lets go of it, and until the server binds it the kernel may hand the very
 /// same port to any other `bind(…:0)` here (echo servers, relays, listeners
 /// that never answer) or to an outgoing connection. Under load that happened:
-/// sshd then refused to listen on it for a remote forward. These ports come
-/// from below the range the kernel hands out by itself (Linux 32768–60999,
-/// macOS 49152–65535), each at most once per run; one that another program
-/// holds is skipped. Runs side by side start at different places.
+/// sshd then refused to listen on it for a remote forward, or lost its own
+/// port. These ports come from below the range the kernel hands out by
+/// itself (Linux 32768–60999, macOS 49152–65535). Each run of the tests
+/// takes a block of them for itself by holding its first port while it runs,
+/// hands out each of the rest once, and skips any that another program holds.
 fn free_port() -> u16 {
     use std::sync::OnceLock;
-    use std::sync::atomic::AtomicU32;
-    const FIRST: u32 = 20_000;
-    const COUNT: u32 = 12_000;
-    static START: OnceLock<u32> = OnceLock::new();
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let start = *START.get_or_init(|| std::process::id() % 12 * 1_000);
+    use std::sync::atomic::AtomicU16;
+    const FIRST: u16 = 20_000;
+    const BLOCK: u16 = 200;
+    const BLOCKS: u16 = 60;
+    static OURS: OnceLock<(u16, StdListener)> = OnceLock::new();
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    let (base, _held) = OURS.get_or_init(|| {
+        (0..BLOCKS)
+            .map(|block| FIRST + block * BLOCK)
+            .find_map(|base| Some((base, StdListener::bind(("127.0.0.1", base)).ok()?)))
+            .expect("every block of test ports is taken")
+    });
     loop {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        assert!(n < COUNT, "no free port left below the ephemeral range");
-        let port = (FIRST + (start + n) % COUNT) as u16;
-        if StdListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
+        assert!(n < BLOCK, "this run used up its block of test ports");
+        if StdListener::bind(("127.0.0.1", base + n)).is_ok() {
+            return base + n;
         }
     }
 }
@@ -272,8 +279,8 @@ impl Drop for Env {
 
 /// Starts sshd on a port of its own; returns the port and the server.
 async fn start_sshd(dir: &Path, authorized_key: &str) -> (u16, Child) {
-    // A port another run of these tests took at the same moment (the only
-    // way to lose one, see `free_port`) is given up for the next.
+    // A port some other program took after `free_port` found it free is
+    // given up for the next.
     for _ in 0..5 {
         let port = free_port();
         match spawn_sshd(dir, port, authorized_key).await {
