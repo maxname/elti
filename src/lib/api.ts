@@ -726,14 +726,46 @@ function isCoreError(error: unknown): error is CoreError {
   );
 }
 
-/** An error from the core in the language spoken now; its English message when there are no words for its code. */
+/** The names a catalogue sentence asks for: `{{path}}`, `{{ size, number }}`. */
+function placeholders(template: string): string[] {
+  return [...template.matchAll(/\{\{\s*([^},\s]+)[^}]*\}\}/g)].map((match) => match[1]);
+}
+
+/**
+ * The catalogue's sentence for the most specific part of `code` it has one
+ * for: `io.timedOut`, else `io` when that is a sentence rather than a family
+ * of them. A family, a key it does not know or a sentence that asks for a
+ * value it was not given never stands for an error: its key, or a gap,
+ * would show as text.
+ */
+function knownWords(code: string, values: Record<string, string>): string | null {
+  const parts = code.split(".");
+  for (let length = parts.length; length > 0; length -= 1) {
+    const key = `errors.${parts.slice(0, length).join(".")}`;
+    if (!i18n.exists(key)) continue;
+    // The sentence as written, before anything is put in (a value may itself hold braces).
+    const template: unknown = i18n.t(key as never, { returnObjects: true } as never);
+    if (typeof template !== "string" || template === key) continue;
+    if (placeholders(template).some((name) => values[name] === undefined)) continue;
+    const text: unknown = i18n.t(key as never, values as never);
+    if (typeof text === "string") return text;
+  }
+  return null;
+}
+
+/**
+ * An error from the core in the language spoken now: the most specific words
+ * the interface has for its code, else the English message the core sent,
+ * else a plain "something went wrong". Never a catalogue key.
+ */
 function describe(error: CoreError): string {
-  const key = `errors.${error.code}`;
-  if (error.code === "invalid" || !i18n.exists(key)) return error.message;
-  const values: Record<string, string> = { ...error.args };
-  if (error.cause) values.reason = describe(error.cause);
-  const text: unknown = i18n.t(key as never, values);
-  return typeof text === "string" ? text : error.message;
+  if (error.code !== "invalid") {
+    const values: Record<string, string> = { ...error.args };
+    if (error.cause) values.reason = describe(error.cause);
+    const words = knownWords(error.code, values);
+    if (words !== null) return words;
+  }
+  return error.message.trim() || i18n.t("errors.unknown");
 }
 
 /** Commands reject with a core error; anything else is a bug worth seeing. */

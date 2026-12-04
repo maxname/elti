@@ -1,12 +1,22 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WindowChrome } from "../components/chrome";
 import type { AppInfo, BatchClash, FileEntry, Host } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
 import { FilesView, newestFirst } from "./FilesView";
+
+// Two lists, the transfers and a sheet make a big page, and a role query
+// checks every element of it for being visible (getComputedStyle up the
+// tree, slow in jsdom): the queries took most of each test, up to 5 s for
+// the first. Nothing on this screen is hidden that a test looks for, so
+// they skip that check here; a query for something absent sees hidden
+// elements too, which only makes it stricter.
+const defaultHidden = getConfig().defaultHidden;
+beforeAll(() => configure({ defaultHidden: true }));
+afterAll(() => configure({ defaultHidden }));
 
 // Files dropped from Finder come through the webview, which jsdom has not got.
 vi.mock("@tauri-apps/api/webview", () => ({

@@ -10,9 +10,6 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
-    // The first test of a big screen pays for its cold start, which under
-    // coverage on a busy runner has gone past the default 5 s.
-    testTimeout: 15_000,
     // `pnpm test:coverage`; CI keeps the report as an artifact.
     coverage: {
       provider: "v8",

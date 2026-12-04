@@ -18,7 +18,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type CoreError, api, asCoreError, errorMessage, isCancelled } from "./api";
-import { applyLanguageSetting } from "./i18n";
+import { applyLanguageSetting, i18n } from "./i18n";
 
 const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs"], {
   query: "?raw",
@@ -156,9 +156,82 @@ describe("the words of a core error", () => {
     expect(errorMessage(deep)).toBe("cannot read a: cannot read b: the connection was refused: nothing is listening on that port");
   });
 
-  it("are the core's English for a code from a newer core, and for a plain invalid one", () => {
-    expect(errorMessage({ code: "somethingNew", args: {}, message: "something new went wrong" })).toBe("something new went wrong");
-    expect(errorMessage({ code: "io.somethingNew", args: {}, message: "a new kind of io" })).toBe("a new kind of io");
+  // Never a catalogue key as text: the most specific words known, else the
+  // core's English, else a plain "something went wrong".
+  describe("for a code the interface has no sentence for", () => {
+    it("take the most specific sentence there is for it", () => {
+      expect(errorMessage({ code: "ssh.kex.newAlgorithm", args: {}, message: "kex: new" })).toBe(errorMessage({ code: "ssh.kex", args: {}, message: "" }));
+      expect(errorMessage({ code: "io.connectionRefused.again", args: {}, message: "x" })).toBe(errorMessage(refused));
+    });
+
+    it("take the core's English when there is only a family of sentences, or none", () => {
+      for (const code of ["io", "sftp", "cli", "ssh", "notFound", "io.newKind", "somethingNew", "a.b.c"]) {
+        expect(errorMessage({ code, args: {}, message: "the core's own words" })).toBe("the core's own words");
+      }
+    });
+
+    it("take the core's English when the sentence would be left with a gap", () => {
+      // `cannotList` reads "cannot list {{path}}: {{reason}}": without a path it is not said.
+      expect(errorMessage({ code: "cannotList", args: {}, message: "cannot list the folder" })).toBe("cannot list the folder");
+    });
+
+    it("keep the sentence when a value given has braces of its own", () => {
+      expect(errorMessage({ code: "cannotReadFile", args: { path: "/tmp/{{x}}", reason: "gone" }, message: "x" })).toBe(
+        "cannot read /tmp/{{x}}: gone",
+      );
+      expect(
+        errorMessage({ code: "cannotReadFile", args: { path: "a" }, message: "x", cause: { code: "io", args: {}, message: "odd {{y}}" } }),
+      ).toBe("cannot read a: odd {{y}}");
+    });
+
+    it("say something went wrong when the core sent no words either", () => {
+      expect(errorMessage({ code: "io", args: {}, message: "" })).toBe("something went wrong");
+      expect(errorMessage({ code: "somethingNew", args: {}, message: "   " })).toBe("something went wrong");
+      expect(errorMessage({ code: "invalid", args: {}, message: "" })).toBe("something went wrong");
+      applyLanguageSetting("ru");
+      expect(errorMessage({ code: "io", args: {}, message: "" })).toBe("что-то пошло не так");
+    });
+
+    it("put the cause's words where the reason goes, whatever step they came from", () => {
+      const family: CoreError = { code: "cannotReadFile", args: { path: "a" }, message: "x", cause: { code: "io", args: {}, message: "odd failure" } };
+      expect(errorMessage(family)).toBe("cannot read a: odd failure");
+      const silent: CoreError = { code: "cannotReadFile", args: { path: "a" }, message: "x", cause: { code: "io", args: {}, message: "" } };
+      expect(errorMessage(silent)).toBe("cannot read a: something went wrong");
+    });
+
+    it("never show a catalogue key, however the code is written", () => {
+      for (const code of ["io", "io.", ".io", "errors", "errors.io", "", "sftp.other.x", "required", "key"]) {
+        for (const message of ["", "words"]) {
+          expect(errorMessage({ code, args: {}, message })).not.toMatch(/errors\.|\{\{/);
+        }
+      }
+    });
+  });
+
+  it("exist in both languages for every code the core writes out", () => {
+    const sources = import.meta.glob(["/crates/**/*.rs", "/src-tauri/src/**/*.rs"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }) as Record<string, string>;
+    const codes = new Set<string>();
+    for (const [path, source] of Object.entries(sources)) {
+      for (const match of source.matchAll(/coded\(\s*"([A-Za-z.]+)"/g)) codes.add(match[1]);
+      // The codes made from the libraries' own errors, by kind (`io.timedOut`).
+      if (path.endsWith("/error.rs")) for (const match of source.matchAll(/=>\s*"([a-z]+\.[A-Za-z]+)"/g)) codes.add(match[1]);
+    }
+    // "invalid" carries words the core wrote for the occasion.
+    codes.delete("invalid");
+    expect(codes.size).toBeGreaterThan(50);
+    const missing = [...codes].flatMap((code) =>
+      (["en", "ru"] as const)
+        .filter((language) => typeof i18n.getResource(language, "translation", `errors.${code}`) !== "string")
+        .map((language) => `${language}: errors.${code}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("take a plain invalid one as the core wrote it", () => {
     expect(errorMessage({ code: "invalid", args: {}, message: "port must be a number" })).toBe("port must be a number");
   });
 
