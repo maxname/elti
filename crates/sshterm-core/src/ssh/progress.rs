@@ -354,6 +354,11 @@ impl Progress {
         } else if asked.question {
             self.log("answered", [("host", host.label.clone())]);
             None
+        } else if host.password.is_some() && key.is_some() {
+            // The key goes first, but a refusal falls back on the saved
+            // password without a word: which of the two let us in is not known.
+            self.log("signedIn", [("user", user)]);
+            None
         } else if let Some(name) = key {
             self.log("signedInKey", [("user", user), ("key", name.clone())]);
             Some(Outcome::Key { name })
@@ -815,13 +820,8 @@ mod tests {
             ),
             (&web, None, true, Some(Outcome::Agent), "signedInAgent"),
             (&web, None, false, None, "signedIn"),
-            (
-                &saved,
-                Some("k"),
-                false,
-                Some(Outcome::Key { name: "k".into() }),
-                "signedInKey",
-            ),
+            // A key and a saved password: either could have done it.
+            (&saved, Some("k"), false, None, "signedIn"),
         ];
         for (host, key, agent, outcome, code) in cases {
             let (progress, events) = recorded(StepKind::Shell);
