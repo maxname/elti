@@ -136,6 +136,9 @@ describe("the steps of connecting", () => {
     );
     const changed = { code: "hostKeyChanged", args: {}, message: "changed" };
     expect(stepDetail(step({ kind: "hostKey", state: "failed", error: changed }))).toBe("key changed");
+    expect(stepLabel(step({ kind: "hostKey", state: "failed", error: changed }), [])).toBe("The host key does not match the saved one");
+    const replaced = step({ kind: "hostKey", state: "done", outcome: { kind: "replaced" } });
+    expect(stepLabel(replaced, [replaced])).toBe("The host key of web-01 is replaced and saved");
     // No step to pin it on (the host is gone from the vault): the error as it is.
     const missing = { code: "notFound.host", args: {}, message: "host not found" };
     // Said on its own, as a sentence.

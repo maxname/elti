@@ -198,6 +198,14 @@ export interface KnownHost {
   fingerprint: string;
   publicKey: string;
   addedAt: number;
+  /** When the host last showed a key of this type, checked against this one. */
+  lastCheckedAt?: number | null;
+  /** How many connections found this very key. */
+  matched?: number;
+  /** When the host last answered with a different key of this type; null once it shows this one again. */
+  changedAt?: number | null;
+  /** When the user last put a presented key in place of the saved one. */
+  replacedAt?: number | null;
 }
 
 export interface Vault {
@@ -296,10 +304,33 @@ export interface HostKeyRequest {
   knownWithOtherKey: boolean;
 }
 
+/** A host answered with another key than the one saved for it. Nothing has been sent to it yet. */
+export interface HostKeyChangedRequest {
+  host: string;
+  port: number;
+  /** The vault's name for the host. */
+  label: string;
+  algorithm: string;
+  knownHostId: Id;
+  savedFingerprint: string;
+  /** When the saved key was trusted. */
+  savedAt: number;
+  offeredFingerprint: string;
+}
+
 export interface AuthPrompt {
+  /** The same for every round of one question; the sheet stays open until the question closes. */
+  question: Id;
   target: string;
+  /** The vault's name for the host. */
+  host: string;
+  user: string;
   /** A password (again, after a wrong one), or the server's own questions. */
   kind: "password" | "passwordAgain" | "server";
+  /** For a password: tries left, this one included. */
+  triesLeft: number | null;
+  /** For the server's questions: the key it accepted before asking, if it did. */
+  afterKey: string | null;
   /** For the server's questions, its name for them; may be empty. */
   title: string;
   instructions: string;
@@ -310,11 +341,13 @@ export interface AuthPrompt {
 /** A question from the core that blocks a connection attempt until answered. */
 export type Question =
   | { kind: "hostKey"; id: Id; request: HostKeyRequest }
-  | { kind: "auth"; id: Id; prompt: AuthPrompt };
+  | { kind: "auth"; id: Id; prompt: AuthPrompt }
+  | { kind: "hostKeyChanged"; id: Id; request: HostKeyChangedRequest };
 
 export type Answer =
   | { kind: "hostKey"; accept: boolean; remember: boolean }
-  | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
+  | { kind: "auth"; reply: { values: string[]; remember: boolean } | null }
+  | { kind: "hostKeyChanged"; replace: boolean };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
 export type TerminalMessage =
@@ -332,7 +365,8 @@ export type ConnectOutcome =
   | { kind: "key"; name: string }
   | { kind: "password" }
   | { kind: "agent" }
-  | { kind: "keyThenQuestion"; name: string };
+  | { kind: "keyThenQuestion"; name: string }
+  | { kind: "replaced" };
 
 export interface ConnectStep {
   kind: ConnectStepKind;

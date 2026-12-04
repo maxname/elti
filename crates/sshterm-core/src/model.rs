@@ -233,6 +233,20 @@ pub struct KnownHost {
     pub fingerprint: String,
     pub public_key: String,
     pub added_at: i64,
+    /// When the host last showed a key of this type and it was checked
+    /// against this one, whether it matched or not.
+    #[serde(default)]
+    pub last_checked_at: Option<i64>,
+    /// How many connections found this very key.
+    #[serde(default)]
+    pub matched: u64,
+    /// When the host last answered with a different key of this type; gone
+    /// once it shows this key again or the key is replaced.
+    #[serde(default)]
+    pub changed_at: Option<i64>,
+    /// When the user last put a key the host presented in place of the saved one.
+    #[serde(default)]
+    pub replaced_at: Option<i64>,
 }
 
 /// Everything that is persisted, in the shape it is encrypted in.

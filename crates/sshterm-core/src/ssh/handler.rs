@@ -8,7 +8,9 @@ use russh::{Channel, ChannelOpenFailure, client};
 use tokio::net::TcpStream;
 
 use crate::error::Error;
-use crate::interaction::{HostKeyDecision, HostKeyRequest, Interaction};
+use crate::interaction::{
+    HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest, Interaction,
+};
 use crate::vault::Vault;
 
 /// Remote forwards requested on a connection: port the server listens on ->
@@ -18,6 +20,8 @@ pub type RemoteForwards = Arc<Mutex<HashMap<u32, (String, u16)>>>;
 pub struct ClientHandler {
     pub(super) host: String,
     pub(super) port: u16,
+    /// The vault's name for the host, for questions about it.
+    pub(super) label: String,
     pub(super) vault: Arc<Vault>,
     pub(super) interaction: Arc<dyn Interaction>,
     pub(super) forwards: RemoteForwards,
@@ -28,7 +32,8 @@ impl client::Handler for ClientHandler {
 
     /// Trust on first use, backed by the vault's known hosts: a known key
     /// passes silently, an unknown one is put to the user, and a key that
-    /// differs from the stored one of the same type aborts the connection.
+    /// differs from the stored one of the same type is too, with Disconnect
+    /// as the safe answer. Every check is noted on the saved key.
     async fn check_server_key(&mut self, offered: &PublicKeyOrCertificate) -> Result<bool, Error> {
         let key = match offered {
             PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
@@ -42,14 +47,37 @@ impl client::Handler for ClientHandler {
         let known = self.vault.known_hosts_for(&self.host, self.port);
         if let Some(entry) = known.iter().find(|k| k.algorithm == algorithm) {
             if entry.fingerprint == fingerprint {
+                self.vault.known_host_matched(entry.id);
                 return Ok(true);
             }
-            return Err(Error::HostKeyChanged {
-                host: self.host.clone(),
-                port: self.port,
-                expected: entry.fingerprint.clone(),
-                actual: fingerprint,
-            });
+            self.vault.known_host_changed(entry.id);
+            let decision = self
+                .interaction
+                .host_key_changed(HostKeyChangedRequest {
+                    host: self.host.clone(),
+                    port: self.port,
+                    label: self.label.clone(),
+                    algorithm,
+                    known_host_id: entry.id,
+                    saved_fingerprint: entry.fingerprint.clone(),
+                    saved_at: entry.added_at,
+                    offered_fingerprint: fingerprint.clone(),
+                })
+                .await;
+            return match decision {
+                HostKeyChangedDecision::Disconnect => Err(Error::HostKeyChanged {
+                    host: self.host.clone(),
+                    port: self.port,
+                    expected: entry.fingerprint.clone(),
+                    actual: fingerprint,
+                }),
+                HostKeyChangedDecision::Replace => {
+                    let public_key = key.to_openssh().unwrap_or_default();
+                    self.vault
+                        .replace_known_host(entry.id, fingerprint, public_key)?;
+                    Ok(true)
+                }
+            };
         }
 
         let decision = self

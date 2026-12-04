@@ -158,6 +158,8 @@ interface State {
   activeTab: string;
   forwardStatus: Record<Id, ForwardStatus>;
   questions: Question[];
+  /** Questions the user walked away from while the server was checking an answer: if they come again, they are declined. */
+  declined: Id[];
   notice: Notice | null;
   transfers: Transfer[];
   /** The command palette is open. */
@@ -188,8 +190,11 @@ interface State {
   reconnect(id: string): void;
   setForwardStatus(id: Id, status: ForwardStatus): void;
   setForwardStatuses(all: Record<Id, ForwardStatus>): void;
+  /** A new question joins the queue; one asked again (a refused password, the next round) takes its own place. */
   ask(question: Question): void;
   answered(id: Id): void;
+  /** Closes a question already answered, and declines it should it come again. */
+  decline(id: Id): void;
   notify(text: string, tone?: Notice["tone"], action?: Notice["action"]): void;
   dismissNotice(id?: number): void;
   addTransfer(transfer: Transfer): void;
@@ -217,6 +222,7 @@ export const useStore = create<State>((set, get) => ({
   activeTab: HOME,
   forwardStatus: {},
   questions: [],
+  declined: [],
   notice: null,
   transfers: [],
   paletteOpen: false,
@@ -357,8 +363,24 @@ export const useStore = create<State>((set, get) => ({
     set((state) => ({ forwardStatus: { ...state.forwardStatus, [id]: status } })),
   setForwardStatuses: (forwardStatus) => set({ forwardStatus }),
 
-  ask: (question) => set((state) => ({ questions: [...state.questions, question] })),
+  ask: (question) => {
+    if (get().declined.includes(question.id)) {
+      void api.promptAnswer(question.id, { kind: "auth", reply: null });
+      return;
+    }
+    set((state) =>
+      state.questions.some((q) => q.id === question.id)
+        ? { questions: state.questions.map((q) => (q.id === question.id ? question : q)) }
+        : { questions: [...state.questions, question] },
+    );
+  },
   answered: (id) => set((state) => ({ questions: state.questions.filter((q) => q.id !== id) })),
+  decline: (id) =>
+    set((state) => ({
+      questions: state.questions.filter((q) => q.id !== id),
+      // A few are enough: a question comes again within seconds, or never.
+      declined: [...state.declined.slice(-15), id],
+    })),
 
   notify: (text, tone = "info", action) => {
     const id = ++noticeCounter;

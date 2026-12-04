@@ -1,10 +1,13 @@
-//! The core's questions (trust this host key? password?) as UI round trips.
+//! The core's questions (trust this host key? the key changed? password?) as
+//! UI round trips.
 //!
 //! A question is emitted to the frontend as a `prompt` event carrying an id;
 //! the dialog answers with the `prompt_answer` command and the waiting
-//! connection attempt continues. A question nobody waits for any more (the
-//! attempt was cancelled) is withdrawn with a `prompt-closed` event, so its
-//! sheet closes.
+//! connection attempt continues. A password or the server's questions may
+//! come again under the same id (refused, the next round): the sheet stays
+//! open and shows what changed, until a `prompt-closed` event says the
+//! question is over. A question nobody waits for any more (the attempt was
+//! cancelled) is withdrawn the same way.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -12,7 +15,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sshterm_core::interaction::{
-    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+    AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
+    Interaction, PromptReply,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -23,8 +27,18 @@ use uuid::Uuid;
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Question {
-    HostKey { id: Uuid, request: HostKeyRequest },
-    Auth { id: Uuid, prompt: AuthPrompt },
+    HostKey {
+        id: Uuid,
+        request: HostKeyRequest,
+    },
+    HostKeyChanged {
+        id: Uuid,
+        request: HostKeyChangedRequest,
+    },
+    Auth {
+        id: Uuid,
+        prompt: AuthPrompt,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +50,8 @@ pub enum Answer {
         #[serde(default = "yes")]
         remember: bool,
     },
+    /// `replace`: put the presented key in place of the saved one; otherwise disconnect.
+    HostKeyChanged { replace: bool },
     /// `reply` is absent when the user cancelled.
     Auth { reply: Option<PromptReply> },
 }
@@ -64,9 +80,9 @@ impl UiPrompts {
         }
     }
 
-    /// `None` when the question could not be delivered or was dropped.
-    async fn ask(&self, question: impl FnOnce(Uuid) -> Question) -> Option<Answer> {
-        let id = Uuid::new_v4();
+    /// `None` when the question could not be delivered or was dropped. `id`
+    /// is the question's own, or a new one.
+    async fn ask(&self, id: Uuid, question: impl FnOnce(Uuid) -> Question) -> Option<Answer> {
         let (tx, rx) = oneshot::channel();
         self.pending
             .lock()
@@ -114,7 +130,10 @@ impl Drop for Withdraw<'_> {
 #[async_trait]
 impl Interaction for UiPrompts {
     async fn confirm_host_key(&self, request: HostKeyRequest) -> HostKeyDecision {
-        match self.ask(|id| Question::HostKey { id, request }).await {
+        match self
+            .ask(Uuid::new_v4(), |id| Question::HostKey { id, request })
+            .await
+        {
             Some(Answer::HostKey {
                 accept: true,
                 remember: true,
@@ -127,11 +146,32 @@ impl Interaction for UiPrompts {
         }
     }
 
+    async fn host_key_changed(&self, request: HostKeyChangedRequest) -> HostKeyChangedDecision {
+        match self
+            .ask(Uuid::new_v4(), |id| Question::HostKeyChanged {
+                id,
+                request,
+            })
+            .await
+        {
+            Some(Answer::HostKeyChanged { replace: true }) => HostKeyChangedDecision::Replace,
+            _ => HostKeyChangedDecision::Disconnect,
+        }
+    }
+
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
-        match self.ask(|id| Question::Auth { id, prompt }).await {
+        match self
+            .ask(prompt.question, |id| Question::Auth { id, prompt })
+            .await
+        {
             Some(Answer::Auth { reply }) => reply,
             _ => None,
         }
+    }
+
+    fn prompt_closed(&self, question: Uuid) {
+        self.forget(question);
+        let _ = self.app.emit("prompt-closed", question);
     }
 }
 

@@ -787,6 +787,7 @@ impl Vault {
         public_key: String,
     ) -> Result<()> {
         self.mutate(|data| {
+            let now = now_ms();
             data.known_hosts.push(KnownHost {
                 id: Id::new_v4(),
                 host: host.to_string(),
@@ -794,8 +795,72 @@ impl Vault {
                 algorithm,
                 fingerprint,
                 public_key,
-                added_at: now_ms(),
+                added_at: now,
+                last_checked_at: Some(now),
+                matched: 0,
+                changed_at: None,
+                replaced_at: None,
             });
+            Ok(())
+        })
+    }
+
+    /// The host showed the saved key `id` again.
+    pub(crate) fn known_host_matched(&self, id: Id) {
+        self.note_known_host(id, |known, now| {
+            known.last_checked_at = Some(now);
+            known.matched = known.matched.saturating_add(1);
+            known.changed_at = None;
+        });
+    }
+
+    /// The host answered with a key other than the saved `id`, of its type.
+    pub(crate) fn known_host_changed(&self, id: Id) {
+        self.note_known_host(id, |known, now| {
+            known.last_checked_at = Some(now);
+            known.changed_at = Some(now);
+        });
+    }
+
+    /// Records a check of a saved key. Only the owner of the vault keeps
+    /// these records, and losing one is no reason to stop connecting.
+    fn note_known_host(&self, id: Id, note: impl FnOnce(&mut KnownHost, i64)) {
+        if self.is_read_only() {
+            return;
+        }
+        let result = self.mutate(|data| {
+            if let Some(known) = data.known_hosts.iter_mut().find(|k| k.id == id) {
+                note(known, now_ms());
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            log::warn!("could not record the host key check: {e}");
+        }
+    }
+
+    /// Puts the key the host presents now in place of the saved `id`: it is
+    /// trusted from now on, and its record starts over.
+    pub(crate) fn replace_known_host(
+        &self,
+        id: Id,
+        fingerprint: String,
+        public_key: String,
+    ) -> Result<()> {
+        self.mutate(|data| {
+            let known = data
+                .known_hosts
+                .iter_mut()
+                .find(|k| k.id == id)
+                .ok_or(Error::NotFound("known host"))?;
+            let now = now_ms();
+            known.fingerprint = fingerprint;
+            known.public_key = public_key;
+            known.added_at = now;
+            known.last_checked_at = Some(now);
+            known.matched = 0;
+            known.changed_at = None;
+            known.replaced_at = Some(now);
             Ok(())
         })
     }
@@ -943,6 +1008,74 @@ mod tests {
         assert!(
             !json.contains("hunter2"),
             "password leaked to the UI snapshot"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_known_host_keeps_a_record_of_its_checks() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        vault
+            .add_known_host(
+                "10.0.4.21",
+                22,
+                "ssh-ed25519".into(),
+                "SHA256:a".into(),
+                "pub-a".into(),
+            )
+            .unwrap();
+        let known = vault.known_hosts_for("10.0.4.21", 22).remove(0);
+        assert_eq!(known.last_checked_at, Some(known.added_at));
+        assert_eq!(
+            (known.matched, known.changed_at, known.replaced_at),
+            (0, None, None)
+        );
+
+        vault.known_host_matched(known.id);
+        vault.known_host_matched(known.id);
+        vault.known_host_changed(known.id);
+        let changed = vault.known_hosts_for("10.0.4.21", 22).remove(0);
+        assert_eq!(changed.matched, 2);
+        assert!(changed.changed_at.is_some());
+        assert_eq!(changed.last_checked_at, changed.changed_at);
+        assert_eq!(
+            changed.fingerprint, "SHA256:a",
+            "a change alone keeps the saved key"
+        );
+
+        // The saved key showing up again means the host is back to it.
+        vault.known_host_matched(known.id);
+        let back = vault.known_hosts_for("10.0.4.21", 22).remove(0);
+        assert_eq!((back.matched, back.changed_at), (3, None));
+
+        vault.known_host_changed(known.id);
+        vault
+            .replace_known_host(known.id, "SHA256:b".into(), "pub-b".into())
+            .unwrap();
+        let replaced = vault.known_hosts_for("10.0.4.21", 22).remove(0);
+        assert_eq!(replaced.id, known.id);
+        assert_eq!(
+            (replaced.fingerprint.as_str(), replaced.public_key.as_str()),
+            ("SHA256:b", "pub-b")
+        );
+        assert_eq!((replaced.matched, replaced.changed_at), (0, None));
+        assert_eq!(replaced.replaced_at, Some(replaced.added_at));
+        assert!(matches!(
+            vault.replace_known_host(Id::new_v4(), "SHA256:c".into(), String::new()),
+            Err(Error::NotFound("known host"))
+        ));
+
+        // Entries saved before the record existed read as never checked.
+        let old: KnownHost = serde_json::from_str(
+            r#"{"id":"6f1c2a54-9d7e-4a43-8a3b-2a1f0e9c7d11","host":"h","port":22,"algorithm":"ssh-ed25519",
+                "fingerprint":"SHA256:x","publicKey":"","addedAt":5}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (old.last_checked_at, old.matched, old.changed_at),
+            (None, 0, None)
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
