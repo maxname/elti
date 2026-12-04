@@ -181,3 +181,52 @@ describe("GroupRow", () => {
     expect(container.querySelector(".gr-tri")).toHaveClass("gr-tri-closed");
   });
 });
+
+describe("GroupRow movement", () => {
+  const prototype = HTMLElement.prototype as unknown as Record<string, unknown>;
+
+  beforeEach(() => {
+    prototype.animate = vi.fn(() => ({ cancel: vi.fn(), finished: new Promise(() => {}) }));
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(28);
+  });
+
+  afterEach(() => {
+    delete prototype.animate;
+    vi.useRealTimers();
+  });
+
+  function Table({ open, onToggle }: { open: boolean; onToggle(): void }) {
+    return (
+      <div>
+        <div style={{ display: "contents" }}>
+          <GroupRow name="Production" count={2} open={open} onToggle={onToggle} />
+          {open && (
+            <>
+              <div className="tr">bastion</div>
+              <div className="tr">web-01</div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  it("moves when its own button closes it", () => {
+    const { rerender } = render(<Table open onToggle={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Production/ }));
+    rerender(<Table open={false} onToggle={() => {}} />);
+    expect(prototype.animate).toHaveBeenCalled();
+  });
+
+  it("does not move later for a click its parent ignored", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<Table open onToggle={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Production/ }));
+    act(() => {
+      vi.runAllTimers();
+    });
+    // Closed from somewhere else (a search, say): at once.
+    rerender(<Table open={false} onToggle={() => {}} />);
+    expect(prototype.animate).not.toHaveBeenCalled();
+  });
+});
