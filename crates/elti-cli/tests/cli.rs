@@ -26,6 +26,7 @@ use sshterm_core::interaction::{
 use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
 use sshterm_core::ssh::SshClient;
 use sshterm_core::vault::keystore;
+use sshterm_core::vault::lock::LockEvent;
 use sshterm_core::{Core, CoreConfig};
 
 const SSHD: &str = "/usr/sbin/sshd";
@@ -418,6 +419,67 @@ fn says_what_to_do_when_there_is_no_vault() {
     assert!(!dir.exists(), "looking for a vault must not create one");
 }
 
+#[test]
+fn says_so_while_the_app_keeps_the_vault_locked() {
+    let dir = std::env::temp_dir().join(format!("elti-cli-locked-{}", Id::new_v4()));
+    let owner = sshterm_core::vault::Vault::open(&dir, &keystore::key_file_in(&dir)).unwrap();
+    owner
+        .save_host(HostInput {
+            id: None,
+            label: "shared".into(),
+            address: "203.0.113.10".into(),
+            port: 22,
+            username: "deploy".into(),
+            password: SecretChange::Keep,
+            key_id: None,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: true,
+        })
+        .unwrap();
+    owner.lock(LockEvent::Idle).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(ELTI)
+            .arg("--data-dir")
+            .arg(&dir)
+            .args(args)
+            .env_remove("ELTI_DATA_DIR")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+
+    let listed = run(&["hosts"]);
+    assert_eq!(listed.status.code(), Some(255));
+    let message = text(&listed.stderr);
+    assert!(message.contains("The vault is locked in Elti"), "{message}");
+    let ran = run(&["exec", "shared", "--", "true"]);
+    assert_eq!(ran.status.code(), Some(255));
+    assert!(text(&ran.stderr).contains("The vault is locked in Elti"));
+    assert!(text(&ran.stdout).is_empty());
+
+    // An MCP server started while the vault is locked comes up, refuses each
+    // call, and works once the vault is unlocked, without a restart.
+    let mut mcp = Session::start_in(&dir);
+    let refused = mcp.fail("list_hosts", json!({}));
+    assert!(refused.contains("The vault is locked in Elti"), "{refused}");
+    let refused = mcp.fail("list_port_forwards", json!({}));
+    assert!(refused.contains("unlock it there"), "{refused}");
+
+    owner.unlock(LockEvent::TouchId).unwrap();
+    let listed = mcp.succeed("list_hosts", json!({}));
+    assert!(listed.contains("1 host is shared"), "{listed}");
+
+    // Locked again while it runs: refused again.
+    owner.lock(LockEvent::Manual).unwrap();
+    let refused = mcp.fail("list_hosts", json!({}));
+    assert!(refused.contains("The vault is locked in Elti"), "{refused}");
+    mcp.finish();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// What the server behind the port forwarding rule says to whoever connects.
 const GREETING: &str = "through the tunnel";
 
@@ -452,9 +514,14 @@ struct Session {
 
 impl Session {
     fn start(env: &Env) -> Self {
+        Self::start_in(&env.data)
+    }
+
+    /// A session on the vault in `data`, which needs no sshd.
+    fn start_in(data: &Path) -> Self {
         let mut child = Command::new(ELTI)
             .arg("--data-dir")
-            .arg(&env.data)
+            .arg(data)
             .arg("mcp")
             .env_remove("ELTI_DATA_DIR")
             .stdin(Stdio::piped())

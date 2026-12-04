@@ -25,6 +25,7 @@ const ERROR_SHOWN: usize = 60;
 pub const KEYS: &[&str] = &[
     "native.menu.app.about",
     "native.menu.app.settings",
+    "native.menu.app.lockVault",
     "native.menu.app.installCli",
     "native.menu.app.services",
     "native.menu.app.hide",
@@ -55,6 +56,8 @@ pub const KEYS: &[&str] = &[
     "native.tray.open",
     "native.tray.forwards",
     "native.tray.quit",
+    "native.unlock.reason",
+    "native.unlock.usePassword",
 ];
 
 /// Keys with a form for each kind of number (`_one`, `_other`, ...).
@@ -66,6 +69,7 @@ pub const COUNTED_KEYS: &[&str] = &["native.tray.running", "native.tray.tooltip"
 pub struct AppMenu {
     pub about: String,
     pub settings: String,
+    pub lock_vault: String,
     pub install_cli: String,
     pub services: String,
     pub hide: String,
@@ -93,6 +97,7 @@ pub fn app_menu(language: Language) -> AppMenu {
     AppMenu {
         about: t("app.about"),
         settings: t("app.settings"),
+        lock_vault: t("app.lockVault"),
         install_cli: t("app.installCli"),
         services: t("app.services"),
         hide: t("app.hide"),
@@ -170,7 +175,7 @@ pub fn lines(
     let t = |key: &str, args: &[(&str, &str)]| text(language, &format!("native.tray.{key}"), args);
     let running = rules
         .iter()
-        .filter(|r| matches!(r.status, ForwardStatus::Active))
+        .filter(|r| matches!(r.status, ForwardStatus::Active { .. }))
         .count();
     let mut out = Vec::new();
 
@@ -186,7 +191,7 @@ pub fn lines(
     }));
     for rule in rules {
         let (on, title) = match &rule.status {
-            ForwardStatus::Active => (true, rule.label.to_owned()),
+            ForwardStatus::Active { .. } => (true, rule.label.to_owned()),
             ForwardStatus::Starting => (true, t("starting", &[("label", rule.label)])),
             ForwardStatus::Failed { .. } => (false, t("failed", &[("label", rule.label)])),
             ForwardStatus::Stopped => (false, rule.label.to_owned()),
@@ -329,7 +334,7 @@ mod tests {
             Rule {
                 id: id(1),
                 label: "Staging database",
-                status: ForwardStatus::Active,
+                status: ForwardStatus::Active { since: 0 },
             },
             Rule {
                 id: id(2),
@@ -347,12 +352,12 @@ mod tests {
                 status: ForwardStatus::Failed {
                     error: caused(
                         failure(
-                            "portInUse",
+                            "portInUseMac",
                             &[
                                 ("address", "127.0.0.1:3000"),
                                 ("reason", "Address already in use (os error 48)"),
                             ],
-                            "cannot listen on 127.0.0.1:3000: Address already in use (os error 48)",
+                            "127.0.0.1:3000 is already in use on this Mac. Stop what is listening there or change the port.",
                         ),
                         failure(
                             "io.addressInUse",
@@ -378,7 +383,7 @@ mod tests {
                 "[x] Browse from the bastion (starting…)",
                 "[ ] Preview",
                 "[ ] Grafana (failed)",
-                "(    cannot listen on 127.0.0.1:3000: Address already in use (os…)",
+                "(    127.0.0.1:3000 is already in use on this Mac. Stop what is…)",
                 "---",
                 "Open Elti",
                 "Port Forwarding…",
@@ -412,7 +417,7 @@ mod tests {
                 "[x] Browse from the bastion (запускается…)",
                 "[ ] Preview",
                 "[ ] Grafana (сбой)",
-                "(    не удалось открыть порт 127.0.0.1:3000: адрес уже используе…)",
+                "(    127.0.0.1:3000 на этом Mac уже занят. Остановите то, что та…)",
                 "---",
                 "(Открытые сеансы)",
                 "nas",

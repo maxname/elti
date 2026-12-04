@@ -756,6 +756,10 @@
       transparent calc(var(--row, 28px) * 2)
     );
   }
+  /* Under an empty state (Empty.dc.html) the pane is plain. */
+  .filler-plain {
+    background: none;
+  }
 
   /* An item of the source list. */
   .side-item {
@@ -1063,9 +1067,6 @@
     box-shadow: inset 0 -1px 0 var(--color-edge);
     animation: fade-in var(--t-arrive) var(--ease-arrive);
   }
-  .banner-bad {
-    background: linear-gradient(rgba(244, 112, 134, 0.14), rgba(244, 112, 134, 0.09));
-  }
 
   .spin {
     animation: spin 0.8s linear infinite;
@@ -1187,6 +1188,35 @@
   }
   to {
     transform: translateX(295%);
+  }
+}
+
+/*
+ * Trouble nobody asked for: a lamp inside .lamp-drop sends out one ring of
+ * its colour, then holds still (Motion › Status lamp: 600 ms, once).
+ */
+.lamp-drop .lamp {
+  position: relative;
+}
+.lamp-drop .lamp::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--lamp);
+  opacity: 0;
+  pointer-events: none;
+  animation: lamp-ping 600ms cubic-bezier(0.2, 0.8, 0.2, 1) 1;
+}
+
+@keyframes lamp-ping {
+  from {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(4.2);
   }
 }
 

@@ -9,12 +9,14 @@ import { ArrowLeftRight, type LucideIcon, Lock, SlidersHorizontal, SquareTermina
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, Checkbox, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
-import { type Settings, type VaultLocation, api, errorMessage } from "../lib/api";
-import { formatNumber } from "../lib/format";
+import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
+import { type Settings, type VaultLocation, type VaultLock, api, errorMessage } from "../lib/api";
+import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
+import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { useStore } from "../lib/store";
 import { TERMINAL_COLOURS, type TerminalColours, fontsFor, terminalColours, terminalFont } from "../lib/terminalLook";
+import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
 type Pane = "general" | "terminal" | "connections" | "vault";
 
@@ -55,6 +57,10 @@ export function SettingsWindow() {
     keep(listen<string>("menu", (event) => event.payload === "close-tab" && document.hasFocus() && void getCurrentWindow().close()));
     // The vault changes in the main window; what this one shows of it is read again on coming forward.
     keep(getCurrentWindow().onFocusChanged(({ payload: focused }) => focused && void useStore.getState().refreshVault()));
+    keep(listen<VaultLock>("vault-lock", (event) => applyLock(event.payload, "settings")));
+    keep(listen("vault-changed", () => void useStore.getState().refreshVault()));
+    const stopWatching = watchUse();
+    stops.push(stopWatching);
 
     void (async () => {
       try {
@@ -62,6 +68,7 @@ export function SettingsWindow() {
         if (cancelled) return;
         if (loaded.vaultError) throw loaded.vaultError;
         store.setSettings(await api.settings());
+        useLock.getState().setLock(await api.vaultLockStatus());
         await store.refreshVault();
         store.setInfo(loaded);
       } catch (error) {
@@ -86,9 +93,15 @@ export function SettingsWindow() {
   }, [pane, title]);
 
   // Esc does not close a settings window; Cmd+W (from the menu, above) and Ctrl+W do.
+  // Ctrl+Shift+L locks the vault, as ⌃⌘L does from the menu bar on a Mac.
   useEffect(() => {
     if (mac) return;
     const onKey = (event: KeyboardEvent) => {
+      if (isLockShortcut(event, mac)) {
+        event.preventDefault();
+        void api.vaultLock().catch(() => undefined);
+        return;
+      }
       if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyW") {
         event.preventDefault();
         void getCurrentWindow().close();
@@ -125,8 +138,9 @@ export function SettingsWindow() {
         </nav>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[660px] flex-col gap-[9px] px-6 pt-[22px] pb-6">
+      {/* As in the mockups: the 24px margins are outside the 660px column, not inside it. */}
+      <main className="min-h-0 flex-1 overflow-y-auto px-6">
+        <div className="mx-auto flex w-full max-w-[660px] flex-col gap-[9px] pt-[22px] pb-6">
           {failure ? (
             <Refusal className="flex-none !basis-auto">{t("settings.notRead", { reason: failure })}</Refusal>
           ) : (
@@ -142,6 +156,8 @@ export function SettingsWindow() {
           )}
         </div>
       </main>
+      {/* Sheets are drawn here, over the whole window. */}
+      <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
     </div>
   );
 }
@@ -156,7 +172,11 @@ function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; c
       <Label htmlFor={htmlFor} className="flex-[0_0_196px] text-right text-[13px] leading-6 text-ink2">
         {label}
       </Label>
-      <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
+      <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        {/* The first line is a form line, 24px tall, whatever is in it (as in the mockups). */}
+        <span aria-hidden className="-mr-2 block h-6 w-0" />
+        {children}
+      </div>
     </div>
   );
 }
@@ -232,6 +252,7 @@ function useSettings() {
     connections: (patch: Partial<Settings["connections"]>) =>
       void save((s) => ({ ...s, connections: { ...s.connections, ...patch } })),
     newHost: (patch: Partial<Settings["newHost"]>) => void save((s) => ({ ...s, newHost: { ...s.newHost, ...patch } })),
+    vault: (patch: Partial<Settings["vault"]>) => void save((s) => ({ ...s, vault: { ...s.vault, ...patch } })),
   };
 }
 
@@ -545,42 +566,228 @@ function UserField({ value, onCommit }: { value: string; onCommit(user: string):
 
 // ---- Vault --------------------------------------------------------------------------
 
+type VaultSheet = { kind: "export" } | { kind: "import"; path: string } | { kind: "erase" } | { kind: "password" } | { kind: "removePassword" } | { kind: "unlock" };
 
-function VaultPane() {
+export function VaultPane() {
   const vault = useStore((s) => s.vault);
   const os = useStore((s) => s.info?.capabilities.os);
+  const home = useStore((s) => s.info?.home ?? "");
+  const refreshVault = useStore((s) => s.refreshVault);
+  const lock = useLock((s) => s.lock);
+  const { settings, vault: change } = useSettings();
   const [location, setLocation] = useState<VaultLocation | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<VaultSheet | null>(null);
+  const [busy, setBusy] = useState(false);
   const { t } = useTranslation();
+  const mac = os === "macos";
+  const v = settings.vault;
+  const locked = lock?.locked ?? false;
+  const system = lock?.unlockWith === "system";
 
   useEffect(() => {
     api.vaultLocation().then(setLocation, (error) => setFailure(errorMessage(error)));
   }, []);
 
+  const run = async (action: () => Promise<unknown>) => {
+    setFailure(null);
+    setDone(null);
+    try {
+      await action();
+    } catch (error) {
+      setFailure(errorMessage(error));
+    }
+  };
+
+  const lockOrUnlock = async () => {
+    if (busy) return;
+    setFailure(null);
+    setDone(null);
+    if (!locked) return run(api.vaultLock);
+    if (!system) return setSheet({ kind: "unlock" });
+    setBusy(true);
+    setFailure(await unlock());
+    setBusy(false);
+  };
+
+  const pickImport = () =>
+    run(async () => {
+      const path = await pickExport(home, t("settings.vault.import"), t("settings.vault.exportSheet.filter"));
+      if (path) setSheet({ kind: "import", path });
+    });
+
   return (
     <>
+      <Row label={t("settings.vault.now")}>
+        {lock && (
+          <>
+            <Lamp tone={locked ? "warn" : "good"} hollow={locked} />
+            <Words>{lockLine(lock)}</Words>
+            <div className="min-w-0 flex-[1_1_0]" />
+            <Button keys={locked ? undefined : mac ? "⌃⌘L" : "Ctrl+Shift+L"} disabled={busy || (!locked && !lock.canLock)} onClick={lockOrUnlock}>
+              {locked ? t("settings.vault.unlock") : t("settings.vault.lockNow")}
+            </Button>
+          </>
+        )}
+      </Row>
+      <Rule />
+      <Row label={t("settings.vault.lockTheVault")}>
+        <Checkbox
+          label={mac ? t("settings.vault.onSleepMac") : t("settings.vault.onSleep")}
+          checked={v.lockOnSleep}
+          onChange={(lockOnSleep) => change({ lockOnSleep })}
+        />
+      </Row>
+      <Row>
+        <Checkbox label={t("settings.vault.after")} checked={v.lockWhenIdle} onChange={(lockWhenIdle) => change({ lockWhenIdle })} />
+        <Popup
+          aria-label={t("settings.vault.idleTime")}
+          className="!w-[120px] flex-none"
+          value={v.idleMinutes}
+          disabled={!v.lockWhenIdle}
+          onChange={(event) => change({ idleMinutes: Number(event.target.value) })}
+        >
+          {idleChoices(v.idleMinutes).map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {idleLabel(minutes)}
+            </option>
+          ))}
+        </Popup>
+        <Words quiet={!v.lockWhenIdle}>{t("settings.vault.withoutUse")}</Words>
+      </Row>
+      {system ? (
+        <>
+          <Row label={t("settings.vault.unlockIt")}>
+            <Checkbox
+              label={t("settings.vault.withTouchId")}
+              checked={v.touchId && !!lock?.touchId}
+              disabled={!lock?.touchId}
+              onChange={(touchId) => change({ touchId })}
+            />
+          </Row>
+          <Row>
+            <Words quiet>{lock?.touchId ? t("settings.vault.otherwiseMac") : t("settings.vault.noTouchId")}</Words>
+          </Row>
+        </>
+      ) : (
+        lock && (
+          <Row label={t("settings.vault.unlockIt")}>
+            <Words quiet={!lock.passwordSet}>{lock.passwordSet ? t("settings.vault.withPassword") : t("settings.vault.noPassword")}</Words>
+            <Button size="sm" disabled={locked} onClick={() => setSheet({ kind: "password" })}>
+              {lock.passwordSet ? t("settings.vault.changePassword") : t("settings.vault.setPassword")}
+            </Button>
+            {lock.passwordSet && (
+              <Button size="sm" disabled={locked} onClick={() => setSheet({ kind: "removePassword" })}>
+                {t("settings.vault.removePassword")}
+              </Button>
+            )}
+            <Note>{lock.passwordSet ? t("settings.vault.passwordNote") : t("settings.vault.noPasswordNote")}</Note>
+          </Row>
+        )
+      )}
+      <Row label={t("settings.vault.whileLocked")}>
+        <Checkbox label={t("settings.vault.keepSessions")} checked={v.keepSessions} onChange={(keepSessions) => change({ keepSessions })} />
+        <Note>{v.keepSessions ? t("settings.vault.keepNote") : t("settings.vault.closeNote")}</Note>
+      </Row>
+      <Rule />
       <Row label={t("settings.vault.file")}>
         {location && (
           <>
-            <span className="selectable min-w-0 font-mono text-[12px] break-all">{location.file}</span>
-            <Button
-              size="sm"
-              onClick={() => revealItemInDir(location.file).catch((error) => setFailure(errorMessage(error)))}
-            >
-              {os === "macos" ? t("settings.vault.showInFinder") : t("settings.vault.showInExplorer")}
+            <span className="selectable min-w-0 font-mono text-[12px] break-all" title={location.file}>
+              {tildePath(location.file, home)}
+            </span>
+            <Button size="sm" onClick={() => revealItemInDir(location.file).catch((error) => setFailure(errorMessage(error)))}>
+              {mac ? t("settings.vault.showInFinder") : t("settings.vault.showInExplorer")}
             </Button>
             <Note>
-              {t("settings.vault.contents", {
-                hosts: t("settings.vault.hosts", { count: vault.hosts.length }),
-                keys: t("settings.vault.keys", { count: vault.keys.length }),
-                snippets: t("settings.vault.snippets", { count: vault.snippets.length }),
-              })}{" "}
+              {locked
+                ? t("settings.vault.lockedContents")
+                : t("settings.vault.contents", {
+                    hosts: t("settings.vault.hosts", { count: vault.hosts.length }),
+                    keys: t("settings.vault.keys", { count: vault.keys.length }),
+                    snippets: t("settings.vault.snippets", { count: vault.snippets.length }),
+                  })}{" "}
               {t(`settings.vault.keyKept.${location.keyKept}`)}
             </Note>
           </>
         )}
-        {failure && <Refusal className="flex-none !basis-auto">{failure}</Refusal>}
       </Row>
+      <Row label={t("settings.vault.backup")}>
+        <Button disabled={locked} onClick={() => setSheet({ kind: "export" })}>
+          {t("settings.vault.export")}
+        </Button>
+        <Button disabled={locked} onClick={pickImport}>
+          {t("settings.vault.import")}
+        </Button>
+        <Note>{t("settings.vault.backupNote")}</Note>
+        {done && (
+          <span role="status" className="selectable basis-full text-[12px] leading-4 break-words text-ink2">
+            {done}
+          </span>
+        )}
+      </Row>
+      <Rule />
+      <Row>
+        <Button kind="danger" disabled={locked} onClick={() => setSheet({ kind: "erase" })}>
+          {t("settings.vault.erase")}
+        </Button>
+        <Note>{mac ? t("settings.vault.eraseNoteMac") : t("settings.vault.eraseNote")}</Note>
+      </Row>
+      {failure && (
+        <Row>
+          <Refusal>{failure}</Refusal>
+        </Row>
+      )}
+
+      {sheet?.kind === "export" && (
+        <ExportSheet
+          home={home}
+          onClose={() => setSheet(null)}
+          onDone={(path) => {
+            setSheet(null);
+            setDone(t("lock.backup.exported", { path }));
+          }}
+        />
+      )}
+      {sheet?.kind === "import" && (
+        <ImportSheet
+          path={sheet.path}
+          onClose={() => setSheet(null)}
+          onDone={(summary) => {
+            setSheet(null);
+            setDone(importLine(summary));
+            void refreshVault();
+          }}
+        />
+      )}
+      {sheet?.kind === "erase" && (
+        <Confirm
+          title={t("settings.vault.eraseSheet.title")}
+          confirm={t("settings.vault.eraseSheet.confirm")}
+          onClose={() => setSheet(null)}
+          onConfirm={() =>
+            run(async () => {
+              await api.vaultErase();
+              await refreshVault();
+            })
+          }
+        >
+          {mac ? t("settings.vault.eraseSheet.textMac") : t("settings.vault.eraseSheet.text")} {t("common.cannotBeUndone")}
+        </Confirm>
+      )}
+      {sheet?.kind === "password" && <PasswordSheet replacing={!!lock?.passwordSet} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "removePassword" && (
+        <Confirm
+          title={t("settings.vault.removeSheet.title")}
+          confirm={t("settings.vault.removeSheet.confirm")}
+          onClose={() => setSheet(null)}
+          onConfirm={() => run(() => api.vaultUnlockPassword(null))}
+        >
+          {t("settings.vault.removeSheet.text")}
+        </Confirm>
+      )}
+      {sheet?.kind === "unlock" && <UnlockSheet onClose={() => setSheet(null)} />}
     </>
   );
 }

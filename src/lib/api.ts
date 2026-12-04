@@ -72,6 +72,17 @@ export interface Settings {
     port: number;
     keyId: Id | null;
   };
+  /** When the vault locks by itself and what goes on while it is locked. */
+  vault: {
+    lockOnSleep: boolean;
+    lockWhenIdle: boolean;
+    /** 1 to 1440. */
+    idleMinutes: number;
+    /** On a Mac with Touch ID: offered before the account password. */
+    touchId: boolean;
+    /** Open sessions and tunnels go on while the vault is locked. */
+    keepSessions: boolean;
+  };
 }
 
 /** What the core starts with when there is no settings file. */
@@ -98,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
     useAgent: true,
   },
   newHost: { user: "", port: 22, keyId: null },
+  vault: { lockOnSleep: true, lockWhenIdle: true, idleMinutes: 15, touchId: true, keepSessions: true },
 };
 
 export interface VaultLocation {
@@ -137,6 +149,22 @@ export interface SshKey {
   fingerprint: string;
   hasPassphrase: boolean;
   updatedAt: number;
+  /** When the key came into the vault; null for keys saved before this was kept. */
+  addedAt: number | null;
+  /** The private key needs a passphrase, saved in the vault or not. */
+  encrypted: boolean;
+  /** The size of an RSA key; null for kinds with a fixed size. */
+  bits: number | null;
+}
+
+/** The kinds of key Elti makes. */
+export type KeyKind = "ed25519" | "rsa4096";
+
+export interface KeyGenerateOptions {
+  kind?: KeyKind;
+  passphrase?: string | null;
+  /** Whether the vault keeps the passphrase; it does unless told not to. */
+  savePassphrase?: boolean;
 }
 
 export interface Snippet {
@@ -213,7 +241,8 @@ export interface ForwardInput {
 export type ForwardStatus =
   | { state: "stopped" }
   | { state: "starting" }
-  | { state: "active" }
+  /** `since`: when it started, in milliseconds since the epoch. */
+  | { state: "active"; since: number }
   | { state: "failed"; error: CoreError };
 
 export interface ImportCandidate {
@@ -288,7 +317,56 @@ export type Answer =
   | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
-export type TerminalMessage = ArrayBuffer | { type: "closed"; exitCode: number | null; error: CoreError | null };
+export type TerminalMessage =
+  | ArrayBuffer
+  | { type: "closed"; exitCode: number | null; error: CoreError | null }
+  | ConnectEvent;
+
+/** A step of connecting (`sshterm_core::ssh::progress::Step`). */
+export type ConnectStepKind = "reach" | "hostKey" | "signIn" | "question" | "shell" | "files";
+export type ConnectStepState = "pending" | "running" | "done" | "failed";
+export type ConnectOutcome =
+  | { kind: "matched" }
+  | { kind: "trusted" }
+  | { kind: "trustedOnce" }
+  | { kind: "key"; name: string }
+  | { kind: "password" }
+  | { kind: "agent" }
+  | { kind: "keyThenQuestion"; name: string };
+
+export interface ConnectStep {
+  kind: ConnectStepKind;
+  /** The vault's name for the host the step is about. */
+  host: string;
+  address: string;
+  port: number;
+  user: string;
+  /** The jump host this one is reached through. */
+  via: string | null;
+  /** About the host the tab is for, not one of its jump hosts. */
+  target: boolean;
+  state: ConnectStepState;
+  /** How long it took, once over. */
+  ms: number | null;
+  outcome: ConnectOutcome | null;
+  error: CoreError | null;
+}
+
+/** A line of the connection log: what happened (`connect.log.<code>`) and when. */
+export interface ConnectLogLine {
+  /** Milliseconds since the epoch. */
+  at: number;
+  code: string;
+  args: Record<string, string>;
+  error?: CoreError;
+}
+
+/** What the core says while connecting, and how quickly an open connection answers. */
+export type ConnectEvent =
+  | { type: "steps"; steps: ConnectStep[] }
+  | { type: "log"; line: ConnectLogLine }
+  | { type: "latency"; ms: number }
+  | { type: "noReply"; seconds: number };
 
 /** What "Install Command-Line Tool…" did, or what has the name `elti` already. */
 export type CliInstall =
@@ -311,6 +389,39 @@ export type CliInstall =
       } | null;
     }
   | { state: "occupied"; path: string; linksTo: string | null };
+
+/** What last locked or unlocked the vault (`sshterm_core::vault::lock::LockEvent`). */
+export type LockEvent = "opened" | "touchId" | "password" | "manual" | "sleep" | "idle";
+
+/** The vault's lock (`src-tauri/src/lock.rs`), also the payload of the `vault-lock` event. */
+export interface VaultLock {
+  locked: boolean;
+  /** Milliseconds since the Unix epoch. */
+  since: number;
+  how: LockEvent;
+  /** "system": macOS asks (Touch ID, the account password); "password": the vault's own. */
+  unlockWith: "system" | "password";
+  /** The Mac has Touch ID ready. */
+  touchId: boolean;
+  /** The vault has a password of its own. */
+  passwordSet: boolean;
+  /** There is a way back in, so the vault may be locked. */
+  canLock: boolean;
+  /** In the event: locking closed the sessions and stopped the tunnels. */
+  closedSessions: boolean;
+}
+
+/** What importing an export added to the vault or brought up to date. */
+export interface ImportSummary {
+  groups: number;
+  hosts: number;
+  keys: number;
+  snippets: number;
+  forwards: number;
+  knownHosts: number;
+  /** Records the vault had already. */
+  unchanged: number;
+}
 
 export { Channel };
 
@@ -335,7 +446,9 @@ export const api = {
     invoke<SshKey>("key_import", { input }),
   keyImportFile: (path: string, passphrase: string | null) =>
     invoke<SshKey>("key_import_file", { path, passphrase }),
-  keyGenerate: (name: string) => invoke<SshKey>("key_generate", { name }),
+  /** Ed25519 by default; with a passphrase the key is encrypted, and the vault keeps the passphrase unless told not to. */
+  keyGenerate: (name: string, options: KeyGenerateOptions = {}) =>
+    invoke<SshKey>("key_generate", { name, ...options }),
   keyRename: (id: Id, name: string) => invoke<SshKey>("key_rename", { id, name }),
   keyDelete: (id: Id) => invoke<void>("key_delete", { id }),
   /** Signs in to the host and adds the public key to its `authorized_keys`. */
@@ -360,7 +473,9 @@ export const api = {
   terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
-  sftpOpen: (hostId: Id) => invoke<{ id: Id; home: string }>("sftp_open", { hostId }),
+  /** The steps of connecting arrive on `progress` as they go. */
+  sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>()) =>
+    invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress }),
   sftpClose: (id: Id) => invoke<void>("sftp_close", { id }),
   sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
   sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),
@@ -393,6 +508,19 @@ export const api = {
   forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
   forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),
   forwardStatuses: () => invoke<Record<Id, ForwardStatus>>("forward_statuses"),
+
+  vaultLockStatus: () => invoke<VaultLock>("vault_lock_status"),
+  vaultLock: () => invoke<VaultLock>("vault_lock"),
+  /** On macOS the system asks for Touch ID or the account password; elsewhere `password` is the vault's own. */
+  vaultUnlock: (password: string | null = null) => invoke<VaultLock>("vault_unlock", { password }),
+  /** A window was used: the time without use starts again. */
+  vaultTouch: () => invoke<void>("vault_touch"),
+  /** Sets the vault's own unlock password, or with `null` removes it. */
+  vaultUnlockPassword: (password: string | null) => invoke<VaultLock>("vault_unlock_password", { password }),
+  /** Writes the whole vault to `path`, encrypted with `password`. */
+  vaultExport: (path: string, password: string) => invoke<void>("vault_export", { path, password }),
+  vaultImport: (path: string, password: string) => invoke<ImportSummary>("vault_import", { path, password }),
+  vaultErase: () => invoke<void>("vault_erase"),
 };
 
 function isCoreError(error: unknown): error is CoreError {
@@ -425,4 +553,9 @@ export function errorMessage(error: unknown): string {
 /** Any failure as a core error, for what keeps one to show later; a plain message gets no code. */
 export function asCoreError(error: unknown): CoreError {
   return isCoreError(error) ? error : { code: "invalid", args: {}, message: errorMessage(error) };
+}
+
+/** Whether a command failed only because someone said no (closed a system dialog). */
+export function isCancelled(error: unknown): boolean {
+  return isCoreError(error) && error.code === "cancelled";
 }

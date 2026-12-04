@@ -14,7 +14,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 use crate::error::{Described, Error, Result};
-use crate::model::{ForwardKind, Id, PortForward};
+use crate::model::{ForwardKind, Id, PortForward, now_ms};
 use crate::ssh::{SshClient, SshContext};
 
 const HEALTH_CHECK: Duration = Duration::from_secs(2);
@@ -24,7 +24,10 @@ const HEALTH_CHECK: Duration = Duration::from_secs(2);
 pub enum ForwardStatus {
     Stopped,
     Starting,
-    Active,
+    /// Forwarding since `since`, in milliseconds since the Unix epoch.
+    Active {
+        since: i64,
+    },
     /// Why, in English and with the code the app translates it by.
     Failed {
         error: Described,
@@ -62,6 +65,8 @@ impl ForwardManager {
 
     /// Connects and starts forwarding. Does nothing if the rule already runs.
     pub async fn start(self: &Arc<Self>, ctx: &SshContext, rule_id: Id) -> Result<()> {
+        // A locked vault has no rules to give, and should say why.
+        ctx.vault.ensure_unlocked()?;
         let rule = ctx
             .vault
             .forward(rule_id)
@@ -71,7 +76,7 @@ impl ForwardManager {
             if let Some(running) = rules.get(&rule_id)
                 && matches!(
                     running.status,
-                    ForwardStatus::Starting | ForwardStatus::Active
+                    ForwardStatus::Starting | ForwardStatus::Active { .. }
                 )
             {
                 return Ok(());
@@ -88,7 +93,11 @@ impl ForwardManager {
 
         match self.launch(ctx, &rule).await {
             Ok(stop) => {
-                self.set(rule_id, ForwardStatus::Active, Some(stop));
+                self.set(
+                    rule_id,
+                    ForwardStatus::Active { since: now_ms() },
+                    Some(stop),
+                );
                 Ok(())
             }
             Err(e) => {
@@ -142,27 +151,13 @@ impl ForwardManager {
 
         match rule.kind {
             ForwardKind::Local | ForwardKind::Dynamic => {
-                let listener =
-                    match TcpListener::bind((rule.bind_address.as_str(), rule.bind_port)).await {
-                        Ok(listener) => listener,
-                        Err(e) => {
-                            client.disconnect().await;
-                            let address = format!("{}:{}", rule.bind_address, rule.bind_port);
-                            let code = if e.kind() == std::io::ErrorKind::AddrInUse {
-                                "portInUse"
-                            } else {
-                                "cannotListen"
-                            };
-                            let reason = e.to_string();
-                            let e = Error::Io(e);
-                            return Err(Error::coded(
-                                code,
-                                format!("cannot listen on {address}: {reason}"),
-                                [("address", address), ("reason", reason)],
-                            )
-                            .because(&e));
-                        }
-                    };
+                let listener = match listen(&rule.bind_address, rule.bind_port).await {
+                    Ok(listener) => listener,
+                    Err(e) => {
+                        client.disconnect().await;
+                        return Err(e);
+                    }
+                };
                 let destination = (rule.kind == ForwardKind::Local)
                     .then(|| (rule.dest_host.clone(), rule.dest_port));
                 tokio::spawn(async move {
@@ -215,6 +210,38 @@ impl ForwardManager {
         };
         self.set(rule_id, status, None);
     }
+}
+
+/// Opens the local port a rule listens on.
+async fn listen(address: &str, port: u16) -> Result<TcpListener> {
+    TcpListener::bind((address, port))
+        .await
+        .map_err(|e| listen_error(&format!("{address}:{port}"), e, cfg!(target_os = "macos")))
+}
+
+/// Why a local port could not be opened. A port something else holds is the
+/// common case, and says what to do about it; `mac` names the machine.
+fn listen_error(address: &str, e: std::io::Error, mac: bool) -> Error {
+    let address = address.to_owned();
+    let reason = e.to_string();
+    let in_use = e.kind() == std::io::ErrorKind::AddrInUse;
+    let code = if !in_use {
+        "cannotListen"
+    } else if mac {
+        "portInUseMac"
+    } else {
+        "portInUse"
+    };
+    let text = if in_use {
+        let machine = if mac { "this Mac" } else { "this computer" };
+        format!(
+            "{address} is already in use on {machine}. \
+             Stop what is listening there or change the port."
+        )
+    } else {
+        format!("cannot listen on {address}: {reason}")
+    };
+    Error::coded(code, text, [("address", address), ("reason", reason)]).because(&Error::Io(e))
 }
 
 /// Accepts local connections until stopped. Returns why it ended, if not on
@@ -369,5 +396,151 @@ mod socks5 {
             .write_all(&[VERSION, status, 0, 1, 0, 0, 0, 0, 0, 0])
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every state a manager reports, in order.
+    type Seen = Arc<Mutex<Vec<(Id, ForwardStatus)>>>;
+
+    fn recording() -> (Arc<ForwardManager>, Seen) {
+        let seen: Seen = Arc::default();
+        let sink = seen.clone();
+        let manager = Arc::new(ForwardManager::new(Arc::new(move |id, status| {
+            sink.lock().unwrap().push((id, status));
+        })));
+        (manager, seen)
+    }
+
+    #[test]
+    fn a_running_rule_says_since_when() {
+        let json = |status: &ForwardStatus| serde_json::to_value(status).unwrap();
+        assert_eq!(
+            json(&ForwardStatus::Active {
+                since: 1_764_879_240_000
+            }),
+            serde_json::json!({ "state": "active", "since": 1_764_879_240_000_i64 })
+        );
+        assert_eq!(
+            json(&ForwardStatus::Stopped),
+            serde_json::json!({ "state": "stopped" })
+        );
+    }
+
+    #[test]
+    fn a_port_in_use_says_what_to_do() {
+        let in_use = || std::io::Error::from(std::io::ErrorKind::AddrInUse);
+
+        let mac = listen_error("127.0.0.1:3000", in_use(), true).describe();
+        assert_eq!(mac.code, "portInUseMac");
+        assert_eq!(
+            mac.message,
+            "127.0.0.1:3000 is already in use on this Mac. \
+             Stop what is listening there or change the port."
+        );
+        assert_eq!(mac.args["address"], "127.0.0.1:3000");
+
+        let other = listen_error("[::1]:8080", in_use(), false).describe();
+        assert_eq!(other.code, "portInUse");
+        assert_eq!(
+            other.message,
+            "[::1]:8080 is already in use on this computer. \
+             Stop what is listening there or change the port."
+        );
+
+        // Anything else keeps the system's reason.
+        let denied = listen_error(
+            "0.0.0.0:80",
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+            true,
+        )
+        .describe();
+        assert_eq!(denied.code, "cannotListen");
+        assert!(
+            denied.message.starts_with("cannot listen on 0.0.0.0:80: "),
+            "{}",
+            denied.message
+        );
+        assert!(denied.cause.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_is_reported_as_in_use() {
+        let taken = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = taken.local_addr().unwrap().port();
+
+        let error = listen("127.0.0.1", port).await.unwrap_err().describe();
+        let expected = if cfg!(target_os = "macos") {
+            "portInUseMac"
+        } else {
+            "portInUse"
+        };
+        assert_eq!(error.code, expected);
+        assert!(
+            error
+                .message
+                .starts_with(&format!("127.0.0.1:{port} is already in use on this ")),
+            "{}",
+            error.message
+        );
+
+        drop(taken);
+        assert!(
+            listen("127.0.0.1", port).await.is_ok(),
+            "a freed port opens"
+        );
+    }
+
+    #[test]
+    fn stopping_is_not_a_failure_and_a_drop_is() {
+        let (manager, seen) = recording();
+        let rule = Id::new_v4();
+
+        // Running, then stopped on request: the task ends without a failure.
+        let (stop, mut stopped) = oneshot::channel();
+        manager.set(rule, ForwardStatus::Active { since: 1 }, Some(stop));
+        manager.stop(rule);
+        assert!(stopped.try_recv().is_ok(), "stop reaches the task");
+        manager.finished(rule, None);
+        assert_eq!(manager.statuses()[&rule], ForwardStatus::Stopped);
+
+        // Stopping again, or a rule that never ran, does nothing.
+        manager.stop(rule);
+        manager.stop(Id::new_v4());
+
+        // Running, then the connection goes away by itself.
+        let (stop, _task) = oneshot::channel();
+        manager.set(rule, ForwardStatus::Active { since: 2 }, Some(stop));
+        manager.finished(
+            rule,
+            Some(Error::coded(
+                "connectionLost",
+                "the connection to deploy@example was lost",
+                [("target", "deploy@example".to_owned())],
+            )),
+        );
+        let ForwardStatus::Failed { error } = &manager.statuses()[&rule] else {
+            panic!("a drop is a failure: {:?}", manager.statuses()[&rule]);
+        };
+        assert_eq!(error.code, "connectionLost");
+
+        let states: Vec<_> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, status)| {
+                assert_eq!(*id, rule);
+                match status {
+                    ForwardStatus::Stopped => "stopped",
+                    ForwardStatus::Starting => "starting",
+                    ForwardStatus::Active { .. } => "active",
+                    ForwardStatus::Failed { .. } => "failed",
+                }
+            })
+            .collect();
+        assert_eq!(states, ["active", "stopped", "active", "failed"]);
     }
 }

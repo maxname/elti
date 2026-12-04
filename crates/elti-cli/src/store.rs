@@ -63,6 +63,10 @@ impl Interaction for Headless {
     }
 }
 
+/// What every command and tool says while the app keeps the vault locked.
+pub const LOCKED: &str = "The vault is locked in Elti, so no host can be used. Whoever uses \
+     Elti has to unlock it there (with Touch ID or a password); then try again.";
+
 /// Turns a failure to reach `host` into something the reader can act on. The
 /// refusals of [`Headless`] come back from the core as generic errors.
 pub fn explain(error: &Error, host: &str) -> String {
@@ -78,6 +82,7 @@ pub fn explain(error: &Error, host: &str) -> String {
         Error::AuthFailed { .. } => {
             format!("{error}. Check the key and the password of this host in Elti.")
         }
+        Error::Locked => LOCKED.to_owned(),
         other => other.to_string(),
     }
 }

@@ -153,7 +153,7 @@ export function List({
   rowHeight?: number;
   minWidth?: number;
   focusOnMount?: boolean;
-  /** Shown over the stripes when there are no rows. */
+  /** Shown when there are no rows, on a plain ground: with no rows the stripes have nothing to carry. */
   empty?: ReactNode;
   children: ReactNode;
 }) {
@@ -200,7 +200,7 @@ export function List({
         {children}
         <div
           aria-hidden
-          className={cx("filler", ids.length % 2 === 1 && "filler-odd")}
+          className={cx("filler", ids.length % 2 === 1 && "filler-odd", ids.length === 0 && !!empty && "filler-plain")}
           style={{ "--row": `${rowHeight}px` } as CSSProperties}
           onMouseDown={() => onSelect(null)}
         />
@@ -478,12 +478,13 @@ export function EmptyState({
   footnote?: ReactNode;
 }) {
   return (
-    <div className="pointer-events-auto flex max-w-[480px] flex-col items-center px-6 text-center">
-      <AppMark size={42} className="text-white/12" />
-      <h2 className="mt-5 text-[17px] leading-[22px] font-semibold">{title}</h2>
-      <p className="mt-2 max-w-[400px] text-[13px] leading-[18px] text-ink2">{children}</p>
-      {actions && <div className="mt-4 flex flex-wrap justify-center gap-2">{actions}</div>}
-      {footnote && <p className="mt-5 text-[11px] leading-[14px] text-ink3">{footnote}</p>}
+    // Measures from Empty.dc.html. The deeper bottom padding sets the block a little above the middle of the pane.
+    <div className="pointer-events-auto flex max-w-[480px] flex-col items-center gap-2 px-6 pt-6 pb-24 text-center">
+      <AppMark size={44} className="text-white/20" />
+      <h2 className="mt-2.5 text-[17px] leading-[22px] font-semibold">{title}</h2>
+      <p className="max-w-[400px] text-[13px] leading-[18px] text-balance text-ink2">{children}</p>
+      {actions && <div className="mt-2.5 flex flex-wrap justify-center gap-2">{actions}</div>}
+      {footnote && <p className="mt-3.5 max-w-[400px] text-[11px] leading-4 text-ink3">{footnote}</p>}
     </div>
   );
 }

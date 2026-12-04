@@ -8,6 +8,9 @@
 mod cli_install;
 mod commands;
 mod i18n;
+mod lock;
+#[cfg(target_os = "macos")]
+mod mac_auth;
 #[cfg(target_os = "macos")]
 mod menu;
 mod menu_text;
@@ -33,6 +36,8 @@ pub struct AppState {
     core: Result<Arc<Core>, Described>,
     prompts: Arc<UiPrompts>,
     home: PathBuf,
+    /// Locking by itself, and the unlock under way.
+    lock: lock::Keeper,
 }
 
 /// Where the vault and its master key live. The core decides, so that the
@@ -157,9 +162,11 @@ pub fn run() {
                 core,
                 prompts,
                 home: app.path().home_dir().unwrap_or_default(),
+                lock: lock::Keeper::default(),
             });
             #[cfg(target_os = "macos")]
             tray::install(&handle)?;
+            lock::watch(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -210,6 +217,14 @@ pub fn run() {
             commands::forward_start,
             commands::forward_stop,
             commands::forward_statuses,
+            commands::vault_lock_status,
+            commands::vault_lock,
+            commands::vault_unlock,
+            commands::vault_touch,
+            commands::vault_unlock_password,
+            commands::vault_export,
+            commands::vault_import,
+            commands::vault_erase,
         ])
         .build(tauri::generate_context!())
         .expect("Elti could not start")

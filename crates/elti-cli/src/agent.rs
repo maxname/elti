@@ -159,10 +159,11 @@ impl Agent {
 
     /// The vault as its owner last saved it.
     fn snapshot(&self) -> Result<VaultSnapshot, Stop> {
-        self.core
-            .vault
-            .refresh()
-            .map_err(|e| Stop::failed(format!("cannot read the vault: {e}")))?;
+        self.core.vault.refresh().map_err(|e| match e {
+            // Not a failure: the user has put the vault away for now.
+            Error::Locked => Stop::refused(crate::store::LOCKED),
+            e => Stop::failed(format!("cannot read the vault: {e}")),
+        })?;
         Ok(self.core.vault.snapshot())
     }
 
@@ -489,7 +490,10 @@ impl Agent {
         self.pool.sweep(&allowed).await;
 
         for (rule_id, status) in self.core.forwards.statuses() {
-            if !matches!(status, ForwardStatus::Starting | ForwardStatus::Active) {
+            if !matches!(
+                status,
+                ForwardStatus::Starting | ForwardStatus::Active { .. }
+            ) {
                 continue;
             }
             let rule = vault.forwards.iter().find(|rule| rule.id == rule_id);

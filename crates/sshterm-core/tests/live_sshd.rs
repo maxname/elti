@@ -23,11 +23,15 @@ use sshterm_core::forward::ForwardStatus;
 use sshterm_core::interaction::{
     AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
 };
-use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
+use sshterm_core::model::{
+    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
+};
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
-use sshterm_core::ssh::SshClient;
+use sshterm_core::ssh::progress::{Outcome, ProgressEvent, Step, StepKind, StepState};
+use sshterm_core::ssh::{Progress, SshClient};
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
 use sshterm_core::vault::keystore::MemoryKeyStore;
+use sshterm_core::vault::lock::LockEvent;
 use sshterm_core::{Core, CoreConfig, Error};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -452,6 +456,282 @@ async fn connects_through_a_jump_host() {
     expect_output(&mut events, "jumped-2").await;
     env.core.terminals.close(id);
     expect_closed(&mut events).await;
+}
+
+/// A progress that sends everything it reports down a channel.
+fn watched(last: StepKind) -> (Arc<Progress>, mpsc::UnboundedReceiver<ProgressEvent>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let progress = Progress::new(
+        last,
+        Arc::new(move |event| {
+            let _ = tx.send(event);
+        }),
+    );
+    (progress, rx)
+}
+
+/// The log codes reported so far, in order; the rest is left in the channel.
+fn log_codes(events: &mut mpsc::UnboundedReceiver<ProgressEvent>) -> Vec<String> {
+    let mut codes = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let ProgressEvent::Log { line } = event {
+            codes.push(line.code);
+        }
+    }
+    codes
+}
+
+fn kinds_and_states(steps: &[Step]) -> Vec<(StepKind, StepState)> {
+    steps.iter().map(|s| (s.kind, s.state)).collect()
+}
+
+/// A host behind the test server, reached through it at `address:port`.
+fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
+    let target = env.core.vault.host(env.host).unwrap();
+    env.core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: label.into(),
+            address: address.into(),
+            port,
+            username: target.username,
+            password: SecretChange::Keep,
+            key_id: target.key_id,
+            group_id: None,
+            jump_host_id: Some(env.host),
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_every_step_through_a_jump_host_then_the_latency() {
+    use StepKind::*;
+    use StepState::*;
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let behind = host_behind(&env, "behind", "localhost", env.port);
+
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, mut output) = collector();
+    let id = progress
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .await
+        .unwrap();
+
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Shell, Done),
+        ]
+    );
+    assert_eq!(steps[0].host, "local");
+    assert!(!steps[0].target && steps[3].target);
+    assert_eq!(steps[3].via.as_deref(), Some("local"));
+    assert!(steps[0].ms.is_some() && steps[3].ms.is_some());
+    assert_eq!(steps[1].outcome, Some(Outcome::Trusted));
+    assert_eq!(
+        steps[2].outcome,
+        Some(Outcome::Key {
+            name: "test".into()
+        })
+    );
+    assert_eq!(
+        log_codes(&mut events),
+        [
+            "connecting",
+            "hostKeyNew",
+            "hostKeyTrusted",
+            "signedInKey",
+            "connectingVia",
+            "hostKeyNew",
+            "hostKeyTrusted",
+            "signedInKey",
+            "openingShell",
+            "ready",
+        ]
+    );
+
+    // Once the shell is up, the server's answers to keep-alives are timed.
+    let latency = timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Some(ProgressEvent::Latency { ms }) => return ms,
+                Some(_) => {}
+                None => panic!("the progress went away"),
+            }
+        }
+    })
+    .await
+    .expect("no latency reported");
+    assert!(latency < WAIT.as_millis() as u64);
+
+    // A second time the keys are known.
+    env.core.terminals.close(id);
+    expect_closed(&mut output).await;
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, mut output) = collector();
+    let id = progress
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .await
+        .unwrap();
+    assert_eq!(progress.steps()[4].outcome, Some(Outcome::Matched));
+    assert!(log_codes(&mut events).contains(&"hostKeyMatches".to_string()));
+    env.core.terminals.close(id);
+    expect_closed(&mut output).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_the_step_a_connection_stopped_at() {
+    use StepKind::*;
+    use StepState::*;
+    let Some(env) = Env::start().await else {
+        return;
+    };
+
+    // Behind the jump host nothing listens: the fourth step fails, and the
+    // three before it are done.
+    let nowhere = host_behind(&env, "nowhere", "127.0.0.1", free_port());
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, _output) = collector();
+    let failed = progress
+        .watch(env.core.terminals.open_ssh(&ctx, nowhere, SIZE, sink))
+        .await;
+    assert!(failed.is_err());
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Reach, Failed),
+            (HostKey, Pending),
+            (SignIn, Pending),
+            (Shell, Pending),
+        ]
+    );
+    // The app reads the jump host's reason from these words ("refused").
+    let error = steps[3].error.as_ref().unwrap();
+    assert_eq!(error.code, "ssh.other");
+    assert!(error.message.contains("ConnectFailed"), "{}", error.message);
+    assert_eq!(log_codes(&mut events).last().unwrap(), "failed");
+
+    // Straight to a port nobody listens on: the first step.
+    let closed = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "closed".into(),
+            address: "127.0.0.1".into(),
+            port: free_port(),
+            username: "nobody".into(),
+            password: SecretChange::Keep,
+            key_id: None,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let (progress, _events) = watched(Files);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    assert!(
+        progress
+            .watch(env.core.sftp.open(&ctx, closed))
+            .await
+            .is_err()
+    );
+    let steps = progress.steps();
+    assert_eq!(steps[0].state, Failed);
+    assert_eq!(
+        steps[0].error.as_ref().unwrap().code,
+        "io.connectionRefused"
+    );
+    assert_eq!(steps.last().unwrap().kind, Files);
+
+    // A host key turned down stops at the second step, before signing in.
+    // The server's key under 127.0.0.1 is trusted by now; under "localhost"
+    // it is new.
+    let mut fresh = env.core.vault.host(env.host).unwrap();
+    fresh.address = "localhost".into();
+    let fresh = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "fresh".into(),
+            address: fresh.address,
+            port: fresh.port,
+            username: fresh.username,
+            password: SecretChange::Keep,
+            key_id: fresh.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    env.interaction.accept.store(false, Ordering::SeqCst);
+    let (progress, _events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, _output) = collector();
+    let refused = progress
+        .watch(env.core.terminals.open_ssh(&ctx, fresh, SIZE, sink))
+        .await;
+    assert!(
+        matches!(refused, Err(Error::HostKeyRejected { .. })),
+        "{refused:?}"
+    );
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Failed),
+            (SignIn, Pending),
+            (Shell, Pending)
+        ]
+    );
+    assert_eq!(steps[1].error.as_ref().unwrap().code, "hostKeyRejected");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_files_reports_its_steps() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let (progress, mut events) = watched(StepKind::Files);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let opened = progress
+        .watch(env.core.sftp.open(&ctx, env.host))
+        .await
+        .unwrap();
+    assert!(progress.steps().iter().all(|s| s.state == StepState::Done));
+    assert_eq!(progress.steps().last().unwrap().kind, StepKind::Files);
+    let codes = log_codes(&mut events);
+    assert_eq!(&codes[codes.len() - 2..], ["openingFiles", "ready"]);
+    env.core.sftp.close(opened.id).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1132,8 +1412,12 @@ async fn forwards_local_remote_and_dynamic_ports() {
     // -L: a local port that comes out on the server side.
     let local_port = free_port();
     let local = rule(ForwardKind::Local, local_port);
+    let started = now_ms();
     env.core.forwards.start(&ctx, local).await.unwrap();
-    assert_eq!(env.core.forwards.statuses()[&local], ForwardStatus::Active);
+    assert!(matches!(
+        env.core.forwards.statuses()[&local],
+        ForwardStatus::Active { since } if since >= started && since <= now_ms()
+    ));
     round_trip(
         TcpStream::connect(("127.0.0.1", local_port)).await.unwrap(),
         "local",
@@ -1178,16 +1462,223 @@ async fn forwards_local_remote_and_dynamic_ports() {
     // A port that is taken is reported, not silently ignored.
     let taken = rule(ForwardKind::Local, socks_port);
     let error = env.core.forwards.start(&ctx, taken).await.unwrap_err();
-    assert!(error.to_string().contains("cannot listen"), "{error}");
+    let in_use = format!("127.0.0.1:{socks_port} is already in use on this ");
+    assert!(error.to_string().starts_with(&in_use), "{error}");
+    assert!(
+        error
+            .to_string()
+            .ends_with("Stop what is listening there or change the port."),
+        "{error}"
+    );
     assert!(matches!(
-        env.core.forwards.statuses()[&taken],
-        ForwardStatus::Failed { .. }
+        &env.core.forwards.statuses()[&taken],
+        ForwardStatus::Failed { error } if error.code.starts_with("portInUse")
+            && error.args["address"] == format!("127.0.0.1:{socks_port}")
+    ));
+    // The rule that holds the port keeps running.
+    assert!(matches!(
+        env.core.forwards.statuses()[&dynamic],
+        ForwardStatus::Active { .. }
     ));
 
     env.core.forwards.stop(remote);
     env.core.forwards.stop(dynamic);
     wait_for_status(&env.core, remote, ForwardStatus::Stopped).await;
     wait_for_status(&env.core, dynamic, ForwardStatus::Stopped).await;
+}
+
+/// Waits until a rule is in a state that `wanted` accepts; returns it.
+async fn wait_for(
+    core: &Core,
+    rule: Id,
+    what: &str,
+    wanted: impl Fn(&ForwardStatus) -> bool,
+) -> ForwardStatus {
+    for _ in 0..400 {
+        if let Some(status) = core.forwards.statuses().get(&rule)
+            && wanted(status)
+        {
+            return status.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!(
+        "rule never became {what}: {:?}",
+        core.forwards.statuses().get(&rule)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let relay = Relay::start(env.port).await;
+    let direct = env.core.vault.host(env.host).unwrap();
+    let host = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "relayed".into(),
+            address: "127.0.0.1".into(),
+            port: relay.port,
+            username: direct.username,
+            password: SecretChange::Keep,
+            key_id: direct.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let echo = echo_server().await;
+    let port = free_port();
+    let rule = env
+        .core
+        .vault
+        .save_forward(ForwardInput {
+            id: None,
+            label: "through the relay".into(),
+            host_id: host,
+            kind: ForwardKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: port,
+            dest_host: "127.0.0.1".into(),
+            dest_port: echo,
+            start_on_launch: false,
+        })
+        .unwrap()
+        .id;
+    let ctx = env.core.ssh();
+
+    env.core.forwards.start(&ctx, rule).await.unwrap();
+    let ForwardStatus::Active { since: first } = env.core.forwards.statuses()[&rule] else {
+        panic!("not running: {:?}", env.core.forwards.statuses()[&rule]);
+    };
+    round_trip(
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+        "before",
+    )
+    .await;
+
+    // The network goes away under a running tunnel: the next bytes cut it.
+    relay.cut_up_after(1);
+    let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let _ = socket.write_all(b"lost").await;
+    let failed = wait_for(&env.core, rule, "failed", |status| {
+        matches!(status, ForwardStatus::Failed { .. })
+    })
+    .await;
+    let ForwardStatus::Failed { error } = failed else {
+        unreachable!()
+    };
+    assert_eq!(error.code, "connectionLost", "{error:?}");
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).await.is_err(),
+        "a failed tunnel lets go of its port"
+    );
+
+    // Try Again once the network is back: running again, since the new start.
+    relay.heal();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    env.core.forwards.start(&ctx, rule).await.unwrap();
+    let ForwardStatus::Active { since: second } = env.core.forwards.statuses()[&rule] else {
+        panic!(
+            "not running again: {:?}",
+            env.core.forwards.statuses()[&rule]
+        );
+    };
+    assert!(second > first, "{second} is not after {first}");
+    round_trip(
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+        "after",
+    )
+    .await;
+
+    // Stopped on request it is stopped, not failed.
+    env.core.forwards.stop(rule);
+    wait_for_status(&env.core, rule, ForwardStatus::Stopped).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = &env.core.terminals;
+    let echo = echo_server().await;
+
+    let (sink, mut events) = collector();
+    let shell = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    let tunnel_port = free_port();
+    let tunnel = env
+        .core
+        .vault
+        .save_forward(ForwardInput {
+            id: None,
+            label: String::new(),
+            host_id: env.host,
+            kind: ForwardKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: tunnel_port,
+            dest_host: "127.0.0.1".into(),
+            dest_port: echo,
+            start_on_launch: false,
+        })
+        .unwrap()
+        .id;
+    env.core.forwards.start(&ctx, tunnel).await.unwrap();
+
+    env.core.vault.lock(LockEvent::Manual).unwrap();
+
+    // What was open goes on: the shell answers, the tunnel carries.
+    terminals
+        .write(shell, b"echo still-$((6*7))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "still-42").await;
+    round_trip(
+        TcpStream::connect(("127.0.0.1", tunnel_port))
+            .await
+            .unwrap(),
+        "through the lock",
+    )
+    .await;
+
+    // Nothing new starts, and each refusal says why.
+    let (sink, _events) = collector();
+    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{refused:?}");
+    let refused = env.core.sftp.open(&ctx, env.host).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{:?}", refused.err());
+    let refused = SshClient::connect(&ctx, env.host).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{:?}", refused.err());
+    env.core.forwards.stop(tunnel);
+    wait_for_status(&env.core, tunnel, ForwardStatus::Stopped).await;
+    let refused = env.core.forwards.start(&ctx, tunnel).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{refused:?}");
+
+    // Unlocked, the same calls work again.
+    env.core.vault.unlock(LockEvent::Password).unwrap();
+    env.core.forwards.start(&ctx, tunnel).await.unwrap();
+    let (sink, mut events) = collector();
+    let again = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals
+        .write(again, b"echo back-$((2*21))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "back-42").await;
+    terminals.close(again);
+    terminals.close(shell);
+    env.core.forwards.stop(tunnel);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1369,5 +1860,71 @@ async fn installs_a_public_key_once() {
         std::fs::read_to_string(&file).unwrap(),
         format!("ssh-rsa AAAAB3NzaC1yc2E other\n{key}\n")
     );
+    client.disconnect().await;
+}
+
+/// What the New Key sheet does: make an RSA 4096 key locked with a passphrase
+/// the vault keeps, put it on a host through the key the host signs in with
+/// today, and from then on sign in with the new key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let key = env
+        .core
+        .vault
+        .new_key(KeyGenerate {
+            name: "deploy-2026".into(),
+            kind: KeyKind::Rsa4096,
+            passphrase: Some("correct horse".into()),
+            save_passphrase: true,
+        })
+        .unwrap();
+    assert_eq!(key.bits, Some(4096));
+    assert!(key.encrypted && key.has_passphrase);
+
+    // The sshd of this test reads its keys from the test folder, so the key
+    // goes there rather than into the user's ~/.ssh.
+    let client = SshClient::connect(&env.core.ssh(), env.host).await.unwrap();
+    let installed = authorized_keys::install(&client, &key.public_key, env.dir.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(installed, Installed::Added);
+    client.disconnect().await;
+    let keys = std::fs::read_to_string(env.dir.join("authorized_keys")).unwrap();
+    assert!(keys.starts_with(&env.authorized_key));
+    assert!(keys.contains(&key.public_key));
+
+    let host = env.core.vault.host(env.host).unwrap();
+    let with_new_key = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "local, new key".into(),
+            address: host.address,
+            port: host.port,
+            username: host.username,
+            password: SecretChange::Keep,
+            key_id: Some(key.id),
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap();
+    let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    let status = exec::run(&client, "echo signed-in", Some(WAIT), |_, bytes| {
+        out.extend_from_slice(bytes)
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+    assert_eq!(String::from_utf8_lossy(&out), "signed-in\n");
     client.disconnect().await;
 }

@@ -34,12 +34,16 @@ pub(super) async fn spawn(
     let (id, mut commands) = manager.register();
     let manager = manager.clone();
     let (mut reader, writer) = channel.split();
+    let ctx = ctx.clone();
 
     tokio::spawn(async move {
         let mut exit_code = None;
         let mut closed_by_user = false;
+        // How quickly the server answers, for the status bar.
+        let mut latency = std::pin::pin!(client.watch_latency(&ctx));
         loop {
             tokio::select! {
+                () = &mut latency => {}
                 message = reader.wait() => match message {
                     Some(ChannelMsg::Data { data }) => sink(TerminalEvent::Output(data.to_vec())),
                     Some(ChannelMsg::ExtendedData { data, .. }) => {

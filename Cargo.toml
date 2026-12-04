@@ -17,7 +17,28 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"
 log = "0.4"
 
+# Argon2id is meant to be slow, and unoptimised it is slower still: a key from
+# a password would take seconds in debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Making an RSA 4096 key and encrypting it with a passphrase take most of a
+# minute unoptimised; these keep `cargo test` and development builds quick.
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
+opt-level = 3
+[profile.dev.package.bcrypt-pbkdf]
+opt-level = 3
+[profile.dev.package.blowfish]
+opt-level = 3

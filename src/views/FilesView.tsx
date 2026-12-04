@@ -38,9 +38,21 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
+import { ConnectProgress } from "../components/ConnectProgress";
 import { Cell, type Column, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
-import { Button, Confirm, HostMark, Lamp, Spinner, TextPrompt, ToolButton, cx } from "../components/ui";
-import { Channel, type FileEntry, type Id, type TransferProgress, api, asCoreError, errorMessage } from "../lib/api";
+import { Button, Confirm, HostMark, Lamp, TextPrompt, ToolButton, cx } from "../components/ui";
+import {
+  Channel,
+  type ConnectEvent,
+  type CoreError,
+  type FileEntry,
+  type Id,
+  type TransferProgress,
+  api,
+  asCoreError,
+  errorMessage,
+} from "../lib/api";
+import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
 import { formatBytes, formatDateTime, formatMode, joinPath, parentPath, pathCrumbs, tildePath } from "../lib/format";
 import { t } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
@@ -55,7 +67,7 @@ interface Source {
 type Session =
   | { state: "connecting" }
   | { state: "ready"; id: Id; home: string }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: CoreError };
 
 type Side = "local" | "remote";
 
@@ -79,12 +91,20 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   const [session, setSession] = useState<Session>({ state: "connecting" });
   const [attempt, setAttempt] = useState(0);
+  const [connecting, setConnecting] = useState<Connecting>(NOT_STARTED);
+  const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
+  const target = jump ? t("connect.targetVia", { target: tab.target, host: jump.label }) : tab.target;
 
   useEffect(() => {
     let cancelled = false;
     let opened: Id | null = null;
     setSession({ state: "connecting" });
-    api.sftpOpen(tab.hostId).then(
+    setConnecting(NOT_STARTED);
+    const progress = new Channel<ConnectEvent>();
+    progress.onmessage = (event) => {
+      if (!cancelled) setConnecting((last) => applyConnectEvent(last, event));
+    };
+    api.sftpOpen(tab.hostId, progress).then(
       (result) => {
         if (cancelled) {
           void api.sftpClose(result.id);
@@ -95,7 +115,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         void useStore.getState().refreshVault();
       },
       (error) => {
-        if (!cancelled) setSession({ state: "failed", error: errorMessage(error) });
+        if (!cancelled) setSession({ state: "failed", error: asCoreError(error) });
       },
     );
     return () => {
@@ -330,29 +350,18 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onFocus={() => setFront("remote")}
           onDelete={() => setPrompt("delete")}
           placeholder={
-            session.state === "connecting" ? (
-              <div className="flex min-h-0 flex-1 flex-col items-start gap-1 p-6">
-                <div className="flex items-center gap-2">
-                  <HostMark color={color} size={11} />
-                  <h2 className="text-[15px] leading-5 font-semibold">{t("files.connecting", { host: tab.title })}</h2>
-                </div>
-                <p className="selectable font-mono text-[12px] leading-4 text-ink3">{tab.target}</p>
-                <p className="after-wait mt-3 flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
-                  <Spinner />
-                  {t("files.waiting")}
-                </p>
-              </div>
-            ) : session.state === "failed" ? (
-              <div className="flex min-h-0 flex-1 flex-col items-start gap-1.5 p-6">
-                <h2 className="text-[15px] leading-5 font-semibold">{t("files.couldNotOpen", { host: tab.title })}</h2>
-                <p role="alert" className="selectable max-w-[460px] text-[12px] leading-4 break-words text-bad">
-                  {session.error}
-                </p>
-                <Button className="mt-2.5" onClick={() => setAttempt(attempt + 1)}>
-                  {t("common.tryAgain")}
-                </Button>
-              </div>
-            ) : null
+            session.state === "ready" ? null : (
+              <ConnectProgress
+                host={tab.title}
+                color={color}
+                target={target}
+                connecting={connecting}
+                error={session.state === "failed" ? session.error : null}
+                active={active}
+                onTryAgain={() => setAttempt(attempt + 1)}
+                onClose={() => useStore.getState().closeTab(tab.id)}
+              />
+            )
           }
           action={
             <Button
