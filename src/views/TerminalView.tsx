@@ -480,7 +480,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       <StatusBar
         left={[
           <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
-            <Lamp tone={state.tone} hollow={state.hollow} />
+            {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
+            <Lamp tone={state.tone} hollow={state.hollow} pulse={tab.lostAt} />
             <span>{t(`terminal.state.${remote ? state.word : tab.status === "open" ? "running" : state.word}`)}</span>
           </StatusItem>,
           ...(remote && host

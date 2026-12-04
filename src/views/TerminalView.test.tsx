@@ -293,3 +293,58 @@ describe("TerminalView: find", () => {
     expect(copy).toHaveAttribute("inert");
   });
 });
+
+describe("TerminalView: the lamp when the connection drops", () => {
+  const lamp = (container: HTMLElement) => container.querySelector("footer .lamp")!;
+
+  it("pulses once when an open session's connection goes away by itself, and again on the next drop", () => {
+    const { container, rerender } = renderTerminal();
+    expect(lamp(container)).not.toHaveClass("lamp-pulse");
+
+    const at = (patch: Partial<TerminalTab>) =>
+      rerender(
+        <WindowChrome mac>
+          <TerminalView tab={tab(patch)} active />
+        </WindowChrome>,
+      );
+    // The core says the connection is gone: the view records when.
+    at({ status: "failed", lostAt: 1000, failedAt: 1000 });
+    expect(lamp(container)).toHaveClass("lamp-pulse");
+
+    // Reconnected, then lost again: a new drop, a new pulse.
+    at({ status: "open", lostAt: null, failedAt: null });
+    lamp(container).classList.remove("lamp-pulse");
+    at({ status: "failed", lostAt: 9000, failedAt: 9000 });
+    expect(lamp(container)).toHaveClass("lamp-pulse");
+  });
+
+  it("does not pulse for a first connection that failed or a shell that ended", () => {
+    const failed = renderTerminal(tab({ status: "connecting", opened: false }));
+    failed.rerender(
+      <WindowChrome mac>
+        <TerminalView tab={tab({ status: "failed", opened: false, failedAt: 1000 })} active />
+      </WindowChrome>,
+    );
+    expect(lamp(failed.container)).not.toHaveClass("lamp-pulse");
+    failed.unmount();
+
+    const ended = renderTerminal();
+    ended.rerender(
+      <WindowChrome mac>
+        <TerminalView tab={tab({ status: "closed", note: "exit 1", failedAt: 1000 })} active />
+      </WindowChrome>,
+    );
+    expect(lamp(ended.container)).not.toHaveClass("lamp-pulse");
+  });
+
+  it("holds still under Reduce Motion: the stylesheet drops the pulse there", async () => {
+    // Vitest hands CSS over empty, so the stylesheet is read from disk (as in
+    // csp.test.ts), from the repository root that the tests run in.
+    const { readFileSync } = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
+      readFileSync: (path: string, encoding: "utf8") => string;
+    };
+    const css = readFileSync("src/styles.css", "utf8");
+    const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/\.lamp-pulse::after\s*\{\s*animation:\s*none;/);
+  });
+});
