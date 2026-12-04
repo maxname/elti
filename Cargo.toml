@@ -17,6 +17,14 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"
 log = "0.4"
 
+# Argon2id is meant to be slow, and unoptimised it is slower still: a key from
+# a password would take seconds in debug builds and tests.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

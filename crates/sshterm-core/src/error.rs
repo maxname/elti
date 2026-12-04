@@ -29,6 +29,12 @@ pub enum Error {
     #[error("the vault is open read-only here: make this change in Elti")]
     ReadOnly,
 
+    /// The vault is locked ([`crate::vault::Vault::lock`]): in the app until
+    /// the user unlocks it, and beside it (the `elti` command line) for as
+    /// long as the app keeps it locked.
+    #[error("the vault is locked in Elti: unlock it there, then try again")]
+    Locked,
+
     #[error(
         "the host key of {host}:{port} has changed (known {expected}, offered {actual}). \
          If this is expected, remove the old entry in Known Hosts and reconnect."
@@ -130,6 +136,7 @@ impl Error {
             Error::Invalid(message) => (message.code.to_owned(), message.args.clone()),
             Error::Vault(detail) => ("vault".into(), vec![("detail", detail.clone())]),
             Error::ReadOnly => ("readOnly".into(), vec![]),
+            Error::Locked => ("locked".into(), vec![]),
             Error::HostKeyChanged {
                 host,
                 port,
