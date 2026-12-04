@@ -41,6 +41,8 @@ When Elti signs in with a key whose passphrase is not saved, it asks for it. The
 
 The first time you connect to a server, Elti shows its host key and asks whether to trust it. Trusted keys are listed under **Known Hosts**, and a server that later shows a different key is refused.
 
+Settings › Connections › **A host seen for the first time** can change the question: **Save its key and connect** without asking, or **Do not connect** to a server whose key is not in Known Hosts yet. A changed key always stops the connection.
+
 ![Known Hosts with the saved key of each server; the key of staging.northwind.dev was replaced 30 days ago.](../../../assets/screens/en/knownHosts.webp)
 
 ### A new server

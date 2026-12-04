@@ -10,11 +10,13 @@ Every session opens in a tab of the main window: an SSH session to a host, or a 
 ## Opening a session
 
 - **Connect** a host from the Hosts list (double-click it or press <kbd>Return</kbd>), or from the command palette, <kbd>⌘</kbd> <kbd>K</kbd>.
-- **New Local Terminal** (<kbd>⌘</kbd> <kbd>T</kbd>, or the **+** at the end of the tab strip) opens a shell on this Mac.
+- **New Local Terminal** (<kbd>⌘</kbd> <kbd>T</kbd>, or the **+** at the end of the tab strip) opens your login shell on this Mac, or the shell chosen in Settings › General.
 
 While Elti connects, the tab shows each step: reaching the address, checking the host key, signing in, opening the shell. If a step fails, the tab says which one and why, and offers what can be done about it, such as **Try Again** or **Edit Host…**. The log of the attempt can be copied with **Copy Log**.
 
-Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd>; close one with <kbd>⌘</kbd> <kbd>W</kbd>.
+Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd>; close one with <kbd>⌘</kbd> <kbd>W</kbd>. A tab whose session is still running asks first; Settings › General › Closing can turn that off.
+
+When Elti starts again, the tabs of last time come back, split as they were. A program that rings the terminal bell makes its tab flash once (Settings › Terminal › Bell).
 
 ## Split panes
 
@@ -23,7 +25,7 @@ Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <k
 - Move between panes with <kbd>⌥</kbd> <kbd>⌘</kbd> and the arrow keys, or <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd>.
 - Drag the line between two panes to resize them; double-click it to share the room equally.
 - Each pane has its own header with the host, and its own trouble: a pane that lost its connection says so without stopping the others.
-- Closing the last pane closes the tab.
+- Closing a pane whose session is still running asks first, as a tab does. Closing the last pane closes the tab.
 
 ### Typing into several panes
 

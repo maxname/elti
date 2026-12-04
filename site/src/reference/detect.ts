@@ -29,7 +29,14 @@ export const WATCHED = [...Object.values(SOURCES), "src/lib/terminalLook.ts", TA
 export type Page = "hosts" | "terminal" | "files" | "port-forwarding" | "snippets" | "keys" | "vault" | "settings" | "cli" | "security" | "shortcuts" | "errors" | "install";
 
 /** Which page describes what a namespace of the catalogue words. */
-const NAMESPACE_PAGES: Record<string, Page[]> = {
+export const NAMESPACE_PAGES: Record<string, Page[]> = {
+  // Words used all over, of no page in particular.
+  common: [],
+  units: [],
+  when: [],
+  chrome: [],
+  status: [],
+  prompts: [],
   native: ["install"],
   errors: ["errors"],
   errorActions: ["errors"],
@@ -55,6 +62,7 @@ const NAMESPACE_PAGES: Record<string, Page[]> = {
   lock: ["vault"],
   snippetRun: ["snippets"],
   shortcuts: ["shortcuts"],
+  closing: ["terminal", "settings"],
 };
 
 /** Which page describes a Tauri command, by the start of its name. */
@@ -82,7 +90,7 @@ export const GENERATED: Partial<Record<Page, string>> = {
   settings: "the tables of settings",
   shortcuts: "the tables of keys",
   cli: "the commands and the MCP tools",
-  errors: "the list of messages",
+  errors: "the messages",
 };
 
 export interface Model {

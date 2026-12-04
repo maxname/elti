@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { parseCli, parseMcp } from "../src/reference/cli.ts";
+import { NAMESPACE_PAGES } from "../src/reference/detect.ts";
 import { errorEntries, parseRemedies } from "../src/reference/errors.ts";
 import { readCatalogue, readSource } from "../src/reference/repo.ts";
 import { parseDefaults, parsePresets, parseRanges } from "../src/reference/settings.ts";
@@ -25,5 +26,10 @@ describe("the app's sources", () => {
     const entries = errorEntries(readCatalogue("en"), readCatalogue("ru"), parseRemedies(readSource("errors")));
     assert.ok(entries.length >= 50);
     for (const entry of entries) assert.ok(entry.en && entry.ru, entry.code);
+  });
+
+  it("have each part of the catalogue tied to its pages, or to none on purpose", () => {
+    // A new part of en.json is placed in NAMESPACE_PAGES (site/src/reference/detect.ts), so the Docs check can name its pages.
+    assert.deepEqual(Object.keys(readCatalogue("en")).filter((part) => !(part in NAMESPACE_PAGES)), []);
   });
 });

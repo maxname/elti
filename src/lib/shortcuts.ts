@@ -43,6 +43,8 @@ export const SHORTCUTS = {
   // ---- everywhere ----
   palette: { group: "everywhere", mac: [{ keys: ["KeyK"], meta: true }], other: [{ keys: ["KeyP"], ctrl: true, shift: true }] },
   settings: { group: "everywhere", mac: [{ keys: ["Comma"], meta: true }], other: [{ keys: ["Comma"], ctrl: true }], menu: "CmdOrCtrl+," },
+  // The menu's own: elsewhere the window's close button quits.
+  quit: { group: "everywhere", mac: [{ keys: ["KeyQ"], meta: true }], other: [], menu: "CmdOrCtrl+Q" },
   lockVault: {
     group: "everywhere",
     mac: [{ keys: ["KeyL"], meta: true, ctrl: true }],

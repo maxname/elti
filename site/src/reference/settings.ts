@@ -25,6 +25,8 @@ export interface SettingDoc {
   choices?: Record<string, string>;
   /** The unit of a number: a text with `{{count}}`, or words after it. */
   unit?: string;
+  /** The words of an empty value, where empty means something: "Login shell". */
+  blank?: string;
   /** A note under the control. */
   note?: string;
   /** Only on a Mac / only elsewhere. */
@@ -51,11 +53,21 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
     choices: { system: "settings.general.system", en: lit("English"), ru: lit("Русский") },
     note: "settings.general.languageNote",
   },
+  "general.reopenTabs": {
+    pane: "general",
+    label: "settings.general.whenStarts",
+    choices: { true: "settings.general.reopenTabs", false: "settings.general.showHosts" },
+  },
+  "general.openAtLogin": { pane: "general", label: "settings.general.openAtLogin" },
+  "general.localShell": { pane: "general", label: "settings.general.newLocalTerminal", blank: "settings.general.loginShellPlain" },
   "general.menuBar": { pane: "general", row: "settings.general.menuBar", label: "settings.general.showTunnels", only: "mac" },
   "general.keepRunning": { pane: "general", row: "settings.general.menuBar", label: "settings.general.keepRunning", note: "settings.general.keepRunningNote", only: "mac" },
+  "general.askBeforeClosingTab": { pane: "general", row: "settings.general.closing", label: "settings.general.askBeforeClosingTab" },
+  "general.askBeforeQuitting": { pane: "general", row: "settings.general.closing", label: "settings.general.askBeforeQuitting" },
 
   "terminal.font": { pane: "terminal", label: "settings.terminal.font" },
   "terminal.fontSize": { pane: "terminal", label: "settings.terminal.fontSize", unit: "settings.terminal.points" },
+  "terminal.ligatures": { pane: "terminal", label: "settings.terminal.ligatures" },
   "terminal.colours": { pane: "terminal", label: "settings.terminal.colours" },
   "terminal.cursor": {
     pane: "terminal",
@@ -73,6 +85,7 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
     note: "settings.terminal.askBeforePasteNote",
   },
   "terminal.copyOnSelect": { pane: "terminal", row: "settings.terminal.selecting", label: "settings.terminal.copyOnSelect" },
+  "terminal.bell": { pane: "terminal", label: "settings.terminal.bell", choices: { flash: "settings.terminal.bellFlash", off: "settings.terminal.bellOff" } },
 
   "connections.keepAlive": { pane: "connections", row: "settings.connections.keepAlive", label: ["settings.connections.keepAliveBefore", "settings.connections.keepAliveAfter"] },
   "connections.keepAliveSeconds": { pane: "connections", row: "settings.connections.keepAlive", label: "settings.connections.keepAliveSeconds", unit: "units.seconds" },
@@ -89,6 +102,16 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
   "newHost.port": { pane: "connections", label: "settings.connections.newHostPort" },
   "newHost.keyId": { pane: "connections", label: "settings.connections.key" },
   "connections.useAgent": { pane: "connections", row: "settings.connections.agent", label: "settings.connections.useAgentMac" },
+  "connections.agentForwarding": {
+    pane: "connections",
+    label: "settings.connections.agentForwarding",
+    choices: { perHost: "settings.connections.forwardingPerHost", never: "settings.connections.forwardingNever" },
+  },
+  "connections.newHostKey": {
+    pane: "connections",
+    label: "settings.connections.newHostKey",
+    choices: { ask: "settings.connections.newKeyAsk", trust: "settings.connections.newKeyTrust", refuse: "settings.connections.newKeyRefuse" },
+  },
 
   "vault.lockOnSleep": { pane: "vault", row: "settings.vault.lockTheVault", label: "settings.vault.onSleepMac" },
   "vault.lockWhenIdle": { pane: "vault", row: "settings.vault.lockTheVault", label: ["settings.vault.after", "settings.vault.withoutUse"] },
@@ -219,6 +242,8 @@ export interface Words {
   or: string;
   upTo: (max: string) => string;
   between: (min: string, max: string) => string;
+  /** A choice quoted, where a choice has a comma of its own. */
+  quote: (words: string) => string;
   /** "Ember when dark, Paper when light". */
   matching: (dark: string, light: string) => string;
 }
@@ -232,6 +257,7 @@ export const WORDS: Record<"en" | "ru", Words> = {
     or: "or",
     upTo: (max) => `up to ${max}`,
     between: (min, max) => `${min} to ${max}`,
+    quote: (words) => `“${words}”`,
     matching: (dark, light) => `${dark} when dark, ${light} when light`,
   },
   ru: {
@@ -242,6 +268,7 @@ export const WORDS: Record<"en" | "ru", Words> = {
     or: "или",
     upTo: (max) => `до ${max}`,
     between: (min, max) => `от ${min} до ${max}`,
+    quote: (words) => `«${words}»`,
     matching: (dark, light) => `${dark} в тёмном, ${light} в светлом`,
   },
 };
@@ -255,7 +282,11 @@ function say(catalogue: Tree, key: string, count?: { n: number; lang: string; sh
   return key;
 }
 
-const list = (items: string[], or: string) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${or} ${items[items.length - 1]}`);
+/** "A, B or C"; with the choices quoted where one has a comma of its own. */
+function list(items: string[], words: Words): string {
+  const shown = items.some((item) => /,\s/.test(item)) ? items.map(words.quote) : items;
+  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} ${words.or} ${shown[shown.length - 1]}`;
+}
 
 export interface SettingsInput {
   defaults: Defaults;
@@ -296,28 +327,28 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
 
     if (path === "terminal.font") {
       const offered = Object.entries(look.fonts).filter(([, font]) => !font.os || (os !== null && font.os.includes(os)));
-      values = list(offered.map(([, font]) => font.label), words.or);
+      values = list(offered.map(([, font]) => font.label), words);
       shown = look.fonts[String(value)]?.label ?? String(value);
     } else if (path === "terminal.colours") {
       const match = say(catalogue, "settings.terminal.matchAppearance");
-      values = list([match, ...Object.values(look.colours).map((c) => c.label)], words.or);
+      values = list([match, ...Object.values(look.colours).map((c) => c.label)], words);
       shown =
         value === look.matchAppearance
           ? `${match}: ${words.matching(look.colours[look.matching.dark]?.label ?? look.matching.dark, look.colours[look.matching.light]?.label ?? look.matching.light)}`
           : (look.colours[String(value)]?.label ?? String(value));
     } else if (doc?.choices) {
-      values = list(Object.values(doc.choices).map((key) => say(catalogue, key)), words.or);
+      values = list(Object.values(doc.choices).map((key) => say(catalogue, key)), words);
       shown = say(catalogue, doc.choices[String(value)] ?? `=${value}`);
     } else if (typeof value === "boolean") {
       shown = value ? words.on : words.off;
     } else if (typeof value === "number") {
-      if (presets[path]) values = list(presets[path].map(withUnit), words.or);
+      if (presets[path]) values = list(presets[path].map(withUnit), words);
       else if (range) values = range.min === 0 && range.max !== null ? words.upTo(withUnit(range.max)) : words.between(withUnit(range.min), range.max === null ? "…" : withUnit(range.max));
       shown = withUnit(value);
     } else if (value === null) {
       shown = words.none;
     } else {
-      shown = value === "" ? words.empty : String(value);
+      shown = value === "" ? (doc?.blank ? say(catalogue, doc.blank) : words.empty) : String(value);
     }
 
     const label = doc ? (typeof doc.label === "string" ? [doc.label] : doc.label).map((key) => say(catalogue, key)).join(" … ") : path;
@@ -339,7 +370,7 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
 
 /** The keys into the catalogue a description uses. */
 function keysOf(doc: SettingDoc): string[] {
-  const keys = [...(typeof doc.label === "string" ? [doc.label] : doc.label), doc.row, doc.note, doc.unit, ...Object.values(doc.choices ?? {})];
+  const keys = [...(typeof doc.label === "string" ? [doc.label] : doc.label), doc.row, doc.note, doc.unit, doc.blank, ...Object.values(doc.choices ?? {})];
   return keys.filter((key): key is string => !!key && !key.startsWith("="));
 }
 

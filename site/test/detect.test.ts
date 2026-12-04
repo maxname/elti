@@ -19,7 +19,7 @@ describe("the Docs check", () => {
     assert.doesNotMatch(lines.texts, /hosts.count/);
 
     assert.equal(lines.commands, "New Tauri command `sftp_chmod`\nRemoved Tauri command `host_save`");
-    assert.match(lines.settings, /New setting `terminal.ligatures`, default `false`/);
+    assert.match(lines.settings, /New setting `terminal.sparkles`, default `false`/);
     assert.match(lines.settings, /Default of `terminal.fontSize`: `13` → `14`/);
     assert.match(lines.settings, /Range of `terminal.fontSize`: 9–28 → 8–32/);
     assert.match(lines.cli, /New argument `elti exec --timeout <SECONDS>`/);
@@ -29,7 +29,7 @@ describe("the Docs check", () => {
 
     assert.deepEqual(report.pages, ["hosts", "files", "settings", "cli", "shortcuts", "errors"]);
     assert.equal(report.touchesSite, false);
-    assert.ok(report.wanting.some((w) => w.includes("`terminal.ligatures` has no words")));
+    assert.ok(report.wanting.some((w) => w.includes("`terminal.sparkles` has no words")));
   });
 
   it("warns unless the site changes too or the label says it need not", async () => {

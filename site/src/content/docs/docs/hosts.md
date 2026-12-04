@@ -23,6 +23,7 @@ A host is a server you connect to: an address with the user, port and way of sig
 | Tags | Any number of words to narrow the list by. |
 | Colour | A mark beside the host in lists and tabs. **Automatic** picks one. |
 | Agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
+| SSH agent | **Forward my SSH agent to this host**: programs on the host can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Off by default; Settings › Connections can turn it off for every host. |
 
 ## How Elti signs in
 

@@ -64,7 +64,7 @@ describe("the ranges", () => {
 });
 
 describe("the rows", () => {
-  const defaults = { "general.language": "system", "general.menuBar": true, "terminal.font": "jetbrains-mono", "terminal.fontSize": 13, "terminal.colours": "match", "terminal.scrollback": 10000, "connections.keepAlive": true, "connections.keepAliveSeconds": 30, "terminal.ligatures": false };
+  const defaults = { "general.language": "system", "general.menuBar": true, "terminal.font": "jetbrains-mono", "terminal.fontSize": 13, "terminal.colours": "match", "terminal.scrollback": 10000, "connections.keepAlive": true, "connections.keepAliveSeconds": 30, "terminal.sparkles": false };
   const ranges = { "terminal.fontSize": { min: 9, max: 28 }, "terminal.scrollback": { min: 0, max: 100000 }, "connections.keepAliveSeconds": { min: 5, max: 600 } };
   const rows = settingRows({ defaults, ranges, catalogue, lang: "en", look, mac: true });
   const row = (path: string) => rows.find((r) => r.path === path)!;
@@ -87,9 +87,9 @@ describe("the rows", () => {
   });
 
   it("keep a setting without words, by its name, at the end", () => {
-    assert.equal(rows.at(-1)!.path, "terminal.ligatures");
+    assert.equal(rows.at(-1)!.path, "terminal.sparkles");
     assert.equal(rows.at(-1)!.undescribed, true);
-    assert.equal(rows.at(-1)!.label, "terminal.ligatures");
+    assert.equal(rows.at(-1)!.label, "terminal.sparkles");
   });
 
   it("leave out what only another platform has", () => {
@@ -104,9 +104,29 @@ describe("the rows", () => {
     assert.equal(r.values, "от 5 с до 600 с");
   });
 
+  it("word a switch shown as a choice, an empty value that means something, and choices with commas", () => {
+    const docs = {
+      "general.reopenTabs": { pane: "general", label: "=When Elti starts", choices: { true: "=Reopen the tabs", false: "=Show the hosts" } },
+      "general.localShell": { pane: "general", label: "=New local terminal", blank: "=Login shell" },
+      "connections.agentForwarding": { pane: "connections", label: "=Agent forwarding", choices: { perHost: "=Off, unless a host turns it on", never: "=Off for every host" } },
+    } as const;
+    const [tabs, shell, forwarding] = settingRows({
+      defaults: { "general.reopenTabs": false, "general.localShell": "", "connections.agentForwarding": "perHost" },
+      ranges,
+      catalogue,
+      lang: "en",
+      look,
+      mac: true,
+      docs,
+    });
+    assert.deepEqual([tabs.values, tabs.value], ["Reopen the tabs or Show the hosts", "Show the hosts"]);
+    assert.deepEqual([shell.values, shell.value], [null, "Login shell"]);
+    assert.equal(forwarding.values, "“Off, unless a host turns it on” or “Off for every host”");
+  });
+
   it("tell which settings want words and which words have no setting", () => {
-    assert.deepEqual(settingGaps({ "terminal.ligatures": false, "terminal.fontSize": 13 }, { "terminal.fontSize": { pane: "terminal", label: "x" }, "terminal.gone": { pane: "terminal", label: "y" } }), {
-      undescribed: ["terminal.ligatures"],
+    assert.deepEqual(settingGaps({ "terminal.sparkles": false, "terminal.fontSize": 13 }, { "terminal.fontSize": { pane: "terminal", label: "x" }, "terminal.gone": { pane: "terminal", label: "y" } }), {
+      undescribed: ["terminal.sparkles"],
       gone: ["terminal.gone"],
       missingWords: [],
     });
