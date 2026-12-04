@@ -254,17 +254,27 @@ fn merge(data: &mut VaultData, contents: Contents) -> ImportSummary {
         }
     }
 
+    // Conflicts are with what the vault knew before: a file may bring
+    // several keys of a new host (ed25519 and RSA), and they all come in.
+    let known_before: Vec<(String, u16)> = data
+        .known_hosts
+        .iter()
+        .map(|k| (k.host.to_ascii_lowercase(), k.port))
+        .collect();
     for known in contents.known_hosts {
-        let same_host =
-            |k: &&KnownHost| k.port == known.port && k.host.eq_ignore_ascii_case(&known.host);
-        let mut here = data.known_hosts.iter().filter(same_host).peekable();
-        if here.peek().is_none() {
+        let same_key = data.known_hosts.iter().any(|k| {
+            k.port == known.port
+                && k.host.eq_ignore_ascii_case(&known.host)
+                && k.fingerprint == known.fingerprint
+        });
+        let host_known_here = known_before.contains(&(known.host.to_ascii_lowercase(), known.port));
+        if same_key {
+            unchanged += 1;
+        } else if host_known_here {
+            summary.known_host_conflicts += 1;
+        } else {
             data.known_hosts.push(known);
             summary.known_hosts += 1;
-        } else if here.any(|k| k.fingerprint == known.fingerprint) {
-            unchanged += 1;
-        } else {
-            summary.known_host_conflicts += 1;
         }
     }
 
@@ -491,6 +501,15 @@ mod tests {
             "BBBB".into(),
         )
         .unwrap();
+        // A second key of the same new host: both are new here, both come in.
+        from.add_known_host(
+            "new.example.org",
+            22,
+            "rsa-sha2-512".into(),
+            "SHA256:new-rsa".into(),
+            "DDDD".into(),
+        )
+        .unwrap();
         let file = from.export_with("correct horse", QUICK).unwrap();
 
         // Here web.example.org is known by another key: that one stays, alone.
@@ -504,7 +523,7 @@ mod tests {
         )
         .unwrap();
         let summary = to.import(&file, "correct horse").unwrap();
-        assert_eq!((summary.known_hosts, summary.known_host_conflicts), (1, 1));
+        assert_eq!((summary.known_hosts, summary.known_host_conflicts), (2, 1));
         assert_eq!(to.known_hosts_for("web.example.org", 22).len(), 1);
         assert_eq!(
             to.known_hosts_for("web.example.org", 22)[0].fingerprint,

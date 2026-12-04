@@ -118,6 +118,10 @@ describe("an import", () => {
     expect(importLine({ ...none, hosts: 1, knownHostConflicts: 2 })).toBe(
       "Imported 1 host. 2 host keys in the file differ from the ones saved here; the saved ones were kept.",
     );
+    // Only conflicts: not "everything is there already", which it is not.
+    expect(importLine({ ...none, unchanged: 5, knownHostConflicts: 1 })).toBe(
+      "Nothing was imported. 1 host key in the file differs from the one saved here; the saved one was kept.",
+    );
   });
 
   it("counts in Russian", async () => {

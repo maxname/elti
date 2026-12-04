@@ -1336,7 +1336,8 @@
       "nothingNew": "Nothing new: everything in the file is in the vault already.",
       "exported": "Exported to {{path}}.",
       "conflicts_one": "{{count}} host key in the file differs from the one saved here; the saved one was kept.",
-      "conflicts_other": "{{count}} host keys in the file differ from the ones saved here; the saved ones were kept."
+      "conflicts_other": "{{count}} host keys in the file differ from the ones saved here; the saved ones were kept.",
+      "nothingImported": "Nothing was imported."
     }
   }
 }
