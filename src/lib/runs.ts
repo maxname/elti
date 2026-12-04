@@ -25,6 +25,8 @@ export interface HostRun {
   state: "connecting" | "running" | "finished" | "skipped";
   /** Both streams as they came, at most the last `OUTPUT_KEPT` characters. */
   output: string;
+  /** The output stands still on a question: the command may be waiting for an answer it cannot get. */
+  waiting: boolean;
   /** Since the run started, once the host is done. */
   ms: number | null;
   outcome: HostOutcome | null;
@@ -80,7 +82,10 @@ function withEvent(run: Run, event: RunEvent): Run {
     case "running":
       return withHost(run, event.host, () => ({ state: "running" }));
     case "output":
-      return withHost(run, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text) }));
+      // More output: whatever it was waiting for, it went on.
+      return withHost(run, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text), waiting: row.waiting && !event.text }));
+    case "waiting":
+      return withHost(run, event.host, (row) => ({ waiting: row.state === "running" }));
     case "finished":
       return withHost(run, event.host, () => ({ state: "finished", ms: event.ms, outcome: event.outcome }));
     case "done":
@@ -179,6 +184,7 @@ export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string): strin
       host,
       state: running.has(host.id) ? "connecting" : "skipped",
       output: "",
+      waiting: false,
       ms: null,
       outcome: null,
     })),
@@ -282,9 +288,10 @@ export function lastLine(output: string): string {
 // ---- words -------------------------------------------------------------------------
 
 /** What the Result column says of a host, and in which tone. */
-export type ResultKind = "connecting" | "running" | "done" | "failed" | "notReached" | "stopped" | "skipped";
+export type ResultKind = "connecting" | "running" | "waiting" | "done" | "failed" | "notReached" | "stopped" | "skipped";
 
 export function resultOf(row: HostRun): ResultKind {
+  if (row.state === "running" && row.waiting) return "waiting";
   if (row.state !== "finished" || !row.outcome) return row.state === "finished" ? "stopped" : row.state;
   switch (row.outcome.kind) {
     case "exited":
@@ -322,11 +329,21 @@ export function exitOf(row: HostRun): string {
   return row.outcome.signal ?? "–";
 }
 
+/** What the Last line column says of a host: its words, how they are set and coloured. */
+export interface LineOf {
+  text: string;
+  mono: boolean;
+  tone: "plain" | "faint" | "warn" | "bad";
+  /** The command wanted input a run cannot give: the row offers Open Terminal. */
+  input?: boolean;
+}
+
 /**
  * The Last line column: the last line of output with something on it, or
- * why there is none. `problem`: it says what went wrong, in the colour of trouble.
+ * why there is none. A tone of trouble says what went wrong; a command that
+ * wanted input it could not get is said so in plain words, with the way out.
  */
-export function lineOf(row: HostRun): { text: string; mono: boolean; tone: "plain" | "faint" | "bad" } {
+export function lineOf(row: HostRun): LineOf {
   const last = lastLine(row.output);
   const output = { text: last, mono: true, tone: "plain" as const };
   switch (row.state) {
@@ -335,6 +352,7 @@ export function lineOf(row: HostRun): { text: string; mono: boolean; tone: "plai
     case "connecting":
       return { text: "", mono: false, tone: "faint" };
     case "running":
+      if (row.waiting) return { text: t("snippetRun.wanted.waiting"), mono: false, tone: "warn", input: true };
       return last ? output : { text: t("snippetRun.waiting"), mono: false, tone: "faint" };
   }
   const outcome = row.outcome;
@@ -345,9 +363,11 @@ export function lineOf(row: HostRun): { text: string; mono: boolean; tone: "plai
     case "failed":
       return { text: errorText(outcome.error), mono: false, tone: "bad" };
     case "stopped":
+      if (row.waiting) return { text: t("snippetRun.wanted.stoppedWaiting"), mono: false, tone: "faint", input: true };
       if (last) return output;
       return { text: t(outcome.sent ? "snippetRun.stoppedWhile" : "snippetRun.stoppedBefore"), mono: false, tone: "faint" };
     case "exited":
+      if (outcome.wantedInput) return { text: t(`snippetRun.wanted.${outcome.wantedInput}`), mono: false, tone: "bad", input: true };
       if (last) return output;
       if (outcome.signal) return { text: t("snippetRun.signal", { signal: outcome.signal }), mono: false, tone: "faint" };
       if (outcome.exitCode === null) return { text: t("snippetRun.noStatus"), mono: false, tone: "faint" };
@@ -373,7 +393,7 @@ export function clockTime(timestamp: number): string {
 
 /** How many hosts of the run ended each way. */
 export function tally(run: Run): Record<ResultKind, number> {
-  const counts: Record<ResultKind, number> = { connecting: 0, running: 0, done: 0, failed: 0, notReached: 0, stopped: 0, skipped: 0 };
+  const counts: Record<ResultKind, number> = { connecting: 0, running: 0, waiting: 0, done: 0, failed: 0, notReached: 0, stopped: 0, skipped: 0 };
   for (const row of run.hosts) counts[resultOf(row)] += 1;
   return counts;
 }
@@ -383,7 +403,7 @@ export function summaryOf(run: Run): string[] {
   const counts = tally(run);
   const ran = run.hosts.length - counts.skipped;
   if (run.finishedAt === null) {
-    const done = ran - counts.connecting - counts.running;
+    const done = ran - counts.connecting - counts.running - counts.waiting;
     return [
       run.stopping ? t("snippetRun.summary.stopping") : t("snippetRun.summary.running", { count: ran }),
       t("snippetRun.summary.progress", { done, count: ran }),

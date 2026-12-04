@@ -1636,6 +1636,7 @@
     "state": {
       "connecting": "Connecting…",
       "running": "Running…",
+      "waiting": "Needs input",
       "done": "Done",
       "failed": "Failed",
       "notReached": "Not reached",
@@ -1683,6 +1684,12 @@
       "stopping": "Stopping…",
       "finishedAt": "Finished at {{time}}",
       "atOnce": "All hosts at once, {{time}}"
+    },
+    "wanted": {
+      "password": "It wanted a password, which a run cannot type. Run the command in a terminal.",
+      "terminal": "It wanted a terminal to ask its question on. Run the command in a terminal.",
+      "waiting": "It seems to be waiting for an answer, which a run cannot give. Stop it, or run it in a terminal.",
+      "stoppedWaiting": "Stopped while it seemed to wait for an answer. Run the command in a terminal."
     }
   }
 }

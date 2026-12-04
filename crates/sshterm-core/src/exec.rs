@@ -170,6 +170,22 @@ impl OutputTail {
         self.total
     }
 
+    /// The output after its last line break: a line still being written,
+    /// such as a question waiting for its answer. Empty after a line break.
+    pub fn open_line(&self) -> String {
+        let start = self
+            .bytes
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |at| at + 1);
+        String::from_utf8_lossy(&self.bytes[start..]).into_owned()
+    }
+
+    /// The whole tail as text.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+
     /// What came after `offset` (0, or the offset of an earlier chunk), or
     /// `None` when nothing did. A character split between two arrivals waits
     /// for its end, unless the output is `finished`. Bytes that are not
@@ -241,6 +257,9 @@ pub enum HostOutcome {
     Exited {
         exit_code: Option<u32>,
         signal: Option<String>,
+        /// The command failed the way one does that wanted input a run
+        /// cannot give: a password, or a terminal to ask its question on.
+        wanted_input: Option<WantedInput>,
     },
     /// No connection: the command was not sent.
     NotReached { error: Described },
@@ -264,6 +283,10 @@ pub enum RunEvent {
     Running { host: Id },
     /// More output, or with `reset` the whole tail in place of what came before.
     Output { host: Id, text: String, reset: bool },
+    /// The output has stopped on what reads like a question (`Password: `,
+    /// `Continue? [y/N] `) for [`WAITING_AFTER`]: the command may be waiting
+    /// for an answer it will not get. Said once until more output comes.
+    Waiting { host: Id },
     /// The host is done, `ms` after the run started.
     Finished {
         host: Id,
@@ -416,6 +439,91 @@ impl Drop for RunGuard {
 /// the same time.
 pub const CONNECTING_AT_ONCE: usize = 8;
 
+/// How long output has to stand still on a question before the run says the
+/// command may be waiting for an answer.
+pub const WAITING_AFTER: Duration = Duration::from_secs(3);
+
+/// What a command wanted that a run cannot give it. A run has no terminal and
+/// closes the command's input at once (so that nothing waits for it forever):
+/// a command that needs either fails, and says so in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WantedInput {
+    /// A password, for `sudo` most of all.
+    Password,
+    /// A terminal to ask its question on (`no tty present`, `not a tty`).
+    Terminal,
+}
+
+/// What `output` says the command wanted, judging by the words commands use
+/// when they find no terminal or no password. Looks at the end of the output only.
+pub fn wanted_input(output: &str) -> Option<WantedInput> {
+    let end: String = {
+        let lines: Vec<&str> = output.lines().collect();
+        lines[lines.len().saturating_sub(20)..]
+            .join("\n")
+            .to_lowercase()
+    };
+    const PASSWORD: &[&str] = &[
+        // sudo 1.9
+        "a terminal is required to read the password",
+        "sudo: a password is required",
+        "incorrect password attempt",
+        "sudo: no password was provided",
+        // sudo 1.8 and earlier
+        "no tty present and no askpass program specified",
+        // su, passwd and the like
+        "authentication token manipulation error",
+        "su: must be run from a terminal",
+    ];
+    const TERMINAL: &[&str] = &[
+        "no tty present",
+        "not a tty",
+        "not a terminal",
+        "must be run from a terminal",
+        "requires a terminal",
+        "needs a terminal",
+        "the input device is not a tty",
+        "stdin is not a tty",
+        "standard input is not a terminal",
+        "unable to allocate a tty",
+    ];
+    // What a login profile or gpg says on its own (`stty`, `mesg n`) when there
+    // is no terminal; it counts only as the very last words, not as a warning
+    // somewhere above the real error.
+    let last_words = {
+        let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
+        lines[lines.len().saturating_sub(2)..]
+            .join("\n")
+            .to_lowercase()
+    };
+    if PASSWORD.iter().any(|words| end.contains(words)) {
+        Some(WantedInput::Password)
+    } else if TERMINAL.iter().any(|words| end.contains(words))
+        || last_words.contains("inappropriate ioctl for device")
+    {
+        Some(WantedInput::Terminal)
+    } else {
+        None
+    }
+}
+
+/// Whether the last, unfinished line of output reads like a question waiting
+/// for an answer: `Password: `, `Continue? [y/N] `, `Overwrite (yes/no)? `.
+/// A progress bar (`[=====>`, `Processing (1/3)`) is not one.
+pub fn looks_like_a_question(line: &str) -> bool {
+    let line = line.trim_end();
+    if line.is_empty() || line.chars().count() > 200 {
+        return false;
+    }
+    let lower = line.to_lowercase();
+    line.ends_with([':', '?'])
+        || lower.contains("password")
+        || lower.contains("passphrase")
+        || lower.contains("[y/n]")
+        || lower.contains("(yes/no")
+}
+
 /// Refuses a command that is only blanks before anything is sent.
 pub fn check_command(command: &str) -> Result<()> {
     if command.trim().is_empty() {
@@ -533,11 +641,28 @@ async fn run_on_host(
         }));
         let mut every = interval(OUTPUT_EVERY);
         every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // When output last came, and whether the run has said it may be waiting since.
+        let (mut heard, mut quiet_since, mut said) = (0, Instant::now(), false);
         loop {
             tokio::select! {
                 ended = &mut exec => break Some(ended),
                 () = stop.stopped() => break None,
-                _ = every.tick() => pass_on(false, &mut offset),
+                _ = every.tick() => {
+                    pass_on(false, &mut offset);
+                    let (total, open) = {
+                        let tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+                        (tail.total(), tail.open_line())
+                    };
+                    if total != heard {
+                        (heard, quiet_since, said) = (total, Instant::now(), false);
+                    } else if !said
+                        && quiet_since.elapsed() >= WAITING_AFTER
+                        && looks_like_a_question(&open)
+                    {
+                        said = true;
+                        sink(RunEvent::Waiting { host });
+                    }
+                }
             }
         }
     };
@@ -546,6 +671,10 @@ async fn run_on_host(
     finish(match ended {
         None => HostOutcome::Stopped { sent: true },
         Some(Ok(status)) => HostOutcome::Exited {
+            // A command that did what it was asked needs no word about input.
+            wanted_input: (status.exit_code != Some(0))
+                .then(|| wanted_input(&tail.lock().unwrap_or_else(|e| e.into_inner()).text()))
+                .flatten(),
             exit_code: status.exit_code,
             signal: status.signal,
         },
@@ -631,6 +760,73 @@ mod tests {
     }
 
     #[test]
+    fn tells_a_command_that_wanted_a_password_or_a_terminal() {
+        // What sudo 1.9 says with no terminal, and with -S and no input.
+        let no_tty = "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper\nsudo: a password is required\n";
+        assert_eq!(wanted_input(no_tty), Some(WantedInput::Password));
+        let no_input = "[sudo] password for deploy: \nsudo: no password was provided\nsudo: 1 incorrect password attempt\n";
+        assert_eq!(wanted_input(no_input), Some(WantedInput::Password));
+        // sudo 1.8.
+        assert_eq!(
+            wanted_input("sudo: no tty present and no askpass program specified\n"),
+            Some(WantedInput::Password)
+        );
+        // Others that want a terminal.
+        for said in [
+            "the input device is not a TTY\n",
+            "Error: stdin is not a tty\n",
+            "top: failed tty get\nInappropriate ioctl for device\n",
+            "stty: 'standard input': Inappropriate ioctl for device\n",
+            "vim: Warning: Output is not to a terminal\nVim: Error reading input, exiting...\nNot a terminal\n",
+        ] {
+            assert_eq!(wanted_input(said), Some(WantedInput::Terminal), "{said}");
+        }
+        assert_eq!(wanted_input("df: /nope: No such file or directory\n"), None);
+        // A profile's `stty` warning above the real error is not the reason.
+        assert_eq!(
+            wanted_input(
+                "stty: 'standard input': Inappropriate ioctl for device\nmake: *** No rule to make target 'all'.\nmake: stopped\nexit\n"
+            ),
+            None
+        );
+        assert_eq!(wanted_input(""), None);
+        // Only the end counts: old words far up the output do not.
+        let long = format!("not a tty\n{}", "fine\n".repeat(40));
+        assert_eq!(wanted_input(&long), None);
+    }
+
+    #[test]
+    fn tells_a_question_from_a_line_still_being_written() {
+        for question in [
+            "Password: ",
+            "[sudo] password for deploy: ",
+            "Continue? [y/N] ",
+            "Overwrite (yes/no)? ",
+            "Enter passphrase for key '/root/.ssh/id_ed25519': ",
+            "Do you want to continue? [Y/n]",
+            "Proceed [y/N]",
+        ] {
+            assert!(looks_like_a_question(question), "{question}");
+        }
+        for not in [
+            "",
+            "   ",
+            "Downloading 45%",
+            "building",
+            "[=====>",
+            "Processing (1/3)",
+            "[####------]",
+        ] {
+            assert!(!looks_like_a_question(not), "{not}");
+        }
+        let mut tail = OutputTail::new(64);
+        tail.push(b"line one\nContinue? [y/N] ");
+        assert_eq!(tail.open_line(), "Continue? [y/N] ");
+        tail.push(b"\n");
+        assert_eq!(tail.open_line(), "");
+    }
+
+    #[test]
     fn a_blank_command_is_refused() {
         assert_eq!(
             check_command(" \n\t").unwrap_err().describe().code,
@@ -648,16 +844,21 @@ mod tests {
                 host,
                 ms: 410,
                 outcome: HostOutcome::Exited {
-                    exit_code: Some(0),
-                    signal: None
+                    exit_code: Some(1),
+                    signal: None,
+                    wanted_input: Some(WantedInput::Password),
                 },
             }),
             serde_json::json!({
                 "type": "finished",
                 "host": host,
                 "ms": 410,
-                "outcome": { "kind": "exited", "exitCode": 0, "signal": null },
+                "outcome": { "kind": "exited", "exitCode": 1, "signal": null, "wantedInput": "password" },
             })
+        );
+        assert_eq!(
+            json(RunEvent::Waiting { host }),
+            serde_json::json!({ "type": "waiting", "host": host })
         );
         assert_eq!(
             json(RunEvent::Output {
