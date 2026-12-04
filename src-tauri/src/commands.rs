@@ -506,8 +506,6 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
     })
 }
 
-/// The steps of connecting, and later how quickly the server answers, go to
-/// the terminal's channel as JSON beside its output (`{"type": "steps", …}`).
 /// Connections being made, by the id the app gave each attempt.
 fn attempts() -> &'static Arc<Attempts> {
     static ATTEMPTS: std::sync::OnceLock<Arc<Attempts>> = std::sync::OnceLock::new();
@@ -522,6 +520,8 @@ pub fn connect_cancel(attempt: Uuid) {
     attempts().cancel(attempt);
 }
 
+/// The steps of connecting, and later how quickly the server answers, go to
+/// the terminal's channel as JSON beside its output (`{"type": "steps", …}`).
 fn terminal_progress(channel: Channel<InvokeResponseBody>) -> Arc<Progress> {
     Progress::new(
         StepKind::Shell,
@@ -552,7 +552,11 @@ pub async fn terminal_open_ssh(
         TerminalSize { cols, rows },
         terminal_sink(events),
     );
-    progress.watch(opening).await.map_err(message)
+    let terminals = core.terminals.clone();
+    progress
+        .watch_or(opening, |id| terminals.close(id))
+        .await
+        .map_err(message)
 }
 
 #[tauri::command(async)]
@@ -638,8 +642,11 @@ pub async fn sftp_open(
     );
     let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
+    let sftp = core.sftp.clone();
     progress
-        .watch(core.sftp.open(&ctx, host_id))
+        .watch_or(core.sftp.open(&ctx, host_id), move |opened| {
+            tauri::async_runtime::spawn(async move { sftp.close(opened.id).await });
+        })
         .await
         .map_err(message)
 }

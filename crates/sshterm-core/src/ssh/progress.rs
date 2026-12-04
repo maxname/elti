@@ -197,15 +197,47 @@ impl Progress {
 
     /// Resolves once the attempt is cancelled; never, if it is not.
     pub async fn cancelled(&self) {
+        if !self.settled().await {
+            // The connection is up: it can no longer be cancelled.
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Resolves once the attempt is cancelled (true) or the connection is
+    /// up (false), whichever comes first.
+    async fn settled(&self) -> bool {
         loop {
             let notified = self.cancel.notified();
             let mut notified = pin!(notified);
             notified.as_mut().enable();
-            if self.is_cancelled() {
-                return;
+            {
+                let state = self.lock();
+                if state.cancelled {
+                    return true;
+                }
+                if state.finished {
+                    return false;
+                }
             }
             notified.await;
         }
+    }
+
+    /// Decides the race between the connection coming up and a cancel: true
+    /// when the connection won, and from then on a cancel does nothing.
+    fn settle(&self) -> bool {
+        {
+            let mut state = self.lock();
+            if state.cancelled {
+                return false;
+            }
+            if state.finished {
+                return true;
+            }
+            state.finished = true;
+        }
+        self.cancel.notify_waiters();
+        true
     }
 
     /// The steps as they stand.
@@ -264,11 +296,30 @@ impl Progress {
         &self,
         attempt: impl Future<Output = crate::Result<T>>,
     ) -> crate::Result<T> {
+        self.watch_or(attempt, drop).await
+    }
+
+    /// [`Progress::watch`], for an attempt whose result has to be closed
+    /// when a cancel overtakes it at the last moment: `discard` gets it.
+    pub async fn watch_or<T>(
+        &self,
+        attempt: impl Future<Output = crate::Result<T>>,
+        discard: impl FnOnce(T),
+    ) -> crate::Result<T> {
         let result = tokio::select! {
             // A cancel that comes with the result still cancels.
             biased;
             () = self.cancelled() => Err(Error::Cancelled),
             result = attempt => result,
+        };
+        let result = match result {
+            // Cancelled after the connection came up but before it counted
+            // as up: the cancel wins, and what came up is closed again.
+            Ok(value) if !self.settle() => {
+                discard(value);
+                Err(Error::Cancelled)
+            }
+            other => other,
         };
         match &result {
             Ok(_) => self.finish(),
@@ -279,14 +330,10 @@ impl Progress {
 
     /// The last step (the shell, SFTP) is done: the connection is ready.
     pub fn finish(&self) {
-        let hop = {
-            let mut state = self.lock();
-            if state.cancelled {
-                return;
-            }
-            state.finished = true;
-            state.steps.last().map(|s| s.hop).unwrap_or_default()
-        };
+        if !self.settle() {
+            return;
+        }
+        let hop = self.lock().steps.last().map(|s| s.hop).unwrap_or_default();
         self.done(hop, self.last, None);
         self.log("ready", []);
     }
@@ -659,9 +706,11 @@ impl Drop for AttemptGuard {
 /// The socket or jump channel of an attempt, which fails once the attempt
 /// is cancelled. The handshake runs in a task of the SSH library that only
 /// stops when its stream does; this is what stops it.
+/// Once the connection is up it stops watching and is a plain stream.
 pub(crate) struct Cancellable<S> {
     inner: S,
-    cancelled: Pin<Box<dyn Future<Output = ()> + Send>>,
+    /// Whether the attempt was cancelled, until that is decided.
+    settled: Option<Pin<Box<dyn Future<Output = bool> + Send>>>,
     gone: bool,
 }
 
@@ -669,17 +718,25 @@ impl<S> Cancellable<S> {
     pub(crate) fn new(inner: S, progress: Arc<Progress>) -> Self {
         Self {
             inner,
-            cancelled: Box::pin(async move { progress.cancelled().await }),
+            settled: Some(Box::pin(async move { progress.settled().await })),
             gone: false,
         }
     }
 
     /// Whether the attempt was cancelled, noting the waker to call when it is.
     fn cancelled(&mut self, cx: &mut Context<'_>) -> bool {
-        if !self.gone && self.cancelled.as_mut().poll(cx).is_ready() {
-            self.gone = true;
+        if let Some(settled) = self.settled.as_mut()
+            && let Poll::Ready(cancelled) = settled.as_mut().poll(cx)
+        {
+            self.gone = cancelled;
+            self.settled = None;
         }
         self.gone
+    }
+
+    #[cfg(test)]
+    fn watching(&self) -> bool {
+        self.settled.is_some()
     }
 }
 
@@ -1145,6 +1202,43 @@ mod tests {
         progress.cancel();
         assert!(!progress.is_cancelled());
         assert_eq!(progress.steps()[3].state, StepState::Done);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_at_the_last_moment_wins_and_what_came_up_is_closed() {
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        let canceller = progress.clone();
+        let mut discarded = None;
+        // The attempt comes up and is cancelled in the same moment.
+        let result = progress
+            .watch_or(
+                async move {
+                    canceller.cancel();
+                    Ok(5)
+                },
+                |value| discarded = Some(value),
+            )
+            .await;
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert_eq!(discarded, Some(5));
+        assert!(progress.steps().iter().all(|s| s.state != StepState::Done));
+    }
+
+    #[tokio::test]
+    async fn once_up_the_stream_stops_watching_for_a_cancel() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        let (ours, mut theirs) = tokio::io::duplex(64);
+        let mut stream = Cancellable::new(ours, progress.clone());
+        assert!(progress.watch(async { Ok(()) }).await.is_ok());
+        progress.cancel();
+        theirs.write_all(b"ok").await.unwrap();
+        let mut buf = [0; 2];
+        stream.read_exact(&mut buf).await.unwrap();
+        assert!(!stream.watching());
+        assert_eq!(&buf, b"ok");
     }
 
     #[tokio::test]
