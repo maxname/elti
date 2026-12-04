@@ -20,11 +20,11 @@ name: Release
 # Signing uses repository secrets when they are there and builds unsigned
 # when they are not (the release notes and elti.sh/download then say how to
 # open an unsigned build):
-#   macOS     APPLE_CERTIFICATE (base64 .p12, Developer ID Application) and
-#             APPLE_CERTIFICATE_PASSWORD; notarized with an App Store Connect
-#             API key: APPLE_API_KEY (key ID), APPLE_API_ISSUER and
-#             APPLE_API_PRIVATE_KEY (the .p8), or with APPLE_ID,
-#             APPLE_PASSWORD (app-specific) and APPLE_TEAM_ID
+#   macOS     APPLE_CERTIFICATE (base64 .p12, Developer ID Application),
+#             APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY ("Developer ID
+#             Application: … (TEAMID)"; found in the certificate if left out)
+#             and APPLE_TEAM_ID; notarized with an App Store Connect API key:
+#             APPLE_API_KEY (key ID), APPLE_API_ISSUER, APPLE_API_PRIVATE_KEY (.p8)
 #   Windows   WINDOWS_CERTIFICATE (base64 .pfx) and WINDOWS_CERTIFICATE_PASSWORD
 #   updates   TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
 #             the public half is in tauri.conf.json (plugins.updater.pubkey)
@@ -206,7 +206,9 @@ jobs:
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
           if [ -z "$APPLE_CERTIFICATE" ]; then
@@ -223,20 +225,26 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
-          if [ -z "$identity" ]; then
-            echo "::error::APPLE_CERTIFICATE holds no Developer ID Application identity."
+          identities="$(security find-identity -v -p codesigning "$keychain")"
+          identity="${IDENTITY:-$(printf '%s\n' "$identities" | awk -F'"' '/Developer ID Application/ { print $2; exit }')}"
+          if [ -z "$identity" ] || ! printf '%s\n' "$identities" | grep -qF "\"$identity\""; then
+            echo "::error::The certificate in APPLE_CERTIFICATE holds no identity \"${identity:-Developer ID Application}\"; it has: $identities"
             exit 1
           fi
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_PRIVATE_KEY" ]; then
             mkdir -p "$RUNNER_TEMP/private_keys"
             key="$RUNNER_TEMP/private_keys/AuthKey_$APPLE_API_KEY.p8"
             printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key"
             chmod 600 "$key"
-            echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+            # Tauri notarizes when it finds all three.
+            {
+              echo "APPLE_API_KEY=$APPLE_API_KEY"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY_PATH=$key"
+            } >> "$GITHUB_ENV"
           else
-            echo "::warning::No App Store Connect API key (APPLE_API_KEY, APPLE_API_PRIVATE_KEY): notarizing with an Apple ID if one is set, otherwise not at all."
+            echo "::warning::No App Store Connect API key (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_PRIVATE_KEY): signed but not notarized, so macOS still asks before the first start."
           fi
 
       # Windows: the code-signing certificate in the user's store; Tauri signs
@@ -295,12 +303,9 @@ jobs:
           # Updater signatures (.sig beside each installer).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Notarization: an App Store Connect API key (APPLE_API_KEY_PATH is
-          # set by the signing step), or else an Apple ID.
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          # The macOS signing step sets APPLE_SIGNING_IDENTITY and, with an
+          # App Store Connect API key, APPLE_API_KEY, APPLE_API_ISSUER and
+          # APPLE_API_KEY_PATH (the .p8 file) for notarization.
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           # Build only: the files go onto the release in `publish`, all at once.
