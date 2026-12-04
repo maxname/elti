@@ -21,3 +21,16 @@ log = "0.4"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Making an RSA 4096 key and encrypting it with a passphrase take most of a
+# minute unoptimised; these keep `cargo test` and development builds quick.
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
+opt-level = 3
+[profile.dev.package.bcrypt-pbkdf]
+opt-level = 3
+[profile.dev.package.blowfish]
+opt-level = 3

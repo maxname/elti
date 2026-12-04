@@ -23,7 +23,9 @@ use sshterm_core::forward::ForwardStatus;
 use sshterm_core::interaction::{
     AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
 };
-use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
+use sshterm_core::model::{
+    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange,
+};
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
 use sshterm_core::ssh::SshClient;
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
@@ -1369,5 +1371,71 @@ async fn installs_a_public_key_once() {
         std::fs::read_to_string(&file).unwrap(),
         format!("ssh-rsa AAAAB3NzaC1yc2E other\n{key}\n")
     );
+    client.disconnect().await;
+}
+
+/// What the New Key sheet does: make an RSA 4096 key locked with a passphrase
+/// the vault keeps, put it on a host through the key the host signs in with
+/// today, and from then on sign in with the new key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let key = env
+        .core
+        .vault
+        .new_key(KeyGenerate {
+            name: "deploy-2026".into(),
+            kind: KeyKind::Rsa4096,
+            passphrase: Some("correct horse".into()),
+            save_passphrase: true,
+        })
+        .unwrap();
+    assert_eq!(key.bits, Some(4096));
+    assert!(key.encrypted && key.has_passphrase);
+
+    // The sshd of this test reads its keys from the test folder, so the key
+    // goes there rather than into the user's ~/.ssh.
+    let client = SshClient::connect(&env.core.ssh(), env.host).await.unwrap();
+    let installed = authorized_keys::install(&client, &key.public_key, env.dir.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(installed, Installed::Added);
+    client.disconnect().await;
+    let keys = std::fs::read_to_string(env.dir.join("authorized_keys")).unwrap();
+    assert!(keys.starts_with(&env.authorized_key));
+    assert!(keys.contains(&key.public_key));
+
+    let host = env.core.vault.host(env.host).unwrap();
+    let with_new_key = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "local, new key".into(),
+            address: host.address,
+            port: host.port,
+            username: host.username,
+            password: SecretChange::Keep,
+            key_id: Some(key.id),
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap();
+    let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    let status = exec::run(&client, "echo signed-in", Some(WAIT), |_, bytes| {
+        out.extend_from_slice(bytes)
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+    assert_eq!(String::from_utf8_lossy(&out), "signed-in\n");
     client.disconnect().await;
 }

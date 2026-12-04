@@ -372,20 +372,60 @@ impl Vault {
                     ),
                 }
             })?;
-        self.store_key(input.name, input.private_key, passphrase, &private)
+        // A passphrase given for a key that has none is not kept.
+        let passphrase =
+            passphrase.filter(|_| decode_secret_key(&input.private_key, None).is_err());
+        let encrypted = passphrase.is_some();
+        self.store_key(
+            input.name,
+            input.private_key,
+            passphrase,
+            encrypted,
+            &private,
+        )
     }
 
-    /// Generates a new Ed25519 key pair.
+    /// Generates a new Ed25519 key pair without a passphrase.
     pub fn generate_key(&self, name: String) -> Result<KeyView> {
-        let name = required(&name, "key name", "required.keyName")?;
-        let mut private = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
-            .map_err(|e| Error::invalid(format!("key generation failed: {e}")))?;
+        self.new_key(KeyGenerate {
+            name,
+            kind: KeyKind::Ed25519,
+            passphrase: None,
+            save_passphrase: true,
+        })
+    }
+
+    /// Generates a key pair of the given kind. With a passphrase the private
+    /// key is kept encrypted with it, the way `ssh-keygen -N` writes it, and
+    /// the passphrase is saved beside it unless asked not to.
+    pub fn new_key(&self, input: KeyGenerate) -> Result<KeyView> {
+        let name = required(&input.name, "key name", "required.keyName")?;
+        let passphrase = input.passphrase.filter(|p| !p.is_empty());
+        let algorithm = match input.kind {
+            KeyKind::Ed25519 => Algorithm::Ed25519,
+            KeyKind::Rsa4096 => Algorithm::Rsa { hash: None },
+        };
+        let failed = |e: russh::keys::ssh_key::Error| {
+            Error::coded(
+                "keyGenerateFailed",
+                format!("cannot create the key: {e}"),
+                [("reason", e.to_string())],
+            )
+        };
+        let mut rng = rand::rng();
+        let mut private = PrivateKey::random(&mut rng, algorithm).map_err(failed)?;
         private.set_comment(name.as_str());
-        let pem = private
+        let stored = match &passphrase {
+            Some(passphrase) => private.encrypt(&mut rng, passphrase).map_err(failed)?,
+            None => private.clone(),
+        };
+        let pem = stored
             .to_openssh(LineEnding::LF)
-            .map_err(|e| Error::invalid(format!("key encoding failed: {e}")))?
+            .map_err(failed)?
             .to_string();
-        self.store_key(name, pem, None, &private)
+        let encrypted = passphrase.is_some();
+        let saved = passphrase.filter(|_| input.save_passphrase);
+        self.store_key(name, pem, saved, encrypted, &private)
     }
 
     fn store_key(
@@ -393,6 +433,7 @@ impl Vault {
         name: String,
         pem: String,
         passphrase: Option<String>,
+        encrypted: bool,
         private: &PrivateKey,
     ) -> Result<KeyView> {
         let public = private.public_key();
@@ -410,6 +451,7 @@ impl Vault {
             if let Some(existing) = data.keys.iter().find(|k| k.fingerprint == fingerprint) {
                 return Ok(KeyView::from(existing));
             }
+            let now = now_ms();
             let key = SshKey {
                 id: Id::new_v4(),
                 name,
@@ -418,7 +460,9 @@ impl Vault {
                 public_key,
                 algorithm,
                 fingerprint,
-                updated_at: now_ms(),
+                updated_at: now,
+                added_at: Some(now),
+                encrypted,
             };
             let view = KeyView::from(&key);
             data.keys.push(key);
@@ -804,6 +848,149 @@ mod tests {
             .save_host(host_input("web"))
             .unwrap();
         assert!(Vault::open(&dir, &MemoryKeyStore::default()).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn code_of(error: Error) -> String {
+        error.describe().code
+    }
+
+    #[test]
+    fn makes_an_rsa_4096_key_locked_with_a_saved_passphrase() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let before = now_ms();
+        let view = Vault::open(&dir, &keystore)
+            .unwrap()
+            .new_key(KeyGenerate {
+                name: " deploy-2026 ".into(),
+                kind: KeyKind::Rsa4096,
+                passphrase: Some("correct horse".into()),
+                save_passphrase: true,
+            })
+            .unwrap();
+        assert_eq!(view.name, "deploy-2026");
+        assert_eq!(view.algorithm, "ssh-rsa");
+        assert_eq!(view.bits, Some(4096));
+        assert!(view.public_key.starts_with("ssh-rsa "));
+        assert!(view.public_key.ends_with(" deploy-2026"));
+        assert!(view.encrypted && view.has_passphrase);
+        assert!(view.added_at.is_some_and(|at| at >= before));
+
+        // Reopened, the private key is the encrypted one and opens with the
+        // saved passphrase only.
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        let key = vault.key(view.id).unwrap();
+        assert_eq!(key.passphrase.as_deref(), Some("correct horse"));
+        assert!(matches!(
+            decode_secret_key(&key.private_key, None),
+            Err(russh::keys::Error::KeyIsEncrypted)
+        ));
+        assert!(decode_secret_key(&key.private_key, Some("wrong")).is_err());
+        let private = decode_secret_key(&key.private_key, Some("correct horse")).unwrap();
+        assert_eq!(
+            private
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string(),
+            view.fingerprint
+        );
+        let snapshot = serde_json::to_string(&vault.snapshot()).unwrap();
+        assert!(!snapshot.contains("correct horse"));
+        assert!(!snapshot.contains("PRIVATE KEY"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_passphrase_can_stay_unsaved_and_an_empty_one_is_none() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let locked = vault
+            .new_key(KeyGenerate {
+                name: "laptop".into(),
+                kind: KeyKind::Ed25519,
+                passphrase: Some("only in my head".into()),
+                save_passphrase: false,
+            })
+            .unwrap();
+        assert_eq!(locked.algorithm, "ssh-ed25519");
+        assert_eq!(locked.bits, None);
+        assert!(locked.encrypted && !locked.has_passphrase);
+        let key = vault.key(locked.id).unwrap();
+        assert_eq!(key.passphrase, None);
+        assert!(decode_secret_key(&key.private_key, Some("only in my head")).is_ok());
+
+        let open = vault
+            .new_key(KeyGenerate {
+                name: "ci".into(),
+                kind: KeyKind::Ed25519,
+                passphrase: Some(String::new()),
+                save_passphrase: true,
+            })
+            .unwrap();
+        assert!(!open.encrypted && !open.has_passphrase);
+        assert!(decode_secret_key(&vault.key(open.id).unwrap().private_key, None).is_ok());
+        assert_ne!(open.fingerprint, locked.fingerprint);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_needs_a_name() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let refused = vault
+            .new_key(KeyGenerate {
+                name: "   ".into(),
+                kind: KeyKind::Ed25519,
+                passphrase: None,
+                save_passphrase: true,
+            })
+            .unwrap_err();
+        assert_eq!(code_of(refused), "required.keyName");
+        assert!(vault.snapshot().keys.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_form_sends_what_it_has() {
+        let input: KeyGenerate = serde_json::from_str(r#"{"name":"web"}"#).unwrap();
+        assert_eq!(input.kind, KeyKind::Ed25519);
+        assert!(input.save_passphrase && input.passphrase.is_none());
+        let input: KeyGenerate = serde_json::from_str(
+            r#"{"name":"old","kind":"rsa4096","passphrase":"x","savePassphrase":false}"#,
+        )
+        .unwrap();
+        assert_eq!(input.kind, KeyKind::Rsa4096);
+        assert!(!input.save_passphrase);
+    }
+
+    #[test]
+    fn keys_saved_before_dates_were_kept_still_open() {
+        let old: SshKey = serde_json::from_str(
+            r#"{"id":"6f1c2a54-9d7e-4a43-8a3b-2a1f0e9c7d11","name":"old","privateKey":"-","passphrase":"p",
+                "publicKey":"ssh-ed25519 AAAA","algorithm":"ssh-ed25519","fingerprint":"SHA256:x","updatedAt":5}"#,
+        )
+        .unwrap();
+        let view = KeyView::from(&old);
+        assert_eq!(view.added_at, None);
+        assert!(view.encrypted, "a saved passphrase means an encrypted key");
+        assert_eq!(view.bits, None);
+    }
+
+    #[test]
+    fn importing_keeps_a_passphrase_only_for_a_key_that_has_one() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let plain = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let view = vault
+            .import_key(KeyImport {
+                name: "plain".into(),
+                private_key: plain.to_openssh(LineEnding::LF).unwrap().to_string(),
+                passphrase: Some("not needed".into()),
+            })
+            .unwrap();
+        assert!(!view.encrypted && !view.has_passphrase);
+        assert!(view.added_at.is_some());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

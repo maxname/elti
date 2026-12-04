@@ -203,9 +203,27 @@ pub fn key_import_file(
         .map_err(message)
 }
 
+/// Generates a key pair: Ed25519 unless asked for RSA 4096, encrypted with
+/// the passphrase when there is one, which the vault keeps unless
+/// `save_passphrase` is false. Making an RSA key takes a moment, so this runs
+/// off the main thread like every async command.
 #[tauri::command(async)]
-pub fn key_generate(state: State<'_, AppState>, name: String) -> Cmd<KeyView> {
-    core(&state)?.vault.generate_key(name).map_err(message)
+pub fn key_generate(
+    state: State<'_, AppState>,
+    name: String,
+    kind: Option<KeyKind>,
+    passphrase: Option<String>,
+    save_passphrase: Option<bool>,
+) -> Cmd<KeyView> {
+    core(&state)?
+        .vault
+        .new_key(KeyGenerate {
+            name,
+            kind: kind.unwrap_or_default(),
+            passphrase,
+            save_passphrase: save_passphrase.unwrap_or(true),
+        })
+        .map_err(message)
 }
 
 #[tauri::command(async)]

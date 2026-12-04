@@ -45,10 +45,11 @@ import {
   TextPrompt,
   ToolButton,
 } from "../components/ui";
-import { type Host, type Id, type SshKey, api, errorMessage } from "../lib/api";
+import { type Host, type Id, type KeyKind, type SshKey, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
-import { formatAlgorithm, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
+import { formatAlgorithm, formatDate, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
+import { installOnHosts, installSummary } from "./newKey";
 
 const COLUMNS = {
   name: { label: "keys.columns.name", flex: "1 1 180px", sorted: true },
@@ -79,7 +80,7 @@ export function KeysView() {
     const needle = query.trim().toLowerCase();
     return [...vault.keys]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .filter((key) => !needle || [key.name, key.algorithm, formatAlgorithm(key.algorithm), key.fingerprint].some((text) => text.toLowerCase().includes(needle)));
+      .filter((key) => !needle || [key.name, key.algorithm, keyType(key), key.fingerprint].some((text) => text.toLowerCase().includes(needle)));
   }, [vault, query]);
 
   const ids = keys.map((key) => key.id);
@@ -130,6 +131,19 @@ export function KeysView() {
     }
     // Signing in may have added a known host and stamped the host's last use.
     await useStore.getState().refreshVault();
+  };
+
+  // A new key goes on the hosts picked for it one after another; each may ask
+  // its own questions in sheets. The status bar says how far it got, and at
+  // the end which hosts it is on and which failed and why.
+  const installNew = async (key: SshKey, hosts: Host[]) => {
+    const outcomes = await installOnHosts(key.id, hosts, api.keyInstall, (host, index) =>
+      notify(t("keys.new.progress", { name: key.name, host: host.label, index: index + 1, count: hosts.length })),
+    );
+    // Signing in may have added known hosts and stamped the hosts' last use.
+    if (hosts.length > 0) await useStore.getState().refreshVault();
+    const summary = installSummary(key.name, outcomes);
+    notify(summary.text, summary.tone);
   };
 
   const exportKey = async (key: SshKey) => {
@@ -213,7 +227,7 @@ export function KeysView() {
                     <span className="truncate font-medium">{key.name}</span>
                   </Cell>
                   <Cell column={COLUMNS.type} className="r2">
-                    {formatAlgorithm(key.algorithm)}
+                    {keyType(key)}
                   </Cell>
                   <Cell column={COLUMNS.fingerprint} className="r2 font-mono text-[12px]" title={key.fingerprint}>
                     {shortFingerprint(key.fingerprint)}
@@ -277,15 +291,11 @@ export function KeysView() {
       </StatusRow>
 
       {generating && (
-        <TextPrompt
-          title={t("keys.newKey")}
-          label={t("keys.name")}
-          placeholder="deploy-ed25519"
-          confirm={t("keys.generate")}
-          hint={t("keys.generateHint")}
-          onSubmit={async (name, refuse) => {
-            const made = await mutate(() => api.keyGenerate(name), refuse);
-            if (made) setSelected(made.id);
+        <NewKeySheet
+          hosts={vault.hosts}
+          onCreated={(key, hosts) => {
+            setSelected(key.id);
+            void installNew(key, hosts);
           }}
           onClose={() => setGenerating(false)}
         />
@@ -351,7 +361,7 @@ function KeyDetails({
       <InspectorHead
         mark={<KeyRound size={15} className="text-ink2" style={{ strokeWidth: 1.9 }} />}
         title={keyItem.name}
-        detail={formatAlgorithm(keyItem.algorithm)}
+        detail={keyItem.addedAt === null ? keyType(keyItem) : t("keys.typeAdded", { type: keyType(keyItem), date: formatDate(keyItem.addedAt) })}
       >
         <Button kind="primary" size="lg" className="flex-1" disabled={!canInstall} onClick={onInstall}>
           {t("keys.installOnHost")}
@@ -372,8 +382,8 @@ function KeyDetails({
         <Fact label={t("keys.fingerprint")} mono>
           {keyItem.fingerprint}
         </Fact>
-        <Fact label={t("keys.passphrase")} faint={!keyItem.hasPassphrase}>
-          {keyItem.hasPassphrase ? t("keys.passphraseSaved") : t("common.none")}
+        <Fact label={t("keys.passphrase")} faint={!keyItem.encrypted}>
+          {keyItem.hasPassphrase ? t("keys.passphraseSaved") : keyItem.encrypted ? t("keys.passphraseNotSaved") : t("common.none")}
         </Fact>
         <Fact label={t("keys.keptIn")}>{t("keys.encryptedVault")}</Fact>
       </InspectorSection>
@@ -423,9 +433,165 @@ function inputOf(host: Host) {
   };
 }
 
+/** A key's type as the list and the inspector write it: "ED25519", "RSA 4096". */
+export function keyType(key: Pick<SshKey, "algorithm" | "bits">): string {
+  const type = formatAlgorithm(key.algorithm);
+  return key.bits ? `${type} ${key.bits}` : type;
+}
+
+/** Whether Elti can sign in with the key: not while its passphrase is not saved. */
+function canSignIn(key: SshKey): boolean {
+  return !key.encrypted || key.hasPassphrase;
+}
+
 /** A key name as a file name, the way ssh-keygen would name the pair. */
 function fileNameOf(name: string): string {
   return name.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "") || "key";
+}
+
+/**
+ * Makes a key: its name, its kind, an optional passphrase and whether the
+ * vault keeps it, and the hosts to install it on straight away. The sheet
+ * stays while the key is made (an RSA key takes a moment) and closes once it
+ * exists; the installing happens after, host by host, outside the sheet.
+ */
+export function NewKeySheet({
+  hosts,
+  onCreated,
+  onClose,
+}: {
+  hosts: Host[];
+  onCreated(key: SshKey, installOn: Host[]): void;
+  onClose(): void;
+}) {
+  const { t } = useTranslation();
+  const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<KeyKind>("ed25519");
+  const [passphrase, setPassphrase] = useState("");
+  const [savePassphrase, setSavePassphrase] = useState(true);
+  const [picked, setPicked] = useState<ReadonlySet<Id>>(() => new Set());
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Hosts deleted while the sheet is open drop out of the count.
+  const installOn = sorted.filter((host) => picked.has(host.id));
+  const valid = name.trim() !== "";
+
+  const toggle = (id: Id, on: boolean) =>
+    setPicked((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  // Once the key is being made it will exist, so the sheet waits for it
+  // rather than leave it behind half-noticed.
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  const submit = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    setRefusal(null);
+    const made = await mutate(
+      () => api.keyGenerate(name.trim(), { kind, passphrase: passphrase || null, savePassphrase }),
+      setRefusal,
+    );
+    setBusy(false);
+    if (!made) return;
+    onClose();
+    onCreated(made, installOn);
+  };
+
+  return (
+    <Sheet label={t("keys.newKey")} refusal={refusal} onClose={close} onSubmit={() => void submit()}>
+      <SheetTitle mark={<KeyRound size={15} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>{t("keys.newKey")}</SheetTitle>
+      <SheetForm>
+        <FormRow label={t("keys.name")} htmlFor="new-key-name">
+          <TextField
+            id="new-key-name"
+            data-autofocus
+            value={name}
+            maxLength={200}
+            placeholder={kind === "rsa4096" ? "deploy-rsa" : "deploy-ed25519"}
+            aria-invalid={refusal ? true : undefined}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </FormRow>
+        <FormRow label={t("keys.new.type")} top>
+          <Segmented<KeyKind>
+            label={t("keys.new.type")}
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "ed25519", label: t("keys.new.ed25519") },
+              { value: "rsa4096", label: t("keys.new.rsa4096") },
+            ]}
+          />
+          <Hint>{kind === "rsa4096" ? t("keys.new.rsaHint") : t("keys.new.ed25519Hint")}</Hint>
+        </FormRow>
+        <FormRow label={t("keys.passphrase")} htmlFor="new-key-passphrase">
+          <TextField
+            id="new-key-passphrase"
+            type="password"
+            autoComplete="new-password"
+            value={passphrase}
+            placeholder={t("keys.new.passphrasePlaceholder")}
+            onChange={(event) => setPassphrase(event.target.value)}
+          />
+        </FormRow>
+        <div className="flex flex-col gap-1 pl-[114px]">
+          <Checkbox label={t("keys.new.savePassphrase")} checked={savePassphrase} onChange={setSavePassphrase} />
+          {passphrase !== "" && !savePassphrase && <Hint>{t("keys.new.unsavedHint")}</Hint>}
+        </div>
+
+        {sorted.length > 0 && (
+          <>
+            <SheetRule />
+            <FormRow label={t("keys.new.installOn")} top>
+              <div
+                role="group"
+                aria-label={t("keys.new.hostsLabel")}
+                className="max-h-[136px] min-w-0 flex-1 basis-full overflow-y-auto rounded-[6px] bg-well py-[3px] shadow-(--sunk)"
+              >
+                {sorted.map((host) => (
+                  <label key={host.id} className="flex h-[26px] min-w-0 items-center gap-2 px-2.5 text-[13px]">
+                    <input
+                      type="checkbox"
+                      className="check"
+                      checked={picked.has(host.id)}
+                      onChange={(event) => toggle(host.id, event.target.checked)}
+                    />
+                    <HostMark color={hostColor(host)} />
+                    <span className="min-w-0 truncate font-medium">{host.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-right font-mono text-[11.5px] text-ink2">{hostTarget(host)}</span>
+                  </label>
+                ))}
+              </div>
+              <Hint>{t("keys.new.installText")}</Hint>
+            </FormRow>
+          </>
+        )}
+
+        <Refusal className="pl-[114px]">{refusal}</Refusal>
+      </SheetForm>
+      <SheetFooter>
+        <Button size="lg" keys="esc" disabled={busy} onClick={close}>
+          {t("common.cancel")}
+        </Button>
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || busy}>
+          {busy
+            ? t("keys.new.creating")
+            : installOn.length === 0
+              ? t("keys.new.create")
+              : t("keys.new.createAndInstall", { count: installOn.length })}
+        </Button>
+      </SheetFooter>
+    </Sheet>
+  );
 }
 
 /** Puts the public key on a host, ssh-copy-id style, and can make the host sign in with it. */
@@ -447,11 +613,12 @@ function InstallSheet({
   const [signIn, setSignIn] = useState(true);
   const host = sorted.find((h) => h.id === hostId);
   const usesIt = host?.keyId === keyItem.id;
+  const locked = !canSignIn(keyItem);
 
   const submit = () => {
     if (!host) return;
     onClose();
-    onInstall(host, signIn && !usesIt);
+    onInstall(host, signIn && !usesIt && !locked);
   };
 
   return (
@@ -473,10 +640,11 @@ function InstallSheet({
         <div className="pl-[114px]">
           <Checkbox
             label={usesIt ? t("keys.install.usesIt", { host: host?.label ?? "" }) : t("keys.install.thenSignIn", { host: host?.label ?? "" })}
-            checked={usesIt || signIn}
-            disabled={usesIt}
+            checked={usesIt || (signIn && !locked)}
+            disabled={usesIt || locked}
             onChange={setSignIn}
           />
+          {locked && !usesIt && <Hint>{t("keys.new.unsavedHint")}</Hint>}
         </div>
 
         <SheetRule />
