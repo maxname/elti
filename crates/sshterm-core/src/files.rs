@@ -160,9 +160,12 @@ impl Names for LocalFolder<'_> {
     }
 }
 
+/// How the names of probe files start.
+const PROBE_PREFIX: &str = ".elti-names-";
+
 /// A name no one else uses, with letters that have case and an "é" in NFC.
 fn probe_name() -> String {
-    format!(".elti-names-{}-\u{e9}", uuid::Uuid::new_v4().simple())
+    format!("{PROBE_PREFIX}{}-\u{e9}", uuid::Uuid::new_v4().simple())
 }
 
 /// The rules a folder shows for a name of its own: whether the name found in
@@ -232,10 +235,21 @@ pub(crate) fn settle_rules(folder: &impl Names) -> NameRules {
 /// The rules the local folder `dir` compares names by, settled with a
 /// moment's file of its own where its names cannot show them.
 pub fn local_rules(dir: &Path) -> Result<NameRules> {
-    let names = std::fs::read_dir(dir)?
+    let mut names: Vec<String> = std::fs::read_dir(dir)?
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
+    // A probe left by a run that stopped half way is cleared, and not taken
+    // as one of the folder's own names.
+    names.retain(|name| {
+        if !name.starts_with(PROBE_PREFIX) {
+            return true;
+        }
+        if let Err(e) = std::fs::remove_file(dir.join(name)) {
+            log::debug!("cannot remove an old probe {name}: {e}");
+        }
+        false
+    });
     Ok(settle_rules(&LocalFolder { dir, names }))
 }
 
@@ -446,6 +460,15 @@ mod tests {
             std::fs::read_dir(&dir).unwrap().count(),
             0,
             "the probe is gone"
+        );
+
+        // One left by a run that stopped half way goes the next time.
+        std::fs::write(dir.join(probe_name()), b"").unwrap();
+        local_rules(&dir).unwrap();
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "the old probe is gone"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }

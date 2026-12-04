@@ -314,8 +314,8 @@ export interface Transfer {
   samples?: RateSample[];
   /** Transfers asked for together share this; the list keeps them together, in the order asked. */
   batch?: string;
-  /** A transfer of the same download that has to be done first: a file of this one lands on its name. */
-  after?: Id;
+  /** Transfers of the same download that have to be done first: a file of this one lands on their names. */
+  after?: Id[];
   /** For a download: what to do with each file of it that lands on an earlier one's name, by its path on the server. */
   collisions?: Record<string, Collision>;
 }

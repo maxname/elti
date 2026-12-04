@@ -90,22 +90,28 @@ export function ownerOf<T extends Source>(sources: readonly T[], path: string): 
 
 /**
  * The batch clashes the core found, by the source each later file belongs
- * to, with the source its earlier file belongs to. A source already asked
- * about because its name is taken here is not asked again: that answer
- * holds once the earlier file is there.
+ * to, with the sources that have to be done before it: the one its earlier
+ * file belongs to, and those of every other file that lands on the same
+ * name before it (README, Readme and readme go one after another, never
+ * two at once). A source already asked about because its name is taken
+ * here is not asked again (`ask` is false), since that answer holds once
+ * the earlier file is there; it still waits its turn.
  */
 export function batchQuestions<T extends Source>(
   sources: readonly T[],
   found: readonly BatchClash[],
   askedAlready: ReadonlySet<T>,
-): { source: T; clash: BatchClash; after: T | undefined }[] {
+): { source: T; clash: BatchClash; after: T[]; ask: boolean }[] {
+  const before = new Map<string, T[]>();
   return found.flatMap((clash) => {
     const source = ownerOf(sources, clash.path);
     if (!source) return [];
     const earlier = ownerOf(sources, clash.landsOn);
-    const after = earlier && earlier !== source ? earlier : undefined;
-    if (askedAlready.has(source) && clash.path === source.path) return [];
-    return [{ source, clash, after }];
+    const queued = before.get(clash.landsOn) ?? (earlier ? [earlier] : []);
+    const after = [...new Set(queued)].filter((other) => other !== source);
+    before.set(clash.landsOn, [...queued, source]);
+    const ask = !(askedAlready.has(source) && clash.path === source.path);
+    return [{ source, clash, after, ask }];
   });
 }
 
@@ -144,8 +150,8 @@ export function decide(decided: readonly Clash[], answer: Answer): Decisions {
 export interface Waiting {
   id: Id;
   wait?: "waiting" | "asking";
-  /** A row of the same download that has to be done first. */
-  after?: Id;
+  /** Rows of the same download that have to be done first. */
+  after?: Id[];
   progress: { state: string } | null;
 }
 
@@ -158,9 +164,10 @@ export function readyToStart<T extends Waiting>(rows: readonly T[], queue: reado
   const byId = new Map(rows.map((row) => [row.id, row]));
   return rows.filter((row) => {
     if (!row.wait || asked.has(row.id)) return false;
-    if (!row.after) return true;
-    const before = byId.get(row.after);
-    return !before || (!before.wait && before.progress !== null && before.progress.state !== "running");
+    return (row.after ?? []).every((id) => {
+      const before = byId.get(id);
+      return !before || (!before.wait && before.progress !== null && before.progress.state !== "running");
+    });
   });
 }
 

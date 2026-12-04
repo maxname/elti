@@ -390,7 +390,7 @@ describe("the files window", () => {
       to: REMOTE,
       progress: null,
     };
-    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting", after: "s1" }] }));
+    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting", after: ["s1"] }] }));
     expect(screen.getByRole("progressbar", { name: "starting.bin" })).toHaveClass("meter-sweep");
     const waiting = screen.getByRole("progressbar", { name: "waiting.bin" });
     expect(waiting).not.toHaveClass("meter-sweep");
@@ -618,6 +618,50 @@ describe("files of one download that land on one name here", () => {
     expect(downloads.map((d) => d.remotePath).sort()).toEqual([`${REMOTE}/README`, `${REMOTE}/zeta`]);
     const left = useStore.getState().transfers.filter((t) => t.tabId === TAB.id).map((t) => t.name);
     expect(left).not.toContain("Readme");
+  });
+
+  it("keeps Readme waiting for README when README's own name is taken here too", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: false };
+    localFiles = [...LOCAL_FILES, file(LOCAL, "readme", 5, "2026-11-01T10:00:00Z")];
+    await pick("README", "Readme");
+    // Both names are taken here: each is asked about once, as a taken name.
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("README already exists");
+    fireEvent.click(within(sheet).getByRole("checkbox"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // README goes; Readme waits for it, so the two never write one .part at once.
+    await waitFor(() => expect(downloads.map((d) => d.remotePath)).toEqual([`${REMOTE}/README`]));
+    expect(rows().find((r) => r.startsWith("Readme"))).toMatch(/Waiting$/);
+    const first = useStore.getState().transfers.find((t) => t.name === "README")!;
+    act(() =>
+      useStore.getState().updateTransfer({ id: first.id, state: "done", transferred: 1200, total: 1200, current: "", error: null, partial: null }),
+    );
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(downloads[1]).toMatchObject({ remotePath: `${REMOTE}/Readme`, onExisting: "keepBoth" });
+  });
+
+  it("runs three files of one name one after another", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: false };
+    remoteFiles = [...remoteFiles, file(REMOTE, "readme", 3, "2026-11-20T09:00:00Z")];
+    await pick("README", "Readme", "readme");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("checkbox"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const done = (name: string) => {
+      const row = useStore.getState().transfers.find((t) => t.name === name)!;
+      act(() =>
+        useStore.getState().updateTransfer({ id: row.id, state: "done", transferred: 1, total: 1, current: "", error: null, partial: null }),
+      );
+    };
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    done("README");
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(downloads.map((d) => d.remotePath.split("/").pop())).toEqual(["README", "Readme"]);
+    done("Readme");
+    await waitFor(() => expect(downloads).toHaveLength(3));
+    expect(downloads[2].remotePath.split("/").pop()).toBe("readme");
   });
 
   it("asks nothing where the disk tells the names apart", async () => {

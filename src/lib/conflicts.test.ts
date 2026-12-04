@@ -149,15 +149,29 @@ describe("clashes inside one download", () => {
 
   it("asks about a later file, and has its source wait for the earlier one's", () => {
     const qs = batchQuestions([readme, lower, docs], [found("/srv/Readme", "/srv/README"), found("/srv/docs/b", "/srv/docs/B")], new Set());
-    expect(qs.map((q) => [q.source.name, q.clash.path, q.after?.name])).toEqual([
-      ["Readme", "/srv/Readme", "README"],
-      ["docs", "/srv/docs/b", undefined],
+    expect(qs.map((q) => [q.source.name, q.clash.path, q.after.map((a) => a.name), q.ask])).toEqual([
+      ["Readme", "/srv/Readme", ["README"], true],
+      ["docs", "/srv/docs/b", [], true],
     ]);
   });
 
-  it("does not ask twice about a source whose own name is taken here already", () => {
+  it("has three files of one name go one after another, never two at once", () => {
+    const third = { name: "readme", path: "/srv/readme" };
+    // The core pairs each later file with the first of its name.
+    const qs = batchQuestions(
+      [readme, lower, third],
+      [found("/srv/Readme", "/srv/README"), found("/srv/readme", "/srv/README")],
+      new Set(),
+    );
+    expect(qs.map((q) => [q.source.name, q.after.map((a) => a.name)])).toEqual([
+      ["Readme", ["README"]],
+      ["readme", ["README", "Readme"]],
+    ]);
+  });
+
+  it("does not ask twice about a source whose own name is taken here already, but keeps it waiting", () => {
     const qs = batchQuestions([readme, lower], [found("/srv/Readme", "/srv/README")], new Set([lower]));
-    expect(qs).toEqual([]);
+    expect(qs.map((q) => [q.source.name, q.after.map((a) => a.name), q.ask])).toEqual([["Readme", ["README"], false]]);
   });
 
   const asked = (id: string, file: string, source = docs): Clash => ({
@@ -187,10 +201,10 @@ describe("clashes inside one download", () => {
     const row = (id: string, patch: Partial<Waiting> = {}): Waiting => ({ id, progress: null, ...patch });
     const rows = [
       row("first", { progress: { state: "running" } }),
-      row("second", { wait: "waiting", after: "first" }),
+      row("second", { wait: "waiting", after: ["first"] }),
       row("asked", { wait: "asking" }),
       row("free", { wait: "waiting" }),
-      row("orphan", { wait: "waiting", after: "gone" }),
+      row("orphan", { wait: "waiting", after: ["gone"] }),
     ];
     const queue = [clash("asked", "b1", 0, 1)];
     expect(readyToStart(rows, queue).map((r) => r.id)).toEqual(["free", "orphan"]);
@@ -200,5 +214,8 @@ describe("clashes inside one download", () => {
     // A row before it that failed lets it go too: what it would land on is not there.
     rows[0] = row("first", { progress: { state: "failed" } });
     expect(readyToStart(rows, []).map((r) => r.id)).toContain("second");
+    // With several rows before it, all of them.
+    const both = [row("a", { progress: { state: "done" } }), row("b", { progress: { state: "running" } }), row("c", { wait: "waiting", after: ["a", "b"] })];
+    expect(readyToStart(both, [])).toEqual([]);
   });
 });

@@ -277,11 +277,16 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       // Files dropped from Finder come without what the list knows of them.
       const described = direction === "upload" ? await describeLocal(taken.map((clash) => clash.source)) : null;
       const ids = new Map(sources.map((source) => [source, crypto.randomUUID()]));
-      const after = new Map(fromBatch.flatMap(({ source, after: before }) => (before ? [[source, ids.get(before)!] as const] : [])));
+      const after = new Map<Source, Id[]>();
+      for (const { source, after: before } of fromBatch) {
+        after.set(source, [...new Set([...(after.get(source) ?? []), ...before.map((other) => ids.get(other)!)])]);
+      }
       const known = (source: Source): Source => ({ ...source, entry: source.entry ?? described?.get(source.path) });
       const questions = [
         ...taken.map(({ source, existing }) => ({ source, existing, kind: "existing" as const, file: undefined, into: undefined })),
-        ...fromBatch.map(({ source, clash }) => ({
+        ...fromBatch
+          .filter(({ ask }) => ask)
+          .map(({ source, clash }) => ({
           source,
           existing: clash.other,
           kind: "batch" as const,
