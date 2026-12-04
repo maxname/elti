@@ -1,0 +1,66 @@
+---
+// English or Russian: two links drawn as the app's segmented control. Works
+// without scripts; the current language is the raised segment.
+interface Props {
+  current: "en" | "ru";
+  en: string;
+  ru: string;
+  label: string;
+}
+const { current, en, ru, label } = Astro.props;
+---
+
+<nav class="lang-switch" aria-label={label}>
+  <a href={en} hreflang="en" lang="en" aria-current={current === "en" ? "true" : undefined}>
+    <span aria-hidden="true">EN</span><span class="sr-only">English</span>
+  </a>
+  <a href={ru} hreflang="ru" lang="ru" aria-current={current === "ru" ? "true" : undefined}>
+    <span aria-hidden="true">RU</span><span class="sr-only">Русский</span>
+  </a>
+</nav>
+
+<style>
+  .lang-switch {
+    display: inline-flex;
+    flex: none;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--well);
+    box-shadow: var(--sunk);
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    color: var(--ink2);
+    font: 600 12px/1 var(--font-sans);
+    letter-spacing: 0.06em;
+    text-decoration: none;
+    transition: color 120ms, background 120ms;
+  }
+  a:hover {
+    color: var(--ink);
+  }
+  a[aria-current] {
+    background: linear-gradient(#514e59, var(--raised-hi));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.5);
+    color: var(--ink);
+  }
+  a:focus-visible {
+    outline: none;
+    box-shadow: var(--ring);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>
