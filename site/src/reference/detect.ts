@@ -37,6 +37,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   chrome: [],
   status: [],
   prompts: [],
+  window: [],
   native: ["install"],
   errors: ["errors"],
   errorActions: ["errors"],
