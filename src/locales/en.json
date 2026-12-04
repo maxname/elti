@@ -985,7 +985,7 @@
       "newKeyAsk": "Show its key and ask",
       "newKeyTrust": "Save its key and connect",
       "newKeyRefuse": "Do not connect",
-      "newKeyTrustNote": "Nobody checks the key then: a server posing as the host on the first connection goes unnoticed.",
+      "newKeyTrustNote": "Nobody checks the key then, for this host or a jump host on the way: a server posing as one of them on the first connection goes unnoticed.",
       "newKeyRefuseNote": "Only hosts whose key is in Known Hosts connect. Import keys there first.",
       "changedHostKey": "A host whose key changed",
       "changedHostKeyText": "Always stops the connection. This cannot be turned off."
@@ -1532,7 +1532,8 @@
       "ready": "ready",
       "failed": "failed",
       "agentForwarded": "the SSH agent of this computer is forwarded",
-      "agentNotRunning": "no SSH agent is running on this computer: nothing to forward"
+      "agentNotRunning": "no SSH agent is running on this computer: nothing to forward",
+      "agentRefused": "the server would not forward the SSH agent: the session goes on without it"
     },
     "copyLog": "Copy Log",
     "notCopied": "The log could not be copied.",

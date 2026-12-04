@@ -32,6 +32,9 @@ use crate::vault::Vault;
 /// takes to read a host key prompt.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// How long a server has to answer a request to forward the agent.
+const AGENT_ANSWER: Duration = Duration::from_secs(10);
+
 /// How often an open connection is pinged to measure how quickly the server answers.
 const LATENCY_EVERY: Duration = Duration::from_secs(5);
 
@@ -77,8 +80,10 @@ pub fn forwards_agent(settings: &ConnectionSettings, host: &Host) -> bool {
 /// What asking for the agent to be forwarded came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentForwarded {
-    /// The server was asked, and may reach the agent from now on.
+    /// The server agreed, and may reach the agent from now on.
     Asked,
+    /// The server said no (`AllowAgentForwarding no`), or did not answer.
+    Refused,
     /// No agent runs on this computer: there was nothing to forward.
     NoAgent,
 }
@@ -296,25 +301,43 @@ impl SshClient {
     }
 
     /// Asks the server to forward the SSH agent of this computer to the
-    /// session on `channel`, before its shell starts. Said in the
-    /// connection's log either way.
+    /// session on `channel`, before anything else is asked of it, and waits
+    /// for the answer. What the server said goes to the connection's log; a
+    /// refusal does not stop the session.
     pub async fn forward_agent_to(
         &self,
-        channel: &Channel<client::Msg>,
+        channel: &mut Channel<client::Msg>,
         progress: Option<&Progress>,
     ) -> Result<AgentForwarded> {
-        if !agent_running() {
+        let log = |code: &str| {
             if let Some(progress) = progress {
-                progress.log("agentNotRunning", []);
+                progress.log(code, []);
             }
+        };
+        if !agent_running() {
+            log("agentNotRunning");
             return Ok(AgentForwarded::NoAgent);
         }
         self.agent.open();
-        channel.agent_forward(false).await?;
-        if let Some(progress) = progress {
-            progress.log("agentForwarded", []);
+        channel.agent_forward(true).await?;
+        let answer = timeout(AGENT_ANSWER, async {
+            loop {
+                match channel.wait().await {
+                    Some(russh::ChannelMsg::Success) => return true,
+                    Some(russh::ChannelMsg::Failure) | None => return false,
+                    Some(_) => {}
+                }
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if answer {
+            log("agentForwarded");
+            Ok(AgentForwarded::Asked)
+        } else {
+            log("agentRefused");
+            Ok(AgentForwarded::Refused)
         }
-        Ok(AgentForwarded::Asked)
     }
 
     /// Pings the server for as long as the connection is open and reports

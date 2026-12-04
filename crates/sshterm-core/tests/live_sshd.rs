@@ -240,6 +240,11 @@ impl Drop for Env {
 }
 
 async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
+    spawn_sshd_with(dir, port, authorized_key, "").await
+}
+
+/// An sshd as `spawn_sshd` starts it, with `extra` lines of configuration.
+async fn spawn_sshd_with(dir: &Path, port: u16, authorized_key: &str, extra: &str) -> Child {
     let host_key = dir.join("host_key");
     let status = Command::new("ssh-keygen")
         .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -263,7 +268,8 @@ async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
              PasswordAuthentication no\n\
              KbdInteractiveAuthentication no\n\
              AllowTcpForwarding yes\n\
-             Subsystem sftp internal-sftp\n",
+             Subsystem sftp internal-sftp\n\
+             {extra}",
             host_key = host_key.display(),
             pid = dir.join("sshd.pid").display(),
             keys = dir.join("authorized_keys").display(),
@@ -3631,6 +3637,59 @@ async fn forwards_the_agent_only_to_a_host_that_turned_it_on() {
     assert_eq!(status.exit_code, Some(0));
     assert_eq!(String::from_utf8_lossy(&out), "agent=none\n");
     client.disconnect().await;
+
+    // The server is asked, and says yes or no; a no is said in the log,
+    // and the session goes on without the agent.
+    let codes = Arc::new(Mutex::new(Vec::<String>::new()));
+    let heard = codes.clone();
+    let progress = Progress::new(
+        StepKind::Shell,
+        Arc::new(move |event| {
+            if let ProgressEvent::Log { line } = event {
+                heard.lock().unwrap().push(line.code);
+            }
+        }),
+    );
+    let client = SshClient::connect(&ctx, env.host).await.unwrap();
+    let mut channel = client.handle.channel_open_session().await.unwrap();
+    assert_eq!(
+        client
+            .forward_agent_to(&mut channel, Some(&progress))
+            .await
+            .unwrap(),
+        sshterm_core::ssh::AgentForwarded::Asked
+    );
+    client.disconnect().await;
+
+    let strict_dir = env.dir.join("strict");
+    std::fs::create_dir_all(&strict_dir).unwrap();
+    let strict_port = free_port();
+    let mut strict = spawn_sshd_with(
+        &strict_dir,
+        strict_port,
+        &env.authorized_key,
+        "AllowAgentForwarding no\n",
+    )
+    .await;
+    let mut input = forwarding(&env.core, env.host, true);
+    input.id = None;
+    input.label = "strict".into();
+    input.port = strict_port;
+    let strict_host = env.core.vault.save_host(input).unwrap().id;
+    let client = SshClient::connect(&ctx, strict_host).await.unwrap();
+    let mut channel = client.handle.channel_open_session().await.unwrap();
+    assert_eq!(
+        client
+            .forward_agent_to(&mut channel, Some(&progress))
+            .await
+            .unwrap(),
+        sshterm_core::ssh::AgentForwarded::Refused
+    );
+    client.disconnect().await;
+    assert_eq!(*codes.lock().unwrap(), ["agentForwarded", "agentRefused"]);
+    shell_says(&env.core, &ctx, strict_host, probe, "agent=none").await;
+    let _ = strict.kill();
+    let _ = strict.wait();
 
     // With no agent running here there is nothing to forward, and the
     // session opens all the same.

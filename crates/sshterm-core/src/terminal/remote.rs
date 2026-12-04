@@ -17,10 +17,10 @@ pub(super) async fn spawn(
     sink: TerminalSink,
 ) -> Result<TerminalId> {
     let client = SshClient::connect(ctx, host_id).await?;
-    let channel = client.handle.channel_open_session().await?;
+    let mut channel = client.handle.channel_open_session().await?;
     if client.forward_agent {
         client
-            .forward_agent_to(&channel, ctx.progress.as_deref())
+            .forward_agent_to(&mut channel, ctx.progress.as_deref())
             .await?;
     }
     channel
