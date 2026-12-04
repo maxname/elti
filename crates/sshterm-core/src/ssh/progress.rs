@@ -1,0 +1,963 @@
+//! What a connection is doing while it is being made, step by step, and how
+//! the server answers once it is up.
+//!
+//! [`SshClient::connect`](super::SshClient::connect) reports to a
+//! [`Progress`] when the context carries one: every hop gets "reach", "host
+//! key" and "sign in" steps, a question from the server adds a step of its
+//! own, and the thing the connection is for (a shell, SFTP) is the last step,
+//! which whoever asked for the connection finishes. Each change goes to the
+//! sink as the whole list of steps, beside a log of what happened, with the
+//! time, for people to copy.
+//!
+//! The steps carry codes and values, never sentences: the app words them in
+//! its own language.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use serde::Serialize;
+
+use crate::error::{Described, Error};
+use crate::interaction::{
+    AuthPrompt, AuthPromptKind, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+};
+use crate::model::{Host, KnownHost};
+
+/// Receives every change, in order.
+pub type ProgressSink = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
+
+/// A keep-alive unanswered for this long is reported, then every second.
+pub const NO_REPLY_AFTER: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ProgressEvent {
+    /// Every step as it stands now.
+    Steps { steps: Vec<Step> },
+    /// One more line of the log.
+    Log { line: LogLine },
+    /// The server answered a keep-alive after this many milliseconds.
+    Latency { ms: u64 },
+    /// A keep-alive has gone unanswered for this many seconds so far.
+    NoReply { seconds: u64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepKind {
+    /// A connection to the host's address, or a channel to it through the hop before.
+    Reach,
+    /// Checking the key the host shows against Known Hosts.
+    HostKey,
+    /// Signing in.
+    SignIn,
+    /// Answering what the server asked (keyboard-interactive).
+    Question,
+    /// Starting the login shell: the last step of a terminal.
+    Shell,
+    /// Starting SFTP: the last step of a files tab.
+    Files,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepState {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+/// How a step that is done went, where there is more to say than "done".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Outcome {
+    /// The host key is the one in Known Hosts.
+    Matched,
+    /// The host key was new; the user trusted it and it was saved.
+    Trusted,
+    /// The host key was new; the user trusted it for this connection only.
+    TrustedOnce,
+    /// Signed in with the vault key of this name.
+    Key { name: String },
+    /// Signed in with a password, typed or saved.
+    Password,
+    /// Signed in with a key from the SSH agent.
+    Agent,
+    /// The server accepted a vault key and asked a question as well.
+    KeyThenQuestion { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub kind: StepKind,
+    /// The vault's name for the host the step is about.
+    pub host: String,
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+    /// The host this one is reached through, if it sits behind a jump host.
+    pub via: Option<String>,
+    /// Whether the step is about the host the connection is for, rather
+    /// than one of its jump hosts.
+    pub target: bool,
+    pub state: StepState,
+    /// How long the step took, once it is over.
+    pub ms: Option<u64>,
+    pub outcome: Option<Outcome>,
+    /// Why the step failed.
+    pub error: Option<Described>,
+    /// Which hop of the chain the step belongs to, outermost first.
+    #[serde(skip)]
+    pub hop: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLine {
+    /// Milliseconds since the Unix epoch.
+    pub at: u64,
+    /// What happened; the app words it in `connect.log`.
+    pub code: String,
+    pub args: BTreeMap<String, String>,
+    /// For a line saying what went wrong.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Described>,
+}
+
+/// The steps of one attempt to connect, reported as they change.
+pub struct Progress {
+    last: StepKind,
+    sink: ProgressSink,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Asked {
+    password: bool,
+    question: bool,
+}
+
+#[derive(Default)]
+struct State {
+    steps: Vec<Step>,
+    /// When the running step began.
+    since: Option<Instant>,
+    /// Per hop: what the host key question was and how it was answered.
+    asked_key: BTreeMap<usize, (HostKeyRequest, HostKeyDecision)>,
+    /// Per hop: what the user was asked while signing in.
+    asked: BTreeMap<usize, Asked>,
+}
+
+impl Progress {
+    /// `last` is what the connection is for: [`StepKind::Shell`] or [`StepKind::Files`].
+    pub fn new(last: StepKind, sink: ProgressSink) -> Arc<Self> {
+        Arc::new(Self {
+            last,
+            sink,
+            state: Mutex::new(State::default()),
+        })
+    }
+
+    /// The steps as they stand.
+    pub fn steps(&self) -> Vec<Step> {
+        self.lock().steps.clone()
+    }
+
+    /// Lays out the steps for a chain of hosts, outermost jump host first.
+    pub(crate) fn plan(&self, chain: &[Host]) {
+        let mut steps = Vec::new();
+        let target = chain.len().saturating_sub(1);
+        for (hop, host) in chain.iter().enumerate() {
+            let via = hop
+                .checked_sub(1)
+                .and_then(|before| chain.get(before))
+                .map(|h| h.label.clone());
+            for kind in [StepKind::Reach, StepKind::HostKey, StepKind::SignIn] {
+                steps.push(step(kind, hop, host, via.clone(), hop == target));
+            }
+        }
+        if let Some(host) = chain.last() {
+            steps.push(step(self.last, target, host, None, true));
+        }
+        let mut state = self.lock();
+        state.steps = steps;
+        state.since = None;
+        self.send_steps(&state);
+    }
+
+    /// The step of this kind for this hop is under way.
+    pub(crate) fn begin(&self, hop: usize, kind: StepKind) {
+        let mut state = self.lock();
+        if let Some(step) = find(&mut state.steps, hop, kind) {
+            step.state = StepState::Running;
+        }
+        state.since = Some(Instant::now());
+        self.send_steps(&state);
+    }
+
+    /// The step of this kind for this hop is done.
+    pub(crate) fn done(&self, hop: usize, kind: StepKind, outcome: Option<Outcome>) {
+        let mut state = self.lock();
+        let ms = state.since.take().map(elapsed_ms);
+        if let Some(step) = find(&mut state.steps, hop, kind) {
+            step.state = StepState::Done;
+            step.ms = ms;
+            step.outcome = outcome;
+        }
+        self.send_steps(&state);
+    }
+
+    /// Runs an attempt to connect that reports here (its context carries
+    /// this progress), then finishes the last step or marks the step it
+    /// stopped at.
+    pub async fn watch<T>(
+        &self,
+        attempt: impl Future<Output = crate::Result<T>>,
+    ) -> crate::Result<T> {
+        let result = attempt.await;
+        match &result {
+            Ok(_) => self.finish(),
+            Err(error) => self.fail(error),
+        }
+        result
+    }
+
+    /// The last step (the shell, SFTP) is done: the connection is ready.
+    pub fn finish(&self) {
+        let hop = self.lock().steps.last().map(|s| s.hop).unwrap_or_default();
+        self.done(hop, self.last, None);
+        self.log("ready", []);
+    }
+
+    /// Marks the step under way as failed, or the first one still to come
+    /// when none is. Once a step has failed, later calls change nothing, so
+    /// both the connection and whoever asked for it may report the same error.
+    pub fn fail(&self, error: &Error) {
+        let described = error.describe();
+        {
+            let mut state = self.lock();
+            if state.steps.iter().any(|s| s.state == StepState::Failed) {
+                return;
+            }
+            let ms = state.since.take().map(elapsed_ms);
+            let at = state
+                .steps
+                .iter()
+                .position(|s| s.state == StepState::Running)
+                .or_else(|| {
+                    state
+                        .steps
+                        .iter()
+                        .position(|s| s.state == StepState::Pending)
+                });
+            if let Some(at) = at {
+                let step = &mut state.steps[at];
+                step.state = StepState::Failed;
+                step.ms = ms;
+                step.error = Some(described.clone());
+            }
+            self.send_steps(&state);
+        }
+        self.send(ProgressEvent::Log {
+            line: LogLine {
+                at: now_ms(),
+                // A log code, not an error code: its words are in `connect.log`.
+                code: "failed".to_owned(),
+                args: BTreeMap::new(),
+                error: Some(described),
+            },
+        });
+    }
+
+    /// Adds a line to the log.
+    pub(crate) fn log<const N: usize>(&self, code: &str, args: [(&str, String); N]) {
+        self.send(ProgressEvent::Log {
+            line: LogLine {
+                at: now_ms(),
+                code: code.into(),
+                args: args
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value))
+                    .collect(),
+                error: None,
+            },
+        });
+    }
+
+    /// The handshake with this hop is over: its host key passed. `known` is
+    /// what Known Hosts held for the host before the handshake.
+    pub(crate) fn host_key_passed(&self, hop: usize, known: &[KnownHost]) {
+        let asked = self.lock().asked_key.get(&hop).cloned();
+        let outcome = match asked {
+            Some((request, decision)) => {
+                let (code, outcome) = if decision == HostKeyDecision::Once {
+                    ("hostKeyOnce", Outcome::TrustedOnce)
+                } else {
+                    ("hostKeyTrusted", Outcome::Trusted)
+                };
+                self.log(
+                    code,
+                    [
+                        ("algorithm", request.algorithm),
+                        ("fingerprint", request.fingerprint),
+                    ],
+                );
+                outcome
+            }
+            None => {
+                // The handler does not say which of the saved keys matched;
+                // with a single one there is no doubt.
+                match known {
+                    [only] => self.log(
+                        "hostKeyMatches",
+                        [
+                            ("algorithm", only.algorithm.clone()),
+                            ("fingerprint", only.fingerprint.clone()),
+                        ],
+                    ),
+                    _ => self.log("hostKeyMatchesKnown", []),
+                }
+                Outcome::Matched
+            }
+        };
+        self.done(hop, StepKind::HostKey, Some(outcome));
+    }
+
+    /// Signing in to this hop worked. Authentication does not say which
+    /// method won, so this reads it from what the user was asked and what
+    /// the vault holds for the host, in the order authentication tries them.
+    pub(crate) fn signed_in(&self, hop: usize, host: &Host, key: Option<String>, agent: bool) {
+        let (asked, question_step) = {
+            let state = self.lock();
+            let asked = state.asked.get(&hop).copied().unwrap_or_default();
+            let step = state
+                .steps
+                .iter()
+                .any(|s| s.hop == hop && s.kind == StepKind::Question);
+            (asked, step)
+        };
+        let user = host.username.clone();
+        if question_step {
+            self.log("answered", [("host", host.label.clone())]);
+            self.done(hop, StepKind::Question, None);
+            return;
+        }
+        let outcome = if asked.password {
+            self.log("signedInPassword", [("user", user)]);
+            Some(Outcome::Password)
+        } else if asked.question {
+            self.log("answered", [("host", host.label.clone())]);
+            None
+        } else if let Some(name) = key {
+            self.log("signedInKey", [("user", user), ("key", name.clone())]);
+            Some(Outcome::Key { name })
+        } else if host.password.is_some() {
+            self.log("signedInPassword", [("user", user)]);
+            Some(Outcome::Password)
+        } else if agent {
+            self.log("signedInAgent", [("user", user)]);
+            Some(Outcome::Agent)
+        } else {
+            self.log("signedIn", [("user", user)]);
+            None
+        };
+        self.done(hop, StepKind::SignIn, outcome);
+    }
+
+    /// The server asks a question while signing in to this hop. When the
+    /// host has a key (`key`), the server took it and wants more, so
+    /// answering is a step of its own; without one, answering is how the
+    /// host signs in and the step stays as it is.
+    fn question(&self, hop: usize, key: Option<String>) {
+        let mut state = self.lock();
+        state.asked.entry(hop).or_default().question = true;
+        let Some(key) = key else {
+            drop(state);
+            self.log("question", [("host", self.host_of(hop))]);
+            return;
+        };
+        if state
+            .steps
+            .iter()
+            .any(|s| s.hop == hop && s.kind == StepKind::Question)
+        {
+            return;
+        }
+        let Some(at) = state
+            .steps
+            .iter()
+            .position(|s| s.hop == hop && s.kind == StepKind::SignIn)
+        else {
+            return;
+        };
+        let ms = state.since.take().map(elapsed_ms);
+        let mut asking = state.steps[at].clone();
+        let sign_in = &mut state.steps[at];
+        sign_in.state = StepState::Done;
+        sign_in.ms = ms;
+        sign_in.outcome = Some(Outcome::KeyThenQuestion { name: key });
+        let host = asking.host.clone();
+        asking.kind = StepKind::Question;
+        asking.state = StepState::Running;
+        state.steps.insert(at + 1, asking);
+        state.since = Some(Instant::now());
+        self.send_steps(&state);
+        drop(state);
+        self.log("question", [("host", host)]);
+    }
+
+    fn host_of(&self, hop: usize) -> String {
+        self.lock()
+            .steps
+            .iter()
+            .find(|s| s.hop == hop)
+            .map(|s| s.host.clone())
+            .unwrap_or_default()
+    }
+
+    fn send_steps(&self, state: &State) {
+        self.send(ProgressEvent::Steps {
+            steps: state.steps.clone(),
+        });
+    }
+
+    /// Passes an event on as it is: how quickly an open connection answers.
+    pub fn report(&self, event: ProgressEvent) {
+        self.send(event);
+    }
+
+    fn send(&self, event: ProgressEvent) {
+        (self.sink)(event);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+fn step(kind: StepKind, hop: usize, host: &Host, via: Option<String>, target: bool) -> Step {
+    Step {
+        kind,
+        host: host.label.clone(),
+        address: host.address.clone(),
+        port: host.port,
+        user: host.username.clone(),
+        via,
+        target,
+        state: StepState::Pending,
+        ms: None,
+        outcome: None,
+        error: None,
+        hop,
+    }
+}
+
+fn find(steps: &mut [Step], hop: usize, kind: StepKind) -> Option<&mut Step> {
+    steps.iter_mut().find(|s| s.hop == hop && s.kind == kind)
+}
+
+fn elapsed_ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or_default()
+}
+
+/// The questions of one hop, passed on to the real [`Interaction`] and
+/// noted on the way: they say how far the connection got.
+pub(crate) struct Watched {
+    pub inner: Arc<dyn Interaction>,
+    pub progress: Arc<Progress>,
+    pub hop: usize,
+    /// The vault key the host signs in with, if it has one.
+    pub key: Option<String>,
+}
+
+#[async_trait]
+impl Interaction for Watched {
+    async fn confirm_host_key(&self, request: HostKeyRequest) -> HostKeyDecision {
+        self.progress.log(
+            "hostKeyNew",
+            [
+                ("algorithm", request.algorithm.clone()),
+                ("fingerprint", request.fingerprint.clone()),
+            ],
+        );
+        let decision = self.inner.confirm_host_key(request.clone()).await;
+        self.progress
+            .lock()
+            .asked_key
+            .insert(self.hop, (request, decision));
+        decision
+    }
+
+    async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
+        match prompt.kind {
+            AuthPromptKind::Server => self.progress.question(self.hop, self.key.clone()),
+            AuthPromptKind::Password | AuthPromptKind::PasswordAgain => {
+                self.progress
+                    .lock()
+                    .asked
+                    .entry(self.hop)
+                    .or_default()
+                    .password = true;
+            }
+        }
+        self.inner.prompt(prompt).await
+    }
+}
+
+/// Pings the server every `every` for as long as it answers, and reports the
+/// round trip; while a ping goes unanswered past [`NO_REPLY_AFTER`], reports
+/// how long, every second. `ping` resolves to false once the connection is
+/// gone, and then this returns.
+pub async fn watch_latency<F, Fut>(ping: F, every: Duration, report: impl Fn(ProgressEvent))
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    loop {
+        let started = tokio::time::Instant::now();
+        let mut answer = pin!(ping());
+        let mut ticks = tokio::time::interval_at(started + NO_REPLY_AFTER, Duration::from_secs(1));
+        let answered = loop {
+            tokio::select! {
+                answered = &mut answer => break answered,
+                _ = ticks.tick() => report(ProgressEvent::NoReply {
+                    seconds: started.elapsed().as_secs(),
+                }),
+            }
+        };
+        if !answered {
+            return;
+        }
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        report(ProgressEvent::Latency { ms });
+        tokio::time::sleep(every).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::model::Id;
+
+    fn host(label: &str, address: &str, user: &str) -> Host {
+        Host {
+            id: Id::new_v4(),
+            label: label.into(),
+            address: address.into(),
+            port: 22,
+            username: user.into(),
+            password: None,
+            key_id: None,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+            last_connected_at: None,
+            updated_at: 0,
+        }
+    }
+
+    /// A progress that keeps every event it sends.
+    fn recorded(last: StepKind) -> (Arc<Progress>, Arc<Mutex<Vec<ProgressEvent>>>) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let progress = Progress::new(
+            last,
+            Arc::new(move |event| sink.lock().unwrap().push(event)),
+        );
+        (progress, events)
+    }
+
+    fn logged(events: &Mutex<Vec<ProgressEvent>>) -> Vec<String> {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                ProgressEvent::Log { line } => Some(line.code.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn summary(progress: &Progress) -> Vec<(StepKind, &'static str, StepState)> {
+        progress
+            .steps()
+            .into_iter()
+            .map(|s| {
+                let host = if s.host == "bastion" {
+                    "bastion"
+                } else {
+                    "web-01"
+                };
+                (s.kind, host, s.state)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_direct_connection_has_four_steps_and_a_jump_adds_three() {
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        let kinds: Vec<_> = progress.steps().iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                StepKind::Reach,
+                StepKind::HostKey,
+                StepKind::SignIn,
+                StepKind::Shell
+            ]
+        );
+        assert!(progress.steps().iter().all(|s| s.target && s.via.is_none()));
+
+        let (progress, _) = recorded(StepKind::Files);
+        progress.plan(&[
+            host("bastion", "203.0.113.10", "ops"),
+            host("web-01", "10.0.4.21", "deploy"),
+        ]);
+        let steps = progress.steps();
+        assert_eq!(steps.len(), 7);
+        assert_eq!(steps[3].kind, StepKind::Reach);
+        assert_eq!(steps[3].host, "web-01");
+        assert_eq!(steps[3].via.as_deref(), Some("bastion"));
+        assert!(!steps[0].target && steps[3].target);
+        assert_eq!(steps[6].kind, StepKind::Files);
+        assert!(steps.iter().all(|s| s.state == StepState::Pending));
+    }
+
+    #[test]
+    fn a_failure_marks_the_running_step_once_and_logs_why() {
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[
+            host("bastion", "203.0.113.10", "ops"),
+            host("web-01", "10.0.4.21", "deploy"),
+        ]);
+        progress.begin(0, StepKind::Reach);
+        progress.done(0, StepKind::Reach, None);
+        progress.begin(0, StepKind::HostKey);
+        progress.done(0, StepKind::HostKey, Some(Outcome::Matched));
+        progress.begin(0, StepKind::SignIn);
+        progress.done(0, StepKind::SignIn, None);
+        progress.begin(1, StepKind::Reach);
+
+        let timeout = Error::Timeout("deploy@10.0.4.21:22".into());
+        progress.fail(&timeout);
+        // Whoever asked for the connection reports the same error again.
+        progress.fail(&Error::Cancelled);
+
+        let steps = progress.steps();
+        assert_eq!(steps[3].state, StepState::Failed);
+        assert_eq!(steps[3].error.as_ref().unwrap().code, "timeout");
+        assert!(steps[3].ms.is_some());
+        assert_eq!(steps[2].state, StepState::Done);
+        assert!(steps[2].ms.is_some());
+        assert!(steps[4..].iter().all(|s| s.state == StepState::Pending));
+        assert_eq!(logged(&events), ["failed"]);
+    }
+
+    #[test]
+    fn a_failure_before_any_step_began_lands_on_the_first() {
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        progress.fail(&Error::Cancelled);
+        assert_eq!(progress.steps()[0].state, StepState::Failed);
+
+        // With no steps at all (the host could not be found) only the log says it.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.fail(&Error::NotFound("host"));
+        assert!(progress.steps().is_empty());
+        assert_eq!(logged(&events), ["failed"]);
+    }
+
+    #[test]
+    fn finishing_completes_the_last_step() {
+        let (progress, events) = recorded(StepKind::Files);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        progress.begin(0, StepKind::Files);
+        progress.finish();
+        let last = progress.steps().pop().unwrap();
+        assert_eq!((last.kind, last.state), (StepKind::Files, StepState::Done));
+        assert_eq!(logged(&events), ["ready"]);
+    }
+
+    struct Answers {
+        decision: HostKeyDecision,
+        asked: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Interaction for Answers {
+        async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.decision
+        }
+        async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Some(PromptReply::default())
+        }
+    }
+
+    fn watched(progress: &Arc<Progress>, decision: HostKeyDecision, key: Option<&str>) -> Watched {
+        Watched {
+            inner: Arc::new(Answers {
+                decision,
+                asked: AtomicUsize::new(0),
+            }),
+            progress: progress.clone(),
+            hop: 0,
+            key: key.map(String::from),
+        }
+    }
+
+    fn request() -> HostKeyRequest {
+        HostKeyRequest {
+            host: "192.0.2.61".into(),
+            port: 2222,
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: "SHA256:Jq8R".into(),
+            known_with_other_key: false,
+        }
+    }
+
+    fn prompt(kind: AuthPromptKind) -> AuthPrompt {
+        AuthPrompt {
+            target: "ops@203.0.113.10".into(),
+            kind,
+            title: String::new(),
+            instructions: String::new(),
+            fields: vec![],
+            can_remember: false,
+        }
+    }
+
+    fn known(fingerprint: &str) -> KnownHost {
+        KnownHost {
+            id: Id::new_v4(),
+            host: "10.0.4.21".into(),
+            port: 22,
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: fingerprint.into(),
+            public_key: String::new(),
+            added_at: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_host_key_step_says_whether_the_key_was_known_or_trusted() {
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        progress.begin(0, StepKind::HostKey);
+        progress.host_key_passed(0, &[known("SHA256:pT4c")]);
+        assert_eq!(progress.steps()[1].outcome, Some(Outcome::Matched));
+        assert_eq!(logged(&events), ["hostKeyMatches"]);
+
+        // Two saved keys: which one matched is not known, so none is named.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        progress.host_key_passed(0, &[known("SHA256:a"), known("SHA256:b")]);
+        assert_eq!(logged(&events), ["hostKeyMatchesKnown"]);
+
+        for (decision, outcome, code) in [
+            (HostKeyDecision::Trust, Outcome::Trusted, "hostKeyTrusted"),
+            (HostKeyDecision::Once, Outcome::TrustedOnce, "hostKeyOnce"),
+        ] {
+            let (progress, events) = recorded(StepKind::Shell);
+            progress.plan(&[host("backup", "192.0.2.61", "root")]);
+            let questions = watched(&progress, decision, None);
+            assert_eq!(questions.confirm_host_key(request()).await, decision);
+            progress.host_key_passed(0, &[]);
+            assert_eq!(progress.steps()[1].outcome, Some(outcome));
+            assert_eq!(logged(&events), ["hostKeyNew", code]);
+        }
+    }
+
+    #[tokio::test]
+    async fn signing_in_names_the_way_in() {
+        let web = host("web-01", "10.0.4.21", "deploy");
+        let mut saved = web.clone();
+        saved.password = Some("secret".into());
+
+        /// The host, its vault key, whether the agent is on, then what signing in should say.
+        type Case<'a> = (&'a Host, Option<&'a str>, bool, Option<Outcome>, &'a str);
+        let cases: [Case; 5] = [
+            (
+                &web,
+                Some("deploy-ed25519"),
+                true,
+                Some(Outcome::Key {
+                    name: "deploy-ed25519".into(),
+                }),
+                "signedInKey",
+            ),
+            (
+                &saved,
+                None,
+                true,
+                Some(Outcome::Password),
+                "signedInPassword",
+            ),
+            (&web, None, true, Some(Outcome::Agent), "signedInAgent"),
+            (&web, None, false, None, "signedIn"),
+            (
+                &saved,
+                Some("k"),
+                false,
+                Some(Outcome::Key { name: "k".into() }),
+                "signedInKey",
+            ),
+        ];
+        for (host, key, agent, outcome, code) in cases {
+            let (progress, events) = recorded(StepKind::Shell);
+            progress.plan(std::slice::from_ref(host));
+            progress.begin(0, StepKind::SignIn);
+            progress.signed_in(0, host, key.map(String::from), agent);
+            let sign_in = &progress.steps()[2];
+            assert_eq!(sign_in.state, StepState::Done);
+            assert_eq!(sign_in.outcome, outcome, "{code}");
+            assert_eq!(logged(&events), [code]);
+        }
+
+        // A password typed in wins over everything the vault holds.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(std::slice::from_ref(&web));
+        let questions = watched(&progress, HostKeyDecision::Reject, Some("deploy-ed25519"));
+        questions.prompt(prompt(AuthPromptKind::Password)).await;
+        progress.signed_in(0, &web, Some("deploy-ed25519".into()), true);
+        assert_eq!(progress.steps()[2].outcome, Some(Outcome::Password));
+        assert_eq!(logged(&events), ["signedInPassword"]);
+    }
+
+    #[tokio::test]
+    async fn a_question_from_the_server_becomes_a_step_of_its_own() {
+        let bastion = host("bastion", "203.0.113.10", "ops");
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(std::slice::from_ref(&bastion));
+        progress.begin(0, StepKind::SignIn);
+        let questions = watched(&progress, HostKeyDecision::Reject, Some("ops-ed25519"));
+        questions.prompt(prompt(AuthPromptKind::Server)).await;
+        // A second round of questions is the same step.
+        questions.prompt(prompt(AuthPromptKind::Server)).await;
+
+        let steps = progress.steps();
+        assert_eq!(steps.len(), 5);
+        assert_eq!(steps[2].state, StepState::Done);
+        assert_eq!(
+            steps[2].outcome,
+            Some(Outcome::KeyThenQuestion {
+                name: "ops-ed25519".into()
+            })
+        );
+        assert_eq!(
+            (steps[3].kind, steps[3].state),
+            (StepKind::Question, StepState::Running)
+        );
+
+        progress.signed_in(0, &bastion, Some("ops-ed25519".into()), true);
+        assert_eq!(progress.steps()[3].state, StepState::Done);
+        assert_eq!(progress.steps()[2].state, StepState::Done);
+        assert_eq!(logged(&events), ["question", "answered"]);
+
+        // Without a key of its own, the question is how the host signs in.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(std::slice::from_ref(&bastion));
+        progress.begin(0, StepKind::SignIn);
+        watched(&progress, HostKeyDecision::Reject, None)
+            .prompt(prompt(AuthPromptKind::Server))
+            .await;
+        assert_eq!(progress.steps().len(), 4);
+        assert_eq!(progress.steps()[2].state, StepState::Running);
+        progress.signed_in(0, &bastion, None, true);
+        assert_eq!(progress.steps()[2].state, StepState::Done);
+        assert_eq!(progress.steps()[2].outcome, None);
+        assert_eq!(logged(&events), ["question", "answered"]);
+    }
+
+    #[test]
+    fn steps_go_to_the_sink_whole_and_in_camel_case() {
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[
+            host("bastion", "203.0.113.10", "ops"),
+            host("web-01", "10.0.4.21", "deploy"),
+        ]);
+        assert_eq!(
+            summary(&progress)[3],
+            (StepKind::Reach, "web-01", StepState::Pending)
+        );
+        let first = events.lock().unwrap()[0].clone();
+        let json = serde_json::to_value(&first).unwrap();
+        assert_eq!(json["type"], "steps");
+        assert_eq!(json["steps"][3]["kind"], "reach");
+        assert_eq!(json["steps"][3]["via"], "bastion");
+        assert_eq!(json["steps"][1]["kind"], "hostKey");
+        assert!(json["steps"][0].get("hop").is_none());
+
+        let outcome = serde_json::to_value(Outcome::Key { name: "k".into() }).unwrap();
+        assert_eq!(outcome, serde_json::json!({ "kind": "key", "name": "k" }));
+        let event = serde_json::to_value(ProgressEvent::NoReply { seconds: 4 }).unwrap();
+        assert_eq!(
+            event,
+            serde_json::json!({ "type": "noReply", "seconds": 4 })
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn latency_is_the_round_trip_and_silence_is_counted_in_seconds() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let pings = Arc::new(AtomicUsize::new(0));
+        let sink = events.clone();
+        let count = pings.clone();
+        watch_latency(
+            move || {
+                let n = count.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    match n {
+                        // Answered after 24 ms.
+                        0 => {
+                            tokio::time::sleep(Duration::from_millis(24)).await;
+                            true
+                        }
+                        // Answered after five and a half seconds of silence.
+                        1 => {
+                            tokio::time::sleep(Duration::from_millis(5500)).await;
+                            true
+                        }
+                        // The connection is gone.
+                        _ => false,
+                    }
+                }
+            },
+            Duration::from_secs(5),
+            move |event| sink.lock().unwrap().push(event),
+        )
+        .await;
+
+        assert_eq!(pings.load(Ordering::SeqCst), 3);
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                ProgressEvent::Latency { ms: 24 },
+                ProgressEvent::NoReply { seconds: 3 },
+                ProgressEvent::NoReply { seconds: 4 },
+                ProgressEvent::NoReply { seconds: 5 },
+                ProgressEvent::Latency { ms: 5500 },
+            ]
+        );
+    }
+}

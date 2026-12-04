@@ -15,6 +15,7 @@ use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
 use sshterm_core::settings::Settings;
 use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
+use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
 use sshterm_core::{Capabilities, Core};
@@ -400,6 +401,19 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
     })
 }
 
+/// The steps of connecting, and later how quickly the server answers, go to
+/// the terminal's channel as JSON beside its output (`{"type": "steps", …}`).
+fn terminal_progress(channel: Channel<InvokeResponseBody>) -> Arc<Progress> {
+    Progress::new(
+        StepKind::Shell,
+        Arc::new(move |event| {
+            if let Ok(json) = serde_json::to_string(&event) {
+                let _ = channel.send(InvokeResponseBody::Json(json));
+            }
+        }),
+    )
+}
+
 #[tauri::command]
 pub async fn terminal_open_ssh(
     state: State<'_, AppState>,
@@ -409,15 +423,15 @@ pub async fn terminal_open_ssh(
     events: Channel<InvokeResponseBody>,
 ) -> Cmd<TerminalId> {
     let core = core(&state)?;
-    core.terminals
-        .open_ssh(
-            &core.ssh(),
-            host_id,
-            TerminalSize { cols, rows },
-            terminal_sink(events),
-        )
-        .await
-        .map_err(message)
+    let progress = terminal_progress(events.clone());
+    let ctx = core.ssh().with_progress(progress.clone());
+    let opening = core.terminals.open_ssh(
+        &ctx,
+        host_id,
+        TerminalSize { cols, rows },
+        terminal_sink(events),
+    );
+    progress.watch(opening).await.map_err(message)
 }
 
 #[tauri::command(async)]
@@ -485,10 +499,26 @@ pub fn local_list(path: String) -> Cmd<Vec<FileEntry>> {
     })
 }
 
+/// The steps of connecting are reported to `progress` as they go.
 #[tauri::command]
-pub async fn sftp_open(state: State<'_, AppState>, host_id: Id) -> Cmd<SftpOpened> {
+pub async fn sftp_open(
+    state: State<'_, AppState>,
+    host_id: Id,
+    progress: Channel<ProgressEvent>,
+) -> Cmd<SftpOpened> {
     let core = core(&state)?;
-    core.sftp.open(&core.ssh(), host_id).await.map_err(message)
+    let channel = progress;
+    let progress = Progress::new(
+        StepKind::Files,
+        Arc::new(move |event| {
+            let _ = channel.send(event);
+        }),
+    );
+    let ctx = core.ssh().with_progress(progress.clone());
+    progress
+        .watch(core.sftp.open(&ctx, host_id))
+        .await
+        .map_err(message)
 }
 
 #[tauri::command]

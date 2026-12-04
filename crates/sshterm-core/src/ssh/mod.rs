@@ -2,6 +2,7 @@
 
 mod auth;
 mod handler;
+pub mod progress;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 pub use handler::{ClientHandler, RemoteForwards};
+pub use progress::{Progress, ProgressEvent, StepKind};
 
 use crate::error::{Error, Result};
 use crate::interaction::Interaction;
@@ -23,12 +25,26 @@ use crate::vault::Vault;
 /// takes to read a host key prompt.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// How often an open connection is pinged to measure how quickly the server answers.
+const LATENCY_EVERY: Duration = Duration::from_secs(5);
+
 /// What a connection needs besides the host itself.
 #[derive(Clone)]
 pub struct SshContext {
     pub vault: Arc<Vault>,
     pub interaction: Arc<dyn Interaction>,
     pub settings: ConnectionSettings,
+    /// Where to report the steps of connecting, and later how quickly the
+    /// server answers; `None` when nobody watches.
+    pub progress: Option<Arc<Progress>>,
+}
+
+impl SshContext {
+    /// The same context, reporting to `progress`.
+    pub fn with_progress(mut self, progress: Arc<Progress>) -> Self {
+        self.progress = Some(progress);
+        self
+    }
 }
 
 /// An authenticated connection, plus the jump hosts it runs through.
@@ -43,9 +59,27 @@ pub struct SshClient {
 
 impl SshClient {
     /// Connects to a host from the vault, through its jump hosts if it has
-    /// any, and authenticates on every hop.
+    /// any, and authenticates on every hop. With a [`Progress`] in the
+    /// context, every step is reported to it; the last one (the shell,
+    /// SFTP) is left running for the caller to finish or fail.
     pub async fn connect(ctx: &SshContext, host_id: Id) -> Result<Self> {
+        let result = Self::connect_reporting(ctx, host_id).await;
+        if let (Err(error), Some(progress)) = (&result, &ctx.progress) {
+            progress.fail(error);
+        }
+        result
+    }
+
+    async fn connect_reporting(ctx: &SshContext, host_id: Id) -> Result<Self> {
         let chain = resolve_chain(&ctx.vault, host_id)?;
+        let progress = ctx.progress.clone();
+        let report = |f: &dyn Fn(&Progress)| {
+            if let Some(progress) = &progress {
+                f(progress);
+            }
+        };
+        report(&|p| p.plan(&chain));
+
         let settings = &ctx.settings;
         let config = Arc::new(client::Config {
             keepalive_interval: settings
@@ -59,62 +93,145 @@ impl SshClient {
 
         let mut upstream = Vec::new();
         let mut current: Option<(client::Handle<ClientHandler>, RemoteForwards, String)> = None;
+        let mut previous_label: Option<String> = None;
 
-        for host in chain {
+        for (hop, host) in chain.into_iter().enumerate() {
             let target = format!("{}@{}:{}", host.username, host.address, host.port);
             let forwards = RemoteForwards::default();
+            let key = host.key_id.and_then(|id| ctx.vault.key(id)).map(|k| k.name);
+            // The questions of this hop pass through the progress on their
+            // way to the user: they say how far the connection got.
+            let hop_ctx = match &progress {
+                Some(progress) => SshContext {
+                    interaction: Arc::new(progress::Watched {
+                        inner: ctx.interaction.clone(),
+                        progress: progress.clone(),
+                        hop,
+                        key: key.clone(),
+                    }),
+                    ..ctx.clone()
+                },
+                None => ctx.clone(),
+            };
             let handler = ClientHandler {
                 host: host.address.clone(),
                 port: host.port,
                 vault: ctx.vault.clone(),
-                interaction: ctx.interaction.clone(),
+                interaction: hop_ctx.interaction.clone(),
                 forwards: forwards.clone(),
             };
+            let port = host.port.to_string();
 
-            let handshake = async {
-                match &current {
-                    None => {
-                        let socket = timeout(
-                            connect_timeout,
-                            TcpStream::connect((host.address.as_str(), host.port)),
+            report(&|p| p.begin(hop, StepKind::Reach));
+            let stream: Box<dyn Stream> = match (&current, &previous_label) {
+                (Some((jump, _, _)), Some(via)) => {
+                    report(&|p| {
+                        p.log(
+                            "connectingVia",
+                            [
+                                ("via", via.clone()),
+                                ("address", host.address.clone()),
+                                ("port", port.clone()),
+                            ],
                         )
-                        .await
-                        .map_err(|_| Error::Timeout(target.clone()))??;
-                        let _ = socket.set_nodelay(true);
-                        client::connect_stream(config.clone(), socket, handler).await
-                    }
-                    Some((jump, _, _)) => {
-                        let tunnel = jump
-                            .channel_open_direct_tcpip(
-                                host.address.clone(),
-                                u32::from(host.port),
-                                "127.0.0.1",
-                                0,
-                            )
-                            .await?;
-                        client::connect_stream(config.clone(), tunnel.into_stream(), handler).await
-                    }
+                    });
+                    // The jump host waits on the server's own connect,
+                    // which may take minutes to give up: the same limit as
+                    // for a direct connection applies.
+                    let tunnel = timeout(
+                        connect_timeout,
+                        jump.channel_open_direct_tcpip(
+                            host.address.clone(),
+                            u32::from(host.port),
+                            "127.0.0.1",
+                            0,
+                        ),
+                    )
+                    .await
+                    .map_err(|_| Error::Timeout(target.clone()))??;
+                    Box::new(tunnel.into_stream())
+                }
+                _ => {
+                    report(&|p| {
+                        p.log(
+                            "connecting",
+                            [("address", host.address.clone()), ("port", port.clone())],
+                        )
+                    });
+                    let socket = timeout(
+                        connect_timeout,
+                        TcpStream::connect((host.address.as_str(), host.port)),
+                    )
+                    .await
+                    .map_err(|_| Error::Timeout(target.clone()))??;
+                    let _ = socket.set_nodelay(true);
+                    Box::new(socket)
                 }
             };
-            let mut handle = timeout(HANDSHAKE_TIMEOUT, handshake)
-                .await
-                .map_err(|_| Error::Timeout(target.clone()))??;
+            report(&|p| p.done(hop, StepKind::Reach, None));
 
-            auth::authenticate(&mut handle, &host, ctx).await?;
+            report(&|p| p.begin(hop, StepKind::HostKey));
+            let known = ctx.vault.known_hosts_for(&host.address, host.port);
+            let mut handle = timeout(
+                HANDSHAKE_TIMEOUT,
+                client::connect_stream(config.clone(), stream, handler),
+            )
+            .await
+            .map_err(|_| Error::Timeout(target.clone()))??;
+            report(&|p| p.host_key_passed(hop, &known));
+
+            report(&|p| p.begin(hop, StepKind::SignIn));
+            auth::authenticate(&mut handle, &host, &hop_ctx).await?;
+            report(&|p| p.signed_in(hop, &host, key.clone(), ctx.settings.use_agent));
             ctx.vault.mark_connected(host.id);
 
+            previous_label = Some(host.label.clone());
             if let Some((previous, _, _)) = current.replace((handle, forwards, target)) {
                 upstream.push(previous);
             }
         }
 
         let (handle, remote_forwards, target) = current.ok_or(Error::NotFound("host"))?;
+        if let Some(progress) = &progress {
+            let last = progress.steps().last().map(|s| (s.hop, s.kind));
+            if let Some((hop, kind)) = last {
+                progress.begin(hop, kind);
+                progress.log(
+                    match kind {
+                        StepKind::Files => "openingFiles",
+                        _ => "openingShell",
+                    },
+                    [],
+                );
+            }
+        }
         Ok(Self {
             handle,
             remote_forwards,
             target,
             upstream,
         })
+    }
+
+    /// Pings the server for as long as the connection is open and reports
+    /// how quickly it answers to the context's progress, if it has one and
+    /// keep-alives are on. Returns when the connection is gone; meant to run
+    /// beside whatever uses the connection.
+    pub async fn watch_latency(&self, ctx: &SshContext) {
+        let Some(progress) = ctx.progress.clone().filter(|_| ctx.settings.keep_alive) else {
+            return std::future::pending().await;
+        };
+        progress::watch_latency(
+            || async {
+                // A connection that went away drops the reply instead of
+                // sending one: that is no answer.
+                self.handle.send_ping().await.is_ok() && !self.handle.is_closed()
+            },
+            LATENCY_EVERY,
+            |event| progress.report(event),
+        )
+        .await;
+        std::future::pending().await
     }
 
     pub fn is_closed(&self) -> bool {
@@ -132,6 +249,10 @@ impl SshClient {
         }
     }
 }
+
+/// What a connection runs over: a socket, or a channel through a jump host.
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> Stream for T {}
 
 /// The hosts to connect through, outermost jump host first, target last.
 fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
