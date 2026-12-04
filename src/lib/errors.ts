@@ -122,6 +122,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   noFileName: [],
   downloadRoot: [],
   sshConfigMissing: [],
+  knownHostsMissing: [],
   unlockPasswordNotSet: [],
   unlockPasswordWrong: [],
   unlockPasswordShort: [],
