@@ -47,8 +47,8 @@ import {
 } from "../components/ui";
 import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
-import { hostTarget } from "../lib/format";
-import { t } from "../lib/i18n";
+import { formatDateTime, hostTarget } from "../lib/format";
+import { locale, t } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
 
 const COLUMNS = {
@@ -80,6 +80,45 @@ function place(mac: boolean) {
   };
 }
 
+/** When a tunnel started: the time of day, with the date too when that was not today. */
+function startedAt(since: number, now = Date.now()): string {
+  const date = new Date(since);
+  if (date.toDateString() !== new Date(now).toDateString()) return formatDateTime(since);
+  return date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** Longer than the pulse (600 ms in styles.css), so that it is never cut short. */
+const PULSE_MS = 1000;
+
+/**
+ * The rules whose tunnel has just gone down by itself: running a moment ago,
+ * failed now. Their lamps pulse once. Stopping a tunnel turns it off, never
+ * failed, and a start that fails was asked for, so neither pulses; nor does a
+ * failure that was already there when the screen opened.
+ */
+function useDrops(statuses: Record<Id, ForwardStatus>): ReadonlySet<Id> {
+  const [seen, setSeen] = useState(statuses);
+  const [drops, setDrops] = useState<ReadonlySet<Id>>(() => new Set());
+
+  if (seen !== statuses) {
+    setSeen(statuses);
+    const next = new Set([...drops].filter((id) => statuses[id]?.state === "failed"));
+    for (const [id, status] of Object.entries(statuses)) {
+      if (status.state === "failed" && seen[id]?.state === "active") next.add(id);
+    }
+    if (next.size !== drops.size || [...next].some((id) => !drops.has(id))) setDrops(next);
+  }
+
+  // Once it has played the class goes, so that showing the lamp again does not replay it.
+  useEffect(() => {
+    if (drops.size === 0) return;
+    const timer = window.setTimeout(() => setDrops(new Set()), PULSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [drops]);
+
+  return drops;
+}
+
 function isOn(status: ForwardStatus): boolean {
   return status.state === "active" || status.state === "starting";
 }
@@ -101,6 +140,7 @@ export function ForwardsView() {
   const setSection = useStore((s) => s.setSection);
   const notify = useStore((s) => s.notify);
   const { t } = useTranslation();
+  const drops = useDrops(statuses);
 
   const [selected, setSelected] = useState<Id | null>(null);
   // A rule to edit, a new one, or a new one made from a copy of another.
@@ -247,7 +287,7 @@ export function ForwardsView() {
                         {destinationOf(forward)}
                       </Cell>
                     )}
-                    <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink)}>
+                    <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink, drops.has(forward.id) && "lamp-drop")}>
                       <Lamp tone={state.tone} hollow={state.hollow} />
                       <span>{t(`forwards.state.${status.state}`)}</span>
                     </Cell>
@@ -286,6 +326,7 @@ export function ForwardsView() {
                 forward={current.forward}
                 host={current.host}
                 status={statusOf(current.forward.id)}
+                dropped={drops.has(current.forward.id)}
                 mac={mac}
                 onTurn={(on) => void turn(current.forward, on)}
                 onEdit={() => setEditing(current.forward)}
@@ -394,6 +435,7 @@ function RuleDetails({
   forward,
   host,
   status,
+  dropped,
   mac,
   onTurn,
   onEdit,
@@ -402,6 +444,8 @@ function RuleDetails({
   forward: PortForward;
   host: Host | undefined;
   status: ForwardStatus;
+  /** The tunnel has just gone down by itself: the lamp pulses once. */
+  dropped: boolean;
   mac: boolean;
   onTurn(on: boolean): void;
   onEdit(): void;
@@ -423,9 +467,12 @@ function RuleDetails({
       <InspectorHead
         title={forward.label}
         detail={
-          <span className={cx("flex items-center gap-1.5", state.ink)}>
+          <span className={cx("flex min-w-0 items-center gap-1.5", state.ink, dropped && "lamp-drop")}>
             <Lamp tone={state.tone} hollow={state.hollow} />
             <span>{t(`forwards.state.${status.state}`)}</span>
+            {status.state === "active" && (
+              <span className="truncate text-ink3">{t("forwards.since", { time: startedAt(status.since) })}</span>
+            )}
           </span>
         }
       >

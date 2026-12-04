@@ -375,7 +375,7 @@ fn describe(row: &ForwardRow) -> String {
     let status = match &row.status {
         ForwardStatus::Stopped => "stopped".to_string(),
         ForwardStatus::Starting => "starting".to_string(),
-        ForwardStatus::Active => "running".to_string(),
+        ForwardStatus::Active { .. } => "running".to_string(),
         ForwardStatus::Failed { error } => format!("failed: {error}"),
     };
     format!("- {} [{status}]: {} (id {})", row.label, row.route, row.id)

@@ -110,7 +110,8 @@
     "noFileName": "у {{path}} нет имени файла",
     "downloadRoot": "корневую папку скачать нельзя",
     "cannotListen": "не удалось открыть порт {{address}}: {{reason}}",
-    "portInUse": "не удалось открыть порт {{address}}: {{reason}}",
+    "portInUse": "{{address}} на этом компьютере уже занят. Остановите то, что там слушает, или смените порт.",
+    "portInUseMac": "{{address}} на этом Mac уже занят. Остановите то, что там слушает, или смените порт.",
     "remoteListenRefused": "{{target}} не разрешил открыть порт {{address}}: {{reason}}",
     "listenerFailed": "приём подключений прервался: {{reason}}",
     "keyInstallTimeout": "{{target}} не успел добавить ключ за {{seconds}} с",
@@ -401,6 +402,7 @@
       "failed": "Сбой",
       "stopped": "Выключен"
     },
+    "since": "с {{time}}",
     "stop": "Остановить",
     "start": "Запустить",
     "columns": {

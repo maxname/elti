@@ -1031,6 +1031,35 @@
   }
 }
 
+/*
+ * Trouble nobody asked for: a lamp inside .lamp-drop sends out one ring of
+ * its colour, then holds still (Motion › Status lamp: 600 ms, once).
+ */
+.lamp-drop .lamp {
+  position: relative;
+}
+.lamp-drop .lamp::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--lamp);
+  opacity: 0;
+  pointer-events: none;
+  animation: lamp-ping 600ms cubic-bezier(0.2, 0.8, 0.2, 1) 1;
+}
+
+@keyframes lamp-ping {
+  from {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(4.2);
+  }
+}
+
 /* The terminal sits on the ground through a dark veil, so xterm paints no background of its own. */
 .xterm .xterm-viewport {
   background-color: transparent !important;
@@ -1047,6 +1076,10 @@
   }
   .switch::before {
     transition: none;
+  }
+  /* The pulse is dropped; the lamp's colour and the reason stay. */
+  .lamp-drop .lamp::after {
+    animation: none;
   }
   .scrim,
   .banner,

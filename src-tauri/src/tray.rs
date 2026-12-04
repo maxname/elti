@@ -165,7 +165,7 @@ fn toggle_forward(app: &AppHandle, id: &str) {
     let Ok(core) = state.core.clone() else { return };
     let running = matches!(
         core.forwards.statuses().get(&id),
-        Some(ForwardStatus::Active | ForwardStatus::Starting)
+        Some(ForwardStatus::Active { .. } | ForwardStatus::Starting)
     );
     if running {
         core.forwards.stop(id);

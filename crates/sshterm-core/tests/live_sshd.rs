@@ -24,7 +24,7 @@ use sshterm_core::interaction::{
     AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
 };
 use sshterm_core::model::{
-    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange,
+    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
 };
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
 use sshterm_core::ssh::SshClient;
@@ -1134,8 +1134,12 @@ async fn forwards_local_remote_and_dynamic_ports() {
     // -L: a local port that comes out on the server side.
     let local_port = free_port();
     let local = rule(ForwardKind::Local, local_port);
+    let started = now_ms();
     env.core.forwards.start(&ctx, local).await.unwrap();
-    assert_eq!(env.core.forwards.statuses()[&local], ForwardStatus::Active);
+    assert!(matches!(
+        env.core.forwards.statuses()[&local],
+        ForwardStatus::Active { since } if since >= started && since <= now_ms()
+    ));
     round_trip(
         TcpStream::connect(("127.0.0.1", local_port)).await.unwrap(),
         "local",
@@ -1180,16 +1184,145 @@ async fn forwards_local_remote_and_dynamic_ports() {
     // A port that is taken is reported, not silently ignored.
     let taken = rule(ForwardKind::Local, socks_port);
     let error = env.core.forwards.start(&ctx, taken).await.unwrap_err();
-    assert!(error.to_string().contains("cannot listen"), "{error}");
+    let in_use = format!("127.0.0.1:{socks_port} is already in use on this ");
+    assert!(error.to_string().starts_with(&in_use), "{error}");
+    assert!(
+        error
+            .to_string()
+            .ends_with("Stop what is listening there or change the port."),
+        "{error}"
+    );
     assert!(matches!(
-        env.core.forwards.statuses()[&taken],
-        ForwardStatus::Failed { .. }
+        &env.core.forwards.statuses()[&taken],
+        ForwardStatus::Failed { error } if error.code.starts_with("portInUse")
+            && error.args["address"] == format!("127.0.0.1:{socks_port}")
+    ));
+    // The rule that holds the port keeps running.
+    assert!(matches!(
+        env.core.forwards.statuses()[&dynamic],
+        ForwardStatus::Active { .. }
     ));
 
     env.core.forwards.stop(remote);
     env.core.forwards.stop(dynamic);
     wait_for_status(&env.core, remote, ForwardStatus::Stopped).await;
     wait_for_status(&env.core, dynamic, ForwardStatus::Stopped).await;
+}
+
+/// Waits until a rule is in a state that `wanted` accepts; returns it.
+async fn wait_for(
+    core: &Core,
+    rule: Id,
+    what: &str,
+    wanted: impl Fn(&ForwardStatus) -> bool,
+) -> ForwardStatus {
+    for _ in 0..400 {
+        if let Some(status) = core.forwards.statuses().get(&rule)
+            && wanted(status)
+        {
+            return status.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!(
+        "rule never became {what}: {:?}",
+        core.forwards.statuses().get(&rule)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let relay = Relay::start(env.port).await;
+    let direct = env.core.vault.host(env.host).unwrap();
+    let host = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "relayed".into(),
+            address: "127.0.0.1".into(),
+            port: relay.port,
+            username: direct.username,
+            password: SecretChange::Keep,
+            key_id: direct.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let echo = echo_server().await;
+    let port = free_port();
+    let rule = env
+        .core
+        .vault
+        .save_forward(ForwardInput {
+            id: None,
+            label: "through the relay".into(),
+            host_id: host,
+            kind: ForwardKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: port,
+            dest_host: "127.0.0.1".into(),
+            dest_port: echo,
+            start_on_launch: false,
+        })
+        .unwrap()
+        .id;
+    let ctx = env.core.ssh();
+
+    env.core.forwards.start(&ctx, rule).await.unwrap();
+    let ForwardStatus::Active { since: first } = env.core.forwards.statuses()[&rule] else {
+        panic!("not running: {:?}", env.core.forwards.statuses()[&rule]);
+    };
+    round_trip(
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+        "before",
+    )
+    .await;
+
+    // The network goes away under a running tunnel: the next bytes cut it.
+    relay.cut_up_after(1);
+    let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let _ = socket.write_all(b"lost").await;
+    let failed = wait_for(&env.core, rule, "failed", |status| {
+        matches!(status, ForwardStatus::Failed { .. })
+    })
+    .await;
+    let ForwardStatus::Failed { error } = failed else {
+        unreachable!()
+    };
+    assert_eq!(error.code, "connectionLost", "{error:?}");
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).await.is_err(),
+        "a failed tunnel lets go of its port"
+    );
+
+    // Try Again once the network is back: running again, since the new start.
+    relay.heal();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    env.core.forwards.start(&ctx, rule).await.unwrap();
+    let ForwardStatus::Active { since: second } = env.core.forwards.statuses()[&rule] else {
+        panic!(
+            "not running again: {:?}",
+            env.core.forwards.statuses()[&rule]
+        );
+    };
+    assert!(second > first, "{second} is not after {first}");
+    round_trip(
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap(),
+        "after",
+    )
+    .await;
+
+    // Stopped on request it is stopped, not failed.
+    env.core.forwards.stop(rule);
+    wait_for_status(&env.core, rule, ForwardStatus::Stopped).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
