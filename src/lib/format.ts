@@ -4,13 +4,22 @@ const UNITS = ["bytes", "kB", "MB", "GB", "TB"] as const;
 
 /** Sizes in powers of 1024, with one decimal below 100: "18.2 MB", in Russian "18,2 МБ". */
 export function formatBytes(bytes: number): string {
+  return bytesIn(bytes, 100);
+}
+
+/** Free space, which needs no decimal from ten of a unit up: "66 GB", "4.2 GB". */
+export function formatSpace(bytes: number): string {
+  return bytesIn(bytes, 10);
+}
+
+function bytesIn(bytes: number, wholeFrom: number): string {
   let value = bytes;
   let unit = 0;
   while (value >= 1024 && unit < UNITS.length - 1) {
     value /= 1024;
     unit += 1;
   }
-  const digits = unit === 0 || value >= 100 ? 0 : 1;
+  const digits = unit === 0 || value >= wholeFrom ? 0 : 1;
   const number = new Intl.NumberFormat(locale(), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,

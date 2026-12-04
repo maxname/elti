@@ -76,6 +76,9 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   cannotWriteFile: ["tryAgain"],
   atPath: ["tryAgain"],
   transferBusy: ["tryAgain"],
+  nameTaken: ["tryAgain"],
+  // Too many copies already: the way out is to tidy them, not to try again.
+  noFreeName: [],
   partNotConnected: ["tryAgain"],
   "io.permissionDenied": ["tryAgain"],
   "io.diskFull": ["tryAgain"],

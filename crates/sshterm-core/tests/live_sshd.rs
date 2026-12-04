@@ -28,7 +28,7 @@ use sshterm_core::known_hosts_import::{self, KnownHostPick, KnownHostState};
 use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
 };
-use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
+use sshterm_core::sftp::{OnExisting, RemoteFiles, SftpManager, TransferProgress, TransferState};
 use sshterm_core::ssh::progress::{Attempts, Outcome, ProgressEvent, Step, StepKind, StepState};
 use sshterm_core::ssh::{Progress, SshClient};
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
@@ -1218,6 +1218,180 @@ async fn sftp_transfers_trees_and_manages_files() {
 
     sftp.close(session).await;
     assert!(sftp.list(session, &remote_dir).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_keeps_both_copies_and_reports_free_space() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let sftp = &env.core.sftp;
+    let session = sftp.open(&env.core.ssh(), env.host).await.unwrap().id;
+
+    let local = env.dir.join("keep/local");
+    let remote = env.dir.join("keep/remote");
+    std::fs::create_dir_all(local.join("assets")).unwrap();
+    std::fs::create_dir_all(remote.join("assets")).unwrap();
+    let remote_dir = remote.to_string_lossy().into_owned();
+    std::fs::write(local.join("config.toml"), b"new").unwrap();
+    std::fs::write(local.join("assets/app.js"), b"js").unwrap();
+    std::fs::write(local.join("notes.txt"), b"notes").unwrap();
+    std::fs::write(remote.join("config.toml"), b"old").unwrap();
+    std::fs::write(remote.join("config 2.toml"), b"older").unwrap();
+    std::fs::write(remote.join("assets/app.js"), b"old js").unwrap();
+    std::fs::write(remote.join("notes.txt"), b"old notes").unwrap();
+    // A `.part` another transfer left takes its name as well.
+    std::fs::write(remote.join("notes 2.txt.part"), b"half").unwrap();
+
+    let (progress, mut reports) = mpsc::unbounded_channel::<TransferProgress>();
+    let sink = Arc::new(move |p: TransferProgress| {
+        let _ = progress.send(p);
+    });
+    let upload = |name: &str, on_existing| {
+        sftp.upload_with(
+            session,
+            Id::new_v4(),
+            local.join(name),
+            remote_dir.clone(),
+            None,
+            on_existing,
+            sink.clone(),
+        )
+    };
+
+    // Keep Both takes the first free name and leaves everything else as it was.
+    upload("config.toml", OnExisting::KeepBoth).await.unwrap();
+    let last = last_report(&mut reports);
+    assert_eq!(last.state, TransferState::Done);
+    assert_eq!(last.saved_as.as_deref(), Some("config 3.toml"));
+    assert_eq!(std::fs::read(remote.join("config 3.toml")).unwrap(), b"new");
+    assert_eq!(std::fs::read(remote.join("config.toml")).unwrap(), b"old");
+    assert_eq!(
+        std::fs::read(remote.join("config 2.toml")).unwrap(),
+        b"older"
+    );
+
+    upload("notes.txt", OnExisting::KeepBoth).await.unwrap();
+    assert_eq!(
+        last_report(&mut reports).saved_as.as_deref(),
+        Some("notes 3.txt")
+    );
+    assert_eq!(
+        std::fs::read(remote.join("notes 2.txt.part")).unwrap(),
+        b"half"
+    );
+    assert_eq!(
+        std::fs::read(remote.join("notes.txt")).unwrap(),
+        b"old notes"
+    );
+
+    // A folder goes in whole under a new name; its numbering ignores dots.
+    upload("assets", OnExisting::KeepBoth).await.unwrap();
+    assert_eq!(
+        std::fs::read(remote.join("assets 2/app.js")).unwrap(),
+        b"js"
+    );
+    assert_eq!(
+        std::fs::read(remote.join("assets/app.js")).unwrap(),
+        b"old js"
+    );
+
+    // A free name is the source's own: nothing is renamed for nothing.
+    std::fs::write(local.join("fresh.txt"), b"fresh").unwrap();
+    upload("fresh.txt", OnExisting::KeepBoth).await.unwrap();
+    assert_eq!(last_report(&mut reports).saved_as, None);
+    assert!(remote.join("fresh.txt").is_file());
+
+    // Replace writes over the file, as before.
+    upload("config.toml", OnExisting::Replace).await.unwrap();
+    assert_eq!(last_report(&mut reports).saved_as, None);
+    assert_eq!(std::fs::read(remote.join("config.toml")).unwrap(), b"new");
+
+    // Downloads keep both the same way.
+    let out = env.dir.join("keep/out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("config 2.toml"), b"mine").unwrap();
+    std::fs::write(out.join("config.toml"), b"mine too").unwrap();
+    sftp.download_with(
+        session,
+        Id::new_v4(),
+        format!("{remote_dir}/config 2.toml"),
+        out.clone(),
+        None,
+        OnExisting::KeepBoth,
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        last_report(&mut reports).saved_as.as_deref(),
+        Some("config 2 2.toml")
+    );
+    assert_eq!(
+        std::fs::read(out.join("config 2 2.toml")).unwrap(),
+        b"older"
+    );
+    assert_eq!(std::fs::read(out.join("config 2.toml")).unwrap(), b"mine");
+
+    // Another attempt at a stopped transfer that kept both goes on under the
+    // name the first attempt picked, though its `.part` now takes it.
+    let big = noise(300_000, 7);
+    std::fs::write(local.join("big.bin"), &big).unwrap();
+    std::fs::write(remote.join("big.bin"), b"there first").unwrap();
+    let stopped = Id::new_v4();
+    let flagging = sftp.clone();
+    let cancel_sink = Arc::new(move |p: TransferProgress| {
+        if p.state == TransferState::Running {
+            flagging.cancel(p.id);
+        }
+    });
+    let result = sftp
+        .upload_with(
+            session,
+            stopped,
+            local.join("big.bin"),
+            remote_dir.clone(),
+            None,
+            OnExisting::KeepBoth,
+            cancel_sink,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    assert!(remote.join("big 2.bin.part").exists());
+    sftp.upload_with(
+        session,
+        Id::new_v4(),
+        local.join("big.bin"),
+        remote_dir.clone(),
+        Some(stopped),
+        OnExisting::KeepBoth,
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        last_report(&mut reports).saved_as.as_deref(),
+        Some("big 2.bin")
+    );
+    assert_eq!(std::fs::read(remote.join("big 2.bin")).unwrap(), big);
+    assert_eq!(
+        std::fs::read(remote.join("big.bin")).unwrap(),
+        b"there first"
+    );
+    assert!(!remote.join("big 2.bin.part").exists());
+    assert!(!remote.join("big 3.bin").exists());
+
+    // OpenSSH answers statvfs@openssh.com; a path it cannot look at has no answer.
+    let free = sftp.available_space(session, &remote_dir).await.unwrap();
+    assert!(free.is_some_and(|bytes| bytes > 0), "{free:?}");
+    let missing = sftp
+        .available_space(session, &format!("{remote_dir}/no such folder"))
+        .await
+        .unwrap();
+    assert_eq!(missing, None);
+
+    sftp.close(session).await;
+    assert!(sftp.available_space(session, &remote_dir).await.is_err());
 }
 
 /// A TCP relay in front of `sshd` that drops every connection through it

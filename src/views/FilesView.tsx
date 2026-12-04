@@ -47,22 +47,28 @@ import {
   type CoreError,
   type FileEntry,
   type Id,
+  type OnExisting,
   type TransferProgress,
   api,
   asCoreError,
 } from "../lib/api";
+import { type Answer, type Clash, type Source, findClashes, restOfBatch, settle } from "../lib/conflicts";
 import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
-import { formatBytes, formatDateTime, formatMode, joinPath, parentPath, pathCrumbs, tildePath } from "../lib/format";
+import {
+  formatBytes,
+  formatDateTime,
+  formatMode,
+  formatSpace,
+  joinPath,
+  parentPath,
+  pathCrumbs,
+  tildePath,
+} from "../lib/format";
 import { t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
+import { ConflictSheet } from "./ConflictSheet";
 import { PermissionsSheet } from "./PermissionsSheet";
-
-/** Something to transfer: an entry of a list, or a file dropped from Finder. */
-interface Source {
-  name: string;
-  path: string;
-}
 
 type Session =
   | { state: "connecting" }
@@ -144,36 +150,53 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   /** The pane the keyboard was in last: its action is the window's default. */
   const [front, setFront] = useState<Side>("local");
   const [prompt, setPrompt] = useState<"newFolder" | "rename" | "permissions" | "delete" | null>(null);
-  const [replacing, setReplacing] = useState<{
-    direction: Transfer["direction"];
-    sources: Source[];
-    to: string;
-    clashes: string[];
-  } | null>(null);
+  /** Transfers whose name is taken where they go, asked about one at a time, the first now. */
+  const [clashes, setClashes] = useState<Clash[]>([]);
   const [dropping, setDropping] = useState(false);
+  /** Bytes free on the server where the remote list is; `null` when the server cannot say. */
+  const [space, setSpace] = useState<number | null>(null);
 
   const transfer = useCallback(
-    (direction: Transfer["direction"], source: Source, to: string, resumeFrom: Id | null = null) => {
-      if (!sessionId) return;
-      const { addTransfer, updateTransfer } = useStore.getState();
-      const id = crypto.randomUUID();
-      addTransfer({
-        id,
-        tabId: tab.id,
-        direction,
-        name: source.name,
-        source: source.path,
-        from: parentPath(source.path),
-        to,
-        progress: null,
-      });
+    (
+      direction: Transfer["direction"],
+      source: Source,
+      to: string,
+      options: { resumeFrom?: Id | null; onExisting?: OnExisting; queued?: Id; batch?: string } = {},
+    ) => {
+      const { addTransfer, patchTransfer, updateTransfer } = useStore.getState();
+      const onExisting = options.onExisting ?? "replace";
+      const id = options.queued ?? crypto.randomUUID();
+      if (options.queued) {
+        patchTransfer(id, { wait: undefined, onExisting });
+      } else {
+        if (!sessionId) return;
+        addTransfer({
+          id,
+          tabId: tab.id,
+          direction,
+          name: source.name,
+          source: source.path,
+          from: parentPath(source.path),
+          to,
+          progress: null,
+          onExisting,
+          size: sizeOf(source),
+          batch: options.batch,
+        });
+      }
+      if (!sessionId) {
+        // The connection went while the row waited for its answer: it stays, to be tried again.
+        updateTransfer(stoppedBeforeStart(id));
+        return;
+      }
 
       const progress = new Channel<TransferProgress>();
       progress.onmessage = updateTransfer;
+      const resumeFrom = options.resumeFrom ?? null;
       const running =
         direction === "upload"
-          ? api.sftpUpload(sessionId, id, source.path, to, progress, resumeFrom)
-          : api.sftpDownload(sessionId, id, source.path, to, progress, resumeFrom);
+          ? api.sftpUpload(sessionId, id, source.path, to, progress, resumeFrom, onExisting)
+          : api.sftpDownload(sessionId, id, source.path, to, progress, resumeFrom, onExisting);
       const target = direction === "upload" ? "remote" : "local";
       running.then(
         () => panes.current[target].refresh(),
@@ -189,6 +212,8 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               current: "",
               error: asCoreError(error),
               partial: known?.partial ?? null,
+              resumed: known?.resumed ?? 0,
+              savedAs: known?.savedAs ?? null,
             });
           }
           panes.current[target].refresh();
@@ -198,25 +223,86 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
     [sessionId, tab.id],
   );
 
-  /** Starts transfers, asking first when they would replace something of the same name. */
+  /**
+   * Starts transfers. Those whose name is taken where they go wait in the
+   * queue, and a sheet asks about them one at a time; the rest start at once.
+   */
   const request = useCallback(
-    (direction: Transfer["direction"], sources: Source[]) => {
-      if (sources.length === 0) return;
+    async (direction: Transfer["direction"], sources: Source[]) => {
+      if (sources.length === 0 || !sessionId) return;
       const target = panes.current[direction === "upload" ? "remote" : "local"];
-      const taken = new Set(target.entries.map((entry) => entry.name));
-      const clashes = sources.filter((source) => taken.has(source.name)).map((source) => source.name);
-      if (clashes.length > 0) setReplacing({ direction, sources, to: target.path, clashes });
-      else for (const source of sources) transfer(direction, source, target.path);
+      const to = target.path;
+      const batch = crypto.randomUUID();
+      const { taken } = findClashes(sources, target.entries);
+      if (taken.length === 0) {
+        for (const source of sources) transfer(direction, source, to, { batch });
+        return;
+      }
+
+      // Files dropped from Finder come without what the list knows of them.
+      const described = direction === "upload" ? await describeLocal(taken.map((clash) => clash.source)) : null;
+      const asked = new Map(taken.map((clash, index) => [clash.source, { ...clash, index }]));
+      const queued: Clash[] = [];
+      const { addTransfer } = useStore.getState();
+      for (const source of sources) {
+        const clash = asked.get(source);
+        if (!clash) {
+          transfer(direction, source, to, { batch });
+          continue;
+        }
+        const id = crypto.randomUUID();
+        const known = { ...source, entry: source.entry ?? described?.get(source.path) };
+        addTransfer({
+          id,
+          tabId: tab.id,
+          direction,
+          name: source.name,
+          source: source.path,
+          from: parentPath(source.path),
+          to,
+          progress: null,
+          wait: "waiting",
+          size: sizeOf(known),
+          batch,
+        });
+        queued.push({ id, batch, direction, source: known, to, existing: clash.existing, index: clash.index, of: taken.length });
+      }
+      setClashes((queue) => [...queue, ...queued]);
     },
-    [transfer],
+    [transfer, sessionId, tab.id],
   );
+
+  /** Settles the clash the sheet asks about, and with the box ticked the rest of its batch. */
+  const answer = (choice: Answer, sameForRest: boolean) => {
+    const { queue, start, drop } = settle(clashes, choice, sameForRest);
+    setClashes(queue);
+    const { removeTransfer } = useStore.getState();
+    for (const clash of drop) removeTransfer(clash.id);
+    for (const { clash, onExisting } of start) {
+      transfer(clash.direction, clash.source, clash.to, { queued: clash.id, onExisting });
+    }
+  };
+
+  // The row of the clash the sheet asks about says so; the others wait their turn.
+  useEffect(() => {
+    const { transfers, patchTransfer } = useStore.getState();
+    clashes.forEach((clash, index) => {
+      const wait = index === 0 ? "asking" : "waiting";
+      if (transfers.find((row) => row.id === clash.id)?.wait !== wait) patchTransfer(clash.id, { wait });
+    });
+  }, [clashes]);
 
   /** Tries a stopped transfer again, carrying on from what arrived the first time. */
   const retry = (failed: Transfer) => {
     // Without a session the row stays, to be tried again once there is one.
     if (!sessionId) return;
     useStore.getState().removeTransfer(failed.id);
-    transfer(failed.direction, { name: failed.name, path: failed.source }, failed.to, failed.id);
+    transfer(
+      failed.direction,
+      { name: failed.name, path: failed.source },
+      failed.to,
+      { resumeFrom: failed.id, onExisting: failed.onExisting },
+    );
   };
 
   /** Forgets a stopped transfer and deletes the `.part` file it left. */
@@ -242,7 +328,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         else if (payload.type === "leave") setDropping(false);
         else if (payload.type === "drop") {
           setDropping(false);
-          request(
+          void request(
             "upload",
             payload.paths.map((path) => ({
               name: path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path,
@@ -278,8 +364,30 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
     remote.refresh();
   };
 
-  const running = mine.filter((t) => (t.progress?.state ?? "running") === "running").length;
+  // Free space where the remote list is, read again whenever the list is.
+  const remotePath = remote.path;
+  const remoteEntries = remote.entries;
+  useEffect(() => {
+    if (!sessionId || !remotePath) {
+      setSpace(null);
+      return;
+    }
+    let stale = false;
+    api.sftpSpace(sessionId, remotePath).then(
+      (bytes) => !stale && setSpace(bytes),
+      () => !stale && setSpace(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [sessionId, remotePath, remoteEntries]);
+
+  const runningRows = mine.filter((t) => !t.wait && (t.progress?.state ?? "running") === "running");
+  const running = runningRows.length;
+  const waiting = mine.filter((t) => t.wait).length;
   const stopped = mine.filter((t) => t.progress?.state === "failed").length;
+  const rates = runningRows.map((t) => t.rate).filter((rate): rate is number => rate != null);
+  const rate = rates.length > 0 ? rates.reduce((sum, each) => sum + each, 0) : null;
 
   return (
     <>
@@ -287,7 +395,6 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         {tab.title}
       </Title>
       <TitleTools>
-        <PaletteButton />
         <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={!ready} onClick={() => setPrompt("newFolder")}>
           <FolderPlus size={16} />
         </ToolButton>
@@ -321,6 +428,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
             </ToolButton>
           </>
         )}
+        <PaletteButton />
       </TitleTools>
 
       <div className="flex min-h-0 flex-1">
@@ -338,7 +446,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               kind={front === "local" && ready && localPicked.length > 0 ? "primary" : "secondary"}
               iconAfter={<ArrowRight size={13} style={{ strokeWidth: 2 }} />}
               disabled={!ready || localPicked.length === 0}
-              onClick={() => request("upload", localPicked)}
+              onClick={() => void request("upload", localPicked.map(fromEntry))}
             >
               {localPicked.length > 0 ? t("files.uploadItems", { count: localPicked.length }) : t("files.upload")}
             </Button>
@@ -351,6 +459,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           columns={REMOTE_COLUMNS}
           pane={remote}
           home={session.state === "ready" ? session.home : null}
+          available={space}
           divided
           onFocus={() => setFront("remote")}
           onDelete={() => setPrompt("delete")}
@@ -375,7 +484,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               kind={front === "remote" && remotePicked.length > 0 ? "primary" : "secondary"}
               icon={<ArrowLeft size={13} style={{ strokeWidth: 2 }} />}
               disabled={remotePicked.length === 0}
-              onClick={() => request("download", remotePicked)}
+              onClick={() => void request("download", remotePicked.map(fromEntry))}
             >
               {remotePicked.length > 0 ? t("files.downloadItems", { count: remotePicked.length }) : t("files.download")}
             </Button>
@@ -421,7 +530,11 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               <span>{t("files.status.stopped", { count: stopped })}</span>
             </StatusItem>
           ),
-          running > 0 && <StatusItem>{t("files.status.inProgress", { count: running })}</StatusItem>,
+          waiting > 0 && <StatusItem>{t("files.status.waiting", { count: waiting })}</StatusItem>,
+          running > 0 && <StatusItem>{t("files.status.transfers", { count: running })}</StatusItem>,
+          running > 0 && rate !== null && (
+            <StatusItem className="font-mono">{t("files.status.rate", { size: formatBytes(rate) })}</StatusItem>
+          ),
         ]}
       />
 
@@ -434,26 +547,17 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         </div>
       )}
 
-      {replacing && (
-        <Confirm
-          title={
-            replacing.clashes.length === 1
-              ? t("files.replace.titleOne", { name: replacing.clashes[0] })
-              : t("files.replace.titleMany", { count: replacing.clashes.length })
-          }
-          confirm={t("files.replace.confirm")}
-          onConfirm={() => {
-            for (const source of replacing.sources) transfer(replacing.direction, source, replacing.to);
-          }}
-          onClose={() => setReplacing(null)}
-        >
-          {replacing.direction === "upload"
-            ? t("files.replace.remote", { folder: replacing.to, host: tab.title, count: replacing.clashes.length })
-            : mac
-              ? t("files.replace.localMac", { folder: tildePath(replacing.to, home), count: replacing.clashes.length })
-              : t("files.replace.local", { folder: tildePath(replacing.to, home), count: replacing.clashes.length })}{" "}
-          {t("files.replace.text")}
-        </Confirm>
+      {clashes.length > 0 && (
+        <ConflictSheet
+          key={clashes[0].id}
+          clash={clashes[0]}
+          rest={restOfBatch(clashes)}
+          host={tab.title}
+          color={color}
+          mac={mac}
+          home={home}
+          onAnswer={answer}
+        />
       )}
 
       {prompt === "newFolder" && sessionId && (
@@ -609,6 +713,7 @@ function FilePane({
   columns,
   pane,
   home,
+  available,
   divided,
   placeholder,
   action,
@@ -622,6 +727,8 @@ function FilePane({
   columns: Column[];
   pane: PaneState;
   home: string | null;
+  /** Bytes free where the list is, when that is known: the footer says so. */
+  available?: number | null;
   /** A hard line on the left divides this pane from the one before it. */
   divided?: boolean;
   /** Shown instead of the list while there is nothing to list. */
@@ -866,20 +973,52 @@ function FilePane({
       )}
 
       <div className="bar-foot tnum flex h-[34px] flex-none items-center gap-2 pr-2 pl-2.5 text-[11px] text-ink2">
-        <span className="min-w-0 flex-1 truncate">{pane.path ? summary(pane.entries, picked) : ""}</span>
+        <span className="min-w-0 flex-1 truncate">{pane.path ? summary(pane.entries, picked, pane.error ? null : available) : ""}</span>
         {action}
       </div>
     </section>
   );
 }
 
-function summary(entries: FileEntry[], picked: FileEntry[]): string {
+function summary(entries: FileEntry[], picked: FileEntry[], available?: number | null): string {
   const count = entries.length;
-  if (picked.length === 0) return t("files.items", { count });
+  if (picked.length === 0) {
+    const items = t("files.items", { count });
+    return available == null ? items : t("files.itemsAvailable", { items, size: formatSpace(available) });
+  }
   const bytes = picked.reduce((sum, entry) => sum + (entry.kind === "dir" ? 0 : entry.size), 0);
   const files = picked.some((entry) => entry.kind !== "dir");
   const selected = t("files.selectedOf", { picked: picked.length, count });
   return files ? `${selected}, ${formatBytes(bytes)}` : selected;
+}
+
+/** An entry of a list as something to transfer. */
+function fromEntry(entry: FileEntry): Source {
+  return { name: entry.name, path: entry.path, entry };
+}
+
+/** What is known of a source's size before the core says: nothing for a folder. */
+function sizeOf(source: Source): number | undefined {
+  return source.entry && source.entry.kind !== "dir" ? source.entry.size : undefined;
+}
+
+/** How a transfer that could not start ends: stopped, to be tried again. */
+function stoppedBeforeStart(id: Id): TransferProgress {
+  return { id, state: "failed", transferred: 0, total: 0, current: "", error: null, partial: null, resumed: 0, savedAs: null };
+}
+
+/** Reads what the lists of their folders say about local files, by path; those that cannot be read are left out. */
+async function describeLocal(sources: readonly Source[]): Promise<Map<string, FileEntry>> {
+  const found = new Map<string, FileEntry>();
+  const missing = sources.filter((source) => !source.entry);
+  for (const folder of new Set(missing.map((source) => parentPath(source.path)))) {
+    try {
+      for (const entry of await api.localList(folder)) found.set(entry.path, entry);
+    } catch {
+      // The question goes without the details: it is about the name.
+    }
+  }
+  return found;
 }
 
 function EntryIcon({ entry }: { entry: FileEntry }) {
@@ -919,15 +1058,17 @@ function Transfers({
   const { t } = useTranslation();
 
   const count = (state: TransferProgress["state"]) =>
-    transfers.filter((transfer) => (transfer.progress?.state ?? "running") === state).length;
+    transfers.filter((transfer) => !transfer.wait && (transfer.progress?.state ?? "running") === state).length;
   const stopped = count("failed");
   const parts = [
     [count("running"), "inProgress"],
+    [transfers.filter((transfer) => transfer.wait).length, "waiting"],
     [stopped, "stopped"],
     [count("cancelled"), "cancelled"],
     [count("done"), "done"],
   ] as const;
   const finished = transfers.some((t) => t.progress?.state === "done");
+  const rows = useMemo(() => newestFirst(transfers), [transfers]);
 
   return (
     <section aria-label={t("files.transfers.title")} className="flex flex-none flex-col border-t border-edge">
@@ -947,7 +1088,7 @@ function Transfers({
       <div role="table" aria-label={t("files.transfers.title")} className="max-h-[168px] overflow-auto">
         <div className="flex flex-col" style={{ minWidth: 860 }}>
           <TableHeader columns={Object.values(T)} />
-          {transfers.map((transfer, index) => (
+          {rows.map((transfer, index) => (
             <TransferRow
               key={transfer.id}
               transfer={transfer}
@@ -962,6 +1103,17 @@ function Transfers({
       </div>
     </section>
   );
+}
+
+/** The latest transfers on top; those asked for together stay together, in the order they were asked for. */
+export function newestFirst(transfers: readonly Transfer[]): Transfer[] {
+  const groups: Transfer[][] = [];
+  for (const transfer of transfers) {
+    const last = groups.at(-1);
+    if (last && transfer.batch && last[0].batch === transfer.batch) last.push(transfer);
+    else groups.push([transfer]);
+  }
+  return groups.reverse().flat();
 }
 
 function TransferRow({
@@ -982,6 +1134,7 @@ function TransferRow({
   const { t } = useTranslation();
   const progress = transfer.progress;
   const state = progress?.state ?? "running";
+  const wait = transfer.wait;
   const fraction = !progress ? 0 : progress.total > 0 ? progress.transferred / progress.total : state === "done" ? 1 : 0;
   const percent = Math.round(Math.min(1, fraction) * 100);
   const upload = transfer.direction === "upload";
@@ -997,10 +1150,13 @@ function TransferRow({
         <Cell column={T.name} row title={state === "running" && progress?.current ? progress.current : transfer.name}>
           <Arrow
             size={13}
-            className={state === "failed" ? "text-bad" : state === "running" ? "text-accent" : "text-ink3"}
+            className={state === "failed" ? "text-bad" : state === "running" && !wait ? "text-accent" : "text-ink3"}
             style={{ strokeWidth: 2 }}
           />
-          <span className="truncate">{transfer.name}</span>
+          <span className="min-w-0 flex-none truncate">{transfer.name}</span>
+          {progress?.savedAs && (
+            <span className="min-w-0 truncate text-ink3">{t("files.transfers.savedAs", { name: progress.savedAs })}</span>
+          )}
         </Cell>
         <Cell column={T.from} className="font-mono text-[11.5px] text-ink2" title={from}>
           {from}
@@ -1021,7 +1177,8 @@ function TransferRow({
               className="h-full"
               style={{
                 width: `${percent}%`,
-                background: state === "failed" ? "var(--color-bad)" : state === "running" ? "var(--accent-fill)" : "var(--color-ink3)",
+                background:
+                  state === "failed" ? "var(--color-bad)" : state === "running" && !wait ? "var(--accent-fill)" : "var(--color-ink3)",
                 transition: "width var(--t-change) linear",
               }}
             />
@@ -1030,14 +1187,26 @@ function TransferRow({
         </Cell>
         <Cell column={T.size} className="font-mono text-[11.5px] text-ink2">
           {!progress
-            ? ""
+            ? transfer.size === undefined
+              ? ""
+              : formatBytes(transfer.size)
             : state === "done"
               ? formatBytes(progress.total || progress.transferred)
               : t("files.transfers.sizeOf", { done: formatBytes(progress.transferred), total: formatBytes(progress.total) })}
         </Cell>
-        {state === "running" ? (
+        {wait ? (
+          <Cell column={T.status} className="text-ink2">
+            {wait === "asking" ? t("files.transfers.asking") : t("files.transfers.waiting")}
+          </Cell>
+        ) : state === "running" ? (
           <Cell column={T.status} row className="text-ink2">
-            <span className="min-w-0 flex-1 truncate">{progress ? t("files.transfers.copying") : t("files.transfers.starting")}</span>
+            {transfer.rate != null ? (
+              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink">
+                {t("files.status.rate", { size: formatBytes(transfer.rate) })}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">{progress ? t("files.transfers.copying") : t("files.transfers.starting")}</span>
+            )}
             <Button size="xs" aria-label={t("files.transfers.cancelName", { name: transfer.name })} onClick={() => void api.sftpCancel(transfer.id)}>
               {t("common.cancel")}
             </Button>

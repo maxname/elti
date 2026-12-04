@@ -340,7 +340,17 @@ export interface TransferProgress {
   error: CoreError | null;
   /** When a transfer stopped part way through a file: the `.part` file that keeps what arrived of it. */
   partial: string | null;
+  /** How much of `transferred` an earlier attempt had copied, so was not moved now. */
+  resumed?: number;
+  /** The free name the copy got when it keeps both; `null` when it has its own name. */
+  savedAs?: string | null;
 }
+
+/**
+ * What a transfer does where its name is already taken: write over it, or
+ * copy under the first free name of "name 2", "name 3", … and never replace.
+ */
+export type OnExisting = "replace" | "keepBoth";
 
 export interface HostKeyRequest {
   host: string;
@@ -583,7 +593,9 @@ export const api = {
     progress: Channel<TransferProgress>,
     /** A stopped upload of the same thing to carry on from. */
     resumeFrom: Id | null = null,
-  ) => invoke<void>("sftp_upload", { id, transferId, localPath, remoteDir, resumeFrom, progress }),
+    /** What happens where the name is taken; replacing, unless it says to keep both. */
+    onExisting: OnExisting = "replace",
+  ) => invoke<void>("sftp_upload", { id, transferId, localPath, remoteDir, resumeFrom, progress, onExisting }),
   sftpDownload: (
     id: Id,
     transferId: Id,
@@ -592,10 +604,13 @@ export const api = {
     progress: Channel<TransferProgress>,
     /** A stopped download of the same thing to carry on from. */
     resumeFrom: Id | null = null,
-  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, resumeFrom, progress }),
+    onExisting: OnExisting = "replace",
+  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, resumeFrom, progress, onExisting }),
   sftpCancel: (transferId: Id) => invoke<void>("sftp_cancel", { transferId }),
   /** Deletes the `.part` file a stopped transfer left behind. */
   sftpDiscard: (transferId: Id) => invoke<void>("sftp_discard", { transferId }),
+  /** Bytes free for this user where `path` is on the server; `null` when the server cannot say. */
+  sftpSpace: (id: Id, path: string) => invoke<number | null>("sftp_space", { id, path }),
 
   forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
   forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),

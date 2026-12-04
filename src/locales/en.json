@@ -214,7 +214,9 @@
     "encryptFailed": "the data could not be encrypted",
     "keyDerivationFailed": "the key could not be made from the password",
     "keyDerivationRange": "the file asks for more work to open than Elti allows: it may be damaged",
-    "masterKeyDamaged": "the vault's master key in the system key store is damaged"
+    "masterKeyDamaged": "the vault's master key in the system key store is damaged",
+    "nameTaken": "{{name}} turned up in {{folder}} while it was being copied, and was left as it is. Try again to keep both under another name",
+    "noFreeName": "there is no free name for another copy of {{name}} there. Rename or remove some of the copies, then try again"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1219,23 +1221,13 @@
       "notConnected": "Not connected",
       "stopped_one": "{{count}} transfer stopped",
       "stopped_other": "{{count}} transfers stopped",
-      "inProgress_one": "{{count}} transfer in progress",
-      "inProgress_other": "{{count}} transfers in progress"
+      "transfers_one": "{{count}} transfer",
+      "transfers_other": "{{count}} transfers",
+      "waiting_one": "{{count}} transfer waiting",
+      "waiting_other": "{{count}} transfers waiting",
+      "rate": "{{size}}/s"
     },
     "dropToUpload": "Drop to upload to {{host}}",
-    "replace": {
-      "titleOne": "Replace “{{name}}”?",
-      "titleMany_one": "Replace {{count}} items?",
-      "titleMany_other": "Replace {{count}} items?",
-      "confirm": "Replace",
-      "remote_one": "{{folder}} on {{host}} already has an item with the same name.",
-      "remote_other": "{{folder}} on {{host}} already has items with the same name.",
-      "localMac_one": "{{folder}} on this Mac already has an item with the same name.",
-      "localMac_other": "{{folder}} on this Mac already has items with the same name.",
-      "local_one": "{{folder}} on this computer already has an item with the same name.",
-      "local_other": "{{folder}} on this computer already has items with the same name.",
-      "text": "Files are overwritten and folders are merged. This cannot be undone."
-    },
     "newFolder": {
       "title": "New Folder",
       "label": "Name",
@@ -1279,7 +1271,9 @@
         "cancelled_one": "{{count}} cancelled",
         "cancelled_other": "{{count}} cancelled",
         "done_one": "{{count}} done",
-        "done_other": "{{count}} done"
+        "done_other": "{{count}} done",
+        "waiting_one": "{{count}} waiting",
+        "waiting_other": "{{count}} waiting"
       },
       "clearFinished": "Clear Finished",
       "sizeOf": "{{done}} of {{total}}",
@@ -1292,7 +1286,36 @@
       "stoppedText": "The transfer stopped.",
       "cancelledText": "The transfer was cancelled.",
       "partKept": "What arrived is kept as {{name}}.part.",
-      "remove": "Remove"
+      "remove": "Remove",
+      "waiting": "Waiting",
+      "asking": "Asking you",
+      "savedAs": "as {{name}}"
+    },
+    "itemsAvailable": "{{items}}, {{size}} available",
+    "conflict": {
+      "title": "{{name}} already exists in {{folder}}",
+      "replacesRemote": "Uploading it replaces the copy on {{host}}.",
+      "replacesLocalMac": "Downloading it replaces the copy on this Mac.",
+      "replacesLocal": "Downloading it replaces the copy on this computer.",
+      "mergesRemote": "Uploading it puts what it holds into the folder on {{host}}, replacing files with the same names.",
+      "mergesLocalMac": "Downloading it puts what it holds into the folder on this Mac, replacing files with the same names.",
+      "mergesLocal": "Downloading it puts what it holds into the folder on this computer, replacing files with the same names.",
+      "first_one": "This is the first of {{count}} file with a name that is taken.",
+      "first_other": "This is the first of {{count}} files with a name that is taken.",
+      "later_one": "This is number {{position}} of {{count}} file with a name that is taken.",
+      "later_other": "This is number {{position}} of {{count}} files with a name that is taken.",
+      "newer": "newer",
+      "changed": "Changed {{date}}",
+      "folder": "Folder",
+      "sameForOther": "Do the same for {{name}}, the other file",
+      "sameForLast": "Do the same for {{name}}, the last file",
+      "sameForRest_one": "Do the same for the other {{count}} file",
+      "sameForRest_other": "Do the same for the other {{count}} files",
+      "stopUpload": "Stop Upload",
+      "stopDownload": "Stop Download",
+      "skip": "Skip",
+      "keepBoth": "Keep Both",
+      "replace": "Replace"
     }
   },
   "terminal": {
