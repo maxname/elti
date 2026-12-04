@@ -2,7 +2,7 @@
 // one in front. Every change applies at once, in every window, and is kept by
 // the core beside the vault; there is no Save button.
 
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, SquareTerminal } from "lucide-react";
@@ -400,7 +400,11 @@ function ProfilePopup() {
   }, []);
   const choose = (id: string) => {
     setList((previous) => previous && { ...previous, defaultProfile: id });
-    api.profileSetDefault(id).catch(() => undefined);
+    // The main window lists the profiles too (the + menu, ⌘T): it hears of the change.
+    api.profileSetDefault(id).then(
+      () => emit("environments-changed").catch(() => undefined),
+      () => undefined,
+    );
   };
   const profiles = (list?.profiles ?? []).filter((p) => !p.missing && (!p.hidden || p.id === list?.defaultProfile));
   return (

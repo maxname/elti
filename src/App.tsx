@@ -153,6 +153,8 @@ export function App() {
         void api.forwardStatuses().then(store.setForwardStatuses, () => undefined);
       }),
     );
+    // The default profile chosen in Settings.
+    keep(listen("environments-changed", () => void useStore.getState().refreshEnvironments()));
     stops.push(watchUse());
     // Clicks in the menu bar item's menu that need this window.
     keep(

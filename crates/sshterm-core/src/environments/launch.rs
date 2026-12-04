@@ -316,7 +316,6 @@ pub fn launch_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::environments::found_id;
 
     fn split(text: &str) -> Vec<String> {
         split_args(text, false).unwrap()
@@ -435,9 +434,10 @@ mod tests {
         assert!(resolve_cwd("/elti/no/such/folder", &home).is_err());
     }
 
+    #[cfg(unix)]
     fn profile(program: &str, group: Group) -> ProfileView {
         ProfileView {
-            id: found_id("x"),
+            id: crate::environments::found_id("x"),
             name: "acme-api".into(),
             found_name: None,
             found_key: None,

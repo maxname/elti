@@ -132,7 +132,8 @@ pub(super) fn spawn(
     let master = pair.master;
 
     let (id, mut commands) = manager.register();
-    // Something typed (`exit 3`) makes an early end the user's doing, not a failure to start.
+    // Something typed (`exit 3`), or a close from here, makes an early end
+    // the user's doing, not a failure to start.
     let typed = Arc::new(AtomicBool::new(false));
     let typed_in = typed.clone();
 
@@ -185,6 +186,7 @@ pub(super) fn spawn(
                         let _ = master.resize(pty_size(size));
                     }
                     Command::Close => {
+                        typed_in.store(true, Ordering::Relaxed);
                         let _ = killer.kill();
                         break;
                     }

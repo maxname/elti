@@ -2,6 +2,9 @@
 //! `wsl.exe -l -q`), with a time limit: one that hangs or takes its time is
 //! stopped, and what it would have said is not known.
 
+// Versions are asked on macOS and Linux only; Windows reads them from the
+// registry, iOS and Android have nothing to ask.
+#![cfg_attr(not(unix), allow(dead_code))]
 #![cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
 
 use std::io::Read;
