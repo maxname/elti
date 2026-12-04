@@ -331,12 +331,26 @@ async fn unlock_key(
                 None => continue,
             },
             Unlocking::Ask(flight) => {
+                // Saved by a sign-in that asked while this one was on its way,
+                // after this one read the key: no need to ask again.
+                if let Some(saved) = vault.key(key.id).and_then(|k| k.passphrase)
+                    && key.passphrase.as_ref() != Some(&saved)
+                    && let Ok(private) = decode(&text, saved).await
+                {
+                    let private = checked(key, private)?;
+                    flight.finish(UnlockOutcome::Unlocked(private.clone()));
+                    return Ok(private);
+                }
                 let result = ask_passphrase(key, &text, vault, who, interaction).await;
-                flight.finish(match &result {
-                    Ok(private) => UnlockOutcome::Unlocked(private.clone()),
-                    Err(Error::Invalid(message)) => UnlockOutcome::Failed(message.clone()),
-                    Err(_) => UnlockOutcome::Cancelled,
-                });
+                match &result {
+                    Ok(private) => flight.finish(UnlockOutcome::Unlocked(private.clone())),
+                    Err(Error::Cancelled) => flight.finish(UnlockOutcome::Cancelled),
+                    Err(Error::Invalid(message)) => {
+                        flight.finish(UnlockOutcome::Failed(message.clone()))
+                    }
+                    // Nothing to hand on: the waiting sign-ins try for themselves.
+                    Err(_) => drop(flight),
+                }
                 return result;
             }
         }
@@ -1112,6 +1126,40 @@ mod tests {
         // The question of the one gone was withdrawn; one more was asked.
         assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
         assert_eq!(slow.person.closed.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_that_read_the_key_before_the_passphrase_was_saved_does_not_ask() {
+        let locked = Locked::new(true);
+        // Read before another sign-in asked and saved the passphrase.
+        let before = locked.vault.key(locked.key).unwrap();
+        let person = Person::replying(vec![reply("correct horse", true, false)]);
+        locked.unlock(&person).await.unwrap();
+        assert!(locked.vault.unlocked_key(locked.key).is_none());
+
+        let quiet = Person::default();
+        let private = unlock_key(&before, &locked.vault, &who(), &quiet)
+            .await
+            .unwrap();
+        assert!(locked.opens(&private));
+        assert!(quiet.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn three_sign_ins_that_save_the_passphrase_ask_once() {
+        let locked = Locked::new(true);
+        let slow = Slow::new(Person::replying(vec![reply("correct horse", true, false)]));
+        let (a, b, c, ()) = tokio::join!(
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            slow.answer(),
+        );
+        assert!(a.is_ok() && b.is_ok() && c.is_ok());
+        assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
+        let quiet = Person::default();
+        locked.unlock(&quiet).await.unwrap();
+        assert!(quiet.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

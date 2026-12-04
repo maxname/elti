@@ -50,7 +50,7 @@ pub(crate) struct Flight<'a> {
 }
 
 impl Flight<'_> {
-    pub fn finish(self, outcome: Outcome) {
+    pub(crate) fn finish(self, outcome: Outcome) {
         // Sent while the flight is still listed: a sign-in that joins now
         // finds the answer waiting.
         self.answer.send_replace(Some(outcome));
