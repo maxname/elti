@@ -69,7 +69,7 @@ pnpm typecheck
 pnpm test           # frontend unit tests (Vitest, jsdom)
 ```
 
-The Rust tests include end-to-end runs against a real OpenSSH server: each test starts its own `sshd` on a loopback port with throwaway keys and removes it afterwards. They use a vault in a temporary directory, never yours. Where no `sshd` is installed these tests pass without checking anything, unless `ELTI_REQUIRE_SSHD` is set, as it is in CI.
+The Rust tests include end-to-end runs against a real OpenSSH server: each test starts its own `sshd` on a loopback port with throwaway keys and removes it afterwards. They use a vault in a temporary directory, never yours. Where no `sshd` is installed these tests are skipped, and say so in the test output; with `ELTI_REQUIRE_SSHD=1`, as in CI, they fail instead. This applies to both `crates/sshterm-core/tests/live_sshd.rs` and `crates/elti-cli/tests/cli.rs`.
 
 Frontend tests sit next to the code they test (`src/**/*.test.ts[x]`) and run in jsdom, not in the app's web view, so anything that calls into Rust has to be mocked.
 
