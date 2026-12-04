@@ -374,7 +374,7 @@ function ProfileRow({
         {profile.missing && <span className="flex-none text-[11px] text-ink3">{t("environments.notFound")}</span>}
       </Cell>
       <Cell column={COLUMNS.command} className="r2 font-mono text-[12px]">
-        <span title={commandLine(profile)}>{commandLine(profile, home)}</span>
+        <span title={commandLine(profile, undefined, true)}>{commandLine(profile, home)}</span>
       </Cell>
       <Cell column={COLUMNS.cwd} className="r2 font-mono text-[12px]">
         {profile.cwd ? homeShort(profile.cwd, home) : "~"}

@@ -87,9 +87,18 @@ export function homeShort(path: string, home: string | undefined): string {
   return path.startsWith(home + sep) ? `~${sep}${path.slice(home.length + 1)}` : path;
 }
 
-/** What a profile runs, on one line: the program and its arguments. */
-export function commandLine(profile: EnvironmentProfile, home?: string): string {
-  const program = homeShort(profile.program, home);
+/**
+ * A program as a list has room for: on Windows, those always on `PATH` (in
+ * the Windows folder, PowerShell 7) by their file name alone.
+ */
+export function shortProgram(program: string): string {
+  const onPath = /^[A-Za-z]:\\Windows\\/i.test(program) || /\\PowerShell\\[^\\]+\\pwsh\.exe$/i.test(program);
+  return onPath ? program.slice(program.lastIndexOf("\\") + 1) : program;
+}
+
+/** What a profile runs, on one line: the program and its arguments; `full` keeps the program's whole path. */
+export function commandLine(profile: EnvironmentProfile, home?: string, full = false): string {
+  const program = full ? profile.program : homeShort(shortProgram(profile.program), home);
   return profile.args ? `${program} ${profile.args}` : program;
 }
 

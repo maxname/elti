@@ -86,6 +86,12 @@ describe("words for a profile", () => {
   it("puts a command on one line, and a version short", () => {
     expect(commandLine(profile({ id: "a", name: "fish", program: "/Users/test/.local/bin/fish", args: "" }), "/Users/test")).toBe("~/.local/bin/fish");
     expect(commandLine(profile({ id: "a", name: "zsh" }))).toBe("/bin/zsh -l");
+    const wsl = profile({ id: "w", name: "Ubuntu", program: "C:\\Windows\\System32\\wsl.exe", args: "-d Ubuntu --cd ~" });
+    expect(commandLine(wsl)).toBe("wsl.exe -d Ubuntu --cd ~");
+    expect(commandLine(wsl, undefined, true)).toBe("C:\\Windows\\System32\\wsl.exe -d Ubuntu --cd ~");
+    expect(commandLine(profile({ id: "p", name: "pwsh", program: "C:\\Program Files\\PowerShell\\7\\pwsh.exe", args: "-NoLogo" }))).toBe("pwsh.exe -NoLogo");
+    // Git's bash is not on PATH: its whole path tells it from WSL's.
+    expect(commandLine(profile({ id: "g", name: "Git Bash", program: "C:\\Program Files\\Git\\bin\\bash.exe", args: "" }))).toBe("C:\\Program Files\\Git\\bin\\bash.exe");
     expect(shortVersion("5.2.37")).toBe("5.2");
     expect(shortVersion("3")).toBe("3");
   });
