@@ -2,11 +2,12 @@
 //!
 //! Each test starts its own `sshd` as the current user on a random loopback
 //! port, with a throwaway host key and a single authorized key, and removes it
-//! afterwards. Where no `sshd` binary is installed the tests pass vacuously,
-//! unless `ELTI_REQUIRE_SSHD` is set (CI sets it), in which case they fail.
+//! afterwards. Where no `sshd` binary is installed the tests are skipped with
+//! a message, or fail when `ELTI_REQUIRE_SSHD` is set (CI sets it).
 
 #![cfg(unix)]
 
+use std::io::Write;
 use std::net::TcpListener as StdListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -35,6 +36,26 @@ use tokio::time::timeout;
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
+
+/// Whether there is an sshd to test against. Without one the tests skip and
+/// say so, or fail when `ELTI_REQUIRE_SSHD` is set (CI sets it).
+fn sshd_available() -> bool {
+    if Path::new(SSHD).exists() {
+        return true;
+    }
+    let required = std::env::var_os("ELTI_REQUIRE_SSHD").is_some_and(|v| !v.is_empty() && v != "0");
+    assert!(
+        !required,
+        "{SSHD} not found, and ELTI_REQUIRE_SSHD says these tests must not be skipped"
+    );
+    // `eprintln!` is captured for tests that pass; a direct write to stderr is
+    // not, so the skip shows in `cargo test` output.
+    let _ = writeln!(
+        std::io::stderr(),
+        "skipped: {SSHD} not found; install OpenSSH server, or set ELTI_REQUIRE_SSHD=1 to make this a failure"
+    );
+    false
+}
 
 fn free_port() -> u16 {
     StdListener::bind("127.0.0.1:0")
@@ -84,12 +105,7 @@ struct Env {
 impl Env {
     /// `None` when there is no sshd to test against.
     async fn start() -> Option<Self> {
-        if !Path::new(SSHD).exists() {
-            assert!(
-                std::env::var_os("ELTI_REQUIRE_SSHD").is_none(),
-                "{SSHD} not found, and ELTI_REQUIRE_SSHD says these tests must not be skipped"
-            );
-            eprintln!("skipped: {SSHD} not found");
+        if !sshd_available() {
             return None;
         }
         let dir = std::env::temp_dir().join(format!("sshterm-live-{}", Id::new_v4()));
