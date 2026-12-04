@@ -2,7 +2,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { Download, PanelRight, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote } from "../components/chrome";
@@ -71,7 +71,7 @@ export function LastChecked({ known, now }: { known: KnownHost; now: number }) {
 
 /**
  * Hosts that answered with a key other than the saved one, those saved keys,
- * and when the last of them did: a newer change pulses the lamp once.
+ * and when the last of them did.
  */
 export function changedCounts(knownHosts: KnownHost[]): { hosts: number; keys: number; latest: number | null } {
   const changed = knownHosts.filter((known) => known.changedAt != null);
@@ -90,27 +90,46 @@ function useMinute(): number {
   return now;
 }
 
+/** How long a burst of changes (every hop of every connection checks a key) is gathered into one read. */
+export const FOLLOW_DELAY = 150;
+
 /**
  * Keys change behind the list: a connection checks one, the user replaces one
  * in the sheet that asks, an import adds some. The core says so, and the list
- * is read again then, and on coming up, since it may have changed meanwhile.
+ * is read again then, once for a burst, and on coming up, since it may have
+ * changed meanwhile.
  */
 function useFollowKnownHosts() {
   useEffect(() => {
     let gone = false;
     let stop: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => void useStore.getState().refreshVault();
     refresh();
-    listen("known-hosts-changed", refresh).then(
+    listen("known-hosts-changed", () => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, FOLLOW_DELAY);
+    }).then(
       (unlisten) => (gone ? unlisten() : (stop = unlisten)),
       // Outside Tauri (tests) there is nothing to listen to.
       () => undefined,
     );
     return () => {
       gone = true;
+      clearTimeout(timer);
       stop?.();
     };
   }, []);
+}
+
+/**
+ * The latest change seen while the list is open: it only grows, so the lamp
+ * pulses for a newer change and not when one of several is cleared.
+ */
+function useNewestChange(latest: number | null): number | null {
+  const newest = useRef(latest);
+  if (latest != null && (newest.current == null || latest > newest.current)) newest.current = latest;
+  return newest.current;
 }
 
 export function KnownHostsView() {
@@ -147,6 +166,7 @@ export function KnownHostsView() {
   const current = rows.find((row) => row.known.id === selected) ?? null;
   const total = vault.knownHosts.length;
   const changed = changedCounts(vault.knownHosts);
+  const newestChange = useNewestChange(changed.latest);
 
   useEffect(() => {
     if (selected && !ids.includes(selected)) setSelected(null);
@@ -288,7 +308,7 @@ export function KnownHostsView() {
             <StatusItem>{total === 0 ? t("knownHosts.none") : t("knownHosts.count", { count: total })}</StatusItem>,
             changed.keys > 0 && (
               <StatusItem className="text-bad">
-                <Lamp tone="bad" pulse={changed.latest} />
+                <Lamp tone="bad" pulse={newestChange} />
                 <span>{t("knownHosts.changedCount", { count: changed.keys })}</span>
               </StatusItem>
             ),

@@ -11,7 +11,7 @@ import { WindowChrome } from "../components/chrome";
 import type { AppInfo, Host, KnownHost, Vault } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { KnownHostsView, changedCounts, formatChanged } from "./KnownHostsView";
+import { FOLLOW_DELAY, KnownHostsView, changedCounts, formatChanged } from "./KnownHostsView";
 
 /** 4 Dec 2026, 23:50: the evening of the mockup. */
 const NOW = new Date(2026, 11, 4, 23, 50).getTime();
@@ -193,6 +193,20 @@ describe("a changed key", () => {
     expect(screen.getByText("2 changed")).toBeInTheDocument();
     expect(pulsing()).toBe(1);
   });
+
+  it("does not pulse when one of two changes is cleared", () => {
+    const withWeb = KNOWN.map((k) => (k.id === "web" ? { ...k, changedAt: at(11, 4, 20, 0) } : k));
+    useStore.setState({ vault: { ...VAULT, knownHosts: withWeb } });
+    renderView();
+    const pulsing = () => document.querySelectorAll(".lamp-pulse").length;
+    // staging-db, the later of the two, shows its saved key again.
+    act(() => {
+      const knownHosts = withWeb.map((k) => (k.id === "staging" ? { ...k, changedAt: null } : k));
+      useStore.setState({ vault: { ...VAULT, knownHosts } });
+    });
+    expect(screen.getByText("1 changed")).toBeInTheDocument();
+    expect(pulsing()).toBe(0);
+  });
 });
 
 describe("the history in the inspector", () => {
@@ -256,11 +270,20 @@ describe("following the core", () => {
     await act(async () => {});
     expect(refresh).toHaveBeenCalledTimes(1);
 
+    // A burst of changes is read once, after it.
+    const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, FOLLOW_DELAY + 50)));
     await act(() => emit("known-hosts-changed"));
+    await act(() => emit("known-hosts-changed"));
+    await act(() => emit("known-hosts-changed"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await wait();
     expect(refresh).toHaveBeenCalledTimes(2);
 
+    // A change just before the list goes away is not read after it.
+    await act(() => emit("known-hosts-changed"));
     view.unmount();
     await act(() => emit("known-hosts-changed"));
+    await wait();
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
