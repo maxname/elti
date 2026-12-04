@@ -102,19 +102,18 @@ export function slideIn(node: HTMLElement, name: string, side: PaneSide): void {
   const margin = marginOf(side);
   const width = node.offsetWidth;
   const going = leaving.get(name);
-  let from = -width;
-  if (going) {
-    if (going.margin === margin && going.copy.isConnected) from = Math.min(0, offsetOf(going.copy, margin));
-    going.stop();
-  }
+  const from = going && going.margin === margin && going.copy.isConnected ? Math.min(0, offsetOf(going.copy, margin)) : -width;
+  const duration = reducedMotion() ? 0 : travelTime(-from, width);
+  // Counted as moving before the copy it replaces stops, so that the terminal
+  // does not take that moment for the end of all movement and fit halfway.
+  const done = duration > 0 ? begin() : null;
+  going?.stop();
 
   if (reducedMotion()) {
     node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: REDUCED_MS, easing: "linear" });
     return;
   }
-  const duration = travelTime(-from, width);
-  if (duration === 0) return;
-  const done = begin();
+  if (!done) return;
   const animation = node.animate([{ [margin]: `${from}px` }, { [margin]: "0px" }], { duration, easing: EASE_TRAVEL });
   animation.finished.then(done, done);
 }
@@ -136,7 +135,8 @@ export function slideOut(node: HTMLElement, name: string, side: PaneSide): void 
 
   const copy = inertCopy(node);
   copy.classList.add("leaving");
-  // Lists keep where they were scrolled to.
+  // Lists keep where they were scrolled to, the pane itself among them.
+  const ownScroll = node.scrollTop;
   const scrolled: [number, number][] = [];
   node.querySelectorAll("*").forEach((element, index) => {
     if (element.scrollTop) scrolled.push([index, element.scrollTop]);
@@ -148,6 +148,7 @@ export function slideOut(node: HTMLElement, name: string, side: PaneSide): void 
     parent.insertBefore(copy, next && next.parentNode === parent ? next : null);
     const twins = copy.querySelectorAll("*");
     for (const [index, top] of scrolled) twins[index].scrollTop = top;
+    if (ownScroll) copy.scrollTop = ownScroll;
 
     const done = begin();
     const animation = reducedMotion()

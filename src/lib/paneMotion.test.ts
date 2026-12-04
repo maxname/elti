@@ -131,6 +131,8 @@ describe("slideOut", () => {
     const settled = vi.fn();
     const off = onPanesSettled(settled);
     inspector.querySelector(".scroller")!.scrollTop = 40;
+    // An inspector scrolls itself.
+    inspector.scrollTop = 120;
     slideOut(inspector, "inspector", "right");
     inspector.remove();
     await Promise.resolve();
@@ -143,6 +145,7 @@ describe("slideOut", () => {
     // Where the pane was: after the list.
     expect(row.lastElementChild).toBe(copy);
     expect(copy!.querySelector(".scroller")!.scrollTop).toBe(40);
+    expect(copy!.scrollTop).toBe(120);
     expect(animations[0].element).toBe(copy);
     expect(animations[0].frames).toEqual([{ marginRight: "0px" }, { marginRight: "-300px" }]);
     expect(animations[0].options).toMatchObject({ duration: 240, fill: "forwards" });
@@ -173,6 +176,28 @@ describe("slideOut", () => {
     expect(back.element).toBe(again);
     expect(back.frames).toEqual([{ marginRight: "-100px" }, { marginRight: "0px" }]);
     expect(back.options.duration).toBe(80);
+  });
+
+  it("does not come to rest for a moment when it turns round", async () => {
+    const { row, inspector } = panes();
+    slideOut(inspector, "inspector", "right");
+    inspector.remove();
+    await Promise.resolve();
+    row.querySelector<HTMLElement>(".leaving")!.style.marginRight = "-100px";
+    const settled = vi.fn();
+    const off = onPanesSettled(settled);
+
+    const again = document.createElement("aside");
+    row.append(again);
+    slideIn(again, "inspector", "right");
+    await flush();
+    expect(settled).not.toHaveBeenCalled();
+    expect(panesMoving()).toBe(true);
+
+    animations[animations.length - 1].finish();
+    await flush();
+    expect(settled).toHaveBeenCalledTimes(1);
+    off();
   });
 
   it("goes back from where it got to when hidden on its way in", async () => {

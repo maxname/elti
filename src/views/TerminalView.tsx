@@ -1042,7 +1042,7 @@ function Screen({
       cancelAnimationFrame(frame);
       if (panesMoving()) return;
       frame = requestAnimationFrame(() => {
-        if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+        if (!panesMoving() && element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
       });
     };
     const observer = new ResizeObserver(refit);
