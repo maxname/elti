@@ -983,6 +983,7 @@
       "fontSize": "Размер шрифта",
       "points": "пт",
       "colours": "Цвета",
+      "matchAppearance": "Как оформление",
       "cursor": "Курсор",
       "cursorShape": "Форма курсора",
       "block": "Блок",

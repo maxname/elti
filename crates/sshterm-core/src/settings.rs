@@ -17,14 +17,46 @@ use crate::vault::write_private;
 
 const SETTINGS_FILE: &str = "settings.json";
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// The format the settings are written in now. A file without the field is
+/// from before formats were counted (1).
+///
+/// 2: the terminal's colours follow the appearance unless a set is chosen,
+/// and the old default ("ember", written whether chosen or not) reads as
+/// following it.
+pub const SETTINGS_VERSION: u32 = 2;
+
+/// The terminal colours that follow the appearance: Ember on dark, Paper on
+/// light. The default.
+pub const MATCH_APPEARANCE: &str = "match";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    /// The format of the file they were read from; see `SETTINGS_VERSION`.
+    #[serde(default = "before_versions")]
+    pub version: u32,
     pub general: GeneralSettings,
     pub terminal: TerminalSettings,
     pub connections: ConnectionSettings,
     pub new_host: NewHostDefaults,
     pub vault: VaultSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: SETTINGS_VERSION,
+            general: GeneralSettings::default(),
+            terminal: TerminalSettings::default(),
+            connections: ConnectionSettings::default(),
+            new_host: NewHostDefaults::default(),
+            vault: VaultSettings::default(),
+        }
+    }
+}
+
+fn before_versions() -> u32 {
+    1
 }
 
 /// How the app sits on the desktop, and the language it speaks. Only the
@@ -161,7 +193,9 @@ pub struct TerminalSettings {
     pub font: String,
     /// In points.
     pub font_size: u8,
-    /// Which set of colours: the app knows the names, as with `font`.
+    /// Which set of colours: `MATCH_APPEARANCE` follows the appearance, any
+    /// other is a set chosen, kept in both appearances. The app knows the
+    /// names, as with `font`.
     pub colours: String,
     pub cursor: CursorShape,
     pub cursor_blink: bool,
@@ -181,7 +215,7 @@ impl Default for TerminalSettings {
         Self {
             font: "jetbrains-mono".into(),
             font_size: 13,
-            colours: "ember".into(),
+            colours: MATCH_APPEARANCE.into(),
             cursor: CursorShape::Block,
             cursor_blink: false,
             scrollback: 10_000,
@@ -282,6 +316,19 @@ impl Default for VaultSettings {
 }
 
 impl Settings {
+    /// Settings read from a file of an earlier format, as this version reads
+    /// them. A file of a later format is taken as it is: what this version
+    /// does not know of it was dropped when it was read.
+    pub fn migrated(mut self) -> Self {
+        if self.version < 2 && self.terminal.colours == "ember" {
+            // Ember was the default and was written whether chosen or not: it
+            // follows the appearance now. Any other set was chosen and stays.
+            self.terminal.colours = MATCH_APPEARANCE.into();
+        }
+        self.version = self.version.max(SETTINGS_VERSION);
+        self
+    }
+
     /// The same settings with every number in its range.
     pub fn normalised(mut self) -> Self {
         let t = &mut self.terminal;
@@ -356,7 +403,12 @@ impl SettingsStore {
         if self.read_only {
             return Err(Error::ReadOnly);
         }
-        let settings = settings.normalised();
+        // What the app hands over is of this version, whatever it says.
+        let settings = Settings {
+            version: SETTINGS_VERSION,
+            ..settings
+        }
+        .normalised();
         let json = serde_json::to_vec_pretty(&settings).map_err(|e| {
             Error::coded(
                 "settingsNotWritten",
@@ -373,7 +425,7 @@ impl SettingsStore {
 fn read(file: &Path) -> Settings {
     match std::fs::read(file) {
         Ok(bytes) => match serde_json::from_slice::<Settings>(&bytes) {
-            Ok(settings) => settings.normalised(),
+            Ok(settings) => settings.migrated().normalised(),
             Err(e) => {
                 log::warn!(
                     "{} could not be read, using the defaults: {e}",
@@ -537,6 +589,79 @@ mod tests {
             assert_eq!(settings.general.appearance, Appearance::System, "{odd:?}");
             assert!(!settings.general.keep_running, "{odd:?}");
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn terminal_colours_follow_the_appearance_unless_a_set_was_chosen() {
+        let dir = scratch();
+        // A new install: nothing written, and the colours follow the appearance.
+        assert_eq!(
+            SettingsStore::open(&dir).get().terminal.colours,
+            MATCH_APPEARANCE
+        );
+
+        // Files from before: no choice at all, and the old default, which was
+        // written whether chosen or not, follow the appearance; a set picked
+        // by hand stays. What else the file says is kept.
+        for (terminal, expected) in [
+            (r#"{ "fontSize": 15 }"#, MATCH_APPEARANCE),
+            (
+                r#"{ "fontSize": 15, "colours": "ember" }"#,
+                MATCH_APPEARANCE,
+            ),
+            (r#"{ "fontSize": 15, "colours": "" }"#, MATCH_APPEARANCE),
+            (r#"{ "fontSize": 15, "colours": "slate" }"#, "slate"),
+            (r#"{ "fontSize": 15, "colours": "moss" }"#, "moss"),
+            (r#"{ "fontSize": 15, "colours": "paper" }"#, "paper"),
+        ] {
+            std::fs::write(
+                dir.join(SETTINGS_FILE),
+                format!(r#"{{ "terminal": {terminal}, "general": {{ "keepRunning": false }} }}"#),
+            )
+            .unwrap();
+            let settings = SettingsStore::open(&dir).get();
+            assert_eq!(settings.terminal.colours, expected, "{terminal}");
+            assert_eq!(settings.terminal.font_size, 15, "{terminal}");
+            assert!(!settings.general.keep_running, "{terminal}");
+            assert_eq!(settings.version, SETTINGS_VERSION);
+            assert_eq!(
+                SettingsStore::open_read_only(&dir).get().terminal.colours,
+                expected,
+                "the command line reads it the same way"
+            );
+        }
+
+        // Ember picked by hand now is kept as Ember, read again and again.
+        let store = SettingsStore::open(&dir);
+        let mut chosen = store.get();
+        chosen.terminal.colours = "ember".into();
+        // Whatever version the page sends back, what it sends is of this one.
+        chosen.version = 1;
+        let kept = store.set(chosen).unwrap();
+        assert_eq!(kept.terminal.colours, "ember");
+        let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        assert!(written.contains(r#""version": 2"#), "{written}");
+        assert!(written.contains(r#""colours": "ember""#), "{written}");
+        assert_eq!(SettingsStore::open(&dir).get().terminal.colours, "ember");
+        assert_eq!(SettingsStore::open(&dir).get().terminal.colours, "ember");
+
+        // And back to following the appearance.
+        let mut following = kept.clone();
+        following.terminal.colours = MATCH_APPEARANCE.into();
+        store.set(following).unwrap();
+        assert_eq!(
+            SettingsStore::open(&dir).get().terminal.colours,
+            MATCH_APPEARANCE
+        );
+
+        // A file from a later version is not taken for an old one.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "version": 3, "terminal": { "colours": "ember" } }"#,
+        )
+        .unwrap();
+        assert_eq!(SettingsStore::open(&dir).get().terminal.colours, "ember");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

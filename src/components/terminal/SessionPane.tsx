@@ -78,7 +78,8 @@ export function SessionPane({
   const focusPane = useStore((s) => s.focusPane);
   const reconnect = useStore((s) => s.reconnect);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
-  const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours)), useTheme((s) => s.scheme));
+  const scheme = useTheme((s) => s.scheme);
+  const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours), scheme), scheme);
   const delays = reconnectDelays(useStore((s) => s.settings));
   const { t } = useTranslation();
 

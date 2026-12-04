@@ -5,6 +5,8 @@ import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type Host, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { panesMoving } from "../lib/paneMotion";
+import { TERMINAL_COLOURS } from "../lib/terminalLook";
+import { applyAppearanceSetting } from "../lib/theme";
 import { type TerminalPane, type TerminalTab, singlePaneTab, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
 
@@ -13,6 +15,8 @@ import { TerminalView } from "./TerminalView";
 // never finishes, so the tab shows what it was given.
 
 const fits = vi.hoisted(() => ({ count: 0 }));
+/** The screens made, newest last, with the options they were last given. */
+const screens = vi.hoisted(() => [] as { options: { theme?: { foreground?: string } } }[]);
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -25,7 +29,11 @@ vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     cols = 80;
     rows = 24;
-    options = {};
+    options: Record<string, unknown>;
+    constructor(options: Record<string, unknown>) {
+      this.options = { ...options };
+      screens.push(this);
+    }
     modes = { bracketedPasteMode: false };
     loadAddon() {}
     open() {}
@@ -146,6 +154,7 @@ const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   fits.count = 0;
+  screens.length = 0;
   animations = [];
   observers = [];
   prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
@@ -349,5 +358,64 @@ describe("TerminalView: the lamp when the connection drops", () => {
     const css = readFileSync("src/styles.css", "utf8");
     const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
     expect(reduced).toMatch(/\.lamp-pulse::after\s*\{\s*animation:\s*none;/);
+  });
+});
+
+describe("TerminalView: colours and the appearance", () => {
+  const foreground = () => screens.at(-1)?.options.theme?.foreground;
+  /** The inline ground of the pane under the screen; empty while the window's terminal veil shows. */
+  const ground = (container: HTMLElement) => (container.querySelector(".bg-term") as HTMLElement).style.background;
+  const withColours = (colours: string) =>
+    useStore.setState((state) => ({ settings: { ...state.settings, terminal: { ...state.settings.terminal, colours } } }));
+
+  afterEach(() => {
+    act(() => applyAppearanceSetting("system"));
+    withColours("match");
+  });
+
+  it("follow the appearance by default, and a running terminal changes with it at once", async () => {
+    withColours("match");
+    act(() => applyAppearanceSetting("dark"));
+    const { container } = renderTerminal();
+    await tick();
+    expect(screens).toHaveLength(1);
+    expect(foreground()).toBe(TERMINAL_COLOURS.ember.theme.foreground);
+    expect(ground(container)).toBe("");
+
+    act(() => applyAppearanceSetting("light"));
+    expect(screens).toHaveLength(1);
+    expect(foreground()).toBe(TERMINAL_COLOURS.paper.theme.foreground);
+    // Paper on a light window shows through the paper veil, as LightTerminal draws it.
+    expect(ground(container)).toBe("");
+
+    act(() => applyAppearanceSetting("dark"));
+    expect(foreground()).toBe(TERMINAL_COLOURS.ember.theme.foreground);
+  });
+
+  it("keep a chosen set in both appearances, on its own ground where the window is the other way", async () => {
+    withColours("ember");
+    act(() => applyAppearanceSetting("light"));
+    const { container } = renderTerminal();
+    await tick();
+    expect(foreground()).toBe(TERMINAL_COLOURS.ember.theme.foreground);
+    expect(ground(container)).not.toBe("");
+
+    act(() => applyAppearanceSetting("dark"));
+    expect(foreground()).toBe(TERMINAL_COLOURS.ember.theme.foreground);
+    expect(ground(container)).toBe("");
+
+    act(() => withColours("slate"));
+    act(() => applyAppearanceSetting("light"));
+    expect(foreground()).toBe(TERMINAL_COLOURS.slate.theme.foreground);
+  });
+
+  it("change at once when the choice comes back to following the appearance", async () => {
+    withColours("moss");
+    act(() => applyAppearanceSetting("light"));
+    renderTerminal();
+    await tick();
+    expect(foreground()).toBe(TERMINAL_COLOURS.moss.theme.foreground);
+    act(() => withColours("match"));
+    expect(foreground()).toBe(TERMINAL_COLOURS.paper.theme.foreground);
   });
 });

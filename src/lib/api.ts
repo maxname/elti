@@ -52,7 +52,7 @@ export interface Settings {
     /** A key of `TERMINAL_FONTS`. */
     font: string;
     fontSize: number;
-    /** A key of `TERMINAL_COLOURS`. */
+    /** A key of `TERMINAL_COLOURS`, or "match" to follow the appearance (`MATCH_APPEARANCE`). */
     colours: string;
     cursor: "block" | "bar" | "underline";
     cursorBlink: boolean;
@@ -94,7 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   terminal: {
     font: "jetbrains-mono",
     fontSize: 13,
-    colours: "ember",
+    colours: "match",
     cursor: "block",
     cursorBlink: false,
     scrollback: 10_000,
