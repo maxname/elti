@@ -27,7 +27,7 @@ use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
 };
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
-use sshterm_core::ssh::progress::{Outcome, ProgressEvent, Step, StepKind, StepState};
+use sshterm_core::ssh::progress::{Attempts, Outcome, ProgressEvent, Step, StepKind, StepState};
 use sshterm_core::ssh::{Progress, SshClient};
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
 use sshterm_core::vault::keystore::MemoryKeyStore;
@@ -37,6 +37,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
+use uuid::Uuid;
 
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
@@ -76,12 +77,29 @@ struct Auto {
     /// With `accept`: trust for this connection only ("Connect Once").
     once: AtomicBool,
     host_key_prompts: AtomicUsize,
+    /// Never answer a host key question, as a person who walked away.
+    stall: AtomicBool,
+    /// Host key questions given up on before they were answered.
+    withdrawn: Arc<AtomicUsize>,
+}
+
+/// Counts a question as withdrawn when its wait is dropped unanswered.
+struct Withdrawn(Arc<AtomicUsize>);
+
+impl Drop for Withdrawn {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 #[async_trait]
 impl Interaction for Auto {
     async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
         self.host_key_prompts.fetch_add(1, Ordering::SeqCst);
+        if self.stall.load(Ordering::SeqCst) {
+            let _withdrawn = Withdrawn(self.withdrawn.clone());
+            return std::future::pending().await;
+        }
         match (
             self.accept.load(Ordering::SeqCst),
             self.once.load(Ordering::SeqCst),
@@ -120,6 +138,8 @@ impl Env {
             accept: AtomicBool::new(true),
             once: AtomicBool::new(false),
             host_key_prompts: AtomicUsize::new(0),
+            stall: AtomicBool::new(false),
+            withdrawn: Arc::default(),
         });
         let core = Core::new(CoreConfig {
             data_dir: dir.join("data"),
@@ -714,6 +734,191 @@ async fn reports_the_step_a_connection_stopped_at() {
         ]
     );
     assert_eq!(steps[1].error.as_ref().unwrap().code, "hostKeyRejected");
+}
+
+/// A host in the vault at 127.0.0.1:`port`, signing in with the test key.
+fn local_host(env: &Env, label: &str, port: u16) -> Id {
+    let target = env.core.vault.host(env.host).unwrap();
+    env.core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: label.into(),
+            address: "127.0.0.1".into(),
+            port,
+            username: target.username,
+            password: SecretChange::Keep,
+            key_id: target.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id
+}
+
+/// Starts opening a terminal on `host` as the app does, under `id` in
+/// `attempts`; returns its progress and the running attempt.
+fn open_cancellable(
+    env: &Env,
+    attempts: &Arc<Attempts>,
+    host: Id,
+) -> (
+    Arc<Progress>,
+    tokio::task::JoinHandle<Result<sshterm_core::terminal::TerminalId, Error>>,
+    Uuid,
+) {
+    let (progress, _events) = watched(StepKind::Shell);
+    let id = Uuid::new_v4();
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let terminals = env.core.terminals.clone();
+    let (sink, _output) = collector();
+    let attempt = {
+        let progress = progress.clone();
+        let attempts = attempts.clone();
+        tokio::spawn(async move {
+            let _guard = attempts.begin(id, &progress);
+            progress
+                .watch(terminals.open_ssh(&ctx, host, SIZE, sink))
+                .await
+        })
+    };
+    (progress, attempt, id)
+}
+
+/// Cancels attempt `id` and checks that it ends within a second, cancelled.
+async fn cancel_and_expect_the_end(
+    attempts: &Arc<Attempts>,
+    id: Uuid,
+    attempt: tokio::task::JoinHandle<Result<sshterm_core::terminal::TerminalId, Error>>,
+) {
+    let started = Instant::now();
+    attempts.cancel(id);
+    let ended = timeout(Duration::from_secs(1), attempt)
+        .await
+        .expect("the attempt did not end within a second of Cancel")
+        .unwrap();
+    assert!(matches!(ended, Err(Error::Cancelled)), "{ended:?}");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(attempts.running(), 0, "the attempt is still registered");
+}
+
+/// Waits for the far end of an accepted socket to be closed by us.
+async fn expect_closed_by_us(socket: &mut TcpStream) {
+    let mut buf = [0u8; 4096];
+    timeout(Duration::from_secs(1), async {
+        loop {
+            match socket.read(&mut buf).await {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+        }
+    })
+    .await
+    .expect("the socket was left open after Cancel");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_stops_an_attempt_to_a_host_that_never_answers() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let attempts = Arc::new(Attempts::default());
+
+    // A host that takes the connection and never says a word.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = local_host(&env, "silent", silent.local_addr().unwrap().port());
+    let (progress, attempt, id) = open_cancellable(&env, &attempts, host);
+    let (mut socket, _) = timeout(WAIT, silent.accept()).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    cancel_and_expect_the_end(&attempts, id, attempt).await;
+    expect_closed_by_us(&mut socket).await;
+    let step = progress
+        .steps()
+        .into_iter()
+        .find(|s| s.state == StepState::Failed)
+        .unwrap();
+    assert_eq!(step.kind, StepKind::HostKey);
+    assert_eq!(step.error.unwrap().code, "cancelled");
+
+    // One that greets like SSH and then stalls in the key exchange: that part
+    // runs in a task of its own, which must stop as well.
+    let stalling = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = local_host(&env, "stalling", stalling.local_addr().unwrap().port());
+    let (_progress, attempt, id) = open_cancellable(&env, &attempts, host);
+    let (mut socket, _) = timeout(WAIT, stalling.accept()).await.unwrap().unwrap();
+    socket.write_all(b"SSH-2.0-Stall\r\n").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    cancel_and_expect_the_end(&attempts, id, attempt).await;
+    expect_closed_by_us(&mut socket).await;
+
+    // A cancel that overtakes its attempt still stops it.
+    let late = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = local_host(&env, "late", late.local_addr().unwrap().port());
+    let early = Uuid::new_v4();
+    attempts.cancel(early);
+    let (progress, _events) = watched(StepKind::Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, _output) = collector();
+    let _guard = attempts.begin(early, &progress);
+    let ended = timeout(
+        Duration::from_secs(1),
+        progress.watch(env.core.terminals.open_ssh(&ctx, host, SIZE, sink)),
+    )
+    .await
+    .expect("an attempt cancelled in advance ran");
+    assert!(matches!(ended, Err(Error::Cancelled)), "{ended:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_withdraws_a_host_key_question_nobody_answers() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let attempts = Arc::new(Attempts::default());
+    env.interaction.stall.store(true, Ordering::SeqCst);
+
+    let (progress, attempt, id) = open_cancellable(&env, &attempts, env.host);
+    timeout(WAIT, async {
+        while env.prompts() == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the host key was never asked about");
+    cancel_and_expect_the_end(&attempts, id, attempt).await;
+
+    // The question was given up on (its sheet closes), nothing was trusted,
+    // and the connection is gone: the same host, asked again, is a new attempt.
+    timeout(Duration::from_secs(1), async {
+        while env.interaction.withdrawn.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the host key question was left waiting");
+    assert!(env.core.vault.snapshot().known_hosts.is_empty());
+    assert_eq!(
+        progress
+            .steps()
+            .iter()
+            .find(|s| s.state == StepState::Failed)
+            .map(|s| s.kind),
+        Some(StepKind::HostKey)
+    );
+
+    env.interaction.stall.store(false, Ordering::SeqCst);
+    let (sink, mut output) = collector();
+    let id = env
+        .core
+        .terminals
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .await
+        .unwrap();
+    env.core.terminals.close(id);
+    expect_closed(&mut output).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1692,6 +1897,8 @@ async fn local_shell_runs_in_a_pty() {
             accept: AtomicBool::new(false),
             once: AtomicBool::new(false),
             host_key_prompts: AtomicUsize::new(0),
+            stall: AtomicBool::new(false),
+            withdrawn: Arc::default(),
         }),
         on_forward_status: Arc::new(|_, _| {}),
     })

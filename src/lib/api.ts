@@ -464,8 +464,11 @@ export const api = {
   sshConfigImport: (choice?: ImportChoice) => invoke<ImportReport>("ssh_config_import", { choice: choice ?? null }),
   sshConfigPreview: () => invoke<ImportCandidate[]>("ssh_config_preview"),
 
-  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>) =>
-    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events }),
+  /** `attempt` names the attempt for `connectCancel`. */
+  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string) =>
+    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null }),
+  /** Gives up on a connection still being made: its command fails with `cancelled`, its questions close. */
+  connectCancel: (attempt: string) => invoke<void>("connect_cancel", { attempt }),
   terminalOpenLocal: (cols: number, rows: number, events: Channel<TerminalMessage>) =>
     invoke<Id>("terminal_open_local", { cols, rows, events }),
   terminalWrite: (id: Id, data: string) => invoke<void>("terminal_write", { id, data }),
@@ -474,8 +477,8 @@ export const api = {
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
   /** The steps of connecting arrive on `progress` as they go. */
-  sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>()) =>
-    invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress }),
+  sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>(), attempt?: string) =>
+    invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress, attempt: attempt ?? null }),
   sftpClose: (id: Id) => invoke<void>("sftp_close", { id }),
   sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
   sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),

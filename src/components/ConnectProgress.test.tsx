@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ConnectEvent, type ConnectStep, type CoreError, Channel, api } from "../lib/api";
 import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
 import { applyLanguageSetting } from "../lib/i18n";
+import { useStore } from "../lib/store";
 import { ConnectProgress } from "./ConnectProgress";
 
 function step(patch: Partial<ConnectStep>): ConnectStep {
@@ -174,5 +175,41 @@ describe("opening files", () => {
     // Without a channel of its own a throwaway one goes along, so the command always gets one.
     await api.sftpOpen("h2");
     expect(seen[1].progress).toBeTruthy();
+  });
+});
+
+describe("cancelling a connection", () => {
+  it("names the attempt when opening, and gives up on it by that name", async () => {
+    const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args: args as Record<string, unknown> });
+      if (cmd === "terminal_open_ssh") return "t1";
+      if (cmd === "sftp_open") return { id: "s1", home: "/" };
+      return null;
+    });
+    await api.terminalOpenSsh("h1", 80, 24, new Channel(), "a-1");
+    await api.sftpOpen("h1", new Channel(), "a-2");
+    await api.connectCancel("a-1");
+    // An older caller that names no attempt still opens; it just cannot be cancelled.
+    await api.terminalOpenSsh("h1", 80, 24, new Channel());
+    expect(calls.map((c) => [c.cmd, c.args.attempt])).toEqual([
+      ["terminal_open_ssh", "a-1"],
+      ["sftp_open", "a-2"],
+      ["connect_cancel", "a-1"],
+      ["terminal_open_ssh", null],
+    ]);
+  });
+
+  it("closes the sheet of a question the core withdrew", () => {
+    const question = {
+      kind: "hostKey" as const,
+      id: "q1",
+      request: { host: "192.0.2.61", port: 2222, algorithm: "ssh-ed25519", fingerprint: "SHA256:x", knownWithOtherKey: false },
+    };
+    useStore.getState().ask(question);
+    expect(useStore.getState().questions).toHaveLength(1);
+    // What App does with a `prompt-closed` event.
+    useStore.getState().answered("q1");
+    expect(useStore.getState().questions).toHaveLength(0);
   });
 });

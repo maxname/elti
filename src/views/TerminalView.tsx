@@ -1131,8 +1131,10 @@ function Screen({
     };
 
     const requested = { cols: term.cols, rows: term.rows };
+    // Closing the tab while this is connecting (Cancel does) gives up on it in the core.
+    const attemptId = crypto.randomUUID();
     const opening = tab.hostId
-      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events)
+      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events, attemptId)
       : api.terminalOpenLocal(requested.cols, requested.rows, events);
     opening.then(
       (id) => {
@@ -1169,6 +1171,7 @@ function Screen({
       disposed = true;
       if (wire.current === here) wire.current = null;
       if (session) void api.terminalClose(session);
+      else if (tab.hostId && !over) void api.connectCancel(attemptId);
     };
     // A new attempt is what opens a new session; the tab is read as it was then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
