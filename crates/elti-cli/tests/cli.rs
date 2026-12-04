@@ -49,6 +49,7 @@ fn sshd_available() -> bool {
     );
     false
 }
+
 const ELTI: &str = env!("CARGO_BIN_EXE_elti");
 const WAIT: Duration = Duration::from_secs(30);
 
