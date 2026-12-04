@@ -275,6 +275,32 @@ export interface ImportReport {
   notes: CoreError[];
 }
 
+/** One entry of `~/.ssh/known_hosts`, as the import would take it. */
+export interface KnownHostCandidate {
+  /** Line in the file, from 1. */
+  line: number;
+  /** The address, or the vault address a hashed name stands for; empty for a hashed name that matches none. */
+  host: string;
+  port: number;
+  hashed: boolean;
+  /** Empty when the key cannot be read. */
+  algorithm: string;
+  fingerprint: string;
+  state: "ready" | "known" | "differs" | "conflict" | "revoked" | "hashed" | "pattern" | "marker" | "unreadable";
+}
+
+export interface KnownHostPick {
+  host: string;
+  port: number;
+  fingerprint: string;
+}
+
+export interface KnownHostsReport {
+  imported: number;
+  /** Picked but no longer there to import: the file or the vault changed since the preview. */
+  skipped: number;
+}
+
 export interface FileEntry {
   name: string;
   path: string;
@@ -501,6 +527,9 @@ export const api = {
   /** Imports everything, or with `choice` only the hosts picked from the preview. */
   sshConfigImport: (choice?: ImportChoice) => invoke<ImportReport>("ssh_config_import", { choice: choice ?? null }),
   sshConfigPreview: () => invoke<ImportCandidate[]>("ssh_config_preview"),
+  /** What `~/.ssh/known_hosts` holds; the file is only read. */
+  knownHostsPreview: () => invoke<KnownHostCandidate[]>("known_hosts_preview"),
+  knownHostsImport: (picks: KnownHostPick[]) => invoke<KnownHostsReport>("known_hosts_import", { picks }),
 
   /** `attempt` names the attempt for `connectCancel`. */
   terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string) =>

@@ -16,6 +16,7 @@ pub mod exec;
 pub mod files;
 pub mod forward;
 pub mod interaction;
+pub mod known_hosts_import;
 pub mod model;
 pub mod settings;
 pub mod sftp;

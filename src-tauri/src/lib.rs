@@ -198,6 +198,8 @@ pub fn run() {
             commands::known_host_delete,
             commands::ssh_config_import,
             commands::ssh_config_preview,
+            commands::known_hosts_preview,
+            commands::known_hosts_import,
             commands::terminal_open_ssh,
             commands::terminal_open_local,
             commands::terminal_write,

@@ -1,6 +1,6 @@
 // Host keys you have agreed to trust: a table, and the selected key in full on the right.
 
-import { PanelRight } from "lucide-react";
+import { Download, PanelRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -24,10 +24,11 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Tag, ToolButton, cx } from "../components/ui";
-import { type Id, type KnownHost, api } from "../lib/api";
+import { type Id, type KnownHost, type KnownHostsReport, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, shortFingerprint } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
+import { ImportKnownHostsSheet, importedText } from "./ImportKnownHostsSheet";
 
 const COLUMNS = {
   host: { label: "knownHosts.columns.host", flex: "1.4 1 220px", sorted: true },
@@ -50,6 +51,9 @@ export function KnownHostsView() {
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [removing, setRemoving] = useState<KnownHost | null>(null);
+  // ~/.ssh is there to import from wherever ~/.ssh/config is (not on phones).
+  const canImport = useStore((s) => !!s.info?.capabilities.sshConfigImport);
+  const [importing, setImporting] = useState(false);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -83,10 +87,20 @@ export function KnownHostsView() {
     }
   };
 
+  const imported = (report: KnownHostsReport) => {
+    void useStore.getState().refreshVault();
+    notify(importedText(t, report));
+  };
+
   return (
     <>
       <Title>{t("knownHosts.title")}</Title>
       <TitleTools>
+        {canImport && (
+          <ToolButton label={t("importKnownHosts.button")} onClick={() => setImporting(true)}>
+            <Download size={16} />
+          </ToolButton>
+        )}
         <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
@@ -187,6 +201,8 @@ export function KnownHostsView() {
           right={[<VaultNote />]}
         />
       </StatusRow>
+
+      {importing && <ImportKnownHostsSheet onImported={imported} onClose={() => setImporting(false)} />}
 
       {removing && (
         <Confirm

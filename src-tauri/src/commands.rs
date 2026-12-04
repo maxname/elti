@@ -12,6 +12,7 @@ use sshterm_core::authorized_keys::Installed;
 use sshterm_core::error::Described;
 use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
+use sshterm_core::known_hosts_import::{self, KnownHostCandidate, KnownHostPick, KnownHostsReport};
 use sshterm_core::model::*;
 use sshterm_core::settings::Settings;
 use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
@@ -387,6 +388,26 @@ fn ssh_config_path(state: &State<'_, AppState>) -> Cmd<PathBuf> {
         )
         .describe())
     }
+}
+
+/// What importing `~/.ssh/known_hosts` would do with each of its entries.
+#[tauri::command(async)]
+pub fn known_hosts_preview(state: State<'_, AppState>) -> Cmd<Vec<KnownHostCandidate>> {
+    known_hosts_import::preview(&core(&state)?.vault, &known_hosts_path(&state)).map_err(message)
+}
+
+/// Adds the picked keys of `~/.ssh/known_hosts` to the vault; the file is only read.
+#[tauri::command(async)]
+pub fn known_hosts_import(
+    state: State<'_, AppState>,
+    picks: Vec<KnownHostPick>,
+) -> Cmd<KnownHostsReport> {
+    known_hosts_import::import(&core(&state)?.vault, &known_hosts_path(&state), &picks)
+        .map_err(message)
+}
+
+fn known_hosts_path(state: &State<'_, AppState>) -> PathBuf {
+    state.home.join(".ssh").join("known_hosts")
 }
 
 /// The user a config entry without `User` signs in as, as OpenSSH would.
