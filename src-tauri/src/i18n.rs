@@ -88,14 +88,15 @@ pub fn error_text(language: Language, error: &Described) -> String {
         .cause
         .as_deref()
         .map(|cause| error_text(language, cause));
-    let args: Vec<(&str, &str)> = error
+    let mut args: Vec<(&str, &str)> = error
         .args
         .iter()
-        .map(|(name, value)| match (name.as_str(), &cause) {
-            ("reason", Some(cause)) => ("reason", cause.as_str()),
-            _ => (name.as_str(), value.as_str()),
-        })
+        .filter(|(name, _)| cause.is_none() || name.as_str() != "reason")
+        .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
+    if let Some(cause) = &cause {
+        args.push(("reason", cause.as_str()));
+    }
     fill(template, &args)
 }
 
@@ -216,6 +217,14 @@ mod tests {
         .describe();
         assert_eq!(
             error_text(Russian, &error),
+            "не удалось записать /tmp/key: отказано в доступе"
+        );
+
+        // A cause stands for `{{reason}}` even where the English gave no reason value.
+        let mut bare = error.clone();
+        bare.args.remove("reason");
+        assert_eq!(
+            error_text(Russian, &bare),
             "не удалось записать /tmp/key: отказано в доступе"
         );
 

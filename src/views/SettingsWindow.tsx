@@ -256,6 +256,7 @@ function GeneralPane() {
             { value: "ru", label: "Русский" },
           ]}
         />
+        <Note>{t("settings.general.languageNote")}</Note>
       </Row>
       {/* The menu bar and the Dock are a Mac's. */}
       {mac && (

@@ -690,7 +690,8 @@
       "menuBar": "Menu bar",
       "showTunnels": "Show the tunnels in the menu bar",
       "keepRunning": "Keep the tunnels running after the window is closed",
-      "keepRunningNote": "Closing the window then only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them."
+      "keepRunningNote": "Closing the window then only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them.",
+      "languageNote": "System follows the language of the system; a change there takes effect when Elti is opened again."
     },
     "terminal": {
       "font": "Font",
