@@ -137,6 +137,22 @@ export interface SshKey {
   fingerprint: string;
   hasPassphrase: boolean;
   updatedAt: number;
+  /** When the key came into the vault; null for keys saved before this was kept. */
+  addedAt: number | null;
+  /** The private key needs a passphrase, saved in the vault or not. */
+  encrypted: boolean;
+  /** The size of an RSA key; null for kinds with a fixed size. */
+  bits: number | null;
+}
+
+/** The kinds of key Elti makes. */
+export type KeyKind = "ed25519" | "rsa4096";
+
+export interface KeyGenerateOptions {
+  kind?: KeyKind;
+  passphrase?: string | null;
+  /** Whether the vault keeps the passphrase; it does unless told not to. */
+  savePassphrase?: boolean;
 }
 
 export interface Snippet {
@@ -335,7 +351,9 @@ export const api = {
     invoke<SshKey>("key_import", { input }),
   keyImportFile: (path: string, passphrase: string | null) =>
     invoke<SshKey>("key_import_file", { path, passphrase }),
-  keyGenerate: (name: string) => invoke<SshKey>("key_generate", { name }),
+  /** Ed25519 by default; with a passphrase the key is encrypted, and the vault keeps the passphrase unless told not to. */
+  keyGenerate: (name: string, options: KeyGenerateOptions = {}) =>
+    invoke<SshKey>("key_generate", { name, ...options }),
   keyRename: (id: Id, name: string) => invoke<SshKey>("key_rename", { id, name }),
   keyDelete: (id: Id) => invoke<void>("key_delete", { id }),
   /** Signs in to the host and adds the public key to its `authorized_keys`. */

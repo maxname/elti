@@ -118,6 +118,14 @@ pub struct SshKey {
     pub algorithm: String,
     pub fingerprint: String,
     pub updated_at: i64,
+    /// When the key came into the vault, generated or imported. Keys saved
+    /// before this was recorded have none.
+    #[serde(default)]
+    pub added_at: Option<i64>,
+    /// Whether `private_key` is encrypted with a passphrase. A key whose
+    /// passphrase was not saved has it set and `passphrase` empty.
+    #[serde(default)]
+    pub encrypted: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +138,11 @@ pub struct KeyView {
     pub fingerprint: String,
     pub has_passphrase: bool,
     pub updated_at: i64,
+    pub added_at: Option<i64>,
+    /// The private key is protected by a passphrase, saved or not.
+    pub encrypted: bool,
+    /// Size of an RSA key in bits; other kinds have a fixed size.
+    pub bits: Option<u32>,
 }
 
 impl From<&SshKey> for KeyView {
@@ -142,8 +155,31 @@ impl From<&SshKey> for KeyView {
             fingerprint: k.fingerprint.clone(),
             has_passphrase: k.passphrase.is_some(),
             updated_at: k.updated_at,
+            added_at: k.added_at,
+            encrypted: k.encrypted || k.passphrase.is_some(),
+            bits: rsa_bits(&k.public_key),
         }
     }
+}
+
+/// The size of an RSA public key in `authorized_keys` format, read from the
+/// key itself so that keys saved before sizes were shown have one too.
+fn rsa_bits(public_key: &str) -> Option<u32> {
+    if !public_key.starts_with("ssh-rsa ") {
+        return None;
+    }
+    let key = russh::keys::PublicKey::from_openssh(public_key).ok()?;
+    key.key_data().rsa().map(|rsa| rsa.key_size())
+}
+
+/// The kinds of key Elti makes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyKind {
+    #[default]
+    Ed25519,
+    /// RSA with 4096 bits, for servers too old to take Ed25519.
+    Rsa4096,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -280,6 +316,26 @@ pub struct KeyImport {
     pub private_key: String,
     #[serde(default)]
     pub passphrase: Option<String>,
+}
+
+/// A key to generate.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyGenerate {
+    pub name: String,
+    #[serde(default)]
+    pub kind: KeyKind,
+    /// Encrypts the private key; empty means none.
+    #[serde(default)]
+    pub passphrase: Option<String>,
+    /// Whether the vault keeps the passphrase, so that Elti can sign in with
+    /// the key without asking.
+    #[serde(default = "yes")]
+    pub save_passphrase: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]
