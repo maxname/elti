@@ -59,6 +59,12 @@ pub struct Host {
     /// user turns it on for the host.
     #[serde(default)]
     pub agent_access: bool,
+    /// Whether the SSH agent of this computer is forwarded to the host in a
+    /// terminal, so that it can sign in further with the keys the agent
+    /// holds. Off until the user turns it on for the host, and only where
+    /// the settings allow it at all. Never on the `elti` command line.
+    #[serde(default)]
+    pub forward_agent: bool,
     #[serde(default)]
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
@@ -79,6 +85,7 @@ pub struct HostView {
     pub tags: Vec<String>,
     pub color: Option<String>,
     pub agent_access: bool,
+    pub forward_agent: bool,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -98,6 +105,7 @@ impl From<&Host> for HostView {
             tags: h.tags.clone(),
             color: h.color.clone(),
             agent_access: h.agent_access,
+            forward_agent: h.forward_agent,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -362,6 +370,10 @@ pub struct HostInput {
     pub color: Option<String>,
     #[serde(default)]
     pub agent_access: bool,
+    /// `None` keeps what the host had (off for a new one): a form that
+    /// does not show the setting does not turn it off.
+    #[serde(default)]
+    pub forward_agent: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

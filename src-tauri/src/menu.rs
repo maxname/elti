@@ -26,6 +26,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItemBuilder::with_id("settings", &text.settings)
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
+    // Not the system's own Quit: with sessions open, Elti may ask first.
+    let quit = MenuItemBuilder::with_id("quit", &text.quit)
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
     let lock_vault = MenuItemBuilder::with_id("lock-vault", &text.lock_vault)
         .accelerator("Cmd+Ctrl+L")
         .build(app)?;
@@ -49,7 +53,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         .hide_others_with_text(&text.hide_others)
         .show_all_with_text(&text.show_all)
         .separator()
-        .quit_with_text(&text.quit)
+        .item(&quit)
         .build()?;
     let shell = SubmenuBuilder::new(app, &text.shell)
         .item(&new_terminal)
@@ -85,6 +89,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         let id = event.id().as_ref();
         // The menu bar item's own menu.
         if crate::tray::handle(app, id) {
+            return;
+        }
+        if id == "quit" {
+            crate::quit::request(app);
             return;
         }
         if id == "lock-vault" {

@@ -219,7 +219,10 @@
     "keyDerivationRange": "the file asks for more work to open than Elti allows: it may be damaged",
     "masterKeyDamaged": "the vault's master key in the system key store is damaged",
     "nameTaken": "{{name}} turned up in {{folder}} while it was being copied, and was left as it is. Try again to keep both under another name",
-    "noFreeName": "there is no free name for another copy of {{name}} there. Rename or remove some of the copies, then try again"
+    "noFreeName": "there is no free name for another copy of {{name}} there. Rename or remove some of the copies, then try again",
+    "hostKeyNewRefused": "{{host}}:{{port}} is not in Known Hosts, and Elti is set to connect only to hosts whose key it already has. Import its key in Known Hosts, or change this in Settings, Connections.",
+    "loginItemNotAdded": "the system would not open Elti at login: {{reason}}",
+    "loginItemNotRemoved": "the system would not stop opening Elti at login: {{reason}}"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -800,7 +803,12 @@
     "agents": "Agents",
     "shareWithAgents": "Share this host with agents",
     "agentsHint": "The elti command line and its MCP server can use only the hosts shared here.",
-    "deleteHost": "Delete Host…"
+    "deleteHost": "Delete Host…",
+    "agentForwarding": "SSH agent",
+    "forwardAgent": "Forward my SSH agent to this host",
+    "forwardAgentHint": "Programs on {{host}} can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Turn it on only for hosts you trust.",
+    "forwardAgentOff": "Agent forwarding is off for every host in Settings, Connections.",
+    "thisHost": "this host"
   },
   "importConfig": {
     "notes": {
@@ -897,7 +905,19 @@
       "showTunnels": "Show the tunnels in the menu bar",
       "keepRunning": "Keep the tunnels running after the window is closed",
       "keepRunningNote": "Closing the window then only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them.",
-      "languageNote": "System follows the language of the system; a change there takes effect when Elti is opened again."
+      "languageNote": "System follows the language of the system; a change there takes effect when Elti is opened again.",
+      "whenStarts": "When Elti starts",
+      "reopenTabs": "Reopen the tabs from last time",
+      "showHosts": "Show the hosts",
+      "openAtLogin": "Open Elti when I log in",
+      "newLocalTerminal": "New local terminal",
+      "loginShell": "Login shell, {{path}}",
+      "defaultShell": "Default, {{path}}",
+      "loginShellPlain": "Login shell",
+      "shellMissing": "{{path}} — not found",
+      "closing": "Closing",
+      "askBeforeClosingTab": "Ask before closing a tab with a running session",
+      "askBeforeQuitting": "Ask before quitting while sessions are open"
     },
     "terminal": {
       "font": "Font",
@@ -923,7 +943,11 @@
       "askBeforePasteNote": "Only where each line would run as it arrives. A shell that takes a paste as text is never asked about.",
       "selecting": "Selecting",
       "copyOnSelect": "Copy what I select",
-      "sample": "A sample of terminal text in the chosen font, size and colours"
+      "sample": "A sample of terminal text in the chosen font, size and colours",
+      "ligatures": "Ligatures",
+      "bell": "Bell",
+      "bellFlash": "Flash the tab",
+      "bellOff": "Do nothing"
     },
     "connections": {
       "keepAlive": "Keep-alive",
@@ -953,7 +977,18 @@
       "useAgentMac": "Offer the keys held by the agent of this Mac",
       "useAgent": "Offer the keys held by the agent of this computer",
       "cliToo": "The elti command line connects with these settings too.",
-      "userPlaceholder": "Typed in for each host"
+      "userPlaceholder": "Typed in for each host",
+      "agentForwarding": "Agent forwarding",
+      "forwardingPerHost": "Off, unless a host turns it on",
+      "forwardingNever": "Off for every host",
+      "newHostKey": "A host seen for the first time",
+      "newKeyAsk": "Show its key and ask",
+      "newKeyTrust": "Save its key and connect",
+      "newKeyRefuse": "Do not connect",
+      "newKeyTrustNote": "Nobody checks the key then, for this host or a jump host on the way: a server posing as one of them on the first connection goes unnoticed.",
+      "newKeyRefuseNote": "Only hosts whose key is in Known Hosts connect. Import keys there first.",
+      "changedHostKey": "A host whose key changed",
+      "changedHostKeyText": "Always stops the connection. This cannot be turned off."
     },
     "vault": {
       "file": "Vault file",
@@ -1495,7 +1530,10 @@
       "openingShell": "opening a shell",
       "openingFiles": "starting SFTP",
       "ready": "ready",
-      "failed": "failed"
+      "failed": "failed",
+      "agentForwarded": "the SSH agent of this computer is forwarded",
+      "agentNotRunning": "no SSH agent is running on this computer: nothing to forward",
+      "agentRefused": "the server would not forward the SSH agent: the session goes on without it"
     },
     "copyLog": "Copy Log",
     "notCopied": "The log could not be copied.",
@@ -1565,7 +1603,9 @@
       "signInFailed": "Signing in to {{host}} as {{user}} failed: {{reason}}",
       "shellFailed": "{{host}} let you sign in but did not open a shell: {{reason}}",
       "filesFailed": "{{host}} let you sign in but did not start SFTP: {{reason}}. The server may not offer SFTP."
-    }
+    },
+    "heldTitle": "Not connected to {{host}} yet",
+    "held": "Reopened from last time. Connecting will ask you about this host, so it waits for you."
   },
   "lock": {
     "when": {
@@ -1692,5 +1732,18 @@
       "waiting": "It seems to be waiting for an answer, which a run cannot give. Stop it, or run it in a terminal.",
       "stoppedWaiting": "Stopped while it seemed to wait for an answer. Run the command in a terminal."
     }
+  },
+  "closing": {
+    "quitTitle": "Quit Elti?",
+    "quitText_one": "{{count}} session is open. Quitting ends it, and stops the tunnels.",
+    "quitText_other": "{{count}} sessions are open. Quitting ends them, and stops the tunnels.",
+    "quit": "Quit Elti",
+    "tabTitle": "Close “{{name}}”?",
+    "tabText_one": "Its session is still running. Closing the tab ends it.",
+    "tabText_other": "{{count}} sessions in it are still running. Closing the tab ends them.",
+    "closeTab": "Close Tab",
+    "paneTitle": "Close the pane of {{name}}?",
+    "paneText": "Its session is still running. Closing the pane ends it.",
+    "closePane": "Close Pane"
   }
 }

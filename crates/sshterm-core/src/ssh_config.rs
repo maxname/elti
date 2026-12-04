@@ -337,6 +337,7 @@ pub fn import_chosen(
             tags: Vec::new(),
             color: None,
             agent_access: false,
+            forward_agent: None,
         })?;
         by_label.insert(entry.alias.to_lowercase(), view.id);
         imported.push((view.id, entry));
@@ -364,6 +365,7 @@ pub fn import_chosen(
                     tags: host.tags,
                     color: host.color,
                     agent_access: host.agent_access,
+                    forward_agent: None,
                 })?;
             }
             _ => report.notes.push(
@@ -579,6 +581,7 @@ Host *
                 tags: vec![],
                 color: None,
                 agent_access: false,
+                forward_agent: None,
             })
             .unwrap();
         let config = dir.join("config");

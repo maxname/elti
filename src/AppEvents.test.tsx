@@ -100,7 +100,9 @@ beforeEach(() => {
     },
     { shouldMockEvents: true },
   );
-  useStore.setState({ info: null, vault: VAULT, tabs: [], activeTab: HOME, section: "hosts", notice: null, paletteOpen: false });
+  useStore.setState({ info: null, vault: VAULT, tabs: [], activeTab: HOME, section: "hosts", notice: null, paletteOpen: false, closing: null });
+  // The tabs of one test are not the last time of the next.
+  localStorage.removeItem("elti.lastTabs");
 });
 
 afterEach(() => {
@@ -391,3 +393,98 @@ describe("events from other windows", () => {
     expect(useStore.getState().settings.terminal.fontSize).toBe(17);
   });
 });
+
+describe("the tabs of last time", () => {
+  /** Tabs kept as a window that quit would have left them: web-01 beside a local shell, and db-primary's files in front. */
+  function keptTabs() {
+    localStorage.setItem(
+      "elti.lastTabs",
+      JSON.stringify({
+        version: 1,
+        active: 1,
+        tabs: [
+          { kind: "terminal", layout: { split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0.3, 0.7] }, panes: [{ id: "a", hostId: "h-web" }, { id: "b", hostId: null }], focus: "b" },
+          { kind: "terminal", layout: { pane: "c" }, panes: [{ id: "c", hostId: "h-db" }], focus: "c" },
+        ],
+      }),
+    );
+  }
+  const terminals = () => useStore.getState().tabs.flatMap((tab) => (tab.kind === "terminal" ? [tab] : []));
+
+  it("come back at the start, split as they were, and are kept again as they change", async () => {
+    keptTabs();
+    await start();
+    const [split, single] = terminals();
+    expect(split.layout).toMatchObject({ split: "right", sizes: [0.3, 0.7] });
+    expect(split.panes.map((pane) => pane.hostId)).toEqual(["h-web", null]);
+    expect(front()).toBe(single.id);
+    // Neither host has its key in Known Hosts: they wait for Connect; the local shell does not.
+    expect(split.panes.map((pane) => pane.held ?? false)).toEqual([true, false]);
+
+    act(() => useStore.getState().closeTab(single.id));
+    const kept = JSON.parse(localStorage.getItem("elti.lastTabs")!);
+    expect(kept.tabs).toHaveLength(1);
+    // The neighbour came in front, as when any tab closes.
+    expect(kept.active).toBe(0);
+  });
+
+  it("do not come back when the settings say to show the hosts", async () => {
+    keptTabs();
+    answers.settings_get = { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, reopenTabs: false } };
+    await start();
+    expect(useStore.getState().tabs).toEqual([]);
+    expect(front()).toBe(HOME);
+  });
+
+  it("wait for the vault to be unlocked, as they need its hosts", async () => {
+    keptTabs();
+    answers.vault_lock_status = LOCKED;
+    await start();
+    expect(useStore.getState().tabs).toEqual([]);
+    // Nothing is kept meanwhile over what is to come back.
+    expect(JSON.parse(localStorage.getItem("elti.lastTabs")!).tabs).toHaveLength(2);
+    await act(() => emit("vault-lock", UNLOCKED));
+    await waitFor(() => expect(terminals()).toHaveLength(2));
+  });
+});
+
+describe("closing and quitting while sessions are open", () => {
+  it("asks before closing a tab whose session is open, in a sheet with Cancel first", async () => {
+    await start();
+    const [web] = twoTabs();
+    act(() => useStore.getState().updateTerminal(web, { status: "open", opened: true }));
+    act(() => useStore.getState().requestCloseTab(web));
+    expect(screen.getByRole("dialog", { name: "Close “web-01”?" })).toBeInTheDocument();
+    expect(screen.getByText("Its session is still running. Closing the tab ends it.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+    expect(useStore.getState().tabs).toHaveLength(2);
+
+    act(() => useStore.getState().requestCloseTab(web));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Close Tab" })));
+    expect(useStore.getState().tabs).toHaveLength(1);
+  });
+
+  it("quits at once from the menu with no session open, and asks with one", async () => {
+    await start();
+    await act(() => emit("menu", "quit"));
+    expect(commands()).toContain("app_quit");
+
+    sent = [];
+    const [web] = twoTabs();
+    act(() => useStore.getState().updateTerminal(web, { status: "open", opened: true }));
+    await act(() => emit("menu", "quit"));
+    expect(screen.getByRole("dialog", { name: "Quit Elti?" })).toBeInTheDocument();
+    expect(commands()).not.toContain("app_quit");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Quit Elti" })));
+    expect(commands()).toContain("app_quit");
+  });
+
+  it("asks even while the vault is locked", async () => {
+    answers.vault_lock_status = LOCKED;
+    await start();
+    act(() => useStore.setState({ tabs: [], closing: null }));
+    await act(() => emit("menu", "quit"));
+    expect(commands()).toContain("app_quit");
+  });
+});
+

@@ -29,6 +29,11 @@ log.workspace = true
 async-trait = "0.1"
 sys-locale = "0.3"
 
+# Open Elti when I log in (Settings › General): a login item on macOS, the
+# Run key on Windows, an XDG autostart entry on Linux.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-autostart = "2"
+
 # Touch ID and the account password (LocalAuthentication), and the sleep
 # and screen-lock notifications that lock the vault (mac_auth.rs).
 [target.'cfg(target_os = "macos")'.dependencies]

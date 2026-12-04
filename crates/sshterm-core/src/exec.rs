@@ -1009,6 +1009,7 @@ mod tests {
                 tags: vec![],
                 color: None,
                 agent_access: false,
+                forward_agent: None,
             })
             .unwrap()
             .id;
@@ -1067,6 +1068,7 @@ mod tests {
                         tags: vec![],
                         color: None,
                         agent_access: false,
+                        forward_agent: None,
                     })
                     .unwrap()
                     .id

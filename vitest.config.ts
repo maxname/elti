@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -5,6 +7,12 @@ import { defineConfig } from "vitest/config";
 // anything that calls into Rust (src/lib/api.ts) has to be mocked.
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      // The addon names a CommonJS build it does not ship; the browser build takes its ES module, and so do the tests.
+      "@xterm/addon-ligatures": fileURLToPath(new URL("node_modules/@xterm/addon-ligatures/lib/addon-ligatures.mjs", import.meta.url)),
+    },
+  },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],

@@ -193,7 +193,8 @@ export function TabStrip() {
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
   const activate = useStore((s) => s.activate);
-  const closeTab = useStore((s) => s.closeTab);
+  const closeTab = useStore((s) => s.requestCloseTab);
+  const bells = useStore((s) => s.bells);
   const openTerminal = useStore((s) => s.openTerminal);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
   const { t } = useTranslation();
@@ -215,7 +216,7 @@ export function TabStrip() {
         const active = tab.id === activeTab;
         const label = tabLabel(tab);
         return (
-          <div key={tab.id} className={cx("tab", active && "tab-active")}>
+          <div key={tab.id} className={cx("tab", active && "tab-active", bells[tab.id] !== undefined && "tab-bell")}>
             <button
               type="button"
               aria-current={active ? "page" : undefined}

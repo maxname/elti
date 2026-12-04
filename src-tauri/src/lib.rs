@@ -9,12 +9,14 @@ mod cli_install;
 mod commands;
 mod i18n;
 mod lock;
+mod login_item;
 #[cfg(target_os = "macos")]
 mod mac_auth;
 #[cfg(target_os = "macos")]
 mod menu;
 mod menu_text;
 mod prompts;
+mod quit;
 mod settings_window;
 #[cfg(target_os = "macos")]
 mod tray;
@@ -154,18 +156,28 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(desktop)]
+    let builder = builder.plugin(login_item::plugin());
+    builder
         .on_window_event(|window, event| {
-            // With Keep Running on, closing the main window hides it: tunnels and
-            // sessions go on, and the Dock or the menu bar brings it back.
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
-                && keeps_running(window.app_handle())
             {
-                api.prevent_close();
-                let _ = window.hide();
+                if keeps_running(window.app_handle()) {
+                    // With Keep Running on, closing the main window hides it: tunnels and
+                    // sessions go on, and the Dock or the menu bar brings it back.
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if quit::decide(quit::asks(window.app_handle()), true)
+                    == quit::Quit::AskTheWindow
+                {
+                    // Otherwise closing it quits: with sessions open, it may ask first.
+                    api.prevent_close();
+                    quit::request(window.app_handle());
+                }
             }
         })
         .setup(|app| {
@@ -199,6 +211,15 @@ pub fn run() {
             });
             #[cfg(target_os = "macos")]
             tray::install(&handle)?;
+            // Taken out of the login items in the system's settings: the setting says so too.
+            if let Some(core) = app.state::<AppState>().core.as_ref().ok().cloned() {
+                let kept = core.settings.get();
+                if let Some(changed) = login_item::reconcile(&handle, &kept)
+                    && let Err(e) = core.settings.set(changed)
+                {
+                    log::warn!("the login item setting could not be brought in line: {e}");
+                }
+            }
             lock::watch(&handle);
             Ok(())
         })
@@ -210,6 +231,7 @@ pub fn run() {
             commands::settings_set,
             commands::settings_open,
             commands::app_quit,
+            commands::local_shells,
             commands::tray_update,
             commands::vault_location,
             commands::vault_snapshot,

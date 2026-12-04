@@ -335,6 +335,7 @@ mod tests {
             tags: vec!["prod".into()],
             color: Some("blue".into()),
             agent_access: true,
+            forward_agent: None,
         }
     }
 
@@ -720,6 +721,7 @@ mod tests {
                 tags: vec!["prod".into()],
                 color: None,
                 agent_access: false,
+                forward_agent: None,
             })
             .unwrap();
         vault

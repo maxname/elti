@@ -101,7 +101,18 @@ pub fn settings_set(
     settings: Settings,
 ) -> Cmd<Settings> {
     let core = core(&state)?;
-    let before = core.settings.get().general.appearance;
+    let previous = core.settings.get();
+    let before = previous.general.appearance;
+    // Open at login is the system's to keep: asked of it first, and not kept
+    // as changed when it says no.
+    let wanted_login = settings.general.open_at_login;
+    let login_refused = (wanted_login != previous.general.open_at_login)
+        .then(|| crate::login_item::apply(&app, wanted_login).err())
+        .flatten();
+    let mut settings = settings;
+    if login_refused.is_some() {
+        settings.general.open_at_login = previous.general.open_at_login;
+    }
     let kept = core.settings.set(settings).map_err(message)?;
     crate::apply_language(&app, kept.general.language);
     if kept.general.appearance != before {
@@ -110,7 +121,17 @@ pub fn settings_set(
     let _ = app.emit("settings-changed", &kept);
     #[cfg(target_os = "macos")]
     crate::tray::refresh(&app);
-    Ok(kept)
+    match login_refused {
+        // The rest is kept; the window hears what was not, and the setting as it is.
+        Some(refused) => Err(refused),
+        None => Ok(kept),
+    }
+}
+
+/// The shells a new local terminal can run (Settings › General).
+#[tauri::command(async)]
+pub fn local_shells() -> sshterm_core::terminal::LocalShells {
+    sshterm_core::terminal::local_shells()
 }
 
 /// The main window's open sessions changed, or the vault did: the menu bar
@@ -630,11 +651,14 @@ pub fn terminal_open_local(
     rows: u16,
     events: Channel<InvokeResponseBody>,
 ) -> Cmd<TerminalId> {
-    core(&state)?
-        .terminals
-        .open_local(
+    let core = core(&state)?;
+    // The shell chosen in Settings › General, or the login shell.
+    let shell = core.settings.get().general.local_shell;
+    core.terminals
+        .open_local_shell(
             TerminalSize { cols, rows },
             Some(state.home.clone()),
+            &shell,
             terminal_sink(events),
         )
         .map_err(message)

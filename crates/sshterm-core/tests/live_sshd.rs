@@ -202,6 +202,7 @@ impl Env {
                 tags: vec![],
                 color: None,
                 agent_access: false,
+                forward_agent: None,
             })
             .unwrap()
             .id;
@@ -239,6 +240,11 @@ impl Drop for Env {
 }
 
 async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
+    spawn_sshd_with(dir, port, authorized_key, "").await
+}
+
+/// An sshd as `spawn_sshd` starts it, with `extra` lines of configuration.
+async fn spawn_sshd_with(dir: &Path, port: u16, authorized_key: &str, extra: &str) -> Child {
     let host_key = dir.join("host_key");
     let status = Command::new("ssh-keygen")
         .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -262,7 +268,8 @@ async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
              PasswordAuthentication no\n\
              KbdInteractiveAuthentication no\n\
              AllowTcpForwarding yes\n\
-             Subsystem sftp internal-sftp\n",
+             Subsystem sftp internal-sftp\n\
+             {extra}",
             host_key = host_key.display(),
             pid = dir.join("sshd.pid").display(),
             keys = dir.join("authorized_keys").display(),
@@ -607,6 +614,7 @@ async fn connects_through_a_jump_host() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -674,6 +682,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id
@@ -821,6 +830,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -861,6 +871,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -906,6 +917,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id
@@ -1098,6 +1110,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -1913,6 +1926,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -2464,6 +2478,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id;
@@ -2853,6 +2868,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap();
     let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
@@ -3000,6 +3016,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             tags: vec![],
             color: None,
             agent_access: false,
+            forward_agent: None,
         })
         .unwrap()
         .id
@@ -3475,4 +3492,296 @@ async fn a_run_never_waits_for_input_and_says_what_was_wanted() {
         heard.finished[&env.host],
         exec::HostOutcome::Stopped { sent: true }
     );
+}
+
+/// The host's fields as a form would send them back, with agent forwarding
+/// as given.
+fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
+    let host = core.vault.host(host).unwrap();
+    HostInput {
+        id: Some(host.id),
+        label: host.label,
+        address: host.address,
+        port: host.port,
+        username: host.username,
+        password: SecretChange::Keep,
+        key_id: host.key_id,
+        group_id: host.group_id,
+        jump_host_id: host.jump_host_id,
+        tags: host.tags,
+        color: host.color,
+        agent_access: host.agent_access,
+        forward_agent: Some(on),
+    }
+}
+
+/// Opens a shell and returns what it said after running `command`, once
+/// `needle` showed up.
+async fn shell_says(
+    core: &Core,
+    ctx: &sshterm_core::ssh::SshContext,
+    host: Id,
+    command: &str,
+    needle: &str,
+) {
+    let (sink, mut events) = collector();
+    let id = core
+        .terminals
+        .open_ssh(ctx, host, SIZE, sink)
+        .await
+        .unwrap();
+    core.terminals
+        .write(id, format!("{command}\n").into_bytes())
+        .unwrap();
+    expect_output(&mut events, needle).await;
+    core.terminals.close(id);
+    let _ = expect_closed(&mut events).await;
+}
+
+/// The agent of this computer reaches a host only where the host turned
+/// forwarding on and the settings allow it, only in a terminal (never for a
+/// command run without one, as the `elti` command line does), and there
+/// `ssh-add -l` sees the keys it holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn forwards_the_agent_only_to_a_host_that_turned_it_on() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    // An agent of the test's own, holding a key of its own.
+    let socket = env.dir.join("agent.sock");
+    let mut agent = Command::new("ssh-agent")
+        .arg("-D")
+        .arg("-a")
+        .arg(&socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("ssh-agent runs");
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let key = env.dir.join("agent_key");
+    let made = Command::new("ssh-keygen")
+        .args([
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "elti-forwarded",
+            "-f",
+        ])
+        .arg(&key)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let added = Command::new("ssh-add")
+        .arg(&key)
+        .env("SSH_AUTH_SOCK", &socket)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(added.success(), "ssh-add failed");
+    let listed = Command::new("ssh-keygen")
+        .arg("-lf")
+        .arg(key.with_extension("pub"))
+        .output()
+        .unwrap();
+    let fingerprint = String::from_utf8_lossy(&listed.stdout)
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    sshterm_core::ssh::forward_agent_at(Some(socket.to_string_lossy().into_owned()));
+
+    let ctx = env.core.ssh();
+    let probe = "echo agent=${SSH_AUTH_SOCK:-none}";
+    // Off for the host, as every host starts.
+    shell_says(&env.core, &ctx, env.host, probe, "agent=none").await;
+
+    // Turned on for the host: the shell has an agent, and it holds the key.
+    env.core
+        .vault
+        .save_host(forwarding(&env.core, env.host, true))
+        .unwrap();
+    assert!(env.core.vault.host(env.host).unwrap().forward_agent);
+    shell_says(&env.core, &ctx, env.host, probe, "agent=/").await;
+    shell_says(&env.core, &ctx, env.host, "ssh-add -l", &fingerprint).await;
+
+    // A form that does not show the setting leaves it as it was.
+    let mut untouched = forwarding(&env.core, env.host, true);
+    untouched.forward_agent = None;
+    env.core.vault.save_host(untouched).unwrap();
+    assert!(env.core.vault.host(env.host).unwrap().forward_agent);
+
+    // The settings turn it off for every host, whatever the host says.
+    let mut never = env.core.ssh();
+    never.settings.agent_forwarding = sshterm_core::settings::AgentForwarding::Never;
+    shell_says(&env.core, &never, env.host, probe, "agent=none").await;
+
+    // A command without a terminal never gets the agent.
+    let client = SshClient::connect(&ctx, env.host).await.unwrap();
+    assert!(client.forward_agent);
+    let mut out = Vec::new();
+    let status = exec::run(&client, probe, Some(WAIT), |_, bytes| {
+        out.extend_from_slice(bytes)
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.exit_code, Some(0));
+    assert_eq!(String::from_utf8_lossy(&out), "agent=none\n");
+    client.disconnect().await;
+
+    // The server is asked, and says yes or no; a no is said in the log,
+    // and the session goes on without the agent.
+    let codes = Arc::new(Mutex::new(Vec::<String>::new()));
+    let heard = codes.clone();
+    let progress = Progress::new(
+        StepKind::Shell,
+        Arc::new(move |event| {
+            if let ProgressEvent::Log { line } = event {
+                heard.lock().unwrap().push(line.code);
+            }
+        }),
+    );
+    let client = SshClient::connect(&ctx, env.host).await.unwrap();
+    let mut channel = client.handle.channel_open_session().await.unwrap();
+    assert_eq!(
+        client
+            .forward_agent_to(&mut channel, Some(&progress))
+            .await
+            .unwrap(),
+        sshterm_core::ssh::AgentForwarded::Asked
+    );
+    client.disconnect().await;
+
+    let strict_dir = env.dir.join("strict");
+    std::fs::create_dir_all(&strict_dir).unwrap();
+    let strict_port = free_port();
+    let mut strict = spawn_sshd_with(
+        &strict_dir,
+        strict_port,
+        &env.authorized_key,
+        "AllowAgentForwarding no\n",
+    )
+    .await;
+    let mut input = forwarding(&env.core, env.host, true);
+    input.id = None;
+    input.label = "strict".into();
+    input.port = strict_port;
+    let strict_host = env.core.vault.save_host(input).unwrap().id;
+    let client = SshClient::connect(&ctx, strict_host).await.unwrap();
+    let mut channel = client.handle.channel_open_session().await.unwrap();
+    assert_eq!(
+        client
+            .forward_agent_to(&mut channel, Some(&progress))
+            .await
+            .unwrap(),
+        sshterm_core::ssh::AgentForwarded::Refused
+    );
+    client.disconnect().await;
+    assert_eq!(*codes.lock().unwrap(), ["agentForwarded", "agentRefused"]);
+    shell_says(&env.core, &ctx, strict_host, probe, "agent=none").await;
+    let _ = strict.kill();
+    let _ = strict.wait();
+
+    // With no agent running here there is nothing to forward, and the
+    // session opens all the same.
+    sshterm_core::ssh::forward_agent_at(Some(
+        env.dir.join("gone.sock").to_string_lossy().into_owned(),
+    ));
+    shell_says(&env.core, &ctx, env.host, probe, "agent=none").await;
+
+    sshterm_core::ssh::forward_agent_at(None);
+    let _ = agent.kill();
+    let _ = agent.wait();
+}
+
+/// A host seen for the first time is asked about, saved without a word, or
+/// refused, as the settings say; a key that changed is asked about whatever
+/// they say, and a vault that cannot be written does not trust by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_host_key_is_asked_about_trusted_or_refused_as_set() {
+    use sshterm_core::settings::NewHostKey;
+    let Some(mut env) = Env::start().await else {
+        return;
+    };
+
+    // Refused: no question, nothing saved, and a code the app has words for.
+    let mut ctx = env.core.ssh();
+    ctx.settings.new_host_key = NewHostKey::Refuse;
+    let (sink, _output) = collector();
+    let error = env
+        .core
+        .terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap_err()
+        .describe();
+    assert_eq!(error.code, "hostKeyNewRefused", "{error:?}");
+    assert_eq!(error.args["host"], "127.0.0.1");
+    assert!(error.args["fingerprint"].starts_with("SHA256:"));
+    assert_eq!(env.prompts(), 0);
+    assert!(env.core.vault.snapshot().known_hosts.is_empty());
+
+    // A vault opened read-only (the `elti` command line) cannot save the
+    // key: it asks, and whoever is asked there says no.
+    let shared = env.dir.join("shared");
+    let writer = Core::new(CoreConfig {
+        data_dir: shared.clone(),
+        keystore: Box::new(sshterm_core::vault::keystore::key_file_in(&shared)),
+        interaction: env.interaction.clone(),
+        on_forward_status: Arc::new(|_, _| {}),
+    })
+    .unwrap();
+    let mut same = forwarding(&env.core, env.host, false);
+    same.id = None;
+    same.key_id = None;
+    let shared_host = writer.vault.save_host(same).unwrap().id;
+    let reader = Core::read_only(CoreConfig {
+        data_dir: shared.clone(),
+        keystore: Box::new(sshterm_core::vault::keystore::key_file_in(&shared)),
+        interaction: env.interaction.clone(),
+        on_forward_status: Arc::new(|_, _| {}),
+    })
+    .unwrap();
+    let mut ctx = reader.ssh();
+    ctx.settings.new_host_key = NewHostKey::Trust;
+    env.interaction.accept.store(false, Ordering::SeqCst);
+    assert!(matches!(
+        SshClient::connect(&ctx, shared_host).await,
+        Err(Error::HostKeyRejected { .. })
+    ));
+    assert_eq!(env.prompts(), 1, "asked, not trusted by itself");
+    assert!(reader.vault.snapshot().known_hosts.is_empty());
+    env.interaction.accept.store(true, Ordering::SeqCst);
+
+    // Trusted: no question, the key is saved, and the step says so.
+    let mut ctx = env.core.ssh();
+    ctx.settings.new_host_key = NewHostKey::Trust;
+    let progress = Progress::new(StepKind::Shell, Arc::new(|_| {}));
+    let ctx_watched = ctx.clone().with_progress(progress.clone());
+    let client = SshClient::connect(&ctx_watched, env.host).await.unwrap();
+    client.disconnect().await;
+    let before = env.prompts();
+    assert_eq!(before, 1, "the trusted key was not asked about");
+    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
+    let key_step = progress
+        .steps()
+        .into_iter()
+        .find(|step| step.kind == StepKind::HostKey)
+        .unwrap();
+    assert_eq!(key_step.outcome, Some(Outcome::Trusted));
+
+    // A key that changed is always put to the person, and Disconnect stops it.
+    env.swap_host_key().await;
+    assert!(SshClient::connect(&ctx, env.host).await.is_err());
+    assert_eq!(env.interaction.changed.lock().unwrap().len(), 1);
+    assert_eq!(env.prompts(), before);
 }

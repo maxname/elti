@@ -73,6 +73,20 @@ pub struct GeneralSettings {
     /// Closing the window hides it instead of quitting, so that tunnels and
     /// sessions go on.
     pub keep_running: bool,
+    /// The tabs open when Elti last quit, with their panes and how they
+    /// shared the room, come back when it starts; otherwise it starts on the
+    /// hosts.
+    pub reopen_tabs: bool,
+    /// Elti starts when the user logs in to the computer. The system keeps
+    /// the truth of it (a login item); this is what was last asked for.
+    pub open_at_login: bool,
+    /// The program a new local terminal runs, as a path; empty for the
+    /// user's login shell.
+    pub local_shell: String,
+    /// Closing a tab that has a session open asks first.
+    pub ask_before_closing_tab: bool,
+    /// Quitting while sessions are open asks first.
+    pub ask_before_quitting: bool,
 }
 
 impl Default for GeneralSettings {
@@ -82,6 +96,11 @@ impl Default for GeneralSettings {
             appearance: Appearance::System,
             menu_bar: true,
             keep_running: true,
+            reopen_tabs: true,
+            open_at_login: false,
+            local_shell: String::new(),
+            ask_before_closing_tab: true,
+            ask_before_quitting: true,
         }
     }
 }
@@ -208,6 +227,11 @@ pub struct TerminalSettings {
     /// arrives wait for a yes.
     pub ask_before_multiline_paste: bool,
     pub copy_on_select: bool,
+    /// Sequences such as `->` and `!=` drawn as the font joins them, for a
+    /// font that has them.
+    pub ligatures: bool,
+    /// What the terminal bell does.
+    pub bell: Bell,
 }
 
 impl Default for TerminalSettings {
@@ -222,7 +246,40 @@ impl Default for TerminalSettings {
             option_is_meta: false,
             ask_before_multiline_paste: true,
             copy_on_select: false,
+            ligatures: false,
+            bell: Bell::Flash,
         }
+    }
+}
+
+/// The terminal bell. Written as "flash" or "off"; a value this version does
+/// not know reads as "flash", the default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Bell {
+    /// The session's tab flashes once.
+    #[default]
+    Flash,
+    /// Nothing happens.
+    Off,
+}
+
+impl From<String> for Bell {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "off" => Bell::Off,
+            _ => Bell::Flash,
+        }
+    }
+}
+
+impl From<Bell> for String {
+    fn from(bell: Bell) -> Self {
+        match bell {
+            Bell::Flash => "flash",
+            Bell::Off => "off",
+        }
+        .to_owned()
     }
 }
 
@@ -250,6 +307,78 @@ pub struct ConnectionSettings {
     pub connect_timeout_seconds: u32,
     /// Whether the keys held by the SSH agent are offered when signing in.
     pub use_agent: bool,
+    /// Whether a host may have the SSH agent of this computer forwarded to
+    /// it, where the host turns it on.
+    pub agent_forwarding: AgentForwarding,
+    /// What happens when a host shows a key Known Hosts has no key of.
+    pub new_host_key: NewHostKey,
+}
+
+/// Agent forwarding across all hosts. Written as "perHost" or "never"; a
+/// value this version does not know reads as "never", the safer one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum AgentForwarding {
+    /// Off, unless a host turns it on for itself.
+    #[default]
+    PerHost,
+    /// Off for every host, whatever the host says.
+    Never,
+}
+
+impl From<String> for AgentForwarding {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "perHost" => AgentForwarding::PerHost,
+            _ => AgentForwarding::Never,
+        }
+    }
+}
+
+impl From<AgentForwarding> for String {
+    fn from(value: AgentForwarding) -> Self {
+        match value {
+            AgentForwarding::PerHost => "perHost",
+            AgentForwarding::Never => "never",
+        }
+        .to_owned()
+    }
+}
+
+/// A host seen for the first time. Written as "ask", "trust" or "refuse"; a
+/// value this version does not know reads as "ask".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum NewHostKey {
+    /// Show its key and ask.
+    #[default]
+    Ask,
+    /// Save its key and connect, without asking (where the vault can be
+    /// written; the `elti` command line cannot, and refuses instead).
+    Trust,
+    /// Do not connect: only keys already in Known Hosts are accepted.
+    Refuse,
+}
+
+impl From<String> for NewHostKey {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "trust" => NewHostKey::Trust,
+            "refuse" => NewHostKey::Refuse,
+            _ => NewHostKey::Ask,
+        }
+    }
+}
+
+impl From<NewHostKey> for String {
+    fn from(value: NewHostKey) -> Self {
+        match value {
+            NewHostKey::Ask => "ask",
+            NewHostKey::Trust => "trust",
+            NewHostKey::Refuse => "refuse",
+        }
+        .to_owned()
+    }
 }
 
 impl Default for ConnectionSettings {
@@ -262,6 +391,8 @@ impl Default for ConnectionSettings {
             reconnect_attempts: 5,
             connect_timeout_seconds: 15,
             use_agent: true,
+            agent_forwarding: AgentForwarding::PerHost,
+            new_host_key: NewHostKey::Ask,
         }
     }
 }
@@ -340,6 +471,10 @@ impl Settings {
         if t.colours.trim().is_empty() {
             t.colours = TerminalSettings::default().colours;
         }
+
+        // A shell is a path; a name with only spaces is none, and the
+        // login shell is used.
+        self.general.local_shell = self.general.local_shell.trim().to_owned();
 
         let c = &mut self.connections;
         c.keep_alive_seconds = c.keep_alive_seconds.clamp(5, 600);
@@ -704,6 +839,99 @@ mod tests {
         assert_eq!(System.resolve::<&str>(&[]), English);
         assert_eq!(English.resolve(&["ru-RU"]), English);
         assert_eq!(Russian.resolve(&["en-US"]), Russian);
+    }
+
+    #[test]
+    fn new_settings_start_as_drawn_and_old_files_read_with_them() {
+        let dir = scratch();
+        // A file from before these settings existed.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "menuBar": false }, "terminal": { "fontSize": 15 }, "connections": { "useAgent": false } }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert!(!settings.general.menu_bar, "what it knew is kept");
+        assert!(settings.general.reopen_tabs);
+        assert!(!settings.general.open_at_login);
+        assert_eq!(settings.general.local_shell, "");
+        assert!(settings.general.ask_before_closing_tab && settings.general.ask_before_quitting);
+        assert!(!settings.terminal.ligatures);
+        assert_eq!(settings.terminal.bell, Bell::Flash);
+        assert_eq!(
+            settings.connections.agent_forwarding,
+            AgentForwarding::PerHost
+        );
+        assert_eq!(settings.connections.new_host_key, NewHostKey::Ask);
+        assert!(!settings.connections.use_agent);
+
+        // Each is written under its own name and read back.
+        let store = SettingsStore::open(&dir);
+        let mut chosen = settings.clone();
+        chosen.general.reopen_tabs = false;
+        chosen.general.open_at_login = true;
+        chosen.general.local_shell = "  /bin/bash ".into();
+        chosen.general.ask_before_closing_tab = false;
+        chosen.general.ask_before_quitting = false;
+        chosen.terminal.ligatures = true;
+        chosen.terminal.bell = Bell::Off;
+        chosen.connections.agent_forwarding = AgentForwarding::Never;
+        chosen.connections.new_host_key = NewHostKey::Refuse;
+        let kept = store.set(chosen).unwrap();
+        assert_eq!(kept.general.local_shell, "/bin/bash", "trimmed");
+        let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        for wanted in [
+            r#""reopenTabs": false"#,
+            r#""openAtLogin": true"#,
+            r#""localShell": "/bin/bash""#,
+            r#""askBeforeClosingTab": false"#,
+            r#""askBeforeQuitting": false"#,
+            r#""ligatures": true"#,
+            r#""bell": "off""#,
+            r#""agentForwarding": "never""#,
+            r#""newHostKey": "refuse""#,
+        ] {
+            assert!(written.contains(wanted), "{wanted} in {written}");
+        }
+        assert_eq!(SettingsStore::open(&dir).get(), kept);
+        assert_eq!(SettingsStore::open_read_only(&dir).get(), kept);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unknown_choices_read_as_the_safe_ones() {
+        let dir = scratch();
+        // Values from a later version, or spelt by hand.
+        for (bell, forwarding, new_key) in [
+            ("chime", "always", "maybe"),
+            ("", "", ""),
+            ("OFF", "PerHost", "Trust"),
+        ] {
+            std::fs::write(
+                dir.join(SETTINGS_FILE),
+                format!(
+                    r#"{{ "terminal": {{ "bell": "{bell}", "fontSize": 15 }}, "connections": {{ "agentForwarding": "{forwarding}", "newHostKey": "{new_key}", "useAgent": false }} }}"#
+                ),
+            )
+            .unwrap();
+            let settings = SettingsStore::open(&dir).get();
+            assert_eq!(settings.terminal.bell, Bell::Flash, "{bell:?}");
+            // Forwarding the agent is never turned on by a value not understood.
+            assert_eq!(
+                settings.connections.agent_forwarding,
+                AgentForwarding::Never,
+                "{forwarding:?}"
+            );
+            // Nor is a host trusted without asking.
+            assert_eq!(
+                settings.connections.new_host_key,
+                NewHostKey::Ask,
+                "{new_key:?}"
+            );
+            assert_eq!(settings.terminal.font_size, 15);
+            assert!(!settings.connections.use_agent);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

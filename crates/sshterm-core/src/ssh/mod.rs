@@ -1,5 +1,6 @@
 //! Establishing authenticated SSH connections to hosts from the vault.
 
+mod agent_forward;
 mod auth;
 mod handler;
 pub mod progress;
@@ -8,23 +9,31 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use russh::{Disconnect, client};
+use async_trait::async_trait;
+use russh::{Channel, Disconnect, client};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+pub use agent_forward::{agent_running, forward_agent_at};
 pub use auth::SignedIn;
-pub use handler::{ClientHandler, RemoteForwards};
+pub use handler::{AgentGate, ClientHandler, RemoteForwards};
 pub use progress::{Progress, ProgressEvent, StepKind};
 
 use crate::error::{Error, Result};
-use crate::interaction::Interaction;
+use crate::interaction::{
+    AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
+    Interaction, PromptReply,
+};
 use crate::model::{Host, Id};
-use crate::settings::ConnectionSettings;
+use crate::settings::{AgentForwarding, ConnectionSettings, NewHostKey};
 use crate::vault::Vault;
 
 /// Covers the handshake only as a backstop: it includes the time a person
 /// takes to read a host key prompt.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// How long a server has to answer a request to forward the agent.
+const AGENT_ANSWER: Duration = Duration::from_secs(10);
 
 /// How often an open connection is pinged to measure how quickly the server answers.
 const LATENCY_EVERY: Duration = Duration::from_secs(5);
@@ -54,8 +63,52 @@ pub struct SshClient {
     pub remote_forwards: RemoteForwards,
     /// `user@host:port`, for messages.
     pub target: String,
+    /// Whether a terminal on this connection forwards the SSH agent: the
+    /// host turned it on and the settings allow it.
+    pub forward_agent: bool,
+    /// Lets the server reach the agent once a session asked for it.
+    agent: AgentGate,
     /// Outermost first. Never read, but dropping them would cut the tunnel.
     upstream: Vec<client::Handle<ClientHandler>>,
+}
+
+/// Whether a session to `host` forwards the agent under `settings`.
+pub fn forwards_agent(settings: &ConnectionSettings, host: &Host) -> bool {
+    settings.agent_forwarding == AgentForwarding::PerHost && host.forward_agent
+}
+
+/// What asking for the agent to be forwarded came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentForwarded {
+    /// The server agreed, and may reach the agent from now on.
+    Asked,
+    /// The server said no (`AllowAgentForwarding no`), or did not answer.
+    Refused,
+    /// No agent runs on this computer: there was nothing to forward.
+    NoAgent,
+}
+
+/// Saves a host key seen for the first time without asking, as the settings
+/// say; every other question goes to the person as usual.
+struct TrustNewKeys(Arc<dyn Interaction>);
+
+#[async_trait]
+impl Interaction for TrustNewKeys {
+    async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+        HostKeyDecision::Trust
+    }
+
+    async fn host_key_changed(&self, request: HostKeyChangedRequest) -> HostKeyChangedDecision {
+        self.0.host_key_changed(request).await
+    }
+
+    async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
+        self.0.prompt(prompt).await
+    }
+
+    fn prompt_closed(&self, question: Id) {
+        self.0.prompt_closed(question);
+    }
 }
 
 impl SshClient {
@@ -92,13 +145,37 @@ impl SshClient {
         });
         let connect_timeout = Duration::from_secs(settings.connect_timeout_seconds.into());
 
+        // Trusting a new key means saving it, which a read-only vault (the
+        // `elti` command line) cannot: there it is put to the person, who is
+        // not there, and refused.
+        let interaction: Arc<dyn Interaction> =
+            if settings.new_host_key == NewHostKey::Trust && !ctx.vault.is_read_only() {
+                Arc::new(TrustNewKeys(ctx.interaction.clone()))
+            } else {
+                ctx.interaction.clone()
+            };
+        let ctx = &SshContext {
+            interaction,
+            ..ctx.clone()
+        };
+        // The agent goes to the host the session is for, never to a jump host.
+        let forward_agent = chain
+            .last()
+            .is_some_and(|target| forwards_agent(settings, target));
+
         let mut upstream = Vec::new();
-        let mut current: Option<(client::Handle<ClientHandler>, RemoteForwards, String)> = None;
+        let mut current: Option<(
+            client::Handle<ClientHandler>,
+            RemoteForwards,
+            String,
+            AgentGate,
+        )> = None;
         let mut previous_label: Option<String> = None;
 
         for (hop, host) in chain.into_iter().enumerate() {
             let target = format!("{}@{}:{}", host.username, host.address, host.port);
             let forwards = RemoteForwards::default();
+            let agent = AgentGate::default();
             // The questions of this hop pass through the progress on their
             // way to the user: they say how far the connection got.
             let hop_ctx = match &progress {
@@ -119,12 +196,14 @@ impl SshClient {
                 vault: ctx.vault.clone(),
                 interaction: hop_ctx.interaction.clone(),
                 forwards: forwards.clone(),
+                new_host_key: settings.new_host_key,
+                agent: agent.clone(),
             };
             let port = host.port.to_string();
 
             report(&|p| p.begin(hop, StepKind::Reach));
             let stream: Box<dyn Stream> = match (&current, &previous_label) {
-                (Some((jump, _, _)), Some(via)) => {
+                (Some((jump, _, _, _)), Some(via)) => {
                     report(&|p| {
                         p.log(
                             "connectingVia",
@@ -191,12 +270,12 @@ impl SshClient {
             ctx.vault.mark_connected(host.id);
 
             previous_label = Some(host.label.clone());
-            if let Some((previous, _, _)) = current.replace((handle, forwards, target)) {
+            if let Some((previous, _, _, _)) = current.replace((handle, forwards, target, agent)) {
                 upstream.push(previous);
             }
         }
 
-        let (handle, remote_forwards, target) = current.ok_or(Error::NotFound("host"))?;
+        let (handle, remote_forwards, target, agent) = current.ok_or(Error::NotFound("host"))?;
         if let Some(progress) = &progress {
             let last = progress.steps().last().map(|s| (s.hop, s.kind));
             if let Some((hop, kind)) = last {
@@ -215,8 +294,50 @@ impl SshClient {
             handle,
             remote_forwards,
             target,
+            forward_agent,
+            agent,
             upstream,
         })
+    }
+
+    /// Asks the server to forward the SSH agent of this computer to the
+    /// session on `channel`, before anything else is asked of it, and waits
+    /// for the answer. What the server said goes to the connection's log; a
+    /// refusal does not stop the session.
+    pub async fn forward_agent_to(
+        &self,
+        channel: &mut Channel<client::Msg>,
+        progress: Option<&Progress>,
+    ) -> Result<AgentForwarded> {
+        let log = |code: &str| {
+            if let Some(progress) = progress {
+                progress.log(code, []);
+            }
+        };
+        if !agent_running() {
+            log("agentNotRunning");
+            return Ok(AgentForwarded::NoAgent);
+        }
+        self.agent.open();
+        channel.agent_forward(true).await?;
+        let answer = timeout(AGENT_ANSWER, async {
+            loop {
+                match channel.wait().await {
+                    Some(russh::ChannelMsg::Success) => return true,
+                    Some(russh::ChannelMsg::Failure) | None => return false,
+                    Some(_) => {}
+                }
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if answer {
+            log("agentForwarded");
+            Ok(AgentForwarded::Asked)
+        } else {
+            log("agentRefused");
+            Ok(AgentForwarded::Refused)
+        }
     }
 
     /// Pings the server for as long as the connection is open and reports

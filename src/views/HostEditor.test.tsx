@@ -161,6 +161,7 @@ describe("a new host", () => {
         tags: [],
         color: "teal",
         agentAccess: true,
+        forwardAgent: false,
       },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -358,5 +359,24 @@ describe("the host editor in Russian", () => {
     expect(within(sheet).getByRole("heading")).toHaveTextContent("Новый хост");
     fireEvent.change(screen.getByLabelText("Порт"), { target: { value: "0" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Порт — это число от 1 до 65535.");
+  });
+});
+
+describe("agent forwarding", () => {
+  it("is off until turned on for the host, says what it lets the host do, and is saved", async () => {
+    open(BASTION);
+    const forward = screen.getByRole("checkbox", { name: "Forward my SSH agent to this host" });
+    expect(forward).not.toBeChecked();
+    expect(screen.getByText(/Programs on bastion can then sign in to other servers with your keys/)).toBeInTheDocument();
+    fireEvent.click(forward);
+    await submit();
+    expect(saved.at(-1)?.forwardAgent).toBe(true);
+  });
+
+  it("says when the settings turn it off for every host", () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, connections: { ...DEFAULT_SETTINGS.connections, agentForwarding: "never" } } });
+    open({ ...BASTION, forwardAgent: true });
+    expect(screen.getByRole("checkbox", { name: "Forward my SSH agent to this host" })).toBeChecked();
+    expect(screen.getByText("Agent forwarding is off for every host in Settings, Connections.")).toBeInTheDocument();
   });
 });

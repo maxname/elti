@@ -12,9 +12,10 @@ import { CliInstall } from "./components/CliInstall";
 import { usePaneToggle, usePaneSlide } from "./components/panes";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
-import { Button, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
+import { Button, Confirm, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
 import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
 import { errorText } from "./lib/errors";
+import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
@@ -33,9 +34,28 @@ function newLocalTerminal() {
 
 /** Closes the tab in front; on the vault, which cannot be closed, the window. */
 function closeFront() {
-  const { activeTab, closeTab } = useStore.getState();
+  const { activeTab, requestCloseTab } = useStore.getState();
   if (activeTab === HOME) void getCurrentWindow().close();
-  else closeTab(activeTab);
+  else requestCloseTab(activeTab);
+}
+
+/**
+ * Brings back the tabs of last time, when the settings say so, and from then
+ * on keeps them as they change. Until it has run nothing is kept, so that
+ * the empty start does not take the place of what is to come back.
+ */
+function reopenLastTabs(): () => void {
+  const store = useStore.getState();
+  const saved = store.settings.general.reopenTabs ? loadTabs() : null;
+  if (saved && store.tabs.length === 0) {
+    const { tabs, activeTab } = restoreTabs(saved, store.vault, { localTerminal: store.info?.capabilities.localTerminal ?? false });
+    if (tabs.length > 0) useStore.setState({ tabs, activeTab });
+  }
+  let last = saveTabs(snapshotTabs(useStore.getState().tabs, useStore.getState().activeTab));
+  return useStore.subscribe((state, previous) => {
+    if (state.tabs === previous.tabs && state.activeTab === previous.activeTab) return;
+    last = saveTabs(snapshotTabs(state.tabs, state.activeTab), last);
+  });
 }
 
 function showTab(index: number) {
@@ -92,9 +112,19 @@ export function App() {
     keep(listen<Settings>("settings-changed", (event) => useStore.getState().receiveSettings(event.payload)));
     // Locked and unlocked from anywhere: the menu bar, Settings, by itself.
     let launchRulesWaiting = false;
+    // The tabs of last time come back once the vault is open: they need its hosts.
+    let tabsWaiting = false;
+    const reopen = () => stops.push(reopenLastTabs());
     keep(
       listen<VaultLock>("vault-lock", (event) => {
         const unlocked = applyLock(event.payload, "main");
+        if (unlocked && tabsWaiting) {
+          tabsWaiting = false;
+          void useStore
+            .getState()
+            .refreshVault()
+            .then(() => cancelled || reopen());
+        }
         if (unlocked && launchRulesWaiting) {
           launchRulesWaiting = false;
           void (async () => {
@@ -129,12 +159,19 @@ export function App() {
     );
     keep(
       listen<string>("menu", (event) => {
+        // Quit, from the menu bar, the menu bar item or the window's close
+        // button, when the settings ask to be asked: locked or not.
+        if (event.payload === "quit") {
+          useStore.getState().requestQuit();
+          return;
+        }
         // Locked, Close Tab closes the window (there is no tab in sight), and nothing opens.
         if (isLocked()) {
           if (event.payload === "close-tab" && document.hasFocus()) void getCurrentWindow().close();
           return;
         }
         if (event.payload === "new-local-terminal") newLocalTerminal();
+
         // The Settings window may be the one in front: then it is the one that closes.
         if (event.payload === "close-tab" && document.hasFocus()) closeFront();
       }),
@@ -151,6 +188,9 @@ export function App() {
         const lock = await api.vaultLockStatus();
         useLock.getState().setLock(lock);
         await store.refreshVault();
+        if (cancelled) return;
+        if (lock.locked) tabsWaiting = true;
+        else reopen();
         if (lock.locked) {
           launchRulesWaiting = true;
           store.setForwardStatuses(await api.forwardStatuses());
@@ -291,6 +331,7 @@ export function App() {
         {/* Sheets are drawn here, over the whole window. */}
         <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
         <Prompts />
+        <CloseQuestionSheet />
         <CliInstall />
         <Palette />
         <PendingSnippetRun />
@@ -456,5 +497,41 @@ function VaultFailure({ error, onTryAgain }: { error: string; onTryAgain?: () =>
         </div>
       </div>
     </>
+  );
+}
+
+/** Closing a tab, a pane or Elti itself while sessions are open waits for a yes (Settings › General › Closing). */
+function CloseQuestionSheet() {
+  const closing = useStore((s) => s.closing);
+  const settle = useStore((s) => s.settleClose);
+  const tab = useStore((s) => (closing?.kind === "tab" ? s.tabs.find((t) => t.id === closing.tabId) : undefined));
+  const pane = useStore((s) =>
+    closing?.kind === "pane" ? s.tabs.flatMap((t) => (t.kind === "terminal" ? t.panes : [])).find((p) => p.id === closing.paneId) : undefined,
+  );
+  const { t } = useTranslation();
+  if (!closing) return null;
+  // What it was about went away meanwhile: nothing to ask.
+  if ((closing.kind === "tab" && !tab) || (closing.kind === "pane" && !pane)) {
+    queueMicrotask(() => useStore.getState().closing === closing && settle(false));
+    return null;
+  }
+  const question =
+    closing.kind === "quit"
+      ? { title: t("closing.quitTitle"), text: t("closing.quitText", { count: closing.sessions }), confirm: t("closing.quit") }
+      : closing.kind === "tab"
+        ? {
+            title: t("closing.tabTitle", { name: tab ? tabLabel(tab) : "" }),
+            text: t("closing.tabText", { count: closing.sessions }),
+            confirm: t("closing.closeTab"),
+          }
+        : {
+            title: t("closing.paneTitle", { name: pane ? pane.title || t("tabs.local") : "" }),
+            text: t("closing.paneText"),
+            confirm: t("closing.closePane"),
+          };
+  return (
+    <Confirm title={question.title} confirm={question.confirm} onConfirm={() => settle(true)} onClose={() => useStore.getState().closing === closing && settle(false)}>
+      {question.text}
+    </Confirm>
   );
 }
