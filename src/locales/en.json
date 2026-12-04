@@ -153,7 +153,18 @@
       "cannotInspect": "Cannot look at {{path}}: {{reason}}.",
       "folderInTheWay": "{{path}} is a folder. Move it out of the way, then try again."
     },
-    "importJumpNotSet": "{{alias}}: ProxyJump \"{{jump}}\" is not a single host in the vault and was not set"
+    "importJumpNotSet": "{{alias}}: ProxyJump \"{{jump}}\" is not a single host in the vault and was not set",
+    "locked": "The vault is locked. Unlock it, then try again.",
+    "unlockPasswordNotSet": "Set a password to unlock the vault with first, in Settings › Vault.",
+    "unlockPasswordWrong": "That is not the password of the vault.",
+    "unlockPasswordShort": "The password needs at least {{min}} characters.",
+    "unlockNoAccountPassword": "Your Mac account has no password, so the vault cannot ask for one. Set a login password in System Settings › Users & Groups.",
+    "unlockFailed": "The vault could not be unlocked: {{reason}}",
+    "backupNotElti": "This file is not a vault exported from Elti.",
+    "backupNewer": "This export was made by a newer Elti. Update Elti to import it.",
+    "backupDamaged": "The export is damaged and cannot be read.",
+    "backupWrongPassword": "The password is wrong, or the file is damaged.",
+    "backupPasswordShort": "The password needs at least {{min}} characters."
   },
   "common": {
     "cancel": "Cancel",
@@ -803,6 +814,75 @@
         "keychain": "The key to the file is kept in Keychain.",
         "credentialManager": "The key to the file is kept in Windows Credential Manager.",
         "keyFile": "This is a development build: the key to the file is kept beside it, in master.key."
+      },
+      "now": "Now",
+      "lockNow": "Lock Now",
+      "unlock": "Unlock…",
+      "lockTheVault": "Lock the vault",
+      "onSleepMac": "When the Mac sleeps or its screen locks",
+      "onSleep": "When the computer sleeps",
+      "after": "After",
+      "idleTime": "Time without use",
+      "withoutUse": "without use",
+      "unlockIt": "Unlock it",
+      "withTouchId": "With Touch ID",
+      "otherwiseMac": "Otherwise with the password of your Mac account.",
+      "noTouchId": "This Mac has no Touch ID ready: the vault asks for the password of your Mac account.",
+      "withPassword": "With the vault password",
+      "noPassword": "No password yet",
+      "setPassword": "Set Password…",
+      "changePassword": "Change Password…",
+      "removePassword": "Remove…",
+      "passwordNote": "Elti asks for this password, not your account's. Only a hash of it is kept, in the vault.",
+      "noPasswordNote": "The vault locks only once it has a password to unlock with.",
+      "whileLocked": "While it is locked",
+      "keepSessions": "Keep open sessions and tunnels running",
+      "keepNote": "Locking hides hosts, keys and snippets. A session that is already open stays connected.",
+      "closeNote": "Locking hides hosts, keys and snippets, closes open sessions and stops tunnels.",
+      "lockedContents": "Locked: what it holds is hidden until the vault is unlocked.",
+      "backup": "Backup",
+      "export": "Export…",
+      "import": "Import…",
+      "backupNote": "An export is one encrypted file, protected by a password you choose.",
+      "erase": "Erase Vault…",
+      "eraseNoteMac": "Removes every host, key and snippet from this Mac. Servers are not touched.",
+      "eraseNote": "Removes every host, key and snippet from this computer. Servers are not touched.",
+      "exportSheet": {
+        "title": "Export the Vault",
+        "holds": "The file holds {{hosts}}, {{keys}} and {{snippets}}, with their passwords and private keys, encrypted with the password below.",
+        "password": "Password",
+        "again": "Again",
+        "hint": "At least {{min}} characters. Without it the file cannot be opened, and Elti does not keep it.",
+        "mismatch": "The two passwords are not the same.",
+        "confirm": "Export…",
+        "fileName": "Elti Vault {{date}}",
+        "filter": "Elti vault export"
+      },
+      "importSheet": {
+        "title": "Import “{{name}}”",
+        "password": "Password",
+        "hint": "The password chosen when the file was exported. What it holds is added to the vault; nothing is removed.",
+        "confirm": "Import"
+      },
+      "eraseSheet": {
+        "title": "Erase the vault?",
+        "textMac": "Every host, key, snippet, port forwarding rule and known host key is removed from this Mac. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
+        "text": "Every host, key, snippet, port forwarding rule and known host key is removed from this computer. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
+        "confirm": "Erase Vault"
+      },
+      "passwordSheet": {
+        "setTitle": "Set an Unlock Password",
+        "changeTitle": "Change the Unlock Password",
+        "hint": "At least {{min}} characters. It cannot be recovered; while the vault is unlocked, a new one can be set here.",
+        "confirm": "Save"
+      },
+      "removeSheet": {
+        "title": "Remove the unlock password?",
+        "text": "Without it the vault cannot be locked, and does not lock by itself.",
+        "confirm": "Remove Password"
+      },
+      "unlockSheet": {
+        "title": "Unlock the Vault"
       }
     }
   },
@@ -1203,6 +1283,56 @@
       "signInFailed": "Signing in to {{host}} as {{user}} failed: {{reason}}",
       "shellFailed": "{{host}} let you sign in but did not open a shell: {{reason}}",
       "filesFailed": "{{host}} let you sign in but did not start SFTP: {{reason}}. The server may not offer SFTP."
+    }
+  },
+  "lock": {
+    "when": {
+      "today": "today at {{time}}",
+      "yesterday": "yesterday at {{time}}",
+      "date": "on {{date}} at {{time}}"
+    },
+    "now": {
+      "locked": "Locked {{when}}",
+      "opened": "Unlocked since Elti opened {{when}}",
+      "touchId": "Unlocked with Touch ID {{when}}",
+      "accountPassword": "Unlocked with your Mac password {{when}}",
+      "vaultPassword": "Unlocked with the vault password {{when}}"
+    },
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "screen": {
+      "title": "The vault is locked",
+      "manual": "Locked {{when}}.",
+      "sleepMac": "Locked {{when}}, when the Mac slept or its screen locked.",
+      "sleep": "Locked {{when}}, when the computer slept.",
+      "idle": "Locked after {{after}} without use, {{when}}.",
+      "keep": "Hosts, keys and snippets are hidden. Open sessions and tunnels keep running.",
+      "closed": "Hosts, keys and snippets are hidden, and open sessions and tunnels were closed.",
+      "unlockTouchId": "Unlock with Touch ID",
+      "unlockSystem": "Unlock…",
+      "unlock": "Unlock",
+      "password": "Vault password"
+    },
+    "backup": {
+      "counts": {
+        "hosts_one": "{{count}} host",
+        "hosts_other": "{{count}} hosts",
+        "keys_one": "{{count}} key",
+        "keys_other": "{{count}} keys",
+        "snippets_one": "{{count}} snippet",
+        "snippets_other": "{{count}} snippets",
+        "forwards_one": "{{count}} port forwarding rule",
+        "forwards_other": "{{count}} port forwarding rules",
+        "knownHosts_one": "{{count}} known host",
+        "knownHosts_other": "{{count}} known hosts",
+        "groups_one": "{{count}} group",
+        "groups_other": "{{count}} groups"
+      },
+      "imported": "Imported {{list}}.",
+      "nothingNew": "Nothing new: everything in the file is in the vault already.",
+      "exported": "Exported to {{path}}."
     }
   }
 }
