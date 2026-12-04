@@ -4,6 +4,7 @@ import {
   formatBytes,
   formatMode,
   formatSeconds,
+  formatSpace,
   formatWhen,
   hostAddress,
   hostTarget,
@@ -149,5 +150,15 @@ describe("keys", () => {
     expect(formatAlgorithm("ecdsa-sha2-nistp256")).toBe("ECDSA 256");
     expect(formatAlgorithm("sk-ecdsa-sha2-nistp256@openssh.com")).toBe("ECDSA 256, security key");
     expect(formatAlgorithm("something-new")).toBe("something-new");
+  });
+});
+
+describe("formatSpace", () => {
+  it("leaves out the decimal from ten of a unit up", () => {
+    expect(formatSpace(66 * 1024 ** 3)).toBe("66 GB");
+    expect(formatSpace(66.4 * 1024 ** 3)).toBe("66 GB");
+    expect(formatSpace(4.2 * 1024 ** 3)).toBe("4.2 GB");
+    expect(formatSpace(1.8 * 1024 ** 4)).toBe("1.8 TB");
+    expect(formatSpace(0)).toBe("0 B");
   });
 });

@@ -10,6 +10,7 @@ import {
   type ForwardStatus,
   type Host,
   type Id,
+  type OnExisting,
   type Question,
   type Settings,
   type TransferProgress,
@@ -21,6 +22,7 @@ import { hostColor } from "./colors";
 import { type ErrorHandlers, type OfferedAction, errorHost, errorText, offeredActions } from "./errors";
 import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
+import { type RateSample, addSample, rateOf } from "./transferRate";
 
 export type Section = "hosts" | "forwards" | "snippets" | "keys" | "knownHosts";
 
@@ -111,6 +113,21 @@ export interface Transfer {
   from: string;
   to: string;
   progress: TransferProgress | null;
+  /**
+   * A transfer that has not started: it waits its turn behind a question
+   * about a name that is taken ("waiting"), or is that question ("asking").
+   */
+  wait?: "waiting" | "asking";
+  /** Size of what is copied, while the core has not said yet; `undefined` for a folder. */
+  size?: number;
+  /** What it does where its name is taken; another attempt does the same. */
+  onExisting?: OnExisting;
+  /** Bytes per second while it runs; `null` until that is known. */
+  rate?: number | null;
+  /** The recent progress reports the rate is worked out from. */
+  samples?: RateSample[];
+  /** Transfers asked for together share this; the list keeps them together, in the order asked. */
+  batch?: string;
 }
 
 const EMPTY_VAULT: Vault = {
@@ -201,6 +218,8 @@ interface State {
   updateTransfer(progress: TransferProgress): void;
   removeTransfer(id: Id): void;
   clearTransfers(tabId: string): void;
+  /** Changes a transfer that has not started: its place in the queue, or how it will start. */
+  patchTransfer(id: Id, patch: Partial<Pick<Transfer, "wait" | "onExisting" | "progress">>): void;
   setPaletteOpen(open: boolean): void;
   requestVaultSheet(request: VaultRequest | null): void;
 }
@@ -393,7 +412,17 @@ export const useStore = create<State>((set, get) => ({
   addTransfer: (transfer) => set((state) => ({ transfers: [...state.transfers, transfer] })),
   updateTransfer: (progress) =>
     set((state) => ({
-      transfers: state.transfers.map((t) => (t.id === progress.id ? { ...t, progress } : t)),
+      transfers: state.transfers.map((t) => {
+        if (t.id !== progress.id) return t;
+        if (progress.state !== "running") return { ...t, progress, rate: null, samples: [] };
+        const sample = { at: Date.now(), moved: progress.transferred - (progress.resumed ?? 0) };
+        const samples = addSample(t.samples ?? [], sample);
+        return { ...t, progress, samples, rate: rateOf(samples) };
+      }),
+    })),
+  patchTransfer: (id, patch) =>
+    set((state) => ({
+      transfers: state.transfers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
     })),
   removeTransfer: (id) => set((state) => ({ transfers: state.transfers.filter((t) => t.id !== id) })),
   // Only completed rows go: a stopped one may have left a `.part`, and its row is the

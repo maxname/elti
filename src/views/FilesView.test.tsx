@@ -1,0 +1,351 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WindowChrome } from "../components/chrome";
+import type { AppInfo, FileEntry, Host } from "../lib/api";
+import { applyLanguageSetting } from "../lib/i18n";
+import { type FilesTab, type Transfer, useStore } from "../lib/store";
+import { FilesView, newestFirst } from "./FilesView";
+
+// Files dropped from Finder come through the webview, which jsdom has not got.
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
+
+const LOCAL = "/Users/me/Projects/orders-service/dist";
+const REMOTE = "/srv/orders/current";
+const GB = 1024 ** 3;
+
+function file(dir: string, name: string, size: number, modified: string, kind: FileEntry["kind"] = "file"): FileEntry {
+  return {
+    name,
+    path: `${dir}/${name}`,
+    kind,
+    isLink: false,
+    size,
+    modified: Date.parse(modified) / 1000,
+    permissions: kind === "dir" ? 0o755 : 0o644,
+  };
+}
+
+const LOCAL_FILES = [
+  file(LOCAL, "assets", 0, "2026-12-02T21:10:00Z", "dir"),
+  file(LOCAL, "CHANGELOG.md", 14_540, "2026-12-02T22:48:00Z"),
+  file(LOCAL, "config.production.toml", 2150, "2026-12-02T22:51:00Z"),
+  file(LOCAL, "orders-service", 19_084_000, "2026-12-02T23:04:00Z"),
+  file(LOCAL, "README.md", 6550, "2026-11-11T09:12:00Z"),
+];
+
+const REMOTE_FILES = [
+  file(REMOTE, "assets", 0, "2026-11-28T14:20:00Z", "dir"),
+  file(REMOTE, "migrations", 0, "2026-11-28T14:20:00Z", "dir"),
+  file(REMOTE, "config.production.toml", 2048, "2026-11-28T14:20:00Z"),
+  file(REMOTE, "orders-service", 18_980_000, "2026-11-28T14:21:00Z"),
+  file(REMOTE, "RELEASE", 41, "2026-11-28T14:21:00Z"),
+];
+
+const HOST: Host = {
+  id: "h1",
+  label: "db-primary",
+  address: "10.0.4.12",
+  port: 22,
+  username: "deploy",
+  hasPassword: false,
+  keyId: null,
+  groupId: null,
+  jumpHostId: null,
+  tags: [],
+  color: null,
+  agentAccess: false,
+  lastConnectedAt: null,
+  updatedAt: 0,
+};
+
+const TAB: FilesTab = { id: "files-1", kind: "files", hostId: "h1", title: "db-primary", target: "deploy@db-primary", color: null };
+
+interface Upload {
+  localPath: string;
+  remoteDir: string;
+  onExisting: string;
+}
+
+let uploads: Upload[];
+let space: number | null;
+
+function serve() {
+  uploads = [];
+  mockIPC((cmd, args) => {
+    const a = args as Record<string, unknown>;
+    switch (cmd) {
+      case "sftp_open":
+        return { id: "s1", home: REMOTE };
+      case "local_list":
+        return a.path === LOCAL ? LOCAL_FILES : [];
+      case "sftp_list":
+        return a.path === REMOTE ? REMOTE_FILES : [];
+      case "sftp_space":
+        return space;
+      case "sftp_upload":
+        uploads.push({ localPath: a.localPath as string, remoteDir: a.remoteDir as string, onExisting: a.onExisting as string });
+        // Stays running: the rows show where they are without a finish.
+        return new Promise(() => {});
+      case "vault_snapshot":
+        return useStore.getState().vault;
+      default:
+        return null;
+    }
+  });
+}
+
+async function open(names = { remote: "Files on db-primary", local: "Files on this Mac" }) {
+  const view = render(
+    <WindowChrome mac>
+      <FilesView tab={TAB} active />
+    </WindowChrome>,
+  );
+  const remote = await screen.findByRole("grid", { name: names.remote });
+  await within(remote).findByText("RELEASE");
+  const local = screen.getByRole("grid", { name: names.local });
+  return { view, local, remote };
+}
+
+/** Picks the two files of the mockup on the left and asks to upload them. */
+async function uploadTwo(local: HTMLElement) {
+  fireEvent.mouseDown(within(local).getByText("config.production.toml"));
+  fireEvent.mouseDown(within(local).getByText("orders-service"), { metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: /Upload 2 Items|Отправить 2 объекта/ }));
+  return screen.findByRole("dialog");
+}
+
+function rows(name = /^(Transfers|Передачи)$/): string[] {
+  const table = screen.getByRole("table", { name });
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.textContent ?? "");
+}
+
+beforeEach(() => {
+  const overlay = document.createElement("div");
+  overlay.id = "overlay";
+  document.body.append(overlay);
+  applyLanguageSetting("en");
+  space = 66 * GB;
+  useStore.setState({
+    info: {
+      version: "0",
+      home: LOCAL,
+      capabilities: { os: "macos" } as AppInfo["capabilities"],
+      vaultError: null,
+      systemLanguages: ["en"],
+    },
+    vault: { groups: [], hosts: [HOST], keys: [], snippets: [], forwards: [], knownHosts: [] },
+    tabs: [TAB],
+    transfers: [],
+  });
+  serve();
+});
+
+afterEach(() => {
+  // Unmounting closes the session: the mock has to be there for it.
+  cleanup();
+  clearMocks();
+  document.getElementById("overlay")?.remove();
+  applyLanguageSetting("system");
+  useStore.setState({ transfers: [], info: null });
+});
+
+describe("a name that is taken where files go", () => {
+  it("asks about each file in turn, as the mockup shows, and keeps both without replacing", async () => {
+    const { local } = await open();
+    const sheet = await uploadTwo(local);
+
+    expect(within(sheet).getByRole("heading")).toHaveTextContent(`config.production.toml already exists in ${REMOTE}`);
+    expect(sheet).toHaveTextContent(
+      "Uploading it replaces the copy on db-primary. This is the first of 2 files with a name that is taken.",
+    );
+    // Both copies, the newer one marked.
+    expect(within(sheet).getByText("This Mac").parentElement).toHaveTextContent("newer");
+    expect(within(sheet).getByText("db-primary").parentElement).not.toHaveTextContent("newer");
+    expect(sheet).toHaveTextContent("2.1 kBChanged 2 Dec 2026, ");
+    expect(sheet).toHaveTextContent("2.0 kBChanged 28 Nov 2026, ");
+    expect(within(sheet).getByRole("checkbox", { name: "Do the same for orders-service, the other file" })).not.toBeChecked();
+    // Stop Upload apart on the left; Replace is the default.
+    const buttons = within(sheet).getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Stop Upload", "Skip", "Keep Both", "Replace↵"]);
+    expect(within(sheet).getByRole("button", { name: /Replace/ })).toHaveFocus();
+
+    // The queue says who is asked and who waits.
+    expect(rows()).toEqual([
+      expect.stringMatching(/^config\.production\.toml.*0%2\.1 kBAsking you$/),
+      expect.stringMatching(/^orders-service.*0%18\.2 MBWaiting$/),
+    ]);
+    expect(screen.getByText("2 waiting")).toBeInTheDocument();
+    expect(screen.getByText("2 transfers waiting")).toBeInTheDocument();
+    expect(uploads).toEqual([]);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]).toEqual({ localPath: `${LOCAL}/config.production.toml`, remoteDir: REMOTE, onExisting: "keepBoth" });
+
+    const next = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(next).getByRole("heading")).toHaveTextContent("orders-service already exists"));
+    expect(next).toHaveTextContent("This is number 2 of 2 files with a name that is taken.");
+    expect(within(next).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(rows()[1]).toMatch(/Asking you$/);
+
+    fireEvent.submit(next);
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1].onExisting).toBe("replace");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("2 transfers")).toBeInTheDocument();
+  });
+
+  it("gives the same answer to the other file when the box is ticked", async () => {
+    const { local } = await open();
+    const sheet = await uploadTwo(local);
+    fireEvent.click(within(sheet).getByRole("checkbox"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(uploads).toEqual([]);
+    expect(screen.queryByRole("table", { name: "Transfers" })).not.toBeInTheDocument();
+  });
+
+  it("stops the upload, with Stop Upload or Escape, and starts nothing more", async () => {
+    const { local } = await open();
+    let sheet = await uploadTwo(local);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Stop Upload" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(uploads).toEqual([]);
+
+    sheet = await uploadTwo(local);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(uploads).toEqual([]);
+    expect(useStore.getState().transfers).toEqual([]);
+  });
+
+  it("starts what has a free name straight away and asks only about the rest", async () => {
+    const { local } = await open();
+    fireEvent.mouseDown(within(local).getByText("README.md"));
+    fireEvent.mouseDown(within(local).getByText("config.production.toml"), { metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: /Upload 2 Items/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(uploads.map((u) => u.localPath)).toEqual([`${LOCAL}/README.md`]);
+    // The only one asked about: no count, no box.
+    expect(sheet).toHaveTextContent(/^.*Uploading it replaces the copy on db-primary\.(?!.*first)/);
+    expect(within(sheet).queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("speaks of a folder as one that is merged", async () => {
+    const { local } = await open();
+    fireEvent.mouseDown(within(local).getByText("assets"));
+    fireEvent.click(screen.getByRole("button", { name: /Upload 1 Item/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveTextContent("Uploading it puts what it holds into the folder on db-primary, replacing files with the same names.");
+    expect(within(sheet).getAllByText("Folder")).toHaveLength(2);
+  });
+});
+
+describe("the files window", () => {
+  it("says how much room the server has under its list, when it can say", async () => {
+    await open();
+    expect(await screen.findByText("5 items, 66 GB available")).toBeInTheDocument();
+  });
+
+  it("says only how many items there are without statvfs", async () => {
+    space = null;
+    await open();
+    const remote = screen.getByRole("region", { name: "Files on db-primary" });
+    await waitFor(() => expect(within(remote).getByText("5 items")).toBeInTheDocument());
+    expect(screen.queryByText(/available/)).not.toBeInTheDocument();
+  });
+
+  it("puts the search field last among the tools of the title bar", async () => {
+    const { view } = await open();
+    const tools = view.container.querySelector("header")?.lastElementChild;
+    expect(tools?.lastElementChild).toHaveTextContent("Search or jump to…");
+  });
+
+  it("shows the speed of a transfer in its row and in the status bar", async () => {
+    await open();
+    const running: Transfer = {
+      id: "t1",
+      tabId: TAB.id,
+      direction: "upload",
+      name: "orders-service",
+      source: `${LOCAL}/orders-service`,
+      from: LOCAL,
+      to: REMOTE,
+      progress: { id: "t1", state: "running", transferred: 12_373_000, total: 19_084_000, current: "orders-service", error: null, partial: null },
+      rate: 2.4 * 1024 * 1024,
+      batch: "b1",
+    };
+    const kept: Transfer = {
+      ...running,
+      id: "t2",
+      name: "config.production.toml",
+      progress: { ...running.progress!, id: "t2", state: "done", transferred: 2150, total: 2150, savedAs: "config.production 2.toml" },
+      rate: null,
+    };
+    act(() => useStore.setState({ transfers: [running, kept] }));
+    expect(rows()[0]).toMatch(/65%11\.8 MB of 18\.2 MB2\.4 MB\/sCancel$/);
+    expect(rows()[1]).toMatch(/^config\.production\.tomlas config\.production 2\.toml/);
+    expect(screen.getByText("1 transfer")).toBeInTheDocument();
+    expect(screen.getAllByText("2.4 MB/s")).toHaveLength(2);
+    expect(screen.getByText("1 in progress, 1 done")).toBeInTheDocument();
+
+    // The shared meter: the bytes on a running row, grey when done.
+    const running65 = screen.getByRole("progressbar", { name: "orders-service" });
+    expect(running65).toHaveAttribute("aria-valuenow", "65");
+    expect(running65).not.toHaveClass("meter-done");
+    expect(screen.getByRole("progressbar", { name: "config.production.toml" })).toHaveClass("meter-done");
+  });
+
+  it("sweeps the meter of a transfer the core has not measured yet, and leaves a waiting one empty", async () => {
+    await open();
+    const base: Transfer = {
+      id: "s1",
+      tabId: TAB.id,
+      direction: "upload",
+      name: "starting.bin",
+      source: `${LOCAL}/starting.bin`,
+      from: LOCAL,
+      to: REMOTE,
+      progress: null,
+    };
+    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting" }] }));
+    expect(screen.getByRole("progressbar", { name: "starting.bin" })).toHaveClass("meter-sweep");
+    const waiting = screen.getByRole("progressbar", { name: "waiting.bin" });
+    expect(waiting).not.toHaveClass("meter-sweep");
+    expect(waiting).toHaveAttribute("aria-valuenow", "0");
+  });
+
+  it("says it in Russian", async () => {
+    applyLanguageSetting("ru");
+    const { local } = await open({ remote: "Файлы на db-primary", local: "Файлы на этом Mac" });
+    expect(await screen.findByText("5 объектов, свободно 66 ГБ")).toBeInTheDocument();
+    const sheet = await uploadTwo(local);
+    expect(within(sheet).getByRole("heading")).toHaveTextContent(`config.production.toml уже есть в ${REMOTE}`);
+    expect(sheet).toHaveTextContent("Это первый из 2 файлов с занятым именем.");
+    expect(within(sheet).getByRole("checkbox", { name: "Сделать то же для orders-service, второго файла" })).toBeInTheDocument();
+    expect(within(sheet).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Остановить отправку",
+      "Пропустить",
+      "Оставить оба",
+      "Заменить↵",
+    ]);
+    expect(rows()[0]).toMatch(/Ждёт ответа$/);
+    expect(rows()[1]).toMatch(/В очереди$/);
+    expect(screen.getByText("2 передачи ждут")).toBeInTheDocument();
+  });
+});
+
+describe("the order of the transfers", () => {
+  it("puts the latest on top and keeps those asked for together in order", () => {
+    const row = (id: string, batch?: string) => ({ id, batch }) as Transfer;
+    const order = newestFirst([row("old"), row("a", "b1"), row("b", "b1"), row("retry"), row("c", "b2")]).map((t) => t.id);
+    expect(order).toEqual(["c", "retry", "a", "b", "old"]);
+  });
+});

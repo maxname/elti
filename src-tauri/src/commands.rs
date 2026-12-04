@@ -15,7 +15,9 @@ use sshterm_core::forward::ForwardStatus;
 use sshterm_core::known_hosts_import::{self, KnownHostCandidate, KnownHostPick, KnownHostsReport};
 use sshterm_core::model::*;
 use sshterm_core::settings::Settings;
-use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
+use sshterm_core::sftp::{
+    OnExisting, ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress,
+};
 use sshterm_core::ssh::progress::Attempts;
 use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
@@ -766,6 +768,7 @@ pub async fn sftp_remove(state: State<'_, AppState>, id: SftpId, path: String) -
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn sftp_upload(
     state: State<'_, AppState>,
     id: SftpId,
@@ -774,15 +777,17 @@ pub async fn sftp_upload(
     remote_dir: String,
     resume_from: Option<TransferId>,
     progress: Channel<TransferProgress>,
+    on_existing: Option<OnExisting>,
 ) -> Cmd<()> {
     core(&state)?
         .sftp
-        .upload(
+        .upload_with(
             id,
             transfer_id,
             PathBuf::from(local_path),
             remote_dir,
             resume_from,
+            on_existing.unwrap_or_default(),
             progress_sink(progress),
         )
         .await
@@ -790,6 +795,7 @@ pub async fn sftp_upload(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn sftp_download(
     state: State<'_, AppState>,
     id: SftpId,
@@ -798,15 +804,17 @@ pub async fn sftp_download(
     local_dir: String,
     resume_from: Option<TransferId>,
     progress: Channel<TransferProgress>,
+    on_existing: Option<OnExisting>,
 ) -> Cmd<()> {
     core(&state)?
         .sftp
-        .download(
+        .download_with(
             id,
             transfer_id,
             remote_path,
             PathBuf::from(local_dir),
             resume_from,
+            on_existing.unwrap_or_default(),
             progress_sink(progress),
         )
         .await
@@ -819,6 +827,17 @@ pub async fn sftp_discard(state: State<'_, AppState>, transfer_id: TransferId) -
     core(&state)?
         .sftp
         .discard(transfer_id)
+        .await
+        .map_err(message)
+}
+
+/// Free space for this user on the file system that holds `path`; `None`
+/// when the server cannot say (no `statvfs@openssh.com`).
+#[tauri::command]
+pub async fn sftp_space(state: State<'_, AppState>, id: SftpId, path: String) -> Cmd<Option<u64>> {
+    core(&state)?
+        .sftp
+        .available_space(id, &path)
         .await
         .map_err(message)
 }

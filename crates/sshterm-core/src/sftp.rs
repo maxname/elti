@@ -6,6 +6,10 @@
 //! one. When a transfer stops, the `.part` stays; another attempt that names
 //! the stopped one (`resume`) carries on from where the `.part` ends, unless
 //! the source has changed since.
+//!
+//! Where the name is already taken, a transfer either replaces what is there
+//! ([`OnExisting::Replace`]) or picks the first free name of "name 2",
+//! "name 3", … and never writes over anything ([`OnExisting::KeepBoth`]).
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
@@ -17,7 +21,7 @@ use std::time::{Duration, Instant};
 use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
 
@@ -62,9 +66,30 @@ pub struct TransferProgress {
     /// When a transfer stopped part way through a file: the name of the
     /// `.part` file that keeps what arrived of it.
     pub partial: Option<String>,
+    /// How much of `transferred` an earlier attempt had copied already and
+    /// this one did not move again; what is left of it was copied just now.
+    pub resumed: u64,
+    /// The name the copy got where it is not the source's own: the first
+    /// free one, for a transfer that keeps both.
+    pub saved_as: Option<String>,
 }
 
 pub type ProgressSink = Arc<dyn Fn(TransferProgress) + Send + Sync>;
+
+/// What a transfer does when its name is already taken where it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OnExisting {
+    /// Writes over a file of the same name; a folder is merged into one.
+    #[default]
+    Replace,
+    /// Copies under the first free name of "name", "name 2", "name 3", …
+    /// and refuses, rather than replace, a file that turns up there meanwhile.
+    KeepBoth,
+}
+
+/// How many numbered names [`OnExisting::KeepBoth`] tries before it gives up.
+const MAX_COPIES: u32 = 999;
 
 struct Session {
     sftp: SftpSession,
@@ -211,9 +236,43 @@ impl SftpManager {
         resume: Option<TransferId>,
         sink: ProgressSink,
     ) -> Result<()> {
-        let target = TargetPath::Remote(join_remote(&remote_dir, &file_name(&local)?));
-        let (session, mut tracker, _claim) = self.prepare(id, transfer, resume, target, sink)?;
-        let result = upload_tree(&session.sftp, &local, &remote_dir, &mut tracker).await;
+        self.upload_with(
+            id,
+            transfer,
+            local,
+            remote_dir,
+            resume,
+            OnExisting::Replace,
+            sink,
+        )
+        .await
+    }
+
+    /// [`Self::upload`], saying what to do where the name is taken. A
+    /// `resume` of a [`OnExisting::KeepBoth`] upload keeps the name the first
+    /// attempt picked.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upload_with(
+        &self,
+        id: SftpId,
+        transfer: TransferId,
+        local: PathBuf,
+        remote_dir: String,
+        resume: Option<TransferId>,
+        on_existing: OnExisting,
+        sink: ProgressSink,
+    ) -> Result<()> {
+        let dest = Dest::Remote {
+            source: &local,
+            dir: &remote_dir,
+        };
+        let (session, mut tracker, claim) = self
+            .prepare(id, transfer, resume, dest, on_existing, sink)
+            .await?;
+        let Target::Remote { path: target, .. } = claim.target.clone() else {
+            unreachable!("an upload claims a path on the server")
+        };
+        let result = upload_tree(&session.sftp, &local, &target, on_existing, &mut tracker).await;
         self.finish(tracker, result.map_err(|e| session.explain(e)))
     }
 
@@ -228,10 +287,59 @@ impl SftpManager {
         resume: Option<TransferId>,
         sink: ProgressSink,
     ) -> Result<()> {
-        let target = TargetPath::Local(local_dir.join(remote_name(&remote)?));
-        let (session, mut tracker, _claim) = self.prepare(id, transfer, resume, target, sink)?;
-        let result = download_tree(&session.sftp, &remote, &local_dir, &mut tracker).await;
+        self.download_with(
+            id,
+            transfer,
+            remote,
+            local_dir,
+            resume,
+            OnExisting::Replace,
+            sink,
+        )
+        .await
+    }
+
+    /// [`Self::download`], saying what to do where the name is taken, as for
+    /// [`Self::upload_with`].
+    #[allow(clippy::too_many_arguments)]
+    pub async fn download_with(
+        &self,
+        id: SftpId,
+        transfer: TransferId,
+        remote: String,
+        local_dir: PathBuf,
+        resume: Option<TransferId>,
+        on_existing: OnExisting,
+        sink: ProgressSink,
+    ) -> Result<()> {
+        let dest = Dest::Local {
+            source: &remote,
+            dir: &local_dir,
+        };
+        let (session, mut tracker, claim) = self
+            .prepare(id, transfer, resume, dest, on_existing, sink)
+            .await?;
+        let Target::Local(target) = claim.target.clone() else {
+            unreachable!("a download claims a path on this machine")
+        };
+        let result =
+            download_tree(&session.sftp, &remote, &target, on_existing, &mut tracker).await;
         self.finish(tracker, result.map_err(|e| session.explain(e)))
+    }
+
+    /// How many bytes the file system that holds `path` on the server has
+    /// free for this user, or `None` when the server cannot say (it lacks the
+    /// `statvfs@openssh.com` extension, or refused for this path).
+    pub async fn available_space(&self, id: SftpId, path: &str) -> Result<Option<u64>> {
+        let session = self.session(id)?;
+        match session.sftp.fs_info(path).await {
+            Ok(info) => Ok(info.as_ref().and_then(available_bytes)),
+            Err(SftpError::Status(status)) => {
+                log::debug!("statvfs {path}: {status:?}");
+                Ok(None)
+            }
+            Err(e) => Err(session.explain(e.into())),
+        }
     }
 
     /// Stops a transfer at the next chunk. The `.part` of the file it was
@@ -292,20 +400,19 @@ impl SftpManager {
     /// same host; otherwise the transfer starts with a clean slate. When the
     /// transfer cannot start, it fails straight away but keeps the leftover,
     /// so that trying it again later still carries on from there.
-    fn prepare(
+    async fn prepare(
         &self,
         id: SftpId,
         transfer: TransferId,
         resume: Option<TransferId>,
-        target: TargetPath,
+        dest: Dest<'_>,
+        on_existing: OnExisting,
         sink: ProgressSink,
     ) -> Result<(Arc<Session>, Tracker, Claim<'_>)> {
-        let direction = target.direction();
+        let direction = dest.direction();
         let earlier = resume.and_then(|earlier| lock(&self.leftovers).remove(&earlier));
-        let started = self
-            .session(id)
-            .and_then(|session| Ok((self.claim(session.host, target)?, session)));
-        let (claim, session) = match started {
+        let started = self.place(id, &dest, on_existing, earlier.as_ref()).await;
+        let (session, claim) = match started {
             Ok(started) => started,
             Err(e) => {
                 if let Some(leftover) = earlier {
@@ -315,7 +422,7 @@ impl SftpManager {
                 return Err(e);
             }
         };
-        let leftover = match earlier {
+        let mut leftover = match earlier {
             Some(leftover) if leftover.host == session.host && leftover.direction == direction => {
                 leftover
             }
@@ -331,8 +438,73 @@ impl SftpManager {
             }
             None => Leftover::new(session.host, direction),
         };
-        let tracker = Tracker::new(transfer, sink, self.begin(transfer), leftover);
+        let name = claim.target.name();
+        if leftover
+            .name
+            .as_ref()
+            .is_some_and(|earlier| *earlier != name)
+        {
+            // Another attempt that had to pick a new name: what the first
+            // left belongs to the old one, and nothing carries on with it.
+            if let Some(partial) = leftover.partial.take() {
+                remove_part(&session.sftp, &partial.part).await;
+            }
+            leftover.copied.clear();
+        }
+        leftover.name = Some(name.clone());
+        let mut tracker = Tracker::new(transfer, sink, self.begin(transfer), leftover);
+        if dest.wanted().is_ok_and(|wanted| wanted != name) {
+            tracker.saved_as = Some(name);
+        }
         Ok((session, tracker, claim))
+    }
+
+    /// Finds the session and claims the name the transfer copies to: its
+    /// source's own name, or with [`OnExisting::KeepBoth`] the first that
+    /// nothing there has yet (nor a `.part` of it, nor a transfer in flight).
+    /// Another attempt at a transfer that kept both keeps the name it chose.
+    async fn place(
+        &self,
+        id: SftpId,
+        dest: &Dest<'_>,
+        on_existing: OnExisting,
+        earlier: Option<&Leftover>,
+    ) -> Result<(Arc<Session>, Claim<'_>)> {
+        let session = self.session(id)?;
+        let host = session.host;
+        let wanted = dest.wanted()?;
+        if on_existing == OnExisting::Replace {
+            let claim = self.claim(host, dest.at(&wanted))?;
+            return Ok((session, claim));
+        }
+        let chosen = earlier
+            .filter(|l| l.host == host && l.direction == dest.direction())
+            .and_then(|l| l.name.clone());
+        let is_dir = dest.source_is_dir(&session.sftp).await;
+        // Unless a file has turned up under that name since; then it picks
+        // a name again, as the first attempt did.
+        if let Some(name) = chosen
+            && (is_dir || !dest.exists(&session.sftp, &name).await)
+        {
+            let claim = self.claim(host, dest.at(&name))?;
+            return Ok((session, claim));
+        }
+
+        for n in 1..=MAX_COPIES {
+            let name = numbered_name(&wanted, n, is_dir);
+            if dest.taken(&session.sftp, &name).await {
+                continue;
+            }
+            // Another transfer may have taken the name since: try the next.
+            if let Ok(claim) = self.claim(host, dest.at(&name)) {
+                return Ok((session, claim));
+            }
+        }
+        Err(Error::coded(
+            "noFreeName",
+            format!("there is no free name for another copy of {wanted} there"),
+            [("name", wanted)],
+        ))
     }
 
     /// Marks `target` as being copied to, unless another transfer in flight
@@ -676,6 +848,9 @@ struct Leftover {
     /// Files copied in full, by where they went, with their source as it was.
     copied: HashMap<String, Stamp>,
     partial: Option<Partial>,
+    /// The name the transfer copied to, which another attempt that keeps
+    /// both copies goes on with.
+    name: Option<String>,
 }
 
 impl Leftover {
@@ -685,6 +860,7 @@ impl Leftover {
             direction,
             copied: HashMap::new(),
             partial: None,
+            name: None,
         }
     }
 
@@ -709,13 +885,100 @@ enum TargetPath {
     Local(PathBuf),
 }
 
-impl TargetPath {
+/// What a transfer copies, and the folder it copies it into.
+enum Dest<'a> {
+    /// An upload of a local file or folder into a folder on the server.
+    Remote { source: &'a Path, dir: &'a str },
+    /// A download of a remote file or folder into a folder here.
+    Local { source: &'a str, dir: &'a Path },
+}
+
+impl Dest<'_> {
     fn direction(&self) -> Direction {
         match self {
-            TargetPath::Remote(_) => Direction::Upload,
-            TargetPath::Local(_) => Direction::Download,
+            Dest::Remote { .. } => Direction::Upload,
+            Dest::Local { .. } => Direction::Download,
         }
     }
+
+    /// The name of the source: what the copy is called unless it is taken.
+    fn wanted(&self) -> Result<String> {
+        match self {
+            Dest::Remote { source, .. } => file_name(source),
+            Dest::Local { source, .. } => remote_name(source).map(str::to_owned),
+        }
+    }
+
+    /// Where a copy called `name` goes.
+    fn at(&self, name: &str) -> TargetPath {
+        match self {
+            Dest::Remote { dir, .. } => TargetPath::Remote(join_remote(dir, name)),
+            Dest::Local { dir, .. } => TargetPath::Local(dir.join(name)),
+        }
+    }
+
+    async fn source_is_dir(&self, sftp: &SftpSession) -> bool {
+        match self {
+            Dest::Remote { source, .. } => {
+                tokio::fs::metadata(source).await.is_ok_and(|m| m.is_dir())
+            }
+            Dest::Local { source, .. } => sftp.metadata(*source).await.is_ok_and(|m| m.is_dir()),
+        }
+    }
+
+    /// Whether something called `name` is where the copy goes.
+    async fn exists(&self, sftp: &SftpSession, name: &str) -> bool {
+        match self.at(name) {
+            TargetPath::Remote(path) => sftp.symlink_metadata(path.as_str()).await.is_ok(),
+            TargetPath::Local(path) => tokio::fs::symlink_metadata(&path).await.is_ok(),
+        }
+    }
+
+    /// Whether `name` is in use where the copy goes, or the `.part` of it is.
+    async fn taken(&self, sftp: &SftpSession, name: &str) -> bool {
+        self.exists(sftp, name).await || {
+            match self.at(name) {
+                TargetPath::Remote(path) => sftp.symlink_metadata(remote_part(&path)).await.is_ok(),
+                TargetPath::Local(path) => {
+                    tokio::fs::symlink_metadata(local_part(&path)).await.is_ok()
+                }
+            }
+        }
+    }
+}
+
+/// The `n`th name for copies of `name`: the name itself, then "name 2",
+/// "name 3", … A file keeps its extension at the end ("notes 2.txt"); a
+/// folder, and a file whose name only starts with a dot, take the number at
+/// the very end.
+fn numbered_name(name: &str, n: u32, is_dir: bool) -> String {
+    if n <= 1 {
+        return name.to_string();
+    }
+    let split = if is_dir {
+        None
+    } else {
+        name.rfind('.')
+            .filter(|&dot| dot > 0 && dot + 1 < name.len())
+    };
+    match split {
+        Some(dot) => format!("{} {n}{}", &name[..dot], &name[dot..]),
+        None => format!("{name} {n}"),
+    }
+}
+
+/// The bytes a file system has free for unprivileged users, in the units
+/// `statvfs` counts blocks in.
+fn available_bytes(info: &russh_sftp::extensions::Statvfs) -> Option<u64> {
+    let unit = if info.fragment_size > 0 {
+        info.fragment_size
+    } else {
+        info.block_size
+    };
+    if unit == 0 {
+        return None;
+    }
+    Some(info.blocks_avail.saturating_mul(unit))
 }
 
 /// Where a transfer in flight copies to.
@@ -798,9 +1061,11 @@ struct Tracker {
     cancelled: Arc<AtomicBool>,
     total: u64,
     transferred: u64,
+    resumed: u64,
     current: String,
     last_report: Instant,
     leftover: Leftover,
+    saved_as: Option<String>,
 }
 
 impl Tracker {
@@ -816,9 +1081,11 @@ impl Tracker {
             cancelled,
             total: 0,
             transferred: 0,
+            resumed: 0,
             current: String::new(),
             last_report: Instant::now(),
             leftover,
+            saved_as: None,
         }
     }
 
@@ -832,6 +1099,8 @@ impl Tracker {
             current: self.current.clone(),
             error,
             partial,
+            resumed: self.resumed,
+            saved_as: self.saved_as.clone(),
         });
     }
 
@@ -847,6 +1116,12 @@ impl Tracker {
         if self.last_report.elapsed() >= PROGRESS_INTERVAL {
             self.emit(TransferState::Running, None, None);
         }
+    }
+
+    /// Counts bytes an earlier attempt copied, which this one does not move.
+    fn reuse(&mut self, bytes: u64) {
+        self.resumed += bytes;
+        self.advance(bytes);
     }
 
     fn check(&self) -> Result<()> {
@@ -938,15 +1213,17 @@ fn plan_upload(local: &Path, remote: String) -> Result<Plan<PathBuf, String>> {
     Ok(plan)
 }
 
+/// Copies `local` to `remote`, the path it goes to on the server.
 async fn upload_tree(
     sftp: &SftpSession,
     local: &Path,
-    remote_dir: &str,
+    remote: &str,
+    on_existing: OnExisting,
     tracker: &mut Tracker,
 ) -> Result<()> {
-    let remote = join_remote(remote_dir, &file_name(local)?);
+    let top = remote.to_string();
     let source = local.to_path_buf();
-    let plan = tokio::task::spawn_blocking(move || plan_upload(&source, remote))
+    let plan = tokio::task::spawn_blocking(move || plan_upload(&source, top))
         .await
         .map_err(|e| Error::invalid(format!("upload: {e}")))??;
     tracker.total = plan.total;
@@ -958,7 +1235,8 @@ async fn upload_tree(
         }
     }
     for (source, target, stamp) in &plan.files {
-        upload_file(sftp, source, target, *stamp, tracker).await?;
+        let mode = within_copy(on_existing, *target == remote);
+        upload_file(sftp, source, target, *stamp, mode, tracker).await?;
     }
     Ok(())
 }
@@ -972,12 +1250,13 @@ async fn upload_file(
     source: &Path,
     target: &str,
     stamp: Stamp,
+    on_existing: OnExisting,
     tracker: &mut Tracker,
 ) -> Result<()> {
     tracker.start_file(file_name(source)?)?;
     let earlier = tracker.leftover.copied.get(target).copied();
     if earlier.is_some() && already_copied(stamp, earlier, remote_size(sftp, target).await) {
-        tracker.advance(stamp.size);
+        tracker.reuse(stamp.size);
         return Ok(());
     }
 
@@ -1008,7 +1287,7 @@ async fn upload_file(
     if offset > 0 {
         reader.seek(SeekFrom::Start(offset)).await?;
         writer.seek(SeekFrom::Start(offset)).await?;
-        tracker.advance(offset);
+        tracker.reuse(offset);
     }
     pump(&mut reader, &mut writer, tracker).await?;
     writer.shutdown().await?;
@@ -1024,9 +1303,43 @@ async fn upload_file(
         };
         let _ = sftp.set_metadata(part.as_str(), attributes).await;
     }
-    replace_remote(sftp, &part, target).await?;
+    match on_existing {
+        OnExisting::Replace => replace_remote(sftp, &part, target).await?,
+        OnExisting::KeepBoth => {
+            // A plain SFTP rename does not replace a file; the look first is
+            // for servers that do it anyway.
+            if sftp.symlink_metadata(target).await.is_ok() {
+                return Err(name_taken(target));
+            }
+            sftp.rename(part.as_str(), target).await?;
+        }
+    }
     tracker.copied(target.to_string(), stamp);
     Ok(())
+}
+
+/// How a file of a transfer is put in place: the top name of a copy that
+/// keeps both is never written over, but what is inside a folder it made
+/// is its own, so a file there that an earlier attempt copied may be copied
+/// again over itself.
+fn within_copy(on_existing: OnExisting, top: bool) -> OnExisting {
+    if top {
+        on_existing
+    } else {
+        OnExisting::Replace
+    }
+}
+
+/// The refusal of a copy that keeps both when a file of its name turned up
+/// while it was being copied.
+fn name_taken(target: &str) -> Error {
+    let (folder, name) = target.rsplit_once(['/', '\\']).unwrap_or(("", target));
+    let folder = if folder.is_empty() { "/" } else { folder };
+    Error::coded(
+        "nameTaken",
+        format!("{name} turned up in {folder} while it was being copied, and was left as it is"),
+        [("name", name.to_owned()), ("folder", folder.to_owned())],
+    )
 }
 
 /// Renames `from` to `to`, replacing `to` if it is there.
@@ -1080,13 +1393,15 @@ async fn plan_download(
     Ok(plan)
 }
 
+/// Copies `remote` to `local`, the path it goes to here.
 async fn download_tree(
     sftp: &SftpSession,
     remote: &str,
-    local_dir: &Path,
+    local: &Path,
+    on_existing: OnExisting,
     tracker: &mut Tracker,
 ) -> Result<()> {
-    let plan = plan_download(sftp, remote, local_dir.join(remote_name(remote)?)).await?;
+    let plan = plan_download(sftp, remote, local.to_path_buf()).await?;
     tracker.total = plan.total;
 
     for dir in &plan.dirs {
@@ -1094,7 +1409,8 @@ async fn download_tree(
         tokio::fs::create_dir_all(dir).await?;
     }
     for (source, target, stamp) in &plan.files {
-        download_file(sftp, source, target, *stamp, tracker).await?;
+        let mode = within_copy(on_existing, target == local);
+        download_file(sftp, source, target, *stamp, mode, tracker).await?;
     }
     Ok(())
 }
@@ -1108,13 +1424,14 @@ async fn download_file(
     source: &str,
     target: &Path,
     stamp: Stamp,
+    on_existing: OnExisting,
     tracker: &mut Tracker,
 ) -> Result<()> {
     tracker.start_file(file_name(target)?)?;
     let key = target.to_string_lossy().into_owned();
     let earlier = tracker.leftover.copied.get(&key).copied();
     if earlier.is_some() && already_copied(stamp, earlier, local_size(target).await) {
-        tracker.advance(stamp.size);
+        tracker.reuse(stamp.size);
         return Ok(());
     }
 
@@ -1148,7 +1465,7 @@ async fn download_file(
     if offset > 0 {
         reader.seek(SeekFrom::Start(offset)).await?;
         writer.seek(SeekFrom::Start(offset)).await?;
-        tracker.advance(offset);
+        tracker.reuse(offset);
     }
     let pumped = pump(&mut reader, &mut writer, tracker).await;
     if pumped.is_err() {
@@ -1163,9 +1480,52 @@ async fn download_file(
     if let Ok(existing) = tokio::fs::metadata(target).await {
         let _ = tokio::fs::set_permissions(&part, existing.permissions()).await;
     }
-    tokio::fs::rename(&part, target).await?;
+    match on_existing {
+        OnExisting::Replace => tokio::fs::rename(&part, target).await?,
+        OnExisting::KeepBoth => place_local(&part, target).await?,
+    }
     tracker.copied(key, stamp);
     Ok(())
+}
+
+/// Deletes a `.part` nothing will carry on with; one that is gone already,
+/// or cannot be deleted, is only logged.
+async fn remove_part(sftp: &SftpSession, part: &PartFile) {
+    let removed = match part {
+        PartFile::Remote(path) => sftp
+            .remove_file(path.as_str())
+            .await
+            .map_err(|e| e.to_string()),
+        PartFile::Local(path) => tokio::fs::remove_file(path)
+            .await
+            .map_err(|e| e.to_string()),
+    };
+    if let Err(e) = removed {
+        log::debug!("cannot remove {part:?}: {e}");
+    }
+}
+
+/// Renames `part` to `target` unless something is there already. A hard
+/// link makes the new name in one step that fails if it is taken; a file
+/// system without hard links gets a look first.
+async fn place_local(part: &Path, target: &Path) -> Result<()> {
+    let taken = || name_taken(&target.to_string_lossy());
+    match tokio::fs::hard_link(part, target).await {
+        Ok(()) => {
+            // The copy is in place already; a `.part` left beside it is only untidy.
+            if let Err(e) = tokio::fs::remove_file(part).await {
+                log::warn!("cannot remove {}: {e}", part.display());
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken()),
+        Err(_) => {
+            if tokio::fs::symlink_metadata(target).await.is_ok() {
+                return Err(taken());
+            }
+            Ok(tokio::fs::rename(part, target).await?)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1305,5 +1665,112 @@ mod tests {
             local_part(Path::new("/tmp/out/данные.tar.gz")),
             PathBuf::from("/tmp/out/данные.tar.gz.part")
         );
+    }
+
+    #[test]
+    fn numbers_a_copy_before_the_extension_of_a_file() {
+        assert_eq!(
+            numbered_name("config.production.toml", 1, false),
+            "config.production.toml"
+        );
+        assert_eq!(
+            numbered_name("config.production.toml", 2, false),
+            "config.production 2.toml"
+        );
+        assert_eq!(
+            numbered_name("orders-service", 2, false),
+            "orders-service 2"
+        );
+        assert_eq!(numbered_name("данные.tar.gz", 3, false), "данные.tar 3.gz");
+    }
+
+    #[test]
+    fn numbers_a_folder_and_a_dot_file_at_the_end() {
+        assert_eq!(numbered_name("release.v2", 2, true), "release.v2 2");
+        assert_eq!(numbered_name(".bashrc", 2, false), ".bashrc 2");
+        assert_eq!(numbered_name("trailing.", 2, false), "trailing. 2");
+        assert_eq!(numbered_name("my file.txt", 12, false), "my file 12.txt");
+    }
+
+    #[test]
+    fn available_space_counts_fragments_for_unprivileged_users() {
+        let info = |block_size, fragment_size, blocks_avail: u64| russh_sftp::extensions::Statvfs {
+            block_size,
+            fragment_size,
+            blocks: 1 << 30,
+            blocks_free: blocks_avail.saturating_add(100),
+            blocks_avail,
+            inodes: 0,
+            inodes_free: 0,
+            inodes_avail: 0,
+            fs_id: 0,
+            flags: 0,
+            name_max: 255,
+        };
+        assert_eq!(available_bytes(&info(4096, 4096, 10)), Some(40_960));
+        assert_eq!(available_bytes(&info(1 << 20, 4096, 10)), Some(40_960));
+        // Old servers leave the fragment size out.
+        assert_eq!(available_bytes(&info(512, 0, 4)), Some(2048));
+        assert_eq!(available_bytes(&info(0, 0, 4)), None);
+        assert_eq!(available_bytes(&info(4096, 4096, u64::MAX)), Some(u64::MAX));
+    }
+
+    #[test]
+    fn a_name_taken_meanwhile_names_its_folder() {
+        let described = name_taken("/srv/orders/current/config.toml").describe();
+        assert_eq!(described.code, "nameTaken");
+        assert_eq!(
+            described.args.get("name").map(String::as_str),
+            Some("config.toml")
+        );
+        assert_eq!(
+            described.args.get("folder").map(String::as_str),
+            Some("/srv/orders/current")
+        );
+        let at_root = name_taken("/RELEASE").describe();
+        assert_eq!(at_root.args.get("folder").map(String::as_str), Some("/"));
+    }
+
+    #[tokio::test]
+    async fn keeping_both_never_writes_over_a_local_file() {
+        let dir = std::env::temp_dir().join(format!("elti-keep-both-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("notes 2.txt.part");
+        let target = dir.join("notes 2.txt");
+
+        std::fs::write(&part, b"new").unwrap();
+        std::fs::write(&target, b"there first").unwrap();
+        let refused = place_local(&part, &target).await.unwrap_err();
+        assert_eq!(refused.describe().code, "nameTaken");
+        assert_eq!(std::fs::read(&target).unwrap(), b"there first");
+        assert!(part.exists(), "the .part stays for another attempt");
+
+        std::fs::remove_file(&target).unwrap();
+        place_local(&part, &target).await.unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!part.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_top_name_of_a_kept_copy_is_never_written_over() {
+        assert_eq!(
+            within_copy(OnExisting::KeepBoth, true),
+            OnExisting::KeepBoth
+        );
+        assert_eq!(
+            within_copy(OnExisting::KeepBoth, false),
+            OnExisting::Replace
+        );
+        assert_eq!(within_copy(OnExisting::Replace, true), OnExisting::Replace);
+        assert_eq!(within_copy(OnExisting::Replace, false), OnExisting::Replace);
+    }
+
+    #[test]
+    fn on_existing_reads_as_the_app_sends_it() {
+        let read = |json: &str| serde_json::from_str::<OnExisting>(json).unwrap();
+        assert_eq!(read("\"replace\""), OnExisting::Replace);
+        assert_eq!(read("\"keepBoth\""), OnExisting::KeepBoth);
+        assert_eq!(OnExisting::default(), OnExisting::Replace);
     }
 }
