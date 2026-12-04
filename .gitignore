@@ -1,6 +1,7 @@
 /target
 /node_modules
 /dist
+/coverage
 /src-tauri/gen
 /src-tauri/binaries
 .DS_Store
