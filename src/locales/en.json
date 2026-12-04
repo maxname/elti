@@ -1341,7 +1341,9 @@
       "stopDownload": "Stop Download",
       "skip": "Skip",
       "keepBoth": "Keep Both",
-      "replace": "Replace"
+      "replace": "Replace",
+      "sameNameMac": "Here it is called {{name}}: this Mac’s disk takes the two names as one.",
+      "sameName": "Here it is called {{name}}: this computer’s disk takes the two names as one."
     }
   },
   "terminal": {

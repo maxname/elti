@@ -682,6 +682,22 @@ pub fn local_list(path: String) -> Cmd<Vec<FileEntry>> {
     })
 }
 
+/// For each of `names`, the entry in the local folder `path` it would land
+/// on: the same name, or one that folder's file system takes as the same
+/// (other case, other Unicode normal form), found out by asking it.
+#[tauri::command(async)]
+pub fn local_clashes(path: String, names: Vec<String>) -> Cmd<Vec<Option<FileEntry>>> {
+    files::local_clashes(&PathBuf::from(&path), &names).map_err(|e| {
+        Error::coded(
+            "atPath",
+            format!("{path}: {e}"),
+            [("path", path.clone()), ("reason", e.to_string())],
+        )
+        .because(&e)
+        .describe()
+    })
+}
+
 /// The steps of connecting are reported to `progress` as they go.
 #[tauri::command]
 pub async fn sftp_open(

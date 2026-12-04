@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FileEntry } from "./api";
-import { type Clash, findClashes, newer, restOfBatch, settle } from "./conflicts";
+import { type Clash, clashesFound, findClashes, newer, restOfBatch, settle } from "./conflicts";
 
 function entry(name: string, modified: number | null = 1_700_000_000): FileEntry {
   return { name, path: `/srv/${name}`, kind: "file", isLink: false, size: 10, modified, permissions: 0o644 };
@@ -102,5 +102,17 @@ describe("newer", () => {
     expect(newer(100, 100)).toBeNull();
     expect(newer(null, 100)).toBeNull();
     expect(newer(100, undefined)).toBeNull();
+  });
+});
+
+describe("clashesFound", () => {
+  it("pairs each source with what the core says it lands on", () => {
+    const sources = [
+      { name: "README", path: "/srv/README" },
+      { name: "new.txt", path: "/srv/new.txt" },
+    ];
+    const found = clashesFound(sources, [entry("Readme"), null]);
+    expect(found.map((c) => [c.source.name, c.existing.name])).toEqual([["README", "Readme"]]);
+    expect(clashesFound(sources, [])).toEqual([]);
   });
 });

@@ -46,6 +46,22 @@ export function findClashes(
   return { free, taken };
 }
 
+/**
+ * The clashes the core found for `sources`, one answer each in the same
+ * order: what in the folder each would land on, or `null`. The core asks the
+ * file system, so "README" finds "Readme" where the disk does not tell case
+ * apart, and a name in NFD finds the same name in NFC.
+ */
+export function clashesFound(
+  sources: readonly Source[],
+  found: readonly (FileEntry | null | undefined)[],
+): { source: Source; existing: FileEntry }[] {
+  return sources.flatMap((source, index) => {
+    const existing = found[index];
+    return existing ? [{ source, existing }] : [];
+  });
+}
+
 /** What an answer does: the transfers that start now, and those that are dropped without starting. */
 export interface Settled {
   /** The clashes still to ask about, the next one first. */

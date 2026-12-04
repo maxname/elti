@@ -52,6 +52,13 @@ export function ConflictSheet({
       : mac
         ? t("files.conflict.replacesLocalMac")
         : t("files.conflict.replacesLocal");
+  // "Readme" for "README", or the same name in another Unicode form: the disk takes them as one.
+  const alias =
+    clash.existing.name === clash.source.name
+      ? ""
+      : mac
+        ? t("files.conflict.sameNameMac", { name: clash.existing.name })
+        : t("files.conflict.sameName", { name: clash.existing.name });
   const position =
     clash.of < 2
       ? ""
@@ -82,7 +89,7 @@ export function ConflictSheet({
         icon={folder ? <Folder size={28} style={{ strokeWidth: 1.5 }} /> : <File size={28} style={{ strokeWidth: 1.5 }} />}
         title={<span className="break-words [overflow-wrap:anywhere]">{title}</span>}
       >
-        <Para>{position ? `${what} ${position}` : what}</Para>
+        <Para>{[what, alias, position].filter(Boolean).join(" ")}</Para>
       </SheetQuestion>
       <div className="flex min-h-0 flex-col gap-3 pr-6 pb-5 pl-[66px]">
         <div className="flex flex-wrap gap-2.5">
