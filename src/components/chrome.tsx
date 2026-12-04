@@ -171,6 +171,7 @@ export function PaletteButton() {
 
 /** A tab's name in the language spoken now; call it while rendering. */
 export function tabLabel(tab: Tab): string {
+  if (tab.kind === "run") return t("snippetRun.tab", { name: tab.title, count: tab.hosts });
   if (tab.kind === "files") return t("tabs.files", { title: tabTitle(tab) });
   if (tab.kind === "terminal" && tab.panes.length > 1) {
     // A split tab is named after every host in it, once each: "web-01, web-02, db-primary".
@@ -180,6 +181,7 @@ export function tabLabel(tab: Tab): string {
 }
 
 function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
+  if (tab.kind === "run") return <Braces size={13} className={active ? "text-ink2" : "text-ink3"} />;
   const color = tabColor(tab);
   if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
   // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.

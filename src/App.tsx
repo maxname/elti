@@ -23,6 +23,7 @@ import { HostsView } from "./views/HostsView";
 import { KeysView } from "./views/KeysView";
 import { KnownHostsView } from "./views/KnownHostsView";
 import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
+import { SnippetRunView } from "./views/SnippetRunView";
 import { TerminalView } from "./views/TerminalView";
 
 function newLocalTerminal() {
@@ -274,6 +275,8 @@ export function App() {
                     <Layer key={tab.id} active={!locked && activeTab === tab.id}>
                       {tab.kind === "terminal" ? (
                         <TerminalView tab={tab} active={!locked && activeTab === tab.id} />
+                      ) : tab.kind === "run" ? (
+                        <SnippetRunView tab={tab} />
                       ) : (
                         <FilesView tab={tab} active={!locked && activeTab === tab.id} />
                       )}

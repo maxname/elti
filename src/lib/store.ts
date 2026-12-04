@@ -157,7 +157,18 @@ export interface FilesTab extends TabBase {
   hostId: Id;
 }
 
-export type Tab = TerminalTab | FilesTab;
+/**
+ * A snippet run on several hosts at once (`src/lib/runs.ts` keeps how it
+ * goes). `title` is the snippet's name, `target` its command.
+ */
+export interface RunTab extends TabBase {
+  kind: "run";
+  snippetId: Id;
+  /** How many hosts the last run went to. */
+  hosts: number;
+}
+
+export type Tab = TerminalTab | FilesTab | RunTab;
 
 /** A tab's name in the language spoken now: the host's label (of the pane with the keyboard), or "Local". */
 export function tabTitle(tab: Tab): string {
@@ -392,6 +403,8 @@ interface State {
   activate(tabId: string): void;
   openTerminal(host: Host | null, initialInput?: string): void;
   openFiles(host: Host): void;
+  /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
+  openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
   closeTab(id: string): void;
   /** Opens a new session on `host` (`null`: this computer) in a pane beside pane `paneId`, and gives it the keyboard. */
   splitPane(paneId: string, direction: SplitDirection, host: Host | null): void;
@@ -532,6 +545,23 @@ export const useStore = create<State>((set, get) => ({
       color: hostColor(host),
     };
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
+  },
+
+  openRun: (id, snippet, hosts) => {
+    const tab: RunTab = {
+      id,
+      kind: "run",
+      snippetId: snippet.id,
+      title: snippet.name,
+      target: snippet.script.trim().split("\n", 1)[0],
+      color: null,
+      hosts,
+    };
+    set((state) =>
+      state.tabs.some((t) => t.id === id)
+        ? { tabs: state.tabs.map((t) => (t.id === id ? tab : t)), activeTab: id }
+        : { tabs: [...state.tabs, tab], activeTab: id },
+    );
   },
 
   closeTab: (id) =>

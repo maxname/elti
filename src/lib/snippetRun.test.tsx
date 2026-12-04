@@ -2,6 +2,7 @@
 // points (the Snippets screen and the terminal's snippet panel are tested in
 // src/views/SnippetsView.test.tsx).
 
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -179,6 +180,55 @@ describe("the run path", () => {
   });
 });
 
+describe("a run on several hosts at once", () => {
+  let runs: { hostIds: string[]; command: string }[];
+
+  beforeEach(() => {
+    mockIPC(() => null);
+    runs = [];
+    vi.spyOn(api, "execRun").mockImplementation(async (_run, hostIds, command) => {
+      runs.push({ hostIds, command });
+    });
+  });
+
+  afterEach(() => clearMocks());
+
+  it("asks once for all the hosts, runs in one tab, and is noted", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    startSnippet(RESTART, { kind: "exec", hosts: [DB, WEB] });
+    expect(usePendingRun.getState().pending?.target).toEqual({ kind: "exec", hosts: [DB, WEB] });
+    expect(runs).toEqual([]);
+    confirmPendingRun();
+    expect(usePendingRun.getState().pending).toBeNull();
+    expect(runs).toEqual([{ hostIds: ["h-db-primary", "h-web-01"], command: RESTART.script }]);
+    // One tab for the run, no sessions, nothing typed anywhere.
+    expect(useStore.getState().tabs.map((tab) => tab.kind)).toEqual(["run"]);
+    expect(typed).toEqual([]);
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", ["h-db-primary", "h-web-01"]));
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs again in the same tab, and nowhere once every host is gone", async () => {
+    vi.spyOn(api, "snippetRan").mockResolvedValue(DISK);
+    startSnippet(DISK, { kind: "exec", hosts: [DB, WEB] });
+    const tabId = useStore.getState().tabs[0].id;
+    startSnippet(DISK, { kind: "exec", hosts: [WEB], tabId });
+    expect(useStore.getState().tabs).toHaveLength(1);
+    expect(useStore.getState().tabs[0]).toMatchObject({ kind: "run", title: "Disk usage", hosts: 1 });
+    expect(runs.map((run) => run.hostIds)).toEqual([["h-db-primary", "h-web-01"], ["h-web-01"]]);
+
+    // A tab that was closed meanwhile gives way to a new one.
+    act(() => useStore.getState().closeTab(tabId));
+    startSnippet(DISK, { kind: "exec", hosts: [DB], tabId });
+    expect(useStore.getState().tabs).toHaveLength(1);
+    expect(useStore.getState().tabs[0].id).not.toBe(tabId);
+
+    useStore.setState({ vault: vaultWith([DISK], []) });
+    startSnippet(DISK, { kind: "exec", hosts: [DB, WEB] });
+    expect(runs).toHaveLength(3);
+  });
+});
+
 describe("a snippet from the command palette", () => {
   function openPalette(query: string) {
     act(() => useStore.getState().setPaletteOpen(true));
@@ -310,5 +360,9 @@ describe("every way a snippet runs", () => {
     expect(by(/\bsnippetRan\(/)).toEqual(["/src/lib/snippetRun.ts"]);
     expect(by(/kind: "type",[^}]*run: true/)).toEqual(["/src/lib/snippetRun.ts"]);
     expect(by(/openTerminal\([^)]*\.script/)).toEqual(["/src/lib/snippetRun.ts"]);
+    // A run on several hosts at once starts only from the run path (runs.ts
+    // keeps it, and alone sends the command to the core).
+    expect(by(/\bbeginRun\(/)).toEqual(["/src/lib/runs.ts", "/src/lib/snippetRun.ts"]);
+    expect(by(/\bexecRun\(/)).toEqual(["/src/lib/runs.ts"]);
   });
 });

@@ -258,6 +258,8 @@ pub fn run() {
             commands::forward_start,
             commands::forward_stop,
             commands::forward_statuses,
+            commands::exec_run,
+            commands::exec_stop,
             commands::vault_lock_status,
             commands::vault_lock,
             commands::vault_unlock,

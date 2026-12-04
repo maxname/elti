@@ -67,6 +67,9 @@ pub enum StepKind {
     Shell,
     /// Starting SFTP: the last step of a files tab.
     Files,
+    /// Sending a command to run without a terminal: the last step of a
+    /// snippet run on several hosts.
+    Command,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

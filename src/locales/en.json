@@ -1162,8 +1162,8 @@
       "none": "No hosts",
       "hostsLabel": "Hosts to run on",
       "runOn": "Run on {{host}}",
-      "chosenHint_one": "Chosen: {{count}} host. Run opens a session on each and types the command into it. A terminal's snippet panel runs it in that session instead.",
-      "chosenHint_other": "Chosen: {{count}} hosts. Run opens a session on each and types the command into it. A terminal's snippet panel runs it in that session instead.",
+      "chosenHint_one": "Chosen: {{count}} host. Run sends the command there, without a terminal, and shows how it went in a tab of its own. A terminal's snippet panel runs it in that session instead.",
+      "chosenHint_other": "Chosen: {{count}} hosts. Run sends the command to all of them at once, without a terminal, and shows how each went in a tab of its own. A terminal's snippet panel runs it in that session instead.",
       "pickOne": "Tick at least one host.",
       "currentHint": "Runs in the session in front, from its snippet panel or the palette. From the Snippets list you pick a host each time.",
       "currentText": "The session in front, from its snippet panel or the palette. From here a host is picked each time.",
@@ -1185,7 +1185,8 @@
       "titleOnHosts_other": "Run “{{name}}” on {{count}} hosts?",
       "text": "This snippet asks before it runs. This is what will be typed into the shell:",
       "noHostsLeft": "None of these hosts is left: they were deleted.",
-      "deleted": "This snippet was deleted."
+      "deleted": "This snippet was deleted.",
+      "textOnHosts": "This snippet asks before it runs. This is the command that will run on each host at once:"
     }
   },
   "permissions": {
@@ -1616,6 +1617,72 @@
       "conflicts_one": "{{count}} host key in the file differs from the one saved here; the saved one was kept.",
       "conflicts_other": "{{count}} host keys in the file differ from the ones saved here; the saved ones were kept.",
       "nothingImported": "Nothing was imported."
+    }
+  },
+  "snippetRun": {
+    "label": "Snippet run",
+    "tab_one": "{{name}}, {{count}} host",
+    "tab_other": "{{name}}, {{count}} hosts",
+    "results": "Results by host",
+    "columns": {
+      "run": "Run",
+      "host": "Host",
+      "result": "Result",
+      "exit": "Exit",
+      "time": "Time",
+      "lastLine": "Last line of output"
+    },
+    "include": "Include {{host}} in the next run",
+    "state": {
+      "connecting": "Connecting…",
+      "running": "Running…",
+      "done": "Done",
+      "failed": "Failed",
+      "notReached": "Not reached",
+      "stopped": "Stopped",
+      "skipped": "Left out"
+    },
+    "notSent": {
+      "hostKeyChanged": "The host key has changed, so the command was not sent.",
+      "hostKeyRejected": "The host key was not accepted, so the command was not sent.",
+      "authFailed": "Signing in failed, so the command was not sent.",
+      "locked": "The vault is locked, so the command was not sent.",
+      "other": "{{reason}} The command was not sent."
+    },
+    "stoppedBefore": "Stopped before the command was sent.",
+    "stoppedWhile": "Stopped while it ran: the command may still be running on the host.",
+    "signal": "Ended by the {{signal}} signal.",
+    "noStatus": "The server did not say how the command ended.",
+    "noOutput": "No output.",
+    "waiting": "Waiting for output…",
+    "leftOut": "Left out of this run. Tick it to include it in the next one.",
+    "runAgain": "Run Again",
+    "stop": "Stop",
+    "copyResults": "Copy the results",
+    "copied": "The results were copied.",
+    "openTerminal": "Open Terminal",
+    "outputOf": "Output from {{host}}",
+    "exitIn": "exit {{code}} in {{time}}",
+    "endedIn": "ended in {{time}}",
+    "notReachedIn": "not reached in {{time}}",
+    "stoppedIn": "stopped after {{time}}",
+    "seconds": "{{value}} s",
+    "minutes": "{{minutes}} min {{seconds}} s",
+    "summary": {
+      "succeeded_one": "{{count}} succeeded",
+      "succeeded_other": "{{count}} succeeded",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "notReached_one": "{{count}} not reached",
+      "notReached_other": "{{count}} not reached",
+      "stopped_one": "{{count}} stopped",
+      "stopped_other": "{{count}} stopped",
+      "running_one": "Running on {{count}} host…",
+      "running_other": "Running on {{count}} hosts…",
+      "progress": "{{done}} of {{count}} done",
+      "stopping": "Stopping…",
+      "finishedAt": "Finished at {{time}}",
+      "atOnce": "All hosts at once, {{time}}"
     }
   }
 }
