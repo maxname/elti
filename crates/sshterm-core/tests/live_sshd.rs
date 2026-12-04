@@ -27,7 +27,8 @@ use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
 };
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
-use sshterm_core::ssh::SshClient;
+use sshterm_core::ssh::progress::{Outcome, ProgressEvent, Step, StepKind, StepState};
+use sshterm_core::ssh::{Progress, SshClient};
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
 use sshterm_core::vault::keystore::MemoryKeyStore;
 use sshterm_core::{Core, CoreConfig, Error};
@@ -454,6 +455,282 @@ async fn connects_through_a_jump_host() {
     expect_output(&mut events, "jumped-2").await;
     env.core.terminals.close(id);
     expect_closed(&mut events).await;
+}
+
+/// A progress that sends everything it reports down a channel.
+fn watched(last: StepKind) -> (Arc<Progress>, mpsc::UnboundedReceiver<ProgressEvent>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let progress = Progress::new(
+        last,
+        Arc::new(move |event| {
+            let _ = tx.send(event);
+        }),
+    );
+    (progress, rx)
+}
+
+/// The log codes reported so far, in order; the rest is left in the channel.
+fn log_codes(events: &mut mpsc::UnboundedReceiver<ProgressEvent>) -> Vec<String> {
+    let mut codes = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let ProgressEvent::Log { line } = event {
+            codes.push(line.code);
+        }
+    }
+    codes
+}
+
+fn kinds_and_states(steps: &[Step]) -> Vec<(StepKind, StepState)> {
+    steps.iter().map(|s| (s.kind, s.state)).collect()
+}
+
+/// A host behind the test server, reached through it at `address:port`.
+fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
+    let target = env.core.vault.host(env.host).unwrap();
+    env.core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: label.into(),
+            address: address.into(),
+            port,
+            username: target.username,
+            password: SecretChange::Keep,
+            key_id: target.key_id,
+            group_id: None,
+            jump_host_id: Some(env.host),
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_every_step_through_a_jump_host_then_the_latency() {
+    use StepKind::*;
+    use StepState::*;
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let behind = host_behind(&env, "behind", "localhost", env.port);
+
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, mut output) = collector();
+    let id = progress
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .await
+        .unwrap();
+
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Shell, Done),
+        ]
+    );
+    assert_eq!(steps[0].host, "local");
+    assert!(!steps[0].target && steps[3].target);
+    assert_eq!(steps[3].via.as_deref(), Some("local"));
+    assert!(steps[0].ms.is_some() && steps[3].ms.is_some());
+    assert_eq!(steps[1].outcome, Some(Outcome::Trusted));
+    assert_eq!(
+        steps[2].outcome,
+        Some(Outcome::Key {
+            name: "test".into()
+        })
+    );
+    assert_eq!(
+        log_codes(&mut events),
+        [
+            "connecting",
+            "hostKeyNew",
+            "hostKeyTrusted",
+            "signedInKey",
+            "connectingVia",
+            "hostKeyNew",
+            "hostKeyTrusted",
+            "signedInKey",
+            "openingShell",
+            "ready",
+        ]
+    );
+
+    // Once the shell is up, the server's answers to keep-alives are timed.
+    let latency = timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Some(ProgressEvent::Latency { ms }) => return ms,
+                Some(_) => {}
+                None => panic!("the progress went away"),
+            }
+        }
+    })
+    .await
+    .expect("no latency reported");
+    assert!(latency < WAIT.as_millis() as u64);
+
+    // A second time the keys are known.
+    env.core.terminals.close(id);
+    expect_closed(&mut output).await;
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, mut output) = collector();
+    let id = progress
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .await
+        .unwrap();
+    assert_eq!(progress.steps()[4].outcome, Some(Outcome::Matched));
+    assert!(log_codes(&mut events).contains(&"hostKeyMatches".to_string()));
+    env.core.terminals.close(id);
+    expect_closed(&mut output).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_the_step_a_connection_stopped_at() {
+    use StepKind::*;
+    use StepState::*;
+    let Some(env) = Env::start().await else {
+        return;
+    };
+
+    // Behind the jump host nothing listens: the fourth step fails, and the
+    // three before it are done.
+    let nowhere = host_behind(&env, "nowhere", "127.0.0.1", free_port());
+    let (progress, mut events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, _output) = collector();
+    let failed = progress
+        .watch(env.core.terminals.open_ssh(&ctx, nowhere, SIZE, sink))
+        .await;
+    assert!(failed.is_err());
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Done),
+            (SignIn, Done),
+            (Reach, Failed),
+            (HostKey, Pending),
+            (SignIn, Pending),
+            (Shell, Pending),
+        ]
+    );
+    // The app reads the jump host's reason from these words ("refused").
+    let error = steps[3].error.as_ref().unwrap();
+    assert_eq!(error.code, "ssh.other");
+    assert!(error.message.contains("ConnectFailed"), "{}", error.message);
+    assert_eq!(log_codes(&mut events).last().unwrap(), "failed");
+
+    // Straight to a port nobody listens on: the first step.
+    let closed = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "closed".into(),
+            address: "127.0.0.1".into(),
+            port: free_port(),
+            username: "nobody".into(),
+            password: SecretChange::Keep,
+            key_id: None,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let (progress, _events) = watched(Files);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    assert!(
+        progress
+            .watch(env.core.sftp.open(&ctx, closed))
+            .await
+            .is_err()
+    );
+    let steps = progress.steps();
+    assert_eq!(steps[0].state, Failed);
+    assert_eq!(
+        steps[0].error.as_ref().unwrap().code,
+        "io.connectionRefused"
+    );
+    assert_eq!(steps.last().unwrap().kind, Files);
+
+    // A host key turned down stops at the second step, before signing in.
+    // The server's key under 127.0.0.1 is trusted by now; under "localhost"
+    // it is new.
+    let mut fresh = env.core.vault.host(env.host).unwrap();
+    fresh.address = "localhost".into();
+    let fresh = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "fresh".into(),
+            address: fresh.address,
+            port: fresh.port,
+            username: fresh.username,
+            password: SecretChange::Keep,
+            key_id: fresh.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    env.interaction.accept.store(false, Ordering::SeqCst);
+    let (progress, _events) = watched(Shell);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let (sink, _output) = collector();
+    let refused = progress
+        .watch(env.core.terminals.open_ssh(&ctx, fresh, SIZE, sink))
+        .await;
+    assert!(
+        matches!(refused, Err(Error::HostKeyRejected { .. })),
+        "{refused:?}"
+    );
+    let steps = progress.steps();
+    assert_eq!(
+        kinds_and_states(&steps),
+        [
+            (Reach, Done),
+            (HostKey, Failed),
+            (SignIn, Pending),
+            (Shell, Pending)
+        ]
+    );
+    assert_eq!(steps[1].error.as_ref().unwrap().code, "hostKeyRejected");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_files_reports_its_steps() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let (progress, mut events) = watched(StepKind::Files);
+    let ctx = env.core.ssh().with_progress(progress.clone());
+    let opened = progress
+        .watch(env.core.sftp.open(&ctx, env.host))
+        .await
+        .unwrap();
+    assert!(progress.steps().iter().all(|s| s.state == StepState::Done));
+    assert_eq!(progress.steps().last().unwrap().kind, StepKind::Files);
+    let codes = log_codes(&mut events);
+    assert_eq!(&codes[codes.len() - 2..], ["openingFiles", "ready"]);
+    env.core.sftp.close(opened.id).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

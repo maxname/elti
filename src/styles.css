@@ -967,9 +967,6 @@
     box-shadow: inset 0 -1px 0 var(--color-edge);
     animation: fade-in var(--t-arrive) var(--ease-arrive);
   }
-  .banner-bad {
-    background: linear-gradient(rgba(244, 112, 134, 0.14), rgba(244, 112, 134, 0.09));
-  }
 
   .spin {
     animation: spin 0.9s linear infinite;

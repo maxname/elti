@@ -99,6 +99,7 @@ impl Core {
             vault: self.vault.clone(),
             interaction: self.interaction.clone(),
             settings: self.settings.get().connections,
+            progress: None,
         }
     }
 

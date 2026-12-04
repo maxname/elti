@@ -305,7 +305,56 @@ export type Answer =
   | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
-export type TerminalMessage = ArrayBuffer | { type: "closed"; exitCode: number | null; error: CoreError | null };
+export type TerminalMessage =
+  | ArrayBuffer
+  | { type: "closed"; exitCode: number | null; error: CoreError | null }
+  | ConnectEvent;
+
+/** A step of connecting (`sshterm_core::ssh::progress::Step`). */
+export type ConnectStepKind = "reach" | "hostKey" | "signIn" | "question" | "shell" | "files";
+export type ConnectStepState = "pending" | "running" | "done" | "failed";
+export type ConnectOutcome =
+  | { kind: "matched" }
+  | { kind: "trusted" }
+  | { kind: "trustedOnce" }
+  | { kind: "key"; name: string }
+  | { kind: "password" }
+  | { kind: "agent" }
+  | { kind: "keyThenQuestion"; name: string };
+
+export interface ConnectStep {
+  kind: ConnectStepKind;
+  /** The vault's name for the host the step is about. */
+  host: string;
+  address: string;
+  port: number;
+  user: string;
+  /** The jump host this one is reached through. */
+  via: string | null;
+  /** About the host the tab is for, not one of its jump hosts. */
+  target: boolean;
+  state: ConnectStepState;
+  /** How long it took, once over. */
+  ms: number | null;
+  outcome: ConnectOutcome | null;
+  error: CoreError | null;
+}
+
+/** A line of the connection log: what happened (`connect.log.<code>`) and when. */
+export interface ConnectLogLine {
+  /** Milliseconds since the epoch. */
+  at: number;
+  code: string;
+  args: Record<string, string>;
+  error?: CoreError;
+}
+
+/** What the core says while connecting, and how quickly an open connection answers. */
+export type ConnectEvent =
+  | { type: "steps"; steps: ConnectStep[] }
+  | { type: "log"; line: ConnectLogLine }
+  | { type: "latency"; ms: number }
+  | { type: "noReply"; seconds: number };
 
 /** What "Install Command-Line Tool…" did, or what has the name `elti` already. */
 export type CliInstall =
@@ -379,7 +428,9 @@ export const api = {
   terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
-  sftpOpen: (hostId: Id) => invoke<{ id: Id; home: string }>("sftp_open", { hostId }),
+  /** The steps of connecting arrive on `progress` as they go. */
+  sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>()) =>
+    invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress }),
   sftpClose: (id: Id) => invoke<void>("sftp_close", { id }),
   sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
   sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),

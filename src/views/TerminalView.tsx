@@ -7,32 +7,48 @@ import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
-import { ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
+import { ConnectProgress } from "../components/ConnectProgress";
 import { StatusBar, StatusItem } from "../components/panes";
 import {
   Button,
   Checkbox,
+  Confirm,
   HostMark,
   Lamp,
   Para,
   Sheet,
   SheetFooter,
   SheetQuestion,
-  Spinner,
   TextField,
   ToolButton,
   cx,
 } from "../components/ui";
-import { Channel, type Id, type Settings, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
-import { formatSeconds } from "../lib/format";
+import {
+  Channel,
+  type ConnectEvent,
+  type CoreError,
+  type Host,
+  type Id,
+  type Settings,
+  type Snippet,
+  type TerminalMessage,
+  api,
+  asCoreError,
+  errorMessage,
+} from "../lib/api";
+import { type Connecting, NOT_STARTED, applyConnectEvent, isConnectEvent, positionText } from "../lib/connectProgress";
+import { hostColor } from "../lib/colors";
+import { formatSeconds, hostTarget } from "../lib/format";
 import { locale, t } from "../lib/i18n";
-import { type TerminalTab, reconnectDelays, tabTitle, useStore } from "../lib/store";
+import { type TerminalTab, mutate, reconnectDelays, tabTitle, useStore } from "../lib/store";
 import { terminalColours, terminalFont } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
+import { HostEditor } from "./HostEditor";
 import { SnippetSheet } from "./SnippetsView";
 
 /** What the rest of the view can ask of a live screen. */
@@ -88,7 +104,7 @@ const STATE = {
   connecting: { tone: "warn", hollow: true, word: "connecting" },
   open: { tone: "good", hollow: false, word: "connected" },
   closed: { tone: "off", hollow: true, word: "ended" },
-  failed: { tone: "bad", hollow: false, word: "disconnected" },
+  failed: { tone: "bad", hollow: false, word: "notConnected" },
 } as const;
 const RECONNECTING = { tone: "warn", hollow: true, word: "reconnecting" } as const;
 
@@ -98,6 +114,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const openFiles = useStore((s) => s.openFiles);
   const closeTab = useStore((s) => s.closeTab);
   const reconnect = useStore((s) => s.reconnect);
+  const updateTerminal = useStore((s) => s.updateTerminal);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
 
   const control = useRef<ScreenControl | null>(null);
@@ -111,6 +128,36 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [invalid, setInvalid] = useState(false);
   const findField = useRef<HTMLInputElement>(null);
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState<Host | null>(null);
+
+  // How quickly the server answers keep-alives: the last round trip, when it
+  // came, and how long the one in flight has gone unanswered.
+  const [heard, setHeard] = useState<{ ms: number | null; at: number | null; silent: number | null }>({ ms: null, at: null, silent: null });
+
+  // The steps of the attempt the tab is on, and why it stopped if it did.
+  const [attempt, setAttempt] = useState<{ number: number; connecting: Connecting; error: CoreError | null }>({
+    number: tab.attempt,
+    connecting: NOT_STARTED,
+    error: null,
+  });
+  const current = attempt.number === tab.attempt ? attempt : { connecting: NOT_STARTED, error: null };
+  const onConnectEvent = (number: number, event: ConnectEvent) => {
+    if (event.type === "latency") {
+      setHeard({ ms: event.ms, at: Date.now(), silent: null });
+      return;
+    }
+    if (event.type === "noReply") {
+      setHeard((heard) => ({ ...heard, silent: event.seconds }));
+      return;
+    }
+    setAttempt((last) => {
+      const base = last.number === number ? last : { number, connecting: NOT_STARTED, error: null };
+      return { ...base, connecting: applyConnectEvent(base.connecting, event) };
+    });
+  };
+  const onConnectFailed = (number: number, error: CoreError) =>
+    setAttempt((last) => (last.number === number ? { ...last, error } : { number, connecting: NOT_STARTED, error }));
 
   const { t } = useTranslation();
   const title = tabTitle(tab);
@@ -118,13 +165,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const ground = terminalColours(useStore((s) => s.settings.terminal.colours)).ground;
   // Until a shell has been open there is no output to show, only the connection being made.
   const connecting = tab.status === "connecting" && remote && !tab.opened;
+  // A first connection that did not come up shows where it stopped, with the log.
+  const stopped = tab.status === "failed" && remote && !tab.opened;
+  const position = connecting || stopped ? positionText(current.connecting.steps, stopped) : null;
+  // While connecting, the title says which way the connection goes.
+  const target = (connecting || stopped) && jump ? t("connect.targetVia", { target: tab.target, host: jump.label }) : tab.target;
   // A lost connection is tried again a few times on its own, under a banner that counts down.
   const lost = remote && tab.lostAt !== null && tab.status !== "open";
   const delays = reconnectDelays(useStore((s) => s.settings));
   const waiting = lost && tab.status === "failed" && tab.retries < delays.length;
   const retrying = lost && tab.status === "connecting";
-  const ended = (tab.status === "closed" || tab.status === "failed") && !waiting;
+  const ended = (tab.status === "closed" || tab.status === "failed") && !waiting && !stopped;
   const state = waiting || retrying ? RECONNECTING : STATE[tab.status];
+
+  // A keep-alive that went unanswered before the connection came back says nothing now.
+  useEffect(() => {
+    if (tab.status === "open") setHeard((last) => (last.silent === null ? last : { ...last, silent: null }));
+  }, [tab.status]);
 
   // A clock for the banner's countdown, ticking only while there is one.
   const [now, setNow] = useState(() => Date.now());
@@ -215,7 +272,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     <>
       <Title
         mark={tab.color ? <HostMark color={tab.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
-        detail={remote ? tab.target : undefined}
+        detail={remote ? target : undefined}
       >
         {title}
       </Title>
@@ -265,7 +322,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       )}
 
       {ended && (
-        <div role="status" className={cx("banner", tab.status === "failed" && "banner-bad")}>
+        <div role="status" className="banner">
           <TriangleAlert size={16} className={tab.status === "failed" ? "text-bad" : "text-warn"} />
           <div className="min-w-0 flex-1">
             <p className="text-[13px] leading-[18px] font-semibold">
@@ -292,7 +349,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <div className="relative min-w-0 flex-1 bg-term" style={ground ? { background: ground } : undefined}>
           {/* While the connection is being made there is nothing to show but a cursor. */}
           {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
-          <div className={cx("h-full transition-opacity", connecting && "invisible", lost && "opacity-[0.62]")}>
+          <div className={cx("h-full transition-opacity", (connecting || stopped) && "invisible", lost && "opacity-[0.62]")}>
             <Screen
               tab={tab}
               active={active}
@@ -300,10 +357,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               onSize={setSize}
               onFindResults={setResults}
               onPasteLines={(text, lines) => setPasting({ text, lines })}
+              onConnectEvent={onConnectEvent}
+              onConnectFailed={onConnectFailed}
             />
           </div>
 
-          {finding && !connecting && (
+          {finding && !connecting && !stopped && (
             <FindBar
               field={findField}
               query={query}
@@ -323,20 +382,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             />
           )}
 
-          {connecting && (
-            <div className="absolute inset-0 flex flex-col items-start gap-1 p-6">
-              <div className="flex items-center gap-2">
-                {tab.color && <HostMark color={tab.color} size={11} />}
-                <h2 className="text-[15px] leading-5 font-semibold">{t("files.connecting", { host: title })}</h2>
-              </div>
-              <p className="selectable font-mono text-[12px] leading-4 text-ink3">{tab.target}</p>
-              <p className="after-wait mt-3 flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
-                <Spinner />
-                {t("files.waiting")}
-              </p>
-              <Button className="mt-3" onClick={() => closeTab(tab.id)}>
-                {t("common.cancel")}
-              </Button>
+          {(connecting || stopped) && (
+            <div className="absolute inset-0">
+              <ConnectProgress
+                host={title}
+                color={tab.color}
+                target={target}
+                connecting={current.connecting}
+                error={stopped ? (current.error ?? { code: "invalid", args: {}, message: tab.note ?? "" }) : null}
+                active={active}
+                onCancel={() => closeTab(tab.id)}
+                onTryAgain={() => reconnect(tab.id)}
+                onEditHost={host ? () => setEditing(true) : undefined}
+                onClose={() => closeTab(tab.id)}
+              />
             </div>
           )}
         </div>
@@ -364,6 +423,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         />
       )}
 
+      {editing && host && (
+        <HostEditor
+          host={host}
+          onSaved={(saved) => updateTerminal(tab.id, { title: saved.label, target: hostTarget(saved), color: hostColor(saved) })}
+          onDelete={(doomed) => setDeleting(doomed)}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={t("hosts.delete.title", { name: deleting.label })}
+          confirm={t("hosts.delete.confirm")}
+          onConfirm={() =>
+            mutate(async () => {
+              await api.hostDelete(deleting.id);
+              closeTab(tab.id);
+            })
+          }
+          onClose={() => setDeleting(null)}
+        >
+          {t("hosts.delete.text")}
+        </Confirm>
+      )}
+
       <StatusBar
         left={[
           <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
@@ -373,17 +456,60 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           <StatusItem className="selectable font-mono">{remote ? tab.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}</StatusItem>,
           jump && <StatusItem>{t("terminal.via", { host: jump.label })}</StatusItem>,
         ]}
-        right={[
-          size && (
-            <StatusItem className="font-mono">
-              {size.cols} × {size.rows}
-            </StatusItem>
-          ),
-          <StatusItem className="font-mono">xterm-256color</StatusItem>,
-          <StatusItem className="font-mono">UTF-8</StatusItem>,
-        ]}
+        right={
+          position !== null
+            ? [<StatusItem>{position}</StatusItem>]
+            : [
+                remote && <Liveness heard={heard} open={tab.status === "open"} lost={waiting || retrying} lostAt={tab.lostAt} now={now} />,
+                size && (
+                  <StatusItem className="font-mono">
+                    {size.cols} × {size.rows}
+                  </StatusItem>
+                ),
+                <StatusItem className="font-mono">xterm-256color</StatusItem>,
+                <StatusItem className="font-mono">UTF-8</StatusItem>,
+              ]
+        }
       />
     </>
+  );
+}
+
+/**
+ * How quickly the server answers keep-alives: "24 ms" while it does, "No
+ * reply for 12 s" while one goes unanswered or the connection is lost.
+ */
+function Liveness({
+  heard,
+  open,
+  lost,
+  lostAt,
+  now,
+}: {
+  heard: { ms: number | null; at: number | null; silent: number | null };
+  open: boolean;
+  lost: boolean;
+  lostAt: number | null;
+  now: number;
+}) {
+  const { t } = useTranslation();
+  // Silent since the last answer, or since the loss was noticed if nothing was ever heard.
+  const since = lost ? (heard.at ?? lostAt) : null;
+  const silent = lost && since !== null ? now - since : open && heard.silent !== null ? heard.silent * 1000 : null;
+  if (silent !== null) {
+    return (
+      <StatusItem className="text-warn">
+        <Activity size={11} style={{ strokeWidth: 2 }} />
+        <span>{t("terminal.noReply", { after: formatSeconds(silent) })}</span>
+      </StatusItem>
+    );
+  }
+  if (!open || heard.ms === null) return null;
+  return (
+    <StatusItem>
+      <Activity size={11} style={{ strokeWidth: 2 }} aria-label={t("terminal.latency")} />
+      <span title={t("terminal.latency")}>{t("connect.detail.ms", { ms: heard.ms })}</span>
+    </StatusItem>
   );
 }
 
@@ -731,6 +857,8 @@ function Screen({
   onSize,
   onFindResults,
   onPasteLines,
+  onConnectEvent,
+  onConnectFailed,
 }: {
   tab: TerminalTab;
   active: boolean;
@@ -739,6 +867,10 @@ function Screen({
   onFindResults(results: FindResults): void;
   /** A paste of several lines that the shell would run line by line: it waits for a yes. */
   onPasteLines(text: string, lines: string[]): void;
+  /** The steps of connecting of attempt `attempt`, and later how quickly the server answers. */
+  onConnectEvent(attempt: number, event: ConnectEvent): void;
+  /** Why attempt `attempt` did not open a session. */
+  onConnectFailed(attempt: number, error: CoreError): void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
@@ -746,8 +878,8 @@ function Screen({
   const isActive = useRef(active);
   isActive.current = active;
   // The callbacks of the latest render, for listeners set up once.
-  const callbacks = useRef({ onFindResults, onPasteLines, onSize });
-  callbacks.current = { onFindResults, onPasteLines, onSize };
+  const callbacks = useRef({ onFindResults, onPasteLines, onSize, onConnectEvent, onConnectFailed });
+  callbacks.current = { onFindResults, onPasteLines, onSize, onConnectEvent, onConnectFailed };
 
   // The screen.
   useEffect(() => {
@@ -961,9 +1093,14 @@ function Screen({
       send(text);
     };
 
+    const number = tab.attempt;
     const events = new Channel<TerminalMessage>();
     events.onmessage = (message) => {
       if (disposed) return;
+      if (isConnectEvent(message)) {
+        callbacks.current.onConnectEvent(number, message);
+        return;
+      }
       const bytes = bytesOf(message);
       if (bytes) {
         term.write(bytes);
@@ -1023,6 +1160,7 @@ function Screen({
       (error) => {
         if (disposed) return;
         over = true;
+        callbacks.current.onConnectFailed(number, asCoreError(error));
         updateTerminal(tab.id, { status: "failed", note: errorMessage(error), failedAt: Date.now() });
       },
     );
