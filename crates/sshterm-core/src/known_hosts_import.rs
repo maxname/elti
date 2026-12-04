@@ -564,6 +564,11 @@ mod tests {
         assert_eq!(known[0].port, 22);
         assert_eq!(known[0].fingerprint, fingerprint(ED));
         assert_eq!(known[0].public_key, format!("ssh-ed25519 {ED}"));
+        // Trusted, but no connection has checked it yet.
+        assert_eq!(known[0].last_checked_at, None);
+        assert_eq!(known[0].matched, 0);
+        assert_eq!(known[0].changed_at, None);
+        assert_eq!(known[0].replaced_at, None);
 
         // Again, with everything picked: web is known now, only db comes in.
         let found = preview(&f.vault, &file).unwrap();

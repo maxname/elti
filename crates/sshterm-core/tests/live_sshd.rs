@@ -2339,5 +2339,9 @@ async fn imported_known_hosts_key_connects_without_asking() {
     terminals.close(id);
     expect_closed(&mut events).await;
     assert_eq!(env.prompts(), 0, "an imported key must not be asked about");
-    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
+    let known = env.core.vault.snapshot().known_hosts;
+    assert_eq!(known.len(), 1);
+    // The first connection is the first check of the imported key.
+    assert_eq!(known[0].matched, 1);
+    assert!(known[0].last_checked_at.is_some());
 }
