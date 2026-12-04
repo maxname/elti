@@ -13,6 +13,7 @@ import { offeredActions } from "../../lib/errors";
 import { formatSeconds, hostTarget } from "../../lib/format";
 import { punctuation } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
+import { onThisMachine, useOs } from "../../lib/platform";
 import { type TerminalPane, allPanes, mutate, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
 import { terminalColours, terminalGround } from "../../lib/terminalLook";
 import { useTheme } from "../../lib/theme";
@@ -82,7 +83,7 @@ export function SessionPane({
   const vault = useStore((s) => s.vault);
   const focusPane = useStore((s) => s.focusPane);
   const reconnect = useStore((s) => s.reconnect);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
   const scheme = useTheme((s) => s.scheme);
   const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours), scheme), scheme);
   const delays = reconnectDelays(useStore((s) => s.settings));
@@ -162,7 +163,7 @@ export function SessionPane({
           {pane.color ? <HostMark color={pane.color} size={9} /> : <SquareTerminal size={12} className="flex-none text-ink3" />}
           <span className={cx("max-w-[40%] truncate font-semibold", focused ? "text-ink" : "text-ink2")}>{title}</span>
           <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3">
-            {pane.target || (mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer"))}
+            {pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") })}
           </span>
           {receiving && (
             <button

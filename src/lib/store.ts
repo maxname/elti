@@ -26,6 +26,7 @@ import { hostColor } from "./colors";
 import { type ErrorHandlers, type OfferedAction, errorHost, errorText, offeredActions } from "./errors";
 import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
+import { type Os, onThisMachine } from "./platform";
 import { applyAppearanceSetting } from "./theme";
 import { type RateSample, addSample, rateOf } from "./transferRate";
 
@@ -200,9 +201,10 @@ export function tabTitle(tab: Tab): string {
   return tab.kind === "terminal" ? paneTitle(focusedPane(tab)) : tab.title || t("tabs.local");
 }
 
-/** Where a tab is connected: `user@host`, or "this computer". */
-export function tabTarget(tab: Tab): string {
-  return (tab.kind === "terminal" ? focusedPane(tab).target : tab.target) || t("tabs.thisComputer");
+/** Where a tab is connected: `user@host`, or "this Mac", "this PC", "this computer". */
+export function tabTarget(tab: Tab, os: Os): string {
+  const here = () => onThisMachine(os, { mac: t("tabs.thisMac"), windows: t("tabs.thisPc"), other: t("tabs.thisComputer") });
+  return (tab.kind === "terminal" ? focusedPane(tab).target : tab.target) || here();
 }
 
 /** The colour label of the host a tab is on (of the pane with the keyboard); `null` for this computer. */

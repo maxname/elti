@@ -47,6 +47,7 @@ import { type Host, type Snippet, type SnippetTarget, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
+import { onThisMachine, useOs } from "../lib/platform";
 import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
 import { focusedPane, mutate, useStore } from "../lib/store";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
@@ -616,7 +617,7 @@ const LOCAL = "__local__";
 function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: Host | null): void; onClose(): void }) {
   const hosts = useStore((s) => s.vault.hosts);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
   const { t } = useTranslation();
 
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
@@ -677,7 +678,7 @@ function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: H
             >
               <span className="flex min-w-0 flex-1 items-center gap-[7px]">
                 <SquareTerminal size={13} className="r2 -mx-0.5" />
-                <span className="truncate font-medium">{mac ? t("snippets.run.thisMac") : t("snippets.run.thisComputer")}</span>
+                <span className="truncate font-medium">{onThisMachine(os, { mac: t("snippets.run.thisMac"), windows: t("snippets.run.thisPc"), other: t("snippets.run.thisComputer") })}</span>
               </span>
               <span className="r3 flex-none text-[11.5px]">{t("snippets.run.localShell")}</span>
             </div>

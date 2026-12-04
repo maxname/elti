@@ -102,9 +102,9 @@
       "connectionReset": "the connection was broken off",
       "timedOut": "no answer came in time",
       "hostUnreachable": "the host cannot be reached",
-      "networkUnreachable": "the network cannot be reached: check that this computer is online",
+      "networkUnreachable": "the network cannot be reached: check that you are online",
       "addressInUse": "the address is already in use",
-      "addressNotAvailable": "the address is not available on this computer",
+      "addressNotAvailable": "no network interface of this machine has the address",
       "permissionDenied": "permission denied",
       "notFound": "no such file or folder",
       "alreadyExists": "it already exists",
@@ -133,6 +133,7 @@
     "cannotListen": "cannot listen on {{address}}: {{reason}}",
     "portInUse": "{{address}} is already in use on this computer. Stop what is listening there or change the port.",
     "portInUseMac": "{{address}} is already in use on this Mac. Stop what is listening there or change the port.",
+    "portInUseWindows": "{{address}} is already in use on this PC. Stop what is listening there or change the port.",
     "remoteListenRefused": "{{target}} refused to listen on {{address}}: {{reason}}",
     "listenerFailed": "the listener failed: {{reason}}",
     "keyInstallTimeout": "{{target}} did not finish adding the key in {{seconds}} s",
@@ -288,6 +289,8 @@
   "tabs": {
     "local": "Local",
     "thisComputer": "this computer",
+    "thisMac": "this Mac",
+    "thisPc": "this PC",
     "label": "Tabs",
     "hosts": "Hosts",
     "files": "{{title}} — Files",
@@ -506,8 +509,10 @@
       "title": "Passphrase for the key {{key}}",
       "fileText": "The key in {{file}} is locked with a passphrase. It unlocks the key on this computer and is never sent to {{host}}.",
       "fileTextMac": "The key in {{file}} is locked with a passphrase. It unlocks the key on this Mac and is never sent to {{host}}.",
+      "fileTextWindows": "The key in {{file}} is locked with a passphrase. It unlocks the key on this PC and is never sent to {{host}}.",
       "vaultText": "The key is locked with a passphrase. It unlocks the key on this computer and is never sent to {{host}}.",
       "vaultTextMac": "The key is locked with a passphrase. It unlocks the key on this Mac and is never sent to {{host}}.",
+      "vaultTextWindows": "The key is locked with a passphrase. It unlocks the key on this PC and is never sent to {{host}}.",
       "passphrase": "Passphrase",
       "wrong": "That passphrase does not unlock the key.",
       "keepUnlocked": "Keep the key unlocked",
@@ -546,6 +551,11 @@
         "here": "this computer",
         "hereOf": "this computer",
         "hereOn": "this computer"
+      },
+      "pc": {
+        "here": "this PC",
+        "hereOf": "this PC",
+        "hereOn": "this PC"
       }
     },
     "newRule": "New Rule",
@@ -589,6 +599,7 @@
     },
     "thisMac": "This Mac",
     "thisComputer": "This computer",
+    "thisPc": "This PC",
     "duplicate": "Duplicate",
     "route": {
       "title": "Route",
@@ -1002,6 +1013,7 @@
       "agent": "SSH agent",
       "useAgentMac": "Offer the keys held by the agent of this Mac",
       "useAgent": "Offer the keys held by the agent of this computer",
+      "useAgentWindows": "Offer the keys held by the agent of this PC",
       "cliToo": "The elti command line connects with these settings too.",
       "userPlaceholder": "Typed in for each host",
       "agentForwarding": "Agent forwarding",
@@ -1038,6 +1050,7 @@
       "lockTheVault": "Lock the vault",
       "onSleepMac": "When the Mac sleeps or its screen locks",
       "onSleep": "When the computer sleeps",
+      "onSleepWindows": "When the PC sleeps",
       "after": "After",
       "idleTime": "Time without use",
       "withoutUse": "without use",
@@ -1064,6 +1077,7 @@
       "erase": "Erase Vault…",
       "eraseNoteMac": "Removes every host, key and snippet from this Mac. Servers are not touched.",
       "eraseNote": "Removes every host, key and snippet from this computer. Servers are not touched.",
+      "eraseNoteWindows": "Removes every host, key and snippet from this PC. Servers are not touched.",
       "exportSheet": {
         "title": "Export the Vault",
         "holds": "The file holds {{hosts}}, {{keys}} and {{snippets}}, with their passwords and private keys, encrypted with the password below.",
@@ -1085,6 +1099,7 @@
         "title": "Erase the vault?",
         "textMac": "Every host, key, snippet, port forwarding rule and known host key is removed from this Mac. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
         "text": "Every host, key, snippet, port forwarding rule and known host key is removed from this computer. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
+        "textWindows": "Every host, key, snippet, port forwarding rule and known host key is removed from this PC. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
         "confirm": "Erase Vault"
       },
       "passwordSheet": {
@@ -1201,6 +1216,7 @@
       "where": "Where to run",
       "thisMac": "This Mac",
       "thisComputer": "This computer",
+      "thisPc": "This PC",
       "localShell": "Local shell",
       "nowhere": "Add a host first: there is nowhere to run it yet.",
       "run": "Run"
@@ -1393,9 +1409,11 @@
       "replacesRemote": "Uploading it replaces the copy on {{host}}.",
       "replacesLocalMac": "Downloading it replaces the copy on this Mac.",
       "replacesLocal": "Downloading it replaces the copy on this computer.",
+      "replacesLocalWindows": "Downloading it replaces the copy on this PC.",
       "mergesRemote": "Uploading it puts what it holds into the folder on {{host}}, replacing files with the same names.",
       "mergesLocalMac": "Downloading it puts what it holds into the folder on this Mac, replacing files with the same names.",
       "mergesLocal": "Downloading it puts what it holds into the folder on this computer, replacing files with the same names.",
+      "mergesLocalWindows": "Downloading it puts what it holds into the folder on this PC, replacing files with the same names.",
       "first_one": "This is the first of {{count}} file with a name that is taken.",
       "first_other": "This is the first of {{count}} files with a name that is taken.",
       "later_one": "This is number {{position}} of {{count}} file with a name that is taken.",
@@ -1414,14 +1432,18 @@
       "replace": "Replace",
       "sameNameMac": "Here it is called {{name}}: this Mac’s disk takes the two names as one.",
       "sameName": "Here it is called {{name}}: this computer’s disk takes the two names as one.",
+      "sameNameWindows": "Here it is called {{name}}: this PC’s disk takes the two names as one.",
       "sameFormMac": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes the two as one.",
       "sameForm": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes the two as one.",
+      "sameFormWindows": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this PC’s disk takes the two as one.",
       "batchTitle": "{{name}} would take the place of {{other}}",
       "batchTitleForm": "Two files named {{name}} land in {{folder}}",
       "batchMac": "Both are in this download, and this Mac’s disk takes the two names as one: the second would replace the first.",
       "batch": "Both are in this download, and this computer’s disk takes the two names as one: the second would replace the first.",
+      "batchWindows": "Both are in this download, and this PC’s disk takes the two names as one: the second would replace the first.",
       "batchFormMac": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes them as one: the second would replace the first.",
-      "batchForm": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes them as one: the second would replace the first."
+      "batchForm": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes them as one: the second would replace the first.",
+      "batchFormWindows": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this PC’s disk takes them as one: the second would replace the first."
     }
   },
   "terminal": {
@@ -1459,6 +1481,7 @@
     },
     "shellOnMac": "Shell on this Mac",
     "shellOnComputer": "Shell on this computer",
+    "shellOnPc": "Shell on this PC",
     "addressVia": "{{address}} via {{host}}",
     "snippets": {
       "empty": "Commands you save as snippets show up here, ready to run in this session.",
@@ -1515,6 +1538,8 @@
       "downTitle": "Split Down",
       "sessionOn": "Session on",
       "thisComputer": "This Computer",
+      "thisMac": "This Mac",
+      "thisPc": "This PC",
       "open": "Open",
       "pane": "Terminal pane on {{host}}",
       "closePane": "Close the {{host}} pane",
@@ -1535,6 +1560,7 @@
     },
     "onMac": "this Mac",
     "onComputer": "this computer",
+    "onPc": "this PC",
     "onPhone": "this phone"
   },
   "connect": {
@@ -1565,8 +1591,8 @@
       "openingFiles": "starting SFTP",
       "ready": "ready",
       "failed": "failed",
-      "agentForwarded": "the SSH agent of this computer is forwarded",
-      "agentNotRunning": "no SSH agent is running on this computer: nothing to forward",
+      "agentForwarded": "the local SSH agent is forwarded",
+      "agentNotRunning": "no local SSH agent is running: nothing to forward",
       "agentRefused": "the server would not forward the SSH agent: the session goes on without it"
     },
     "copyLog": "Copy Log",
@@ -1663,6 +1689,7 @@
       "manual": "Locked {{when}}.",
       "sleepMac": "Locked {{when}}, when the Mac slept or its screen locked.",
       "sleep": "Locked {{when}}, when the computer slept.",
+      "sleepWindows": "Locked {{when}}, when the PC slept.",
       "idle": "Locked after {{after}} without use, {{when}}.",
       "keep": "Hosts, keys and snippets are hidden. Open sessions and tunnels keep running.",
       "closed": "Hosts, keys and snippets are hidden, and open sessions and tunnels were closed.",

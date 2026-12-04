@@ -9,6 +9,7 @@ import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
 import { errorText } from "./errors";
 import { isShortcut } from "./shortcuts";
 import { locale, sentences, t } from "./i18n";
+import { type Os, onThisMachine } from "./platform";
 import { useStore } from "./store";
 
 interface LockState {
@@ -104,11 +105,11 @@ export function lockLine(lock: VaultLock, now = Date.now()): string {
 }
 
 /** Why the vault is locked, for the main window: "Locked after 15 minutes without use, today at 18:42." */
-export function lockReason(lock: VaultLock, idleMinutes: number, mac: boolean, now = Date.now()): string {
+export function lockReason(lock: VaultLock, idleMinutes: number, os: Os, now = Date.now()): string {
   const when = lockMoment(lock.since, now);
   switch (lock.how) {
     case "sleep":
-      return mac ? t("lock.screen.sleepMac", { when }) : t("lock.screen.sleep", { when });
+      return t(onThisMachine(os, { mac: "lock.screen.sleepMac", windows: "lock.screen.sleepWindows", other: "lock.screen.sleep" } as const), { when });
     case "idle":
       return t("lock.screen.idle", { when, after: idleLabel(idleMinutes) });
     default:

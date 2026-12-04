@@ -17,7 +17,7 @@ import { type ForwardStatus, type Id, type Question, type Settings, type VaultLo
 import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
-import { currentOs, showOs } from "./lib/platform";
+import { currentOs, showOs, useOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { EnvironmentsView } from "./views/EnvironmentsView";
@@ -429,7 +429,7 @@ function SectionView({ section }: { section: Section }) {
 export function LockScreen() {
   const lock = useLock((s) => s.lock);
   const settings = useStore((s) => s.settings.vault);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
   const [password, setPassword] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -466,7 +466,7 @@ export function LockScreen() {
         <Lock aria-hidden size={28} className="text-ink2" style={{ strokeWidth: 1.5 }} />
         <h1 className="mt-3 text-[17px] leading-[22px] font-semibold">{t("lock.screen.title")}</h1>
         <Para className="mt-2 max-w-[440px]">
-          {lockReason(lock, settings.idleMinutes, mac)} {settings.keepSessions ? t("lock.screen.keep") : t("lock.screen.closed")}
+          {lockReason(lock, settings.idleMinutes, os)} {settings.keepSessions ? t("lock.screen.keep") : t("lock.screen.closed")}
         </Para>
         <form
           ref={form}

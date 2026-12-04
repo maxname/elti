@@ -342,6 +342,7 @@ export function TabStrip() {
   const [menu, setMenu] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
+  const os = useOs();
   const { t } = useTranslation();
 
   return (
@@ -365,7 +366,7 @@ export function TabStrip() {
             <button
               type="button"
               aria-current={active ? "page" : undefined}
-              title={`${label} (${tabTarget(tab)})`}
+              title={`${label} (${tabTarget(tab, os)})`}
               className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
               onClick={() => activate(tab.id)}
               onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}

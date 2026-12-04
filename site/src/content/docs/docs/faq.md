@@ -9,7 +9,7 @@ There is no release yet. Elti is at version 0.1 and is built from source for now
 
 ## Does it run on Windows, Linux or iOS?
 
-Elti runs on macOS. Windows and iOS are planned and the core is written with them in mind, but neither is built or tested today.
+Elti runs on macOS. Windows is on its way: CI builds and tests it there on every change, but it has not been tried by hand yet. These pages describe the Mac; on Windows the window draws its own title bar with Minimize, Maximize and Close, keys are written in words (<kbd>Ctrl</kbd>+<kbd>T</kbd> where a Mac has <kbd>⌘</kbd> <kbd>T</kbd>), and Elti says "this PC" where these pages say "this Mac". iOS is planned and the core is written with it in mind, but it is not built or tested today.
 
 ## Does Elti change my ~/.ssh/config or ~/.ssh/known_hosts?
 

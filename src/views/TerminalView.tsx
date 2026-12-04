@@ -34,6 +34,7 @@ import { type Id, type Snippet } from "../lib/api";
 import { homeShort, paneProfile, shortVersion } from "../lib/environments";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
+import { onThisMachine, useOs } from "../lib/platform";
 import {
   type PaneLayout,
   type SplitDirection,
@@ -88,7 +89,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const splitPane = useStore((s) => s.splitPane);
   const focusPane = useStore((s) => s.focusPane);
   const setBroadcast = useStore((s) => s.setBroadcast);
-  const os = useStore((s) => s.info?.capabilities.os);
+  const os = useOs();
   const mac = os === "macos";
   const home = useStore((s) => s.info?.home);
   const environments = useStore((s) => s.environments);
@@ -520,7 +521,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     ),
                     <StatusItem>
                       <Laptop size={12} className="text-ink3" style={{ strokeWidth: 2 }} />
-                      <span>{os === "macos" ? t("terminal.onMac") : os === "android" ? t("terminal.onPhone") : t("terminal.onComputer")}</span>
+                      <span>{os === "android" ? t("terminal.onPhone") : onThisMachine(os, { mac: t("terminal.onMac"), windows: t("terminal.onPc"), other: t("terminal.onComputer") })}</span>
                     </StatusItem>,
                   ]),
           ]}

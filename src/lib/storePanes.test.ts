@@ -220,7 +220,7 @@ describe("a split terminal tab", () => {
 
   it("names itself after the pane with the keyboard", () => {
     const tab = mockupTab();
-    expect([tabTitle(tab), tabTarget(tab), tabColor(tab)]).toEqual(["web-01", "deploy@web-01.example.net", "#5CC17E"]);
+    expect([tabTitle(tab), tabTarget(tab, "linux"), tabColor(tab)]).toEqual(["web-01", "deploy@web-01.example.net", "#5CC17E"]);
     useStore.getState().focusPane(idOf(tab, "db-primary"));
     const now = terminal();
     expect([tabTitle(now), tabColor(now)]).toEqual(["db-primary", "#5B9DF5"]);

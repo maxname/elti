@@ -215,7 +215,7 @@ const en: Copy = {
   },
   build: {
     title: "Open source. Built from source, for now.",
-    text: "Elti is at version 0.1 and there are no downloads yet. Windows and iOS are planned and the core is written with them in mind, but today it is built and tested on macOS.",
+    text: "Elti is at version 0.1 and there are no downloads yet. It runs on macOS. Windows is on its way: CI builds and tests it there, but it has not been tried by hand yet. iOS is planned and the core is written with it in mind.",
     needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the Xcode command line tools.",
     docs: "Installation guide",
   },
@@ -364,7 +364,7 @@ const ru: Copy = {
   },
   build: {
     title: "Открытый код. Пока — сборка из исходников.",
-    text: "Elti в версии 0.1, готовых сборок для скачивания пока нет. Windows и iOS в планах, и ядро написано с расчётом на них, но собирается и проверяется Elti сейчас на macOS.",
+    text: "Elti в версии 0.1, готовых сборок для скачивания пока нет. Работает на macOS. Windows на подходе: CI собирает и проверяет Elti там, но вручную его там ещё не пробовали. iOS в планах, и ядро написано с расчётом на него.",
     needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и Xcode Command Line Tools.",
     docs: "Как установить",
   },

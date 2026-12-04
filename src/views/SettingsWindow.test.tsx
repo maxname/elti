@@ -247,7 +247,7 @@ describe("Settings › Connections", () => {
     await waitFor(() => expect(last().newHost.keyId).toBeNull());
   });
 
-  it("names the agent of this Mac, or of this computer, and leaves it out where there is none", async () => {
+  it("names the agent of this Mac, this PC or this computer, and leaves it out where there is none", async () => {
     await openConnections();
     expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this Mac" })).toBeChecked();
     cleanup();
@@ -255,6 +255,11 @@ describe("Settings › Connections", () => {
     answers.app_info = LINUX;
     await openConnections();
     expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this computer" })).toBeInTheDocument();
+    cleanup();
+
+    answers.app_info = { ...LINUX, capabilities: { ...LINUX.capabilities, os: "windows" } };
+    await openConnections();
+    expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this PC" })).toBeInTheDocument();
     cleanup();
 
     answers.app_info = { ...LINUX, capabilities: { ...LINUX.capabilities, sshAgent: false } };

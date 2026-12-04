@@ -25,6 +25,7 @@ import {
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation } from "../lib/i18n";
+import { onThisMachine } from "../lib/platform";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
@@ -702,7 +703,7 @@ export function ConnectionsPane() {
           <Rule />
           <Row label={t("settings.connections.agent")}>
             <Checkbox
-              label={info.capabilities.os === "macos" ? t("settings.connections.useAgentMac") : t("settings.connections.useAgent")}
+              label={onThisMachine(info.capabilities.os, { mac: t("settings.connections.useAgentMac"), windows: t("settings.connections.useAgentWindows"), other: t("settings.connections.useAgent") })}
               checked={c.useAgent}
               onChange={(useAgent) => connections({ useAgent })}
             />
@@ -784,6 +785,8 @@ export function VaultPane() {
   const [busy, setBusy] = useState(false);
   const { t } = useTranslation();
   const mac = os === "macos";
+  /** The words for this machine: "this Mac", "this PC", "this computer". */
+  const here = (texts: { mac: string; windows: string; other: string }) => onThisMachine(os ?? "", texts);
   const v = settings.vault;
   const locked = lock?.locked ?? false;
   const system = lock?.unlockWith === "system";
@@ -841,7 +844,7 @@ export function VaultPane() {
       <Rule />
       <Row label={t("settings.vault.lockTheVault")}>
         <Checkbox
-          label={mac ? t("settings.vault.onSleepMac") : t("settings.vault.onSleep")}
+          label={here({ mac: t("settings.vault.onSleepMac"), windows: t("settings.vault.onSleepWindows"), other: t("settings.vault.onSleep") })}
           checked={v.lockOnSleep}
           onChange={(lockOnSleep) => change({ lockOnSleep })}
         />
@@ -940,7 +943,7 @@ export function VaultPane() {
         <Button kind="danger" disabled={locked} onClick={() => setSheet({ kind: "erase" })}>
           {t("settings.vault.erase")}
         </Button>
-        <Note>{mac ? t("settings.vault.eraseNoteMac") : t("settings.vault.eraseNote")}</Note>
+        <Note>{here({ mac: t("settings.vault.eraseNoteMac"), windows: t("settings.vault.eraseNoteWindows"), other: t("settings.vault.eraseNote") })}</Note>
       </Row>
       {failure && (
         <Row>
@@ -986,7 +989,8 @@ export function VaultPane() {
             })
           }
         >
-          {mac ? t("settings.vault.eraseSheet.textMac") : t("settings.vault.eraseSheet.text")} {t("common.cannotBeUndone")}
+          {here({ mac: t("settings.vault.eraseSheet.textMac"), windows: t("settings.vault.eraseSheet.textWindows"), other: t("settings.vault.eraseSheet.text") })}{" "}
+          {t("common.cannotBeUndone")}
         </Confirm>
       )}
       {sheet?.kind === "password" && <PasswordSheet replacing={!!lock?.passwordSet} onClose={() => setSheet(null)} />}
