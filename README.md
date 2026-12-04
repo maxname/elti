@@ -66,9 +66,14 @@ Both commands build the `elti` command first and place it inside the app.
 ```bash
 cargo test -p sshterm-core -p elti-cli
 pnpm typecheck
+pnpm test           # frontend unit tests (Vitest, jsdom)
 ```
 
-The Rust tests include end-to-end runs against a real OpenSSH server: each test starts its own `sshd` on a loopback port with throwaway keys and removes it afterwards. They use a vault in a temporary directory, never yours. Where no `sshd` is installed these tests pass without checking anything.
+The Rust tests include end-to-end runs against a real OpenSSH server: each test starts its own `sshd` on a loopback port with throwaway keys and removes it afterwards. They use a vault in a temporary directory, never yours. Where no `sshd` is installed these tests pass without checking anything, unless `ELTI_REQUIRE_SSHD` is set, as it is in CI.
+
+Frontend tests sit next to the code they test (`src/**/*.test.ts[x]`) and run in jsdom, not in the app's web view, so anything that calls into Rust has to be mocked.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: typecheck, tests and build of the frontend; `cargo fmt`, `cargo clippy -D warnings` and `cargo test --workspace` on Linux; and `cargo clippy` on macOS, where the menu bar and tray code compiles.
 
 ## Layout
 
