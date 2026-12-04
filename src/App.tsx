@@ -21,7 +21,7 @@ import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
 import { KeysView } from "./views/KeysView";
 import { KnownHostsView } from "./views/KnownHostsView";
-import { SnippetsView } from "./views/SnippetsView";
+import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
 import { TerminalView } from "./views/TerminalView";
 
 function newLocalTerminal() {
@@ -288,6 +288,7 @@ export function App() {
         <Prompts />
         <CliInstall />
         <Palette />
+        <PendingSnippetRun />
       </WindowChrome>
     </div>
   );

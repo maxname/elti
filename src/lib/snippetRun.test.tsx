@@ -1,0 +1,314 @@
+// The one run path for snippets, and the command palette as one of its entry
+// points (the Snippets screen and the terminal's snippet panel are tested in
+// src/views/SnippetsView.test.tsx).
+
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WindowChrome } from "../components/chrome";
+import { Palette } from "../components/Palette";
+import { PendingSnippetRun } from "../views/SnippetsView";
+import { type AppInfo, type Host, type Snippet, type Vault, api } from "./api";
+import { applyLanguageSetting } from "./i18n";
+import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "./snippetRun";
+import { useStore } from "./store";
+import { type TerminalRequest, onTerminalRequest } from "./terminalRequests";
+
+const INFO: AppInfo = {
+  version: "0.0.0",
+  capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+  home: "/Users/test",
+  vaultError: null,
+  systemLanguages: ["en-GB"],
+};
+
+function host(label: string, address: string): Host {
+  return {
+    id: `h-${label}`,
+    label,
+    address,
+    port: 22,
+    username: "deploy",
+    hasPassword: false,
+    keyId: null,
+    groupId: null,
+    jumpHostId: null,
+    tags: [],
+    color: null,
+    agentAccess: false,
+    lastConnectedAt: null,
+    updatedAt: 0,
+  };
+}
+
+function snippet(name: string, script: string, patch: Partial<Snippet> = {}): Snippet {
+  return {
+    id: `s-${name}`,
+    name,
+    script,
+    runsOn: "currentTerminal",
+    hostIds: [],
+    askBeforeRunning: false,
+    lastRunAt: null,
+    lastRunHostIds: [],
+    updatedAt: 0,
+    ...patch,
+  };
+}
+
+const DB = host("db-primary", "10.0.4.12");
+const WEB = host("web-01", "10.0.4.21");
+const DISK = snippet("Disk usage", "df -h /");
+const RESTART = snippet("Restart Postgres", "sudo systemctl restart postgresql@16-main", { askBeforeRunning: true });
+
+const vaultWith = (snippets: Snippet[] = [DISK, RESTART], hosts: Host[] = [DB, WEB]): Vault => ({
+  groups: [],
+  hosts,
+  keys: [],
+  snippets,
+  forwards: [],
+  knownHosts: [],
+});
+
+const initial = useStore.getState();
+let typed: TerminalRequest[];
+let stop: () => void;
+
+beforeEach(() => {
+  // jsdom lays nothing out, so it has no scrolling; the palette keeps its selected row in sight.
+  Element.prototype.scrollIntoView ??= () => {};
+  const overlay = document.createElement("div");
+  overlay.id = "overlay";
+  document.body.append(overlay);
+  applyLanguageSetting("en");
+  useStore.setState({ info: INFO, vault: vaultWith(), tabs: [], activeTab: initial.activeTab, paletteOpen: false });
+  vi.spyOn(api, "vault").mockImplementation(async () => useStore.getState().vault);
+  typed = [];
+  stop = onTerminalRequest((request) => typed.push(request));
+});
+
+afterEach(() => {
+  stop();
+  usePendingRun.setState({ pending: null });
+  document.getElementById("overlay")?.remove();
+  applyLanguageSetting("system");
+  useStore.setState({ notice: null, tabs: [], activeTab: initial.activeTab, paletteOpen: false, vault: vaultWith([]) });
+});
+
+/** An open session on `on` (or a local shell), in front. */
+function openSession(on: Host | null): string {
+  const store = useStore.getState();
+  store.openTerminal(on);
+  const id = useStore.getState().tabs.at(-1)?.id as string;
+  store.updateTerminal(id, { status: "open" });
+  return id;
+}
+
+const opened = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.hostId : null));
+
+describe("the run path", () => {
+  it("runs a snippet that does not ask at once, and notes it", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(DISK);
+    const tabId = openSession(DB);
+    startSnippet(DISK, { kind: "session", tabId });
+    expect(usePendingRun.getState().pending).toBeNull();
+    expect(typed).toEqual([{ tabId, kind: "type", script: "df -h /", run: true }]);
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", ["h-db-primary"]));
+  });
+
+  it("holds a snippet that asks until Run, and Cancel runs nothing", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    const tabId = openSession(null);
+
+    startSnippet(RESTART, { kind: "session", tabId });
+    expect(usePendingRun.getState().pending?.snippet.id).toBe("s-Restart Postgres");
+    expect(typed).toEqual([]);
+    cancelPendingRun();
+    expect(usePendingRun.getState().pending).toBeNull();
+    confirmPendingRun();
+    expect(typed).toEqual([]);
+    expect(ran).not.toHaveBeenCalled();
+
+    startSnippet(RESTART, { kind: "session", tabId });
+    confirmPendingRun();
+    expect(typed).toEqual([{ tabId, kind: "type", script: RESTART.script, run: true }]);
+    // A local shell has no host.
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", []));
+  });
+
+  it("takes what has changed while the question was up", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    const tabId = openSession(DB);
+
+    // The session closed: nothing is typed, nothing noted.
+    startSnippet(RESTART, { kind: "session", tabId });
+    useStore.getState().updateTerminal(tabId, { status: "closed" });
+    confirmPendingRun();
+    expect(typed).toEqual([]);
+
+    // The snippet was edited: the saved command runs.
+    useStore.getState().updateTerminal(tabId, { status: "open" });
+    startSnippet(RESTART, { kind: "session", tabId });
+    useStore.setState({ vault: vaultWith([DISK, { ...RESTART, script: "sudo systemctl reload postgresql@16-main" }]) });
+    confirmPendingRun();
+    expect(typed).toEqual([{ tabId, kind: "type", script: "sudo systemctl reload postgresql@16-main", run: true }]);
+
+    // A host was deleted: the rest still run; with none left, nothing does.
+    startSnippet(RESTART, { kind: "hosts", hosts: [DB, WEB] });
+    useStore.setState({ vault: vaultWith([DISK, RESTART], [WEB]) });
+    confirmPendingRun();
+    expect(opened()).toEqual(["h-db-primary", "h-web-01"]);
+    startSnippet(RESTART, { kind: "hosts", hosts: [DB] });
+    confirmPendingRun();
+    expect(opened()).toEqual(["h-db-primary", "h-web-01"]);
+    await waitFor(() => expect(ran).toHaveBeenLastCalledWith("s-Restart Postgres", ["h-web-01"]));
+    expect(ran).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a local shell and new sessions, and notes where", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(DISK);
+    startSnippet(DISK, { kind: "local" });
+    startSnippet(DISK, { kind: "hosts", hosts: [DB, WEB] });
+    expect(opened()).toEqual([null, "h-db-primary", "h-web-01"]);
+    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.initialInput === "df -h /")).toBe(true);
+    await waitFor(() => expect(ran).toHaveBeenCalledTimes(2));
+    expect(ran.mock.calls).toEqual([
+      ["s-Disk usage", []],
+      ["s-Disk usage", ["h-db-primary", "h-web-01"]],
+    ]);
+  });
+});
+
+describe("a snippet from the command palette", () => {
+  function openPalette(query: string) {
+    act(() => useStore.getState().setPaletteOpen(true));
+    const field = screen.getByRole("combobox");
+    fireEvent.change(field, { target: { value: query } });
+    return field;
+  }
+
+  function renderWindow() {
+    return render(
+      <WindowChrome mac>
+        <Palette />
+        <PendingSnippetRun />
+      </WindowChrome>,
+    );
+  }
+
+  it("runs at once in the session in front and is noted", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(DISK);
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Disk usage"), { key: "Enter" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(typed).toEqual([{ tabId, kind: "type", script: "df -h /", run: true }]);
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", ["h-db-primary"]));
+  });
+
+  it("asks first when the snippet says so, and Cancel types nothing", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    const tabId = openSession(DB);
+    renderWindow();
+
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    let question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+    expect(within(question).getByText(RESTART.script)).toBeInTheDocument();
+    fireEvent.click(within(question).getByRole("button", { name: /Cancel/ }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(typed).toEqual([]);
+    expect(ran).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+    fireEvent.submit(question);
+    expect(typed).toEqual([{ tabId, kind: "type", script: RESTART.script, run: true }]);
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", ["h-db-primary"]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("waits while the session is down, in its own words for a local shell", () => {
+    const tabId = openSession(null);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” in a local shell?" });
+
+    act(() => useStore.getState().updateTerminal(tabId, { status: "closed" }));
+    expect(within(question).getByText("The session is not open")).toBeInTheDocument();
+    expect(within(question).getByRole("button", { name: /Run/ })).toBeDisabled();
+    fireEvent.submit(question);
+    expect(typed).toEqual([]);
+
+    act(() => useStore.getState().updateTerminal(tabId, { status: "open" }));
+    fireEvent.submit(question);
+    expect(typed).toEqual([{ tabId, kind: "type", script: RESTART.script, run: true }]);
+  });
+
+  it("shows the command as it will run when the snippet is edited, and runs nothing once it is deleted", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+
+    const edited = { ...RESTART, script: "sudo systemctl reload postgresql@16-main" };
+    act(() => useStore.setState({ vault: vaultWith([DISK, edited]) }));
+    expect(within(question).getByText(edited.script)).toBeInTheDocument();
+    expect(within(question).queryByText(RESTART.script)).not.toBeInTheDocument();
+
+    act(() => useStore.setState({ vault: vaultWith([DISK]) }));
+    expect(within(question).getByText("This snippet was deleted.")).toBeInTheDocument();
+    expect(within(question).getByRole("button", { name: /Run/ })).toBeDisabled();
+    fireEvent.submit(question);
+    // Confirmed anyway (it cannot be from the sheet): still nothing.
+    act(() => confirmPendingRun());
+    expect(typed).toEqual([]);
+    expect(ran).not.toHaveBeenCalled();
+    expect(tabId).toBeTruthy();
+  });
+
+  it("still names the host when its tab is closed while the question is up", () => {
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    act(() => useStore.getState().closeTab(tabId));
+    const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+    expect(within(question).getByText("The session is not open")).toBeInTheDocument();
+    expect(within(question).getByRole("button", { name: /Run/ })).toBeDisabled();
+    act(() => confirmPendingRun());
+    expect(typed).toEqual([]);
+  });
+
+  it("pastes without asking and without noting a run", () => {
+    const ran = vi.spyOn(api, "snippetRan");
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter", metaKey: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(typed).toEqual([{ tabId, kind: "type", script: RESTART.script, run: false }]);
+    expect(ran).not.toHaveBeenCalled();
+  });
+});
+
+describe("every way a snippet runs", () => {
+  const SOURCES = import.meta.glob(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+
+  it("goes through the run path, so none can skip the question or the note", () => {
+    // Typing a snippet with Enter, opening a session to run one, noting a run:
+    // only src/lib/snippetRun.ts does these. api.ts only declares the call.
+    const by = (pattern: RegExp) =>
+      Object.entries(SOURCES)
+        .filter(([file, source]) => file !== "/src/lib/api.ts" && pattern.test(source))
+        .map(([file]) => file)
+        .sort();
+    expect(Object.keys(SOURCES).length).toBeGreaterThan(20);
+    expect(by(/\bsnippetRan\(/)).toEqual(["/src/lib/snippetRun.ts"]);
+    expect(by(/kind: "type",[^}]*run: true/)).toEqual(["/src/lib/snippetRun.ts"]);
+    expect(by(/openTerminal\([^)]*\.script/)).toEqual(["/src/lib/snippetRun.ts"]);
+  });
+});
