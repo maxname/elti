@@ -22,6 +22,7 @@ import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
+import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { type Section, allPanes, focusedPane, notifyError, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
 import { askTerminal } from "../lib/terminalRequests";
@@ -336,7 +337,7 @@ function PalettePanel() {
     action.run();
   };
 
-  const command = mac ? "⌘" : "Ctrl+";
+  const second = shortcutText("paletteSecond", mac);
   let lastGroup: Group | null = null;
 
   const root = document.getElementById("overlay");
@@ -361,7 +362,7 @@ function PalettePanel() {
             setSelected((at) => (Math.min(at, found.length - 1) + by + found.length) % found.length);
           } else if (event.key === "Enter") {
             event.preventDefault();
-            runAction(current, mac ? event.metaKey : event.ctrlKey);
+            runAction(current, isShortcut(event, "paletteSecond", mac));
           }
         }}
       >
@@ -424,7 +425,7 @@ function PalettePanel() {
                       {entry.item.secondary && (
                         <span className="flex items-center gap-1.5">
                           {entry.item.secondary.label}
-                          <kbd className="kbd">{command}↵</kbd>
+                          <kbd className="kbd">{second}</kbd>
                         </span>
                       )}
                     </span>
@@ -451,7 +452,7 @@ function PalettePanel() {
           )}
           {current?.item.secondary && (
             <span className="flex items-center gap-1.5">
-              <kbd className="kbd">{command}↵</kbd>
+              <kbd className="kbd">{second}</kbd>
               {current.item.secondary.label}
             </span>
           )}

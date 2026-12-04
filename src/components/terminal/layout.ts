@@ -1,6 +1,7 @@
 // Which pane is where in a split terminal tab, and which pane the keyboard
 // moves to.
 
+import { type ShortcutId, isShortcut } from "../../lib/shortcuts";
 import { type PaneLayout, type PaneSplit, type SplitDirection, type TerminalTab, layoutOrder, sharesOf } from "../../lib/store";
 
 /** The pane `by` places after `from` in reading order, round the end. */
@@ -165,28 +166,22 @@ export type PaneShortcut = "splitRight" | "splitDown" | PaneDirection | "next" |
 const ARROWS: Record<string, PaneDirection> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 /**
- * The keys of a split terminal. On a Mac, as in other Mac terminals: ⌘D
- * splits right and ⇧⌘D down, ⌥⌘ with an arrow moves to the pane that way,
- * ⌘] and ⌘[ to the next and previous one. Elsewhere, where Ctrl alone
- * belongs to the shell: Ctrl+Shift+E splits right and Ctrl+Shift+O down,
- * Ctrl+Alt with an arrow moves.
+ * The keys of a split terminal (src/lib/shortcuts.ts). On a Mac, as in other
+ * Mac terminals: ⌘D splits right and ⇧⌘D down, ⌥⌘ with an arrow moves to the
+ * pane that way, ⌘] and ⌘[ to the next and previous one. Elsewhere, where
+ * Ctrl alone belongs to the shell: Ctrl+Shift+E splits right and Ctrl+Shift+O
+ * down, Ctrl+Alt with an arrow moves.
  */
 export function paneShortcut(
   event: Pick<KeyboardEvent, "code" | "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
   mac: boolean,
 ): PaneShortcut | null {
-  const { code, metaKey: meta, ctrlKey: ctrl, altKey: alt, shiftKey: shift } = event;
-  if (mac) {
-    if (!meta || ctrl) return null;
-    if (code === "KeyD" && !alt) return shift ? "splitDown" : "splitRight";
-    if (alt && !shift && ARROWS[event.key]) return ARROWS[event.key];
-    if (!alt && !shift && code === "BracketRight") return "next";
-    if (!alt && !shift && code === "BracketLeft") return "previous";
-    return null;
-  }
-  if (!ctrl || meta) return null;
-  if (shift && !alt && code === "KeyE") return "splitRight";
-  if (shift && !alt && code === "KeyO") return "splitDown";
-  if (alt && !shift && ARROWS[event.key]) return ARROWS[event.key];
-  return null;
+  if (isShortcut(event, "paneToward", mac)) return ARROWS[event.key] ?? ARROWS[event.code] ?? null;
+  const SHORTCUTS: [ShortcutId, PaneShortcut][] = [
+    ["splitRight", "splitRight"],
+    ["splitDown", "splitDown"],
+    ["nextPane", "next"],
+    ["previousPane", "previous"],
+  ];
+  return SHORTCUTS.find(([id]) => isShortcut(event, id, mac))?.[1] ?? null;
 }

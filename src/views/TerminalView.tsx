@@ -43,6 +43,7 @@ import {
   reconnectDelays,
   useStore,
 } from "../lib/store";
+import { ariaShortcut, isShortcut } from "../lib/shortcuts";
 import { startSnippet } from "../lib/snippetRun";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { SnippetSheet } from "./SnippetsView";
@@ -240,12 +241,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         else moveFocus(pane);
         return;
       }
-      if (event.altKey) return;
-      const key = event.key.toLowerCase();
-      const open = mac
-        ? event.metaKey && !event.ctrlKey && !event.shiftKey && key === "f"
-        : event.ctrlKey && event.shiftKey && !event.metaKey && key === "f";
-      const again = mac ? event.metaKey && !event.ctrlKey && key === "g" : event.key === "F3" && !event.ctrlKey && !event.metaKey;
+      const open = isShortcut(event, "findInTerminal", mac);
+      const again = isShortcut(event, "findNext", mac) || isShortcut(event, "findPrevious", mac);
       const now = latest.current;
       if (open) {
         event.preventDefault();
@@ -313,10 +310,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <Folder size={16} />
           </ToolButton>
         )}
-        <ToolButton label={t("terminal.split.right")} aria-keyshortcuts={mac ? "Meta+D" : "Control+Shift+E"} onClick={() => splitHere("right", true)}>
+        <ToolButton label={t("terminal.split.right")} aria-keyshortcuts={ariaShortcut("splitRight", mac)} onClick={() => splitHere("right", true)}>
           <Columns2 size={16} />
         </ToolButton>
-        <ToolButton label={t("terminal.split.down")} aria-keyshortcuts={mac ? "Shift+Meta+D" : "Control+Shift+O"} onClick={() => splitHere("down", true)}>
+        <ToolButton label={t("terminal.split.down")} aria-keyshortcuts={ariaShortcut("splitDown", mac)} onClick={() => splitHere("down", true)}>
           <Rows2 size={16} />
         </ToolButton>
         {split && (

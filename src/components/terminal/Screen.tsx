@@ -14,6 +14,7 @@ import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
+import { isShortcut } from "../../lib/shortcuts";
 import { type TerminalPane, useStore } from "../../lib/store";
 import { findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
 import { type Scheme, useTheme } from "../../lib/theme";
@@ -291,10 +292,7 @@ export function Screen({
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
       // Option+Cmd+K on a Mac, where Cmd+K opens the palette; Ctrl+Shift+K elsewhere.
-      const clear = mac
-        ? event.metaKey && event.altKey && !event.shiftKey && !event.ctrlKey
-        : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey;
-      if (clear && event.code === "KeyK") {
+      if (isShortcut(event, "clearTerminal", mac)) {
         term.clear();
         return false;
       }

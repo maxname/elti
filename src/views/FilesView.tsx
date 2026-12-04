@@ -869,6 +869,8 @@ function FilePane({
     if (entry.kind === "dir") pane.go(entry.path);
   };
 
+  // The keys of the list (`files*` in src/lib/shortcuts.ts, where the site
+  // lists them): Cmd or Ctrl on either platform, as in Finder and Explorer.
   const keyDown = (event: KeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
     const command = event.metaKey || event.ctrlKey;
