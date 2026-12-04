@@ -34,6 +34,7 @@ A snippet for chosen hosts runs on all of them at once and opens a run tab:
 - Each host has a row with its **Result** (Done, Failed, Not reached, Stopped), **Exit** code, **Time** and the **Last line of output**. Select a row to see that host's whole output below, with **Open Terminal** to open a session there.
 - The command runs with no terminal and no input. Elti connects to at most 8 hosts at a time, so that many connections through one jump host do not run into the server's limits; the commands themselves all run at once.
 - A host that could not be reached says why, and that the command was not sent.
+- A command that wants a password or a terminal (as `sudo` does), or that seems to wait for an answer, is marked **Needs input** and says so in plain words; run it in a terminal instead, with **Open Terminal**.
 - **Stop**, or closing the tab, gives up on connections still being made and cuts off commands under way; a command cut off may still be running on its host.
 - **Run Again** runs the snippet again in the same tab. Untick a host's **Run** box to leave it out of the next run.
 - **Copy the results** puts a summary of every host's result on the clipboard. The status bar counts what succeeded, failed or was not reached.
