@@ -378,7 +378,7 @@ describe("the snippet sheet", () => {
     await act(async () => {
       fireEvent.submit(sheet);
     });
-    expect(within(sheet).getByRole("alert")).toHaveTextContent("choose at least one host for the snippet to run on");
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(/choose at least one host for the snippet to run on/i);
   });
 
   it("says there is nowhere to run without hosts", () => {

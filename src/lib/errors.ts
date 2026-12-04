@@ -113,6 +113,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   ownJumpHost: [],
   destinationRequired: [],
   snippetEmpty: [],
+  snippetNoHosts: [],
   "required.*": [],
   notPublicKey: [],
   keyEncrypted: [],
