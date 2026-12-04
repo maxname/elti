@@ -27,7 +27,7 @@ export default defineConfig({
       lastUpdated: false,
       credits: false,
       disable404Route: true,
-      customCss: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono", "./src/styles/tokens.css", "./src/styles/docs.css"],
+      customCss: ["./src/styles/fonts.css", "./src/styles/tokens.css", "./src/styles/docs.css"],
       head: [
         { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
         { tag: "meta", attrs: { name: "theme-color", content: "#121017" } },

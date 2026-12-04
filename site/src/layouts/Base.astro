@@ -1,9 +1,12 @@
 ---
 // The page shell outside the docs: metadata, the sand ground, no scripts.
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
+import "../styles/fonts.css";
 import "../styles/tokens.css";
 import "../styles/site.css";
+// The text face for systems without SF Pro, fetched early so that it is
+// there before the first paint ("optional" in fonts.css uses it only then).
+import interLatin from "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import interCyrillic from "../../node_modules/@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2?url";
 
 interface Props {
   lang: "en" | "ru";
@@ -37,6 +40,8 @@ const og = new URL(lang === "ru" ? "/og-ru.png" : "/og.png", site).href;
         </>
       )
     }
+    <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
+    {lang === "ru" && <link rel="preload" href={interCyrillic} as="font" type="font/woff2" crossorigin />}
     <link rel="icon" href="/favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="sitemap" href="/sitemap-index.xml" />

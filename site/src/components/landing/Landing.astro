@@ -84,7 +84,7 @@ const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i]))
       </div>
       <div class="term" role="group" aria-label={lang === "ru" ? "Пример: elti в терминале" : "Example: elti in a terminal"}>
         <div class="term-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span>zsh</span></div>
-<pre class="term-body"><code><span class="p">~ ❯</span> elti hosts
+<pre class="term-body" tabindex="0"><code><span class="p">~ ❯</span> elti hosts
 {hostsOut}
 
 5 more in Elti are not shared.
@@ -115,7 +115,7 @@ active
       <img class="build-icon" src="/apple-touch-icon.png" alt="" width="72" height="72" loading="lazy" />
       <h2 id="build-title">{c.build.title}</h2>
       <p>{c.build.text}</p>
-<pre class="code"><code>git clone https://github.com/maxname/elti.git && cd elti
+<pre class="code" tabindex="0" role="region" aria-label={lang === "ru" ? "Команды сборки" : "Build commands"}><code>git clone https://github.com/maxname/elti.git && cd elti
 pnpm install
 pnpm tauri build</code></pre>
       <p class="needs">{c.build.needs}</p>

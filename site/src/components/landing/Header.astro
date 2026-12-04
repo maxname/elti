@@ -25,7 +25,7 @@ const home = lang === "ru" ? "/ru/" : "/";
     <nav class="top-nav" aria-label={c.nav.menu}>
       <a class="hide-narrow" href={`${home}#features`}>{c.nav.features}</a>
       <a href={docHref(lang)}>{c.nav.docs}</a>
-      <a href={REPO} class="top-github"><Icon name="github" size={18} /><span class="hide-narrow">{c.nav.github}</span><span class="sr-only show-narrow">{c.nav.github}</span></a>
+      <a href={REPO} class="top-github" aria-label={c.nav.github}><Icon name="github" size={18} /><span class="hide-narrow">{c.nav.github}</span></a>
     </nav>
     <LangSwitch current={lang} en={en} ru={ru} label={c.footer.language} />
   </div>

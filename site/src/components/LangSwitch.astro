@@ -6,18 +6,21 @@ interface Props {
   en: string;
   ru: string;
   label: string;
+  /** A navigation landmark (the header's); the footer's copy is a plain group, so the page has one. */
+  landmark?: boolean;
 }
-const { current, en, ru, label } = Astro.props;
+const { current, en, ru, label, landmark = true } = Astro.props;
+const Tag = landmark ? "nav" : "div";
 ---
 
-<nav class="lang-switch" aria-label={label}>
+<Tag class="lang-switch" aria-label={label} role={landmark ? undefined : "group"}>
   <a href={en} hreflang="en" lang="en" aria-current={current === "en" ? "true" : undefined}>
     <span aria-hidden="true">EN</span><span class="sr-only">English</span>
   </a>
   <a href={ru} hreflang="ru" lang="ru" aria-current={current === "ru" ? "true" : undefined}>
     <span aria-hidden="true">RU</span><span class="sr-only">Русский</span>
   </a>
-</nav>
+</Tag>
 
 <style>
   .lang-switch {
