@@ -4,6 +4,15 @@
 // command's parameters by name (camelCase here, snake_case there). A typo on
 // either side otherwise shows only when the command runs in the app. Then the
 // words of a core error.
+//
+// What the check takes for granted, so that a failure here is read rightly:
+// - every command is a `pub fn` in src-tauri/src/commands.rs and is registered
+//   as `commands::<name>` in `generate_handler!` in src-tauri/src/lib.rs
+//   (commands moved to other modules need both lists widened);
+// - arguments go from camelCase to snake_case, as Tauri does by default; a
+//   command marked `rename_all = "snake_case"` takes them as they are sent;
+// - a wrapper sends what it is given: each is called with `{}` for every
+//   argument, so one that branches on the type of an argument fails here.
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +36,12 @@ function registered(): Set<string> {
 /** Parameters Tauri fills in itself rather than taking from the call. */
 const INJECTED = /^(State|AppHandle|Window|WebviewWindow|Webview)\b/;
 
+interface Command {
+  params: Param[];
+  /** `#[tauri::command(rename_all = "snake_case")]`: the names are sent as they are. */
+  snakeCase: boolean;
+}
+
 interface Param {
   name: string;
   /** An `Option<…>`: the call may leave it out. */
@@ -34,15 +49,15 @@ interface Param {
 }
 
 /** Each command's parameters that come from the call, by name. */
-function parameters(): Map<string, Param[]> {
+function parameters(): Map<string, Command> {
   const source = RUST["/src-tauri/src/commands.rs"];
-  const found = new Map<string, Param[]>();
-  const commands = /#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)(?:<[^>]*>)?\(([\s\S]*?)\)\s*(?:->|\{|where)/g;
+  const found = new Map<string, Command>();
+  const commands = /#\[tauri::command([^\]]*)\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)(?:<[^>]*>)?\(([\s\S]*?)\)\s*(?:->|\{|where)/g;
   for (const match of source.matchAll(commands)) {
     const params: Param[] = [];
     let depth = 0;
     let piece = "";
-    for (const char of `${match[2]},`) {
+    for (const char of `${match[3]},`) {
       if (char === "<" || char === "(" || char === "[") depth += 1;
       if (char === ">" || char === ")" || char === "]") depth -= 1;
       if (char === "," && depth === 0) {
@@ -53,7 +68,7 @@ function parameters(): Map<string, Param[]> {
         piece += char;
       }
     }
-    found.set(match[1], params);
+    found.set(match[2], { params, snakeCase: /rename_all\s*=\s*"snake_case"/.test(match[1]) });
   }
   return found;
 }
@@ -96,12 +111,13 @@ describe("the commands api sends", () => {
     const sent = await sentByEveryWrapper();
     const wrong: string[] = [];
     for (const [name, { cmd, args }] of sent) {
-      const wanted = params.get(cmd);
-      if (!wanted) {
+      const command = params.get(cmd);
+      if (!command) {
         wrong.push(`${name}: no #[tauri::command] fn ${cmd} in commands.rs`);
         continue;
       }
-      const given = new Set(args.map(snake));
+      const wanted = command.params;
+      const given = new Set(command.snakeCase ? args : args.map(snake));
       const taken = new Set(wanted.map((p) => p.name));
       const extra = [...given].filter((arg) => !taken.has(arg));
       const missing = wanted.filter((p) => !p.optional && !given.has(p.name)).map((p) => p.name);
