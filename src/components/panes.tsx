@@ -9,11 +9,13 @@ import {
   type MouseEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { useStore } from "../lib/store";
 import { AppMark, cx } from "./ui";
 
@@ -222,12 +224,44 @@ export function GroupRow({
   onToggle(): void;
   children?: ReactNode;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  // Set when this row's own button changed `open`: only then does the group move. `null` opens or closes at once.
+  const asked = useRef<Folding | null | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const node = row.current;
+    const folding = asked.current;
+    asked.current = undefined;
+    if (!node || folding === undefined) return;
+    if (open) openGroup(node);
+    else closeGroup(node, folding);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const node = row.current;
+    return () => {
+      if (node) settle(node);
+    };
+  }, []);
+
+  const toggle = () => {
+    const node = row.current;
+    if (node) {
+      // A second click while the group moves starts from where things will end up.
+      settle(node);
+      asked.current = open ? foldingOf(node) : null;
+    }
+    onToggle();
+  };
+
   return (
-    <div role="row" className="gr group/gr">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 items-center gap-1.5">
-        <svg aria-hidden width="9" height="9" viewBox="0 0 10 10" className="flex-none fill-ink3">
-          <path d={open ? "M1 2.5h8L5 8.5Z" : "M2.5 1v8L8.5 5Z"} />
-        </svg>
+    <div ref={row} role="row" className="gr group/gr">
+      <button type="button" aria-expanded={open} onClick={toggle} className="flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className={cx("gr-tri", !open && "gr-tri-closed")}>
+          <svg width="9" height="9" viewBox="0 0 10 10" className="block fill-ink3">
+            <path d="M1 2.5h8L5 8.5Z" />
+          </svg>
+        </span>
         <span className="truncate">{name}</span>
         <span className="tnum font-normal text-ink3">{count}</span>
       </button>

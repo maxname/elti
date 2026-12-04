@@ -66,7 +66,7 @@
   --focus: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-accent), 0 0 0 3.5px rgba(232, 112, 60, 0.3);
   --pressed: inset 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.07);
 
-  /* Motion: docs/ui-rules.md, section 12. */
+  /* Motion: docs/ui-rules.md, section 15. */
   --t-quick: 90ms;
   --t-leave: 130ms;
   --t-change: 150ms;
@@ -188,6 +188,7 @@
     background: var(--raise);
     box-shadow: var(--bezel);
     color: var(--color-ink);
+    position: relative;
     font-size: 13px;
     font-weight: 500;
     line-height: 16px;
@@ -208,18 +209,51 @@
     height: 28px;
     padding: 0 16px;
   }
-  /* Pressed: darker, and the thread of light on top is gone. */
-  .btn:active:not(:disabled) {
-    background: linear-gradient(#2e2b34, #2a2830);
-    box-shadow:
-      0 0 0 1px var(--color-edge),
-      inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  /*
+    Pressed: a shade falls over the button the moment it goes down, and lifts
+    in 90 ms when it is let go.
+  */
+  .btn::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: rgba(0, 0, 0, 0.26);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    transition: opacity var(--t-quick) var(--ease-arrive);
+    pointer-events: none;
   }
-  .btn:focus-visible {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.13),
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  .btn:active:not(:disabled)::after {
+    opacity: 1;
+    transition: none;
+  }
+
+  /*
+    The focus ring of a button, a tool and a segment: it tightens onto the
+    control in 120 ms when the keyboard brings it there, and is gone at once
+    when the keyboard moves on.
+  */
+  .btn::before,
+  .tool::before,
+  .seg > button::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--ring, 0 0 0 1px var(--color-accent), 0 0 0 3.5px rgba(232, 112, 60, 0.3));
+    opacity: 0;
+    transform: scale(1.06, 1.3);
+    pointer-events: none;
+  }
+  .btn:focus-visible::before,
+  .tool:focus-visible::before,
+  .seg > button:focus-visible::before {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 120ms var(--ease-arrive),
+      transform 120ms var(--ease-arrive);
   }
   .btn:disabled {
     opacity: 0.45;
@@ -236,17 +270,9 @@
     color: var(--color-on-accent);
     font-weight: 600;
   }
-  .btn-primary:active:not(:disabled) {
-    background: linear-gradient(#cf6537, #bf4f29);
-    box-shadow:
-      0 0 0 1px var(--color-edge),
-      inset 0 1px 2px rgba(0, 0, 0, 0.35);
-  }
-  .btn-primary:focus-visible {
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.26),
-      0 0 0 1px var(--color-edge),
-      0 0 0 3.5px rgba(232, 112, 60, 0.45);
+  /* On the accent the ring keeps the dark edge and only glows. */
+  .btn-primary {
+    --ring: 0 0 0 1px var(--color-edge), 0 0 0 3.5px rgba(232, 112, 60, 0.45);
   }
 
   /* A key cap on a button or beside a command. */
@@ -279,6 +305,7 @@
     flex: none;
     align-items: center;
     justify-content: center;
+    position: relative;
     width: 30px;
     height: 24px;
     border-radius: 6px;
@@ -292,11 +319,6 @@
     background: rgba(0, 0, 0, 0.32);
     box-shadow: var(--pressed);
     color: var(--color-ink);
-  }
-  .tool:focus-visible {
-    box-shadow:
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
   }
   .tool:disabled {
     opacity: 0.4;
@@ -426,8 +448,12 @@
     pointer-events: none;
   }
 
-  /* A segmented control: one segment raised out of a well. */
+  /*
+    A segmented control: one segment raised out of a well. The raised part is
+    a thumb of its own that slides to the choice in 150 ms; the labels stay.
+  */
   .seg {
+    position: relative;
     display: flex;
     flex: none;
     padding: 1px;
@@ -435,7 +461,27 @@
     background: var(--color-well);
     box-shadow: var(--sunk);
   }
+  .seg-thumb,
+  .seg > button::after {
+    border-radius: 5px;
+    background: linear-gradient(#514e59, var(--color-raised-hi));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  .seg-thumb {
+    position: absolute;
+    top: 1px;
+    left: 0;
+    height: 22px;
+    transition:
+      transform var(--t-change) var(--ease-travel),
+      width var(--t-change) var(--ease-travel);
+    pointer-events: none;
+  }
   .seg > button {
+    position: relative;
+    isolation: isolate;
     flex: 1 1 0;
     height: 22px;
     padding: 0 12px;
@@ -444,18 +490,19 @@
     font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
+    transition: color var(--t-change) linear;
+  }
+  /* The raised face each segment has under Reduce Motion, where the thumb does not slide. */
+  .seg > button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: 0;
+    pointer-events: none;
   }
   .seg > button[aria-checked="true"] {
-    background: linear-gradient(#514e59, var(--color-raised-hi));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 1px 2px rgba(0, 0, 0, 0.5);
     color: var(--color-ink);
-  }
-  .seg > button:focus-visible {
-    box-shadow:
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
   }
 
   .check {
@@ -531,6 +578,7 @@
 
   /* A status lamp. --lamp is its colour. */
   .lamp {
+    position: relative;
     display: block;
     flex: none;
     width: 7px;
@@ -540,6 +588,21 @@
     box-shadow:
       0 0 0 1px rgba(0, 0, 0, 0.5),
       0 0 6px color-mix(in srgb, var(--lamp) 50%, transparent);
+    /* Good news just changes colour. */
+    transition:
+      background-color var(--t-arrive) linear,
+      box-shadow var(--t-arrive) linear;
+  }
+  /* Trouble nobody asked for: one pulse, then the lamp holds still. */
+  .lamp-pulse::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--lamp);
+    opacity: 0;
+    animation: lamp-pulse 600ms var(--ease-arrive) 1;
+    pointer-events: none;
   }
   .lamp-hollow {
     background: transparent;
@@ -661,6 +724,15 @@
     color: var(--color-ink2);
     font-size: 11px;
     font-weight: 600;
+  }
+  /* The triangle of a group turns as it opens and closes. */
+  .gr-tri {
+    display: block;
+    flex: none;
+    transition: transform var(--t-change) var(--ease-travel);
+  }
+  .gr-tri-closed {
+    transform: rotate(-90deg);
   }
 
   /* Empty striped rows that carry a table down to the edge of its pane. */
@@ -881,6 +953,17 @@
     box-shadow: inset 0 0 0 1px var(--ember-line);
   }
 
+  /* Leaving layers (see leaveAsGhost in src/lib/motion.ts): an inert copy of what was just closed. Nothing inside it starts over. */
+  .leaving,
+  .leaving * {
+    animation: none !important;
+    transition: none !important;
+    pointer-events: none !important;
+  }
+  .leaving .palette {
+    animation: palette-out var(--t-quick) var(--ease-leave) forwards !important;
+  }
+
   /* Find in a terminal: a bar floating over its top right corner. */
   .findbar {
     position: absolute;
@@ -918,6 +1001,23 @@
     max-height: calc(100% - 116px);
     transform: translateX(-50%);
     animation: sheet-in var(--t-arrive) var(--ease-arrive);
+  }
+  /* A sheet leaves faster than it came: up under the title bar while the window brightens. */
+  .leaving.sheet-layer {
+    animation: fade-out var(--t-leave) var(--ease-leave) forwards !important;
+  }
+  .leaving .sheet-pos {
+    animation: sheet-out var(--t-leave) var(--ease-leave) forwards !important;
+  }
+  /* Under Reduce Motion both only fade. (Here, not below: an important rule in a layer beats one outside it.) */
+  @media (prefers-reduced-motion: reduce) {
+    .leaving.sheet-layer,
+    .leaving .palette {
+      animation: fade-out 100ms linear forwards !important;
+    }
+    .leaving .sheet-pos {
+      animation: none !important;
+    }
   }
   .sheet {
     position: relative;
@@ -969,7 +1069,43 @@
   }
 
   .spin {
-    animation: spin 0.9s linear infinite;
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* A progress bar: it follows the bytes at a steady pace; finished work turns grey. */
+  .meter {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+  }
+  .meter > span {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent-fill);
+    transition:
+      width var(--t-arrive) linear,
+      background-color var(--t-arrive) linear;
+  }
+  .meter-done > span {
+    background: var(--color-ink2);
+  }
+  .meter-failed > span {
+    background: var(--color-bad);
+  }
+  /* A wait with no end in sight: a short bar sweeps across, 1.2 s a pass. */
+  .meter-sweep > span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 34%;
+    animation: sweep 1.2s linear infinite;
   }
   /* A wait shorter than 300 ms shows nothing at all. */
   .after-wait {
@@ -983,8 +1119,21 @@
   }
 }
 
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes palette-in {
   from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.97);
+  }
+}
+
+@keyframes palette-out {
+  to {
     opacity: 0;
     transform: translateX(-50%) scale(0.97);
   }
@@ -993,7 +1142,14 @@
 @keyframes sheet-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -18px);
+    transform: translate(-50%, -12px);
+  }
+}
+
+/* The layer around the sheet fades; the sheet itself only rises. */
+@keyframes sheet-out {
+  to {
+    transform: translate(-50%, -12px);
   }
 }
 
@@ -1017,14 +1173,21 @@
 
 @keyframes lamp-pulse {
   from {
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.5),
-      0 0 0 0 color-mix(in srgb, var(--lamp) 70%, transparent);
+    opacity: 0.75;
+    transform: scale(1);
   }
   to {
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.5),
-      0 0 0 7px transparent;
+    opacity: 0;
+    transform: scale(4.2);
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(295%);
   }
 }
 
@@ -1062,21 +1225,44 @@
   background-color: transparent !important;
 }
 
-/* Reduce Motion: movement becomes a 100 ms fade; progress keeps turning. */
+/*
+  Reduce Motion: nothing slides, turns or grows; what moved fades in 100 ms
+  instead. The shake and the lamp's pulse are dropped, the reason and the
+  colour stay. Progress, the sweep and the spinner keep going.
+*/
 @media (prefers-reduced-motion: reduce) {
   .sheet-pos,
   .palette {
     animation: fade-in 100ms linear;
   }
-  .sheet-refused {
+  .sheet-refused,
+  .lamp-pulse::after {
     animation: none;
   }
-  .switch::before {
+  .switch::before,
+  .gr-tri {
     transition: none;
   }
-  /* The pulse is dropped; the lamp's colour and the reason stay. */
-  .lamp-drop .lamp::after {
-    animation: none;
+  /* The segment's face fades in where it is instead of the thumb sliding there. */
+  .seg-thumb {
+    display: none;
+  }
+  .seg > button::after {
+    transition: opacity 100ms linear;
+  }
+  .seg > button[aria-checked="true"]::after {
+    opacity: 1;
+  }
+  .btn:focus-visible::before,
+  .tool:focus-visible::before,
+  .seg > button:focus-visible::before {
+    transform: none;
+    transition: opacity 100ms linear;
+  }
+  .btn:not(:focus-visible)::before,
+  .tool:not(:focus-visible)::before,
+  .seg > button:not(:focus-visible)::before {
+    transform: none;
   }
   .scrim,
   .banner,
