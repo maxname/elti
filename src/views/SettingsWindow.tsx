@@ -26,7 +26,7 @@ import {
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation } from "../lib/i18n";
-import { currentOs, drawsWindowButtons, onThisMachine } from "../lib/platform";
+import { currentOs, drawsWindowButtons, hasTray, onThisMachine } from "../lib/platform";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
@@ -357,20 +357,32 @@ export function GeneralPane() {
           <ProfilePopup />
         </Row>
       )}
-      {/* The menu bar and the Dock are a Mac's. */}
-      {mac && (
+      {/* The menu bar and the Dock are a Mac's; Windows has the system tray. */}
+      {hasTray(os ?? "") && (
         <>
           <Rule />
-          <Row label={t("settings.general.menuBar")}>
-            <Checkbox label={t("settings.general.showTunnels")} checked={g.menuBar} onChange={(menuBar) => general({ menuBar })} />
+          <Row label={mac ? t("settings.general.menuBar") : t("settings.general.trayWindows")}>
+            <Checkbox
+              label={mac ? t("settings.general.showTunnels") : t("settings.general.showTunnelsWindows")}
+              checked={g.menuBar}
+              onChange={(menuBar) => general({ menuBar })}
+            />
           </Row>
           <Row>
+            {/* On Windows only the icon in the system tray brings a hidden window back (quit.rs, keeps_running). */}
             <Checkbox
               label={t("settings.general.keepRunning")}
-              checked={g.keepRunning}
+              checked={g.keepRunning && (mac || g.menuBar)}
+              disabled={!mac && !g.menuBar}
               onChange={(keepRunning) => general({ keepRunning })}
             />
-            <Note>{t("settings.general.keepRunningNote")}</Note>
+            <Note>
+              {mac
+                ? t("settings.general.keepRunningNote")
+                : g.menuBar
+                  ? t("settings.general.keepRunningNoteWindows")
+                  : t("settings.general.keepRunningNeedsTray")}
+            </Note>
           </Row>
         </>
       )}

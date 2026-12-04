@@ -19,7 +19,7 @@ The tables on this page are made from the app itself, so the names, ranges and d
 - **When Elti starts**: tabs come back split as they were, with nothing that was in them. A pane on a host that would ask something (a host key not yet known, a password) does not connect by itself: it shows its steps and waits for **Connect**.
 - **Open Elti when I log in**: the login items of macOS keep the truth of it: take Elti out there, and the box is cleared.
 - **New local terminal**: your login shell, or another one from `/etc/shells`.
-- **Keep the tunnels running after the window is closed**: closing the window only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them.
+- **Keep the tunnels running after the window is closed**: closing the window only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them. On Windows the row is **System tray** with **Show the tunnels in the system tray**, and the window keeps running only while that icon is shown.
 - **Ask before quitting while sessions are open** holds however Elti is told to quit: <kbd>⌘</kbd> <kbd>Q</kbd>, **Quit Elti** in the menu bar item, **Quit** in the Dock, and closing the window when the tunnels do not keep running. It asks only when a session is open, with **Cancel** as the default.
 
 When the Mac logs out, restarts or shuts down, Elti does not hold it up and asks nothing. However it goes, it closes every session first, saying goodbye to each server, and gives them two seconds at most.

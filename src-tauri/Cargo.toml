@@ -45,8 +45,12 @@ objc2-local-authentication = { version = "0.3", features = ["block2", "objc2-sec
 objc2-security = { version = "0.3", features = ["SecAccessControl", "SecBase", "SecItem"] }
 
 # The frame of the main window on Windows: rounded corners, and Snap Layouts
-# from the Maximize button the page draws (window_chrome.rs).
+# from the Maximize button the page draws (window_chrome.rs); the colour of
+# the taskbar, for the icon in the system tray (tray.rs). Elti opened again
+# while its window is hidden in the system tray brings that window back
+# instead of starting a second Elti on the same vault (lib.rs).
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
 windows-sys = { version = "0.61", features = [
   "Wdk_System_SystemServices",
   "Win32_Graphics_Dwm",

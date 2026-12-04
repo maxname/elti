@@ -1,18 +1,28 @@
-//! Elti in the macOS menu bar: the glyph, the number of tunnels running next
-//! to it, and a menu that turns tunnels on and off, brings back an open
+//! Elti in the macOS menu bar and in the Windows system tray: the glyph, the
+//! number of tunnels running (beside it on a Mac, in its tooltip on
+//! Windows), and a menu that turns tunnels on and off, brings back an open
 //! session or connects to a host without going through the window first.
 //!
 //! The menu is the system's own and is built again whenever what it shows
 //! changes: a tunnel's state (from the core), the vault or the open sessions
 //! (from the main window, through `tray_update`), or the settings.
+//!
+//! The same menu on both. What differs is the system's way: a Mac opens the
+//! menu on a click and colours the template glyph itself; Windows opens it
+//! on a right click, brings the window back on a left one, and is given the
+//! glyph in the colour of the taskbar (tray_glyph.rs), drawn again when the
+//! taskbar turns light or dark.
 
 use std::sync::Mutex;
 
 use serde_json::json;
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::Id;
+#[cfg(target_os = "macos")]
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(windows)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
@@ -25,13 +35,31 @@ const ID: &str = "elti";
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
-    TrayIconBuilder::with_id(ID)
-        .icon_templated(icon)
+    let builder = TrayIconBuilder::with_id(ID)
         .tooltip("Elti")
-        .menu(&Menu::new(app)?)
-        .show_menu_on_left_click(true)
-        .build(app)?;
+        .menu(&Menu::new(app)?);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .icon_templated(Image::from_bytes(crate::tray_glyph::TEMPLATE)?)
+        .show_menu_on_left_click(true);
+    #[cfg(windows)]
+    let builder = builder
+        .icon(crate::tray_glyph::glyph(taskbar::light())?)
+        // The menu on a right click; a left click brings the window back.
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    builder.build(app)?;
+    #[cfg(windows)]
+    taskbar::watch(app);
     refresh(app);
     Ok(())
 }
@@ -93,6 +121,8 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
     let (lines, running) = lines(i18n::current(), &rules, &hosts, &sessions);
 
     set_count(&tray, running)?;
+    #[cfg(windows)]
+    taskbar::paint(&tray)?;
     let menu = Menu::new(app)?;
     for line in lines {
         match line {
@@ -123,6 +153,7 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The number beside the glyph: tunnels running, none when there are none.
+/// Windows shows no text beside an icon: there the tooltip says it.
 fn set_count(tray: &TrayIcon<Wry>, running: usize) -> tauri::Result<()> {
     tray.set_title((running > 0).then(|| running.to_string()))?;
     tray.set_tooltip(Some(tooltip(i18n::current(), running)))
@@ -179,4 +210,96 @@ fn toggle_forward(app: &AppHandle, id: &str) {
     }
     // The check mark flips on click; the menu is built again to show the real state.
     refresh(app);
+}
+
+/// Whether the Windows taskbar is light or dark, and the glyph in its colour.
+#[cfg(windows)]
+mod taskbar {
+    use std::sync::Mutex;
+
+    use tauri::tray::TrayIcon;
+    use tauri::{AppHandle, Wry};
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_DWORD,
+        RegCloseKey, RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW,
+    };
+
+    use crate::tray_glyph::{PERSONALIZE, SYSTEM_USES_LIGHT_THEME, glyph, light_taskbar};
+
+    /// The taskbar the glyph was last drawn for: light or not.
+    static PAINTED: Mutex<Option<bool>> = Mutex::new(None);
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    /// Whether the taskbar is light now.
+    pub fn light() -> bool {
+        let key = wide(PERSONALIZE);
+        let name = wide(SYSTEM_USES_LIGHT_THEME);
+        let mut value: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: NUL-terminated wide strings, and a u32 with its size for a DWORD.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut value).cast(),
+                &mut size,
+            )
+        };
+        light_taskbar((status == 0).then_some(value))
+    }
+
+    /// Draws the glyph again if the taskbar turned light or dark since.
+    pub fn paint(tray: &TrayIcon<Wry>) -> tauri::Result<()> {
+        let light = light();
+        let mut painted = PAINTED.lock().unwrap_or_else(|e| e.into_inner());
+        if *painted != Some(light) {
+            tray.set_icon(Some(glyph(light)?))?;
+            *painted = Some(light);
+        }
+        Ok(())
+    }
+
+    /// Watches the taskbar's colour: Windows writes it under Personalize when
+    /// the mode changes, and the menu is built again, the glyph with it.
+    pub fn watch(app: &AppHandle) {
+        let app = app.clone();
+        let started = std::thread::Builder::new()
+            .name("taskbar-colour".into())
+            .spawn(move || {
+                let path = wide(PERSONALIZE);
+                let mut key: HKEY = std::ptr::null_mut();
+                // SAFETY: a NUL-terminated wide string, and a place for the key.
+                if unsafe {
+                    RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_NOTIFY, &mut key)
+                } != 0
+                {
+                    log::info!("the taskbar's colour cannot be watched");
+                    return;
+                }
+                // SAFETY: an open key; no event, so each call waits for the next change.
+                while unsafe {
+                    RegNotifyChangeKeyValue(
+                        key,
+                        0,
+                        REG_NOTIFY_CHANGE_LAST_SET,
+                        std::ptr::null_mut(),
+                        0,
+                    )
+                } == 0
+                {
+                    super::refresh(&app);
+                }
+                // SAFETY: the key opened above, closed once.
+                unsafe { RegCloseKey(key) };
+            });
+        if let Err(e) = started {
+            log::info!("the taskbar's colour cannot be watched: {e}");
+        }
+    }
 }

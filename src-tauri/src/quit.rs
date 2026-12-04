@@ -1,5 +1,6 @@
 //! Every way Elti can be told to go, decided in one place: the Quit item
-//! (⌘Q) and the menu bar item's Quit, the Dock's Quit and a script's,
+//! (⌘Q) and the Quit of the menu bar item (on Windows, the icon in the
+//! system tray), the Dock's Quit and a script's,
 //! closing the main window, the last window going, and the computer logging
 //! out or shutting down.
 //!
@@ -28,7 +29,8 @@ static GOING: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum Path {
-    /// Quit in the menu bar (⌘Q), or in the menu bar item's menu.
+    /// Quit in the menu bar (⌘Q), or in the menu of the menu bar item or the
+    /// icon in the system tray.
     Menu,
     /// The Dock's Quit, or something else asking the app to quit (a script).
     Dock,
@@ -48,7 +50,8 @@ pub enum Path {
 pub struct Situation {
     /// Ask before quitting while sessions are open (Settings › General).
     pub ask_before_quitting: bool,
-    /// Closing the main window hides it (a Mac, Keep the tunnels running…).
+    /// Closing the main window hides it (Keep the tunnels running…, with a
+    /// way back to it: see `keeps_running`).
     pub keep_running: bool,
     /// Shells open, here or on hosts.
     pub sessions_open: usize,
@@ -90,6 +93,38 @@ pub fn is_system_ending(reason: u32) -> bool {
         .any(|code| u32::from_be_bytes(*code) == reason)
 }
 
+/// The desktop Elti runs on, for what brings a hidden main window back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Desktop {
+    Mac,
+    Windows,
+    Other,
+}
+
+impl Desktop {
+    pub const THIS: Desktop = if cfg!(target_os = "macos") {
+        Desktop::Mac
+    } else if cfg!(windows) {
+        Desktop::Windows
+    } else {
+        Desktop::Other
+    };
+}
+
+/// Whether closing the main window only hides it: Keep the tunnels running…
+/// is on, and something can bring the window back. On a Mac the Dock always
+/// can; on Windows only the icon in the system tray can, so only while it is
+/// shown (Show the tunnels in the system tray). Elsewhere there is no such
+/// way, and closing the window quits.
+pub fn keeps_running(desktop: Desktop, keep_running: bool, tray_shown: bool) -> bool {
+    keep_running
+        && match desktop {
+            Desktop::Mac => true,
+            Desktop::Windows => tray_shown,
+            Desktop::Other => false,
+        }
+}
+
 fn situation(app: &AppHandle) -> Situation {
     let core = app
         .try_state::<AppState>()
@@ -97,7 +132,9 @@ fn situation(app: &AppHandle) -> Situation {
     let general = core.as_ref().map(|core| core.settings.get().general);
     Situation {
         ask_before_quitting: general.as_ref().is_some_and(|g| g.ask_before_quitting),
-        keep_running: cfg!(target_os = "macos") && general.as_ref().is_some_and(|g| g.keep_running),
+        keep_running: general
+            .as_ref()
+            .is_some_and(|g| keeps_running(Desktop::THIS, g.keep_running, g.menu_bar)),
         sessions_open: core.map_or(0, |core| core.terminals.count()),
         main_window: app.get_webview_window("main").is_some(),
     }
@@ -130,7 +167,7 @@ pub fn handle(app: &AppHandle, path: Path) -> Verdict {
 }
 
 /// Quits by `path` from a menu: at once, or after asking.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub fn request(app: &AppHandle, path: Path) {
     if handle(app, path) == Verdict::Quit {
         app.exit(0);
@@ -243,6 +280,34 @@ mod tests {
             assert_eq!(decide(Path::SystemEnding, situation), Verdict::Quit);
             assert_eq!(decide(Path::Confirmed, situation), Verdict::Quit);
         }
+    }
+
+    #[test]
+    fn a_hidden_window_needs_a_way_back() {
+        // A Mac has the Dock, with or without the menu bar item.
+        assert!(keeps_running(Desktop::Mac, true, true));
+        assert!(keeps_running(Desktop::Mac, true, false));
+        // Windows has only the icon in the system tray.
+        assert!(keeps_running(Desktop::Windows, true, true));
+        assert!(!keeps_running(Desktop::Windows, true, false));
+        // Elsewhere there is nothing to bring it back with.
+        assert!(!keeps_running(Desktop::Other, true, true));
+        // Turned off, closing the window quits everywhere.
+        for desktop in [Desktop::Mac, Desktop::Windows, Desktop::Other] {
+            assert!(!keeps_running(desktop, false, true), "{desktop:?}");
+        }
+    }
+
+    #[test]
+    fn the_desktop_is_the_one_built_for() {
+        let expected = if cfg!(target_os = "macos") {
+            Desktop::Mac
+        } else if cfg!(target_os = "windows") {
+            Desktop::Windows
+        } else {
+            Desktop::Other
+        };
+        assert_eq!(Desktop::THIS, expected);
     }
 
     #[test]

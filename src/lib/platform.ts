@@ -47,6 +47,14 @@ export function drawsWindowButtons(os: Os): boolean {
 }
 
 /**
+ * Whether Elti has an icon of its own outside its windows: the menu bar item
+ * on a Mac, the icon in the system tray on Windows (src-tauri/src/tray.rs).
+ */
+export function hasTray(os: Os): boolean {
+  return os === "macos" || os === "windows";
+}
+
+/**
  * One of three texts for the machine in front of the user: "this Mac" on a
  * Mac, "this PC" on Windows, "this computer" elsewhere.
  */

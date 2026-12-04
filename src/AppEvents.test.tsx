@@ -277,6 +277,16 @@ describe("the menu bar item", () => {
     );
   });
 
+  it("is the icon in the system tray on Windows, told the same", async () => {
+    answers.app_info = { ...MAC, capabilities: { ...MAC.capabilities, os: "windows" } };
+    await start();
+    const [web] = twoTabs();
+    act(() => useStore.getState().updateTerminal(web, { status: "open" }));
+    await waitFor(() =>
+      expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([{ tabId: web, title: "web-01" }]),
+    );
+  });
+
   it("is not told anything where there is none", async () => {
     answers.app_info = LINUX;
     await start();
