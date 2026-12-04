@@ -21,6 +21,7 @@ const HOSTS_SHOWN: usize = 15;
 const ERROR_SHOWN: usize = 60;
 
 /// The keys the menus use; a test checks that each is in every catalogue.
+#[cfg(test)]
 pub const KEYS: &[&str] = &[
     "native.menu.app.about",
     "native.menu.app.settings",
@@ -57,6 +58,7 @@ pub const KEYS: &[&str] = &[
 ];
 
 /// Keys with a form for each kind of number (`_one`, `_other`, ...).
+#[cfg(test)]
 pub const COUNTED_KEYS: &[&str] = &["native.tray.running", "native.tray.tooltip"];
 
 /// The titles of the macOS menu bar.
