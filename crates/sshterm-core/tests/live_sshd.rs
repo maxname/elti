@@ -21,7 +21,8 @@ use sshterm_core::authorized_keys::{self, Installed};
 use sshterm_core::exec::{self, Stream};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::interaction::{
-    AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+    AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
+    Interaction, PromptReply,
 };
 use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
@@ -81,6 +82,10 @@ struct Auto {
     stall: AtomicBool,
     /// Host key questions given up on before they were answered.
     withdrawn: Arc<AtomicUsize>,
+    /// What a changed host key is answered with: replace it, or disconnect.
+    replace: AtomicBool,
+    /// The questions about a changed host key, as they were asked.
+    changed: std::sync::Mutex<Vec<HostKeyChangedRequest>>,
 }
 
 /// Counts a question as withdrawn when its wait is dropped unanswered.
@@ -107,6 +112,15 @@ impl Interaction for Auto {
             (false, _) => HostKeyDecision::Reject,
             (true, true) => HostKeyDecision::Once,
             (true, false) => HostKeyDecision::Trust,
+        }
+    }
+
+    async fn host_key_changed(&self, request: HostKeyChangedRequest) -> HostKeyChangedDecision {
+        self.changed.lock().unwrap().push(request);
+        if self.replace.load(Ordering::SeqCst) {
+            HostKeyChangedDecision::Replace
+        } else {
+            HostKeyChangedDecision::Disconnect
         }
     }
 
@@ -140,6 +154,8 @@ impl Env {
             host_key_prompts: AtomicUsize::new(0),
             stall: AtomicBool::new(false),
             withdrawn: Arc::default(),
+            replace: AtomicBool::new(false),
+            changed: std::sync::Mutex::default(),
         });
         let core = Core::new(CoreConfig {
             data_dir: dir.join("data"),
@@ -372,7 +388,7 @@ async fn shell_runs_commands_resizes_and_reports_exit() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn host_key_must_be_accepted_and_must_not_change() {
+async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     let Some(mut env) = Env::start().await else {
         return;
     };
@@ -417,6 +433,11 @@ async fn host_key_must_be_accepted_and_must_not_change() {
     );
     assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
 
+    let saved = env.core.vault.snapshot().known_hosts.remove(0);
+    assert_eq!(saved.matched, 0, "the key was only just trusted");
+
+    // The key changes. Disconnect: no connection, the saved key stays, and
+    // the change is on record.
     env.swap_host_key().await;
     let prompts = env.prompts();
     let (sink, _events) = collector();
@@ -428,8 +449,47 @@ async fn host_key_must_be_accepted_and_must_not_change() {
     assert_eq!(
         env.prompts(),
         prompts,
-        "a changed key must fail without asking"
+        "a changed key is not asked about as a new one"
     );
+    let asked = env.interaction.changed.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].known_host_id, saved.id);
+    assert_eq!(asked[0].saved_fingerprint, saved.fingerprint);
+    assert_eq!(asked[0].saved_at, saved.added_at);
+    assert_eq!(asked[0].label, "local");
+    assert_ne!(asked[0].offered_fingerprint, saved.fingerprint);
+    let kept = env.core.vault.snapshot().known_hosts;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].fingerprint, saved.fingerprint);
+    assert!(kept[0].changed_at.is_some());
+
+    // Replace: the presented key takes the saved one's place and the
+    // connection goes ahead; the next one finds it without asking.
+    env.interaction.replace.store(true, Ordering::SeqCst);
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals.close(id);
+    expect_closed(&mut events).await;
+    let replaced = env.core.vault.snapshot().known_hosts;
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(replaced[0].id, saved.id);
+    assert_eq!(replaced[0].fingerprint, asked[0].offered_fingerprint);
+    assert!(replaced[0].replaced_at.is_some());
+    assert_eq!(replaced[0].changed_at, None);
+
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals.close(id);
+    expect_closed(&mut events).await;
+    assert_eq!(env.interaction.changed.lock().unwrap().len(), 2);
+    assert_eq!(env.prompts(), prompts);
+    assert_eq!(env.core.vault.snapshot().known_hosts[0].matched, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1974,6 +2034,8 @@ async fn local_shell_runs_in_a_pty() {
             host_key_prompts: AtomicUsize::new(0),
             stall: AtomicBool::new(false),
             withdrawn: Arc::default(),
+            replace: AtomicBool::new(false),
+            changed: std::sync::Mutex::default(),
         }),
         on_forward_status: Arc::new(|_, _| {}),
     })

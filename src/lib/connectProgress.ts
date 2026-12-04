@@ -80,6 +80,10 @@ export function stepLabel(step: ConnectStep, steps: ConnectStep[]): string {
     case "hostKey":
       if (done && step.outcome?.kind === "trusted") return t("connect.step.hostKeyTrusted", values);
       if (done && step.outcome?.kind === "trustedOnce") return t("connect.step.hostKeyOnce", values);
+      if (done && step.outcome?.kind === "replaced") return t("connect.step.hostKeyReplaced", values);
+      if (step.state === "failed" && step.error?.code === "hostKeyChanged") {
+        return named ? t("connect.step.hostKeyChangedOf", values) : t("connect.step.hostKeyChanged");
+      }
       if (done) return t("connect.step.hostKeyMatches", values);
       return named ? t("connect.step.checkingHostKeyOf", values) : t("connect.step.checkingHostKey");
     case "signIn":

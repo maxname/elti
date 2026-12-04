@@ -12,6 +12,7 @@ use russh::{Disconnect, client};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+pub use auth::SignedIn;
 pub use handler::{ClientHandler, RemoteForwards};
 pub use progress::{Progress, ProgressEvent, StepKind};
 
@@ -98,7 +99,6 @@ impl SshClient {
         for (hop, host) in chain.into_iter().enumerate() {
             let target = format!("{}@{}:{}", host.username, host.address, host.port);
             let forwards = RemoteForwards::default();
-            let key = host.key_id.and_then(|id| ctx.vault.key(id)).map(|k| k.name);
             // The questions of this hop pass through the progress on their
             // way to the user: they say how far the connection got.
             let hop_ctx = match &progress {
@@ -107,7 +107,6 @@ impl SshClient {
                         inner: ctx.interaction.clone(),
                         progress: progress.clone(),
                         hop,
-                        key: key.clone(),
                     }),
                     ..ctx.clone()
                 },
@@ -116,6 +115,7 @@ impl SshClient {
             let handler = ClientHandler {
                 host: host.address.clone(),
                 port: host.port,
+                label: host.label.clone(),
                 vault: ctx.vault.clone(),
                 interaction: hop_ctx.interaction.clone(),
                 forwards: forwards.clone(),
@@ -186,8 +186,8 @@ impl SshClient {
             report(&|p| p.host_key_passed(hop, &known));
 
             report(&|p| p.begin(hop, StepKind::SignIn));
-            auth::authenticate(&mut handle, &host, &hop_ctx).await?;
-            report(&|p| p.signed_in(hop, &host, key.clone(), ctx.settings.use_agent));
+            let how = auth::authenticate(&mut handle, &host, &hop_ctx).await?;
+            report(&|p| p.signed_in(hop, &host, &how));
             ctx.vault.mark_connected(host.id);
 
             previous_label = Some(host.label.clone());

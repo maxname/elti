@@ -37,7 +37,7 @@ pub enum Error {
 
     #[error(
         "the host key of {host}:{port} has changed (known {expected}, offered {actual}). \
-         If this is expected, remove the old entry in Known Hosts and reconnect."
+         If this is expected, connect to it in Elti and replace the saved key."
     )]
     HostKeyChanged {
         host: String,

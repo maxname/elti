@@ -25,11 +25,13 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use super::auth::SignedIn;
 use crate::error::{Described, Error};
 use crate::interaction::{
-    AuthPrompt, AuthPromptKind, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
+    AuthPrompt, AuthPromptKind, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision,
+    HostKeyRequest, Interaction, PromptReply,
 };
-use crate::model::{Host, KnownHost};
+use crate::model::{Host, Id, KnownHost};
 
 /// Receives every change, in order.
 pub type ProgressSink = Arc<dyn Fn(ProgressEvent) + Send + Sync>;
@@ -86,6 +88,8 @@ pub enum Outcome {
     Trusted,
     /// The host key was new; the user trusted it for this connection only.
     TrustedOnce,
+    /// The host key had changed; the user put it in place of the saved one.
+    Replaced,
     /// Signed in with the vault key of this name.
     Key { name: String },
     /// Signed in with a password, typed or saved.
@@ -143,12 +147,6 @@ pub struct Progress {
     cancel: Notify,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct Asked {
-    password: bool,
-    question: bool,
-}
-
 #[derive(Default)]
 struct State {
     steps: Vec<Step>,
@@ -156,8 +154,8 @@ struct State {
     since: Option<Instant>,
     /// Per hop: what the host key question was and how it was answered.
     asked_key: BTreeMap<usize, (HostKeyRequest, HostKeyDecision)>,
-    /// Per hop: what the user was asked while signing in.
-    asked: BTreeMap<usize, Asked>,
+    /// Per hop: the changed host key the user put in place of the saved one.
+    replaced_key: BTreeMap<usize, HostKeyChangedRequest>,
     /// The person gave up on the attempt.
     cancelled: bool,
     /// The connection is up: cancelling no longer applies.
@@ -396,7 +394,24 @@ impl Progress {
     /// The handshake with this hop is over: its host key passed. `known` is
     /// what Known Hosts held for the host before the handshake.
     pub(crate) fn host_key_passed(&self, hop: usize, known: &[KnownHost]) {
-        let asked = self.lock().asked_key.get(&hop).cloned();
+        let (asked, replaced) = {
+            let state = self.lock();
+            (
+                state.asked_key.get(&hop).cloned(),
+                state.replaced_key.get(&hop).cloned(),
+            )
+        };
+        if let Some(request) = replaced {
+            self.log(
+                "hostKeyReplaced",
+                [
+                    ("algorithm", request.algorithm),
+                    ("fingerprint", request.offered_fingerprint),
+                ],
+            );
+            self.done(hop, StepKind::HostKey, Some(Outcome::Replaced));
+            return;
+        }
         let outcome = match asked {
             Some((request, decision)) => {
                 let (code, outcome) = if decision == HostKeyDecision::Once {
@@ -432,59 +447,50 @@ impl Progress {
         self.done(hop, StepKind::HostKey, Some(outcome));
     }
 
-    /// Signing in to this hop worked. Authentication does not say which
-    /// method won, so this reads it from what the user was asked and what
-    /// the vault holds for the host, in the order authentication tries them.
-    pub(crate) fn signed_in(&self, hop: usize, host: &Host, key: Option<String>, agent: bool) {
-        let (asked, question_step) = {
-            let state = self.lock();
-            let asked = state.asked.get(&hop).copied().unwrap_or_default();
-            let step = state
-                .steps
-                .iter()
-                .any(|s| s.hop == hop && s.kind == StepKind::Question);
-            (asked, step)
-        };
+    /// Signing in to this hop worked, the way authentication says.
+    pub(crate) fn signed_in(&self, hop: usize, host: &Host, how: &SignedIn) {
+        let question_step = self
+            .lock()
+            .steps
+            .iter()
+            .any(|s| s.hop == hop && s.kind == StepKind::Question);
         let user = host.username.clone();
         if question_step {
             self.log("answered", [("host", host.label.clone())]);
             self.done(hop, StepKind::Question, None);
             return;
         }
-        let outcome = if asked.password {
-            self.log("signedInPassword", [("user", user)]);
-            Some(Outcome::Password)
-        } else if asked.question {
-            self.log("answered", [("host", host.label.clone())]);
-            None
-        } else if host.password.is_some() && key.is_some() {
-            // The key goes first, but a refusal falls back on the saved
-            // password without a word: which of the two let us in is not known.
-            self.log("signedIn", [("user", user)]);
-            None
-        } else if let Some(name) = key {
-            self.log("signedInKey", [("user", user), ("key", name.clone())]);
-            Some(Outcome::Key { name })
-        } else if host.password.is_some() {
-            self.log("signedInPassword", [("user", user)]);
-            Some(Outcome::Password)
-        } else if agent {
-            self.log("signedInAgent", [("user", user)]);
-            Some(Outcome::Agent)
-        } else {
-            self.log("signedIn", [("user", user)]);
-            None
+        let outcome = match how {
+            SignedIn::Key { name } => {
+                self.log("signedInKey", [("user", user), ("key", name.clone())]);
+                Some(Outcome::Key { name: name.clone() })
+            }
+            SignedIn::Password | SignedIn::SavedPassword => {
+                self.log("signedInPassword", [("user", user)]);
+                Some(Outcome::Password)
+            }
+            SignedIn::Agent => {
+                self.log("signedInAgent", [("user", user)]);
+                Some(Outcome::Agent)
+            }
+            SignedIn::Answers { .. } => {
+                self.log("answered", [("host", host.label.clone())]);
+                None
+            }
+            SignedIn::Nothing => {
+                self.log("signedIn", [("user", user)]);
+                None
+            }
         };
         self.done(hop, StepKind::SignIn, outcome);
     }
 
-    /// The server asks a question while signing in to this hop. When the
-    /// host has a key (`key`), the server took it and wants more, so
-    /// answering is a step of its own; without one, answering is how the
-    /// host signs in and the step stays as it is.
+    /// The server asks a question while signing in to this hop. When it
+    /// took a key first (`key`) and wants more, answering is a step of its
+    /// own; otherwise answering is how the host signs in and the step stays
+    /// as it is.
     fn question(&self, hop: usize, key: Option<String>) {
         let mut state = self.lock();
-        state.asked.entry(hop).or_default().question = true;
         let Some(key) = key else {
             drop(state);
             self.log("question", [("host", self.host_of(hop))]);
@@ -587,8 +593,6 @@ pub(crate) struct Watched {
     pub inner: Arc<dyn Interaction>,
     pub progress: Arc<Progress>,
     pub hop: usize,
-    /// The vault key the host signs in with, if it has one.
-    pub key: Option<String>,
 }
 
 #[async_trait]
@@ -613,22 +617,39 @@ impl Interaction for Watched {
         decision
     }
 
+    async fn host_key_changed(&self, request: HostKeyChangedRequest) -> HostKeyChangedDecision {
+        self.progress.log(
+            "hostKeyChanged",
+            [
+                ("algorithm", request.algorithm.clone()),
+                ("saved", request.saved_fingerprint.clone()),
+                ("fingerprint", request.offered_fingerprint.clone()),
+            ],
+        );
+        // A cancelled attempt withdraws the question: its sheet closes, and
+        // the saved key stays.
+        let decision = tokio::select! {
+            decision = self.inner.host_key_changed(request.clone()) => decision,
+            () = self.progress.cancelled() => HostKeyChangedDecision::Disconnect,
+        };
+        if decision == HostKeyChangedDecision::Replace {
+            self.progress.lock().replaced_key.insert(self.hop, request);
+        }
+        decision
+    }
+
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
-        match prompt.kind {
-            AuthPromptKind::Server => self.progress.question(self.hop, self.key.clone()),
-            AuthPromptKind::Password | AuthPromptKind::PasswordAgain => {
-                self.progress
-                    .lock()
-                    .asked
-                    .entry(self.hop)
-                    .or_default()
-                    .password = true;
-            }
+        if prompt.kind == AuthPromptKind::Server {
+            self.progress.question(self.hop, prompt.after_key.clone());
         }
         tokio::select! {
             reply = self.inner.prompt(prompt) => reply,
             () = self.progress.cancelled() => None,
         }
+    }
+
+    fn prompt_closed(&self, question: Id) {
+        self.inner.prompt_closed(question);
     }
 }
 
@@ -972,13 +993,21 @@ mod tests {
             self.asked.fetch_add(1, Ordering::SeqCst);
             self.decision
         }
+        async fn host_key_changed(&self, _: HostKeyChangedRequest) -> HostKeyChangedDecision {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            if self.decision == HostKeyDecision::Trust {
+                HostKeyChangedDecision::Replace
+            } else {
+                HostKeyChangedDecision::Disconnect
+            }
+        }
         async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             Some(PromptReply::default())
         }
     }
 
-    fn watched(progress: &Arc<Progress>, decision: HostKeyDecision, key: Option<&str>) -> Watched {
+    fn watched(progress: &Arc<Progress>, decision: HostKeyDecision) -> Watched {
         Watched {
             inner: Arc::new(Answers {
                 decision,
@@ -986,7 +1015,19 @@ mod tests {
             }),
             progress: progress.clone(),
             hop: 0,
-            key: key.map(String::from),
+        }
+    }
+
+    fn changed() -> HostKeyChangedRequest {
+        HostKeyChangedRequest {
+            host: "198.51.100.31".into(),
+            port: 22,
+            label: "staging-db".into(),
+            algorithm: "ssh-ed25519".into(),
+            known_host_id: Id::new_v4(),
+            saved_fingerprint: "SHA256:u7Hk".into(),
+            saved_at: 0,
+            offered_fingerprint: "SHA256:Wd4s".into(),
         }
     }
 
@@ -1000,10 +1041,15 @@ mod tests {
         }
     }
 
-    fn prompt(kind: AuthPromptKind) -> AuthPrompt {
+    fn prompt(kind: AuthPromptKind, after_key: Option<&str>) -> AuthPrompt {
         AuthPrompt {
+            question: Id::new_v4(),
             target: "ops@203.0.113.10".into(),
+            host: "bastion".into(),
+            user: "ops".into(),
             kind,
+            tries_left: None,
+            after_key: after_key.map(String::from),
             title: String::new(),
             instructions: String::new(),
             fields: vec![],
@@ -1020,6 +1066,10 @@ mod tests {
             fingerprint: fingerprint.into(),
             public_key: String::new(),
             added_at: 0,
+            last_checked_at: None,
+            matched: 0,
+            changed_at: None,
+            replaced_at: None,
         }
     }
 
@@ -1044,7 +1094,7 @@ mod tests {
         ] {
             let (progress, events) = recorded(StepKind::Shell);
             progress.plan(&[host("backup", "192.0.2.61", "root")]);
-            let questions = watched(&progress, decision, None);
+            let questions = watched(&progress, decision);
             assert_eq!(questions.confirm_host_key(request()).await, decision);
             progress.host_key_passed(0, &[]);
             assert_eq!(progress.steps()[1].outcome, Some(outcome));
@@ -1053,54 +1103,78 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signing_in_names_the_way_in() {
-        let web = host("web-01", "10.0.4.21", "deploy");
-        let mut saved = web.clone();
-        saved.password = Some("secret".into());
+    async fn a_changed_host_key_is_logged_and_a_replaced_one_says_so() {
+        // Replaced: the step is done and says how.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[host("staging-db", "198.51.100.31", "deploy")]);
+        progress.begin(0, StepKind::HostKey);
+        let questions = watched(&progress, HostKeyDecision::Trust);
+        assert_eq!(
+            questions.host_key_changed(changed()).await,
+            HostKeyChangedDecision::Replace
+        );
+        progress.host_key_passed(0, &[known("SHA256:u7Hk")]);
+        assert_eq!(progress.steps()[1].outcome, Some(Outcome::Replaced));
+        assert_eq!(logged(&events), ["hostKeyChanged", "hostKeyReplaced"]);
 
-        /// The host, its vault key, whether the agent is on, then what signing in should say.
-        type Case<'a> = (&'a Host, Option<&'a str>, bool, Option<Outcome>, &'a str);
-        let cases: [Case; 5] = [
+        // Disconnect: the step fails with the error the handler gives.
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[host("staging-db", "198.51.100.31", "deploy")]);
+        progress.begin(0, StepKind::HostKey);
+        let questions = watched(&progress, HostKeyDecision::Reject);
+        assert_eq!(
+            questions.host_key_changed(changed()).await,
+            HostKeyChangedDecision::Disconnect
+        );
+        progress.fail(&Error::HostKeyChanged {
+            host: "198.51.100.31".into(),
+            port: 22,
+            expected: "SHA256:u7Hk".into(),
+            actual: "SHA256:Wd4s".into(),
+        });
+        let step = &progress.steps()[1];
+        assert_eq!(step.state, StepState::Failed);
+        assert_eq!(step.error.as_ref().unwrap().code, "hostKeyChanged");
+        assert_eq!(logged(&events), ["hostKeyChanged", "failed"]);
+    }
+
+    #[test]
+    fn signing_in_names_the_way_in() {
+        let web = host("web-01", "10.0.4.21", "deploy");
+        let cases = [
             (
-                &web,
-                Some("deploy-ed25519"),
-                true,
+                SignedIn::Key {
+                    name: "deploy-ed25519".into(),
+                },
                 Some(Outcome::Key {
                     name: "deploy-ed25519".into(),
                 }),
                 "signedInKey",
             ),
             (
-                &saved,
-                None,
-                true,
+                SignedIn::SavedPassword,
                 Some(Outcome::Password),
                 "signedInPassword",
             ),
-            (&web, None, true, Some(Outcome::Agent), "signedInAgent"),
-            (&web, None, false, None, "signedIn"),
-            // A key and a saved password: either could have done it.
-            (&saved, Some("k"), false, None, "signedIn"),
+            (
+                SignedIn::Password,
+                Some(Outcome::Password),
+                "signedInPassword",
+            ),
+            (SignedIn::Agent, Some(Outcome::Agent), "signedInAgent"),
+            (SignedIn::Answers { after_key: None }, None, "answered"),
+            (SignedIn::Nothing, None, "signedIn"),
         ];
-        for (host, key, agent, outcome, code) in cases {
+        for (how, outcome, code) in cases {
             let (progress, events) = recorded(StepKind::Shell);
-            progress.plan(std::slice::from_ref(host));
+            progress.plan(std::slice::from_ref(&web));
             progress.begin(0, StepKind::SignIn);
-            progress.signed_in(0, host, key.map(String::from), agent);
+            progress.signed_in(0, &web, &how);
             let sign_in = &progress.steps()[2];
             assert_eq!(sign_in.state, StepState::Done);
             assert_eq!(sign_in.outcome, outcome, "{code}");
             assert_eq!(logged(&events), [code]);
         }
-
-        // A password typed in wins over everything the vault holds.
-        let (progress, events) = recorded(StepKind::Shell);
-        progress.plan(std::slice::from_ref(&web));
-        let questions = watched(&progress, HostKeyDecision::Reject, Some("deploy-ed25519"));
-        questions.prompt(prompt(AuthPromptKind::Password)).await;
-        progress.signed_in(0, &web, Some("deploy-ed25519".into()), true);
-        assert_eq!(progress.steps()[2].outcome, Some(Outcome::Password));
-        assert_eq!(logged(&events), ["signedInPassword"]);
     }
 
     #[tokio::test]
@@ -1109,10 +1183,14 @@ mod tests {
         let (progress, events) = recorded(StepKind::Shell);
         progress.plan(std::slice::from_ref(&bastion));
         progress.begin(0, StepKind::SignIn);
-        let questions = watched(&progress, HostKeyDecision::Reject, Some("ops-ed25519"));
-        questions.prompt(prompt(AuthPromptKind::Server)).await;
+        let questions = watched(&progress, HostKeyDecision::Reject);
+        questions
+            .prompt(prompt(AuthPromptKind::Server, Some("ops-ed25519")))
+            .await;
         // A second round of questions is the same step.
-        questions.prompt(prompt(AuthPromptKind::Server)).await;
+        questions
+            .prompt(prompt(AuthPromptKind::Server, Some("ops-ed25519")))
+            .await;
 
         let steps = progress.steps();
         assert_eq!(steps.len(), 5);
@@ -1128,21 +1206,27 @@ mod tests {
             (StepKind::Question, StepState::Running)
         );
 
-        progress.signed_in(0, &bastion, Some("ops-ed25519".into()), true);
+        progress.signed_in(
+            0,
+            &bastion,
+            &SignedIn::Answers {
+                after_key: Some("ops-ed25519".into()),
+            },
+        );
         assert_eq!(progress.steps()[3].state, StepState::Done);
         assert_eq!(progress.steps()[2].state, StepState::Done);
         assert_eq!(logged(&events), ["question", "answered"]);
 
-        // Without a key of its own, the question is how the host signs in.
+        // Without a key taken first, the question is how the host signs in.
         let (progress, events) = recorded(StepKind::Shell);
         progress.plan(std::slice::from_ref(&bastion));
         progress.begin(0, StepKind::SignIn);
-        watched(&progress, HostKeyDecision::Reject, None)
-            .prompt(prompt(AuthPromptKind::Server))
+        watched(&progress, HostKeyDecision::Reject)
+            .prompt(prompt(AuthPromptKind::Server, None))
             .await;
         assert_eq!(progress.steps().len(), 4);
         assert_eq!(progress.steps()[2].state, StepState::Running);
-        progress.signed_in(0, &bastion, None, true);
+        progress.signed_in(0, &bastion, &SignedIn::Answers { after_key: None });
         assert_eq!(progress.steps()[2].state, StepState::Done);
         assert_eq!(progress.steps()[2].outcome, None);
         assert_eq!(logged(&events), ["question", "answered"]);
@@ -1285,6 +1369,10 @@ mod tests {
             let _withdrawn = Withdrawn(self.withdrawn.clone());
             std::future::pending().await
         }
+        async fn host_key_changed(&self, _: HostKeyChangedRequest) -> HostKeyChangedDecision {
+            let _withdrawn = Withdrawn(self.withdrawn.clone());
+            std::future::pending().await
+        }
         async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
             let _withdrawn = Withdrawn(self.withdrawn.clone());
             std::future::pending().await
@@ -1302,7 +1390,6 @@ mod tests {
             }),
             progress: progress.clone(),
             hop: 0,
-            key: None,
         });
         let asking = {
             let questions = questions.clone();
@@ -1310,13 +1397,25 @@ mod tests {
         };
         let password = {
             let questions = questions.clone();
-            tokio::spawn(async move { questions.prompt(prompt(AuthPromptKind::Password)).await })
+            tokio::spawn(async move {
+                questions
+                    .prompt(prompt(AuthPromptKind::Password, None))
+                    .await
+            })
+        };
+        let changed_key = {
+            let questions = questions.clone();
+            tokio::spawn(async move { questions.host_key_changed(changed()).await })
         };
         tokio::time::sleep(Duration::from_millis(20)).await;
         progress.cancel();
         assert_eq!(asking.await.unwrap(), HostKeyDecision::Reject);
         assert!(password.await.unwrap().is_none());
-        assert_eq!(withdrawn.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            changed_key.await.unwrap(),
+            HostKeyChangedDecision::Disconnect
+        );
+        assert_eq!(withdrawn.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]

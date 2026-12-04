@@ -1,18 +1,27 @@
 // Questions a connection attempt is waiting on: whether to trust a host key,
-// a password, a one-time code. They are answered one at a time, each in a sheet.
+// what to do about one that changed, a password, the server's own question.
+// They are answered one at a time, each in a sheet.
+//
+// A password or the server's question stays open after it is answered, while
+// the server checks: a refused password comes back to the same sheet, which
+// flinches and says how many tries are left; the core closes it once it is over.
 
-import { KeyRound, Lock } from "lucide-react";
-import { useState } from "react";
+import { KeyRound, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { type Answer, type AuthPrompt, type HostKeyRequest, type Id, api } from "../lib/api";
-import { formatAlgorithm } from "../lib/format";
+import { type Answer, type AuthPrompt, type HostKeyChangedRequest, type HostKeyRequest, type Id, api } from "../lib/api";
+import { formatAlgorithm, formatDate } from "../lib/format";
 import { useStore } from "../lib/store";
-import { Button, Checkbox, Para, Sheet, SheetFooter, SheetQuestion, TextField } from "./ui";
+import { Button, Checkbox, Para, Sheet, SheetFooter, SheetQuestion, Spinner, TextField } from "./ui";
 
 export function Prompts() {
   const question = useStore((s) => s.questions[0]);
   const answered = useStore((s) => s.answered);
+  const decline = useStore((s) => s.decline);
+  const setSection = useStore((s) => s.setSection);
+  const setQuery = useStore((s) => s.setQuery);
+  const refreshVault = useStore((s) => s.refreshVault);
   if (!question) return null;
 
   const answer = (id: Id, value: Answer) => {
@@ -20,19 +29,44 @@ export function Prompts() {
     answered(id);
   };
 
-  return question.kind === "hostKey" ? (
-    <HostKeySheet
-      key={question.id}
-      request={question.request}
-      onAnswer={(accept, remember) => answer(question.id, { kind: "hostKey", accept, remember })}
-    />
-  ) : (
-    <AuthSheet
-      key={question.id}
-      prompt={question.prompt}
-      onAnswer={(reply) => answer(question.id, { kind: "auth", reply })}
-    />
-  );
+  switch (question.kind) {
+    case "hostKey":
+      return (
+        <HostKeySheet
+          key={question.id}
+          request={question.request}
+          onAnswer={(accept, remember) => answer(question.id, { kind: "hostKey", accept, remember })}
+        />
+      );
+    case "hostKeyChanged":
+      return (
+        <HostKeyChangedSheet
+          key={question.id}
+          request={question.request}
+          onAnswer={(replace) => answer(question.id, { kind: "hostKeyChanged", replace })}
+          onShowKnownHosts={() => {
+            answer(question.id, { kind: "hostKeyChanged", replace: false });
+            // The list narrowed to the host's address, as the other ways there do.
+            setSection("knownHosts");
+            setQuery(question.request.host);
+            void refreshVault();
+          }}
+        />
+      );
+    case "auth":
+      return (
+        <AuthSheet
+          key={question.id}
+          prompt={question.prompt}
+          onAnswer={(reply) => {
+            void api.promptAnswer(question.id, { kind: "auth", reply });
+            // An answer keeps the sheet open until the server has had its say; Cancel closes it.
+            if (!reply) answered(question.id);
+          }}
+          onWalkAway={() => decline(question.id)}
+        />
+      );
+  }
 }
 
 /** Where a server keeps the public half of its host key of this type, to check the fingerprint there. */
@@ -115,48 +149,232 @@ function HostKeySheet({
   );
 }
 
-function AuthSheet({
-  prompt,
+/** A fingerprint with the type of its key, the way OpenSSH prints it: "ED25519 SHA256:…". */
+function keyLine(algorithm: string, fingerprint: string): string {
+  return `${formatAlgorithm(algorithm)} ${fingerprint}`;
+}
+
+/**
+ * The saved key and the one presented now, side by side. Disconnect is the
+ * default; replacing the saved key asks once more, in the same sheet.
+ */
+function HostKeyChangedSheet({
+  request,
   onAnswer,
+  onShowKnownHosts,
 }: {
-  prompt: AuthPrompt;
-  onAnswer(reply: { values: string[]; remember: boolean } | null): void;
+  request: HostKeyChangedRequest;
+  onAnswer(replace: boolean): void;
+  onShowKnownHosts(): void;
 }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const stepped = useRef(false);
+  const host = request.label || request.host;
+
+  // The keyboard follows into the confirmation and back: onto its safe default each time.
+  useEffect(() => {
+    if (!stepped.current) {
+      stepped.current = true;
+      return;
+    }
+    document.querySelector<HTMLElement>('[role="dialog"] [data-autofocus]')?.focus();
+  }, [confirming]);
+  const date = formatDate(request.savedAt);
+  const title = confirming ? t("prompts.hostKeyChanged.confirmTitle", { host }) : t("prompts.hostKeyChanged.title", { host });
+
+  return (
+    <Sheet
+      label={title}
+      width={640}
+      // Escape and the dimmed window step back from the confirmation, and otherwise disconnect.
+      onClose={() => (confirming ? setConfirming(false) : onAnswer(false))}
+      onSubmit={() => (confirming ? setConfirming(false) : onAnswer(false))}
+    >
+      {/* Red around the edge: this is the one question that may mean an attack. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[10px] shadow-[inset_0_0_0_1px_rgba(244,112,134,0.6)]" />
+      {confirming ? (
+        <>
+          <SheetQuestion icon={<TriangleAlert size={30} className="text-bad" style={{ strokeWidth: 1.6 }} />} title={title}>
+            <Para>{t("prompts.hostKeyChanged.confirmText", { date })}</Para>
+          </SheetQuestion>
+          <SheetFooter
+            danger={
+              <Button kind="danger" size="lg" onClick={() => onAnswer(true)}>
+                {t("prompts.hostKeyChanged.confirm")}
+              </Button>
+            }
+          >
+            <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
+              {t("common.cancel")}
+            </Button>
+          </SheetFooter>
+        </>
+      ) : (
+        <>
+          <SheetQuestion icon={<TriangleAlert size={30} className="text-bad" style={{ strokeWidth: 1.6 }} />} title={title}>
+            <Para>{t("prompts.hostKeyChanged.text", { date })}</Para>
+            <Para className="font-semibold text-ink">{t("prompts.hostKeyChanged.nothingSent")}</Para>
+          </SheetQuestion>
+          <div className="flex flex-none flex-wrap items-start gap-x-6 gap-y-4 pr-6 pb-5 pl-[68px]">
+            <div className="flex min-w-0 flex-[1_1_230px] flex-col items-start gap-2">
+              <span className="text-[11px] leading-[14px] font-semibold text-ink2">
+                {t("prompts.hostKeyChanged.savedOn", { date })}
+              </span>
+              <span className="selectable font-mono text-[12px] leading-[18px] break-all text-ink">
+                {keyLine(request.algorithm, request.savedFingerprint)}
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-[1_1_230px] flex-col items-start gap-2">
+              <span className="text-[11px] leading-[14px] font-semibold text-bad">{t("prompts.hostKeyChanged.presentedNow")}</span>
+              <span className="selectable font-mono text-[12px] leading-[18px] break-all text-bad">
+                {keyLine(request.algorithm, request.offeredFingerprint)}
+              </span>
+            </div>
+          </div>
+          <SheetFooter
+            danger={
+              <Button kind="danger" size="lg" onClick={() => setConfirming(true)}>
+                {t("prompts.hostKeyChanged.replace")}
+              </Button>
+            }
+          >
+            <Button size="lg" onClick={onShowKnownHosts}>
+              {t("prompts.hostKeyChanged.showInKnownHosts")}
+            </Button>
+            <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
+              {t("prompts.hostKeyChanged.disconnect")}
+            </Button>
+          </SheetFooter>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+type Reply = { values: string[]; remember: boolean } | null;
+
+/**
+ * A password, or the server's own question. After an answer the sheet waits
+ * for the server: the same question coming again means it was refused.
+ */
+function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAnswer(reply: Reply): void; onWalkAway(): void }) {
   const { t } = useTranslation();
   const [values, setValues] = useState(() => prompt.fields.map(() => ""));
   const [remember, setRemember] = useState(false);
-  // A password is asked in the interface's words; the server's own questions in the server's.
-  const password = prompt.kind === "password" || prompt.kind === "passwordAgain";
-  const title = password ? t("prompts.auth.password") : prompt.title || t("prompts.auth.authentication");
-  const instructions = prompt.kind === "passwordAgain" ? t("prompts.auth.passwordAgain") : password ? "" : prompt.instructions;
+  const [waiting, setWaiting] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  const shown = useRef(prompt);
 
+  // The question again: refused, or the server's next round. Its fields start empty.
+  useEffect(() => {
+    if (shown.current === prompt) return;
+    shown.current = prompt;
+    setValues(prompt.fields.map(() => ""));
+    setWaiting(false);
+    first.current?.focus();
+  }, [prompt]);
+
+  const password = prompt.kind !== "server";
+  const refusal =
+    prompt.kind === "passwordAgain" && prompt.triesLeft !== null ? t("prompts.auth.refused", { count: prompt.triesLeft }) : null;
+  const submit = () => {
+    if (waiting || (password && !values[0])) return;
+    setWaiting(true);
+    onAnswer({ values, remember });
+  };
+  // Walking away while the server checks an answer: the sheet goes, and the question is declined if it comes back.
+  const cancel = () => (waiting ? onWalkAway() : onAnswer(null));
+  const setValue = (index: number, value: string) => setValues(values.map((v, i) => (i === index ? value : v)));
+
+  if (password) {
+    const title = t("prompts.auth.passwordTitle", { user: prompt.user, host: prompt.host });
+    return (
+      <Sheet label={title} width={480} refusal={refusal} onClose={cancel} onSubmit={submit}>
+        <SheetQuestion icon={<Lock size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
+          <Para>{t("prompts.auth.passwordText", { host: prompt.host })}</Para>
+        </SheetQuestion>
+        <div className="flex flex-none flex-col items-start gap-2.5 pr-6 pb-5 pl-[68px]">
+          <TextField
+            ref={first}
+            type="password"
+            value={values[0] ?? ""}
+            placeholder={t("prompts.auth.password")}
+            aria-label={title}
+            aria-describedby={refusal ? "auth-refusal" : undefined}
+            readOnly={waiting}
+            onChange={(event) => setValue(0, event.target.value)}
+          />
+          {refusal && (
+            <p id="auth-refusal" role="alert" className="text-[12px] leading-4 break-words text-bad">
+              {refusal}
+            </p>
+          )}
+          {prompt.canRemember && <Checkbox label={t("prompts.auth.remember")} checked={remember} onChange={setRemember} />}
+        </div>
+        <SheetFooter>
+          <Button size="lg" keys="esc" onClick={cancel}>
+            {t("common.cancel")}
+          </Button>
+          <Button kind="primary" size="lg" type="submit" keys="↵" disabled={waiting || !values[0]} icon={waiting ? <Spinner late /> : undefined}>
+            {t("common.signIn")}
+          </Button>
+        </SheetFooter>
+      </Sheet>
+    );
+  }
+
+  // The server's words are shown as they came, in a box of their own, apart from the app's.
+  const afterKey = prompt.afterKey !== null;
+  const title = afterKey ? t("prompts.auth.questionAfterKey", { host: prompt.host }) : t("prompts.auth.question", { host: prompt.host });
+  const single = prompt.fields.length === 1;
+  const said = [prompt.title, prompt.instructions, single ? prompt.fields[0].label : ""].filter(Boolean).join("\n");
   return (
-    <Sheet label={title} width={460} onClose={() => onAnswer(null)} onSubmit={() => onAnswer({ values, remember })}>
-      <SheetQuestion icon={<Lock size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
-        <p className="selectable font-mono text-[12px] leading-4 text-ink3">{prompt.target}</p>
-        {instructions && <Para className="whitespace-pre-wrap">{instructions}</Para>}
-        {prompt.fields.map((field, index) => (
-          <label key={index} className="mt-1 flex flex-col gap-1 text-[12px] leading-4 text-ink2">
-            {password ? t("prompts.auth.password") : field.label || t("prompts.auth.response")}
-            <TextField
-              type={field.secret ? "password" : "text"}
-              value={values[index]}
-              onChange={(event) => setValues(values.map((v, i) => (i === index ? event.target.value : v)))}
-            />
-          </label>
-        ))}
-        {prompt.canRemember && (
-          <Checkbox label={t("prompts.auth.remember")} checked={remember} onChange={setRemember} className="mt-1.5" />
-        )}
+    <Sheet label={t("prompts.auth.questionLabel", { host: prompt.host })} width={500} onClose={cancel} onSubmit={submit}>
+      <SheetQuestion icon={<ShieldCheck size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
+        <Para>{afterKey ? t("prompts.auth.questionTextAfterKey") : t("prompts.auth.questionText")}</Para>
       </SheetQuestion>
+      <div className="flex min-h-0 flex-col items-start gap-2.5 overflow-y-auto pr-6 pb-5 pl-[68px]">
+        {said && <ServerWords label={t("prompts.auth.serverText")}>{said}</ServerWords>}
+        {prompt.fields.map((field, index) => (
+          <div key={index} className="flex flex-col items-start gap-1.5 self-stretch">
+            {!single && field.label && <ServerWords label={t("prompts.auth.serverText")}>{field.label}</ServerWords>}
+            <TextField
+              ref={index === 0 ? first : undefined}
+              mono
+              type={field.secret ? "password" : "text"}
+              value={values[index] ?? ""}
+              placeholder={t("prompts.auth.answer")}
+              aria-label={t("prompts.auth.answerLabel", { host: prompt.host })}
+              readOnly={waiting}
+              className="w-[160px]"
+              onChange={(event) => setValue(index, event.target.value)}
+            />
+          </div>
+        ))}
+        <p className="text-[11px] leading-[15px] text-ink3">{t("prompts.auth.serverWords", { host: prompt.host })}</p>
+      </div>
       <SheetFooter>
-        <Button size="lg" keys="esc" onClick={() => onAnswer(null)}>
+        <Button size="lg" keys="esc" onClick={cancel}>
           {t("common.cancel")}
         </Button>
-        <Button kind="primary" size="lg" type="submit" keys="↵">
-          {t("common.signIn")}
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={waiting} icon={waiting ? <Spinner late /> : undefined}>
+          {t("prompts.auth.sendAnswer")}
         </Button>
       </SheetFooter>
     </Sheet>
+  );
+}
+
+/** Text the server sent, in its own words: kept apart in a well, and never longer than the sheet. */
+function ServerWords({ label, children }: { label: string; children: string }) {
+  return (
+    <div
+      role="note"
+      aria-label={label}
+      className="selectable max-h-[180px] self-stretch overflow-y-auto rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[18px] whitespace-pre-wrap text-ink shadow-(--sunk) [overflow-wrap:anywhere]"
+    >
+      {children}
+    </div>
   );
 }
