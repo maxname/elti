@@ -1582,6 +1582,17 @@ fn remote_entry((source, _, stamp): &(String, PathBuf, Stamp)) -> FileEntry {
     }
 }
 
+/// A target of the plan as the disk tells names apart: folded, and by its
+/// parts, so that `C:\docs\a` and `C:/docs/a` (Windows takes both, and a
+/// joined path mixes them) are one name.
+fn plan_key(path: &Path) -> String {
+    let parts: Vec<_> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    files::fold_fully(&parts.join("/"))
+}
+
 /// Applies what was decided about files that land on an earlier one's
 /// name: one left out goes from the plan, one kept as well gets the first
 /// numbered name that neither the plan (folded every way a disk might) nor
@@ -1597,7 +1608,7 @@ fn settle_plan(
     let mut keys: std::collections::HashSet<String> = plan
         .files
         .iter()
-        .map(|(_, target, _)| files::fold_fully(&target.to_string_lossy()))
+        .map(|(_, target, _)| plan_key(target))
         .collect();
     let mut settled = Vec::with_capacity(plan.files.len());
     for (source, target, stamp) in std::mem::take(&mut plan.files) {
@@ -1611,12 +1622,9 @@ fn settle_plan(
                 let parent = target.parent().map(Path::to_path_buf).unwrap_or_default();
                 let free = (2..=MAX_COPIES)
                     .map(|n| parent.join(numbered_name(&name, n, false)))
-                    .find(|candidate| {
-                        !keys.contains(&files::fold_fully(&candidate.to_string_lossy()))
-                            && !taken(candidate)
-                    })
+                    .find(|candidate| !keys.contains(&plan_key(candidate)) && !taken(candidate))
                     .unwrap_or(target);
-                keys.insert(files::fold_fully(&free.to_string_lossy()));
+                keys.insert(plan_key(&free));
                 settled.push((source, free, stamp));
             }
             Some(Collision::Replace) | None => settled.push((source, target, stamp)),
@@ -2043,6 +2051,24 @@ mod tests {
         let collisions = HashMap::from([("/srv/docs/Readme".to_string(), Collision::KeepBoth)]);
         let settled = settle_plan(plan, &collisions, |_| false);
         assert_eq!(settled.files[1].1, PathBuf::from("/here/docs/Readme 3"));
+    }
+
+    #[test]
+    fn a_target_is_one_name_however_its_path_was_put_together() {
+        let joined = Path::new("/here/docs").join("README 2");
+        assert_eq!(
+            plan_key(&joined),
+            plan_key(Path::new("/here/docs/Readme 2"))
+        );
+        assert_ne!(
+            plan_key(&joined),
+            plan_key(Path::new("/here/docs/Readme 3"))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            plan_key(Path::new(r"C:\here\docs/README")),
+            plan_key(Path::new("C:/here/docs/readme"))
+        );
     }
 
     #[test]
