@@ -79,6 +79,15 @@ struct Env {
 
 impl Drop for Env {
     fn drop(&mut self) {
+        // A test that failed says what the server saw.
+        if std::thread::panicking() {
+            let log = std::fs::read_to_string(self.dir.join("sshd.log")).unwrap_or_default();
+            let _ = writeln!(
+                std::io::stderr(),
+                "sshd.log of {}:\n{log}",
+                self.dir.display()
+            );
+        }
         let _ = self.sshd.kill();
         let _ = self.sshd.wait();
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -108,12 +117,7 @@ impl Env {
         .unwrap();
 
         let key = app.vault.generate_key("test".into()).unwrap();
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let sshd = spawn_sshd(&dir, port, &key.public_key);
+        let (port, sshd) = start_sshd(&dir, &key.public_key);
 
         let host = |label: &str, address: &str, agent_access| {
             app.vault
@@ -204,14 +208,70 @@ impl Env {
     }
 }
 
-fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
+/// (The same as in sshterm-core/tests/live_sshd.rs.)
+///
+/// A port for a server these tests start later (sshd, a forward), that no
+/// other test, here or in another run going on at the same time, is handed,
+/// and nothing listens on now.
+///
+/// It is not one from `bind(…:0)`: such a port is free again once the probe
+/// lets go of it, and until the server binds it the kernel may hand the very
+/// same port to any other `bind(…:0)` here (echo servers, relays, listeners
+/// that never answer) or to an outgoing connection. Under load that happened:
+/// sshd then refused to listen on it for a remote forward, or lost its own
+/// port. These ports come from below the range the kernel hands out by
+/// itself (Linux 32768–60999, macOS 49152–65535). Each run of the tests
+/// takes a block of them for itself by holding its first port while it runs,
+/// hands out each of the rest once, and skips any that another program holds.
+fn free_port() -> u16 {
+    use std::sync::OnceLock;
+    use std::sync::atomic::AtomicU16;
+    const FIRST: u16 = 20_000;
+    const BLOCK: u16 = 200;
+    const BLOCKS: u16 = 60;
+    static OURS: OnceLock<(u16, TcpListener)> = OnceLock::new();
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    let (base, _held) = OURS.get_or_init(|| {
+        (0..BLOCKS)
+            .map(|block| FIRST + block * BLOCK)
+            .find_map(|base| Some((base, TcpListener::bind(("127.0.0.1", base)).ok()?)))
+            .expect("every block of test ports is taken")
+    });
+    loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(n < BLOCK, "this run used up its block of test ports");
+        if TcpListener::bind(("127.0.0.1", base + n)).is_ok() {
+            return base + n;
+        }
+    }
+}
+
+/// Starts sshd on a port of its own; returns the port and the server.
+fn start_sshd(dir: &Path, authorized_key: &str) -> (u16, Child) {
+    // A port some other program took after `free_port` found it free is
+    // given up for the next.
+    for _ in 0..5 {
+        let port = free_port();
+        match spawn_sshd(dir, port, authorized_key) {
+            Ok(sshd) => return (port, sshd),
+            Err(log) if log.contains("Address already in use") => continue,
+            Err(log) => panic!("sshd did not start:\n{log}"),
+        }
+    }
+    panic!("sshd found every port it was given taken");
+}
+
+/// Starts sshd on `port`; on failure, returns what it logged.
+fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Result<Child, String> {
     let host_key = dir.join("host_key");
-    let status = Command::new("ssh-keygen")
-        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
-        .arg(&host_key)
-        .status()
-        .unwrap();
-    assert!(status.success(), "ssh-keygen failed");
+    if !host_key.exists() {
+        let status = Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&host_key)
+            .status()
+            .unwrap();
+        assert!(status.success(), "ssh-keygen failed");
+    }
     std::fs::write(dir.join("authorized_keys"), format!("{authorized_key}\n")).unwrap();
 
     let config = dir.join("sshd_config");
@@ -236,6 +296,7 @@ fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
     )
     .unwrap();
 
+    let _ = std::fs::remove_file(dir.join("sshd.pid"));
     let mut child = Command::new(SSHD)
         .arg("-D")
         .arg("-e")
@@ -249,18 +310,35 @@ fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
         .spawn()
         .unwrap();
 
-    for _ in 0..100 {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return child;
+    // Up once this sshd has the port: it writes its pid file only once it
+    // listens, and one that cannot have the port exits without writing it.
+    // What answers on the port must then greet as SSH.
+    let log = || std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default();
+    let pid_file = dir.join("sshd.pid");
+    for _ in 0..200 {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!("sshd exited ({status}):\n{}", log()));
+        }
+        let listening = std::fs::read_to_string(&pid_file)
+            .is_ok_and(|pid| pid.trim() == child.id().to_string());
+        if listening {
+            use std::io::Read;
+            let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            socket.set_read_timeout(Some(WAIT)).unwrap();
+            let mut greeting = [0u8; 8];
+            let read = socket.read_exact(&mut greeting);
+            assert!(
+                read.is_ok() && greeting.starts_with(b"SSH-2.0-"),
+                "something other than this sshd answers on {port}: {:?}",
+                String::from_utf8_lossy(&greeting)
+            );
+            return Ok(child);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     let _ = child.kill();
     let _ = child.wait();
-    panic!(
-        "sshd did not start:\n{}",
-        std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default()
-    );
+    Err(format!("sshd did not start:\n{}", log()))
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -677,11 +755,7 @@ async fn mcp_session_runs_commands_handles_files_and_obeys_the_app() {
             let _ = socket.write_all(GREETING.as_bytes());
         }
     });
-    let bind_port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let bind_port = free_port();
     let private = env
         .app
         .vault

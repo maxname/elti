@@ -955,13 +955,11 @@ mod tests {
         (ctx, dir)
     }
 
-    /// A port on this machine where nothing listens.
+    /// A port on this machine where nothing listens: tcpmux, which no
+    /// service uses. Not one from `bind(…:0)`, let go of: the kernel may hand
+    /// that one to another test's listener before the connection is tried.
     fn closed_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        1
     }
 
     fn recorder() -> (RunSink, Arc<Mutex<Vec<RunEvent>>>) {

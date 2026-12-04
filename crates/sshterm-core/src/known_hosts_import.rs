@@ -736,31 +736,65 @@ mod tests {
 
     #[test]
     fn a_large_file_of_known_keys_previews_quickly() {
-        let f = Fixture::new();
-        let hosts: Vec<LearntKey> = (0..500)
-            .map(|n| LearntKey {
-                host: format!("h{n}"),
-                port: 22,
-                algorithm: "ssh-ed25519".into(),
-                fingerprint: fingerprint(ED),
-                public_key: format!("ssh-ed25519 {ED}"),
-            })
-            .collect();
-        assert_eq!(f.vault.add_known_hosts(hosts).unwrap(), 500);
-        // 20 000 lines, every one of them known: each host listed once.
-        let big: String = (0..20_000)
-            .map(|n| format!("h{} ssh-ed25519 {ED}\n", n % 500))
-            .collect();
-        let file = f.file(&big);
-        let started = std::time::Instant::now();
-        let found = preview(&f.vault, &file).unwrap();
-        assert_eq!(found.len(), 500);
-        assert!(found.iter().all(|c| c.state == KnownHostState::Known));
+        // What it costs to preview `lines` lines naming `hosts` hosts the
+        // vault already knows, each listed once in the outcome. The work is
+        // measured, not the wait: the processor time of this thread is the
+        // same however busy the machine is, where the time on the clock was
+        // not (11 s against a 5 s limit under load).
+        fn cost(hosts: usize, lines: usize) -> std::time::Duration {
+            let f = Fixture::new();
+            let known: Vec<LearntKey> = (0..hosts)
+                .map(|n| LearntKey {
+                    host: format!("h{n}"),
+                    port: 22,
+                    algorithm: "ssh-ed25519".into(),
+                    fingerprint: fingerprint(ED),
+                    public_key: format!("ssh-ed25519 {ED}"),
+                })
+                .collect();
+            assert_eq!(f.vault.add_known_hosts(known).unwrap(), hosts);
+            let text: String = (0..lines)
+                .map(|n| format!("h{} ssh-ed25519 {ED}\n", n % hosts))
+                .collect();
+            let file = f.file(&text);
+            let started = thread_cpu_time();
+            let found = preview(&f.vault, &file).unwrap();
+            let spent = thread_cpu_time() - started;
+            assert_eq!(found.len(), hosts);
+            assert!(found.iter().all(|c| c.state == KnownHostState::Known));
+            spent
+        }
+        // Ten times the lines and ten times the hosts. Work that grows with
+        // the size of the file costs about ten times as much; work that grows
+        // with its square, or with the lines times the hosts (the vault read
+        // for every line, say), about a hundred times.
+        let small = cost(50, 2_000);
+        let large = cost(500, 20_000);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
+            large < small * 25,
+            "20 000 lines took {large:?}, 2 000 took {small:?}: more than linear"
         );
+    }
+
+    /// The processor time the calling thread has used so far.
+    #[cfg(unix)]
+    fn thread_cpu_time() -> std::time::Duration {
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `now` is a valid timespec to write to, and the clock is one
+        // every Unix the app is built for has.
+        let done = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) };
+        assert_eq!(done, 0, "{}", std::io::Error::last_os_error());
+        std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+
+    /// Elsewhere, time on the clock (no tests run there yet).
+    #[cfg(not(unix))]
+    fn thread_cpu_time() -> std::time::Duration {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed()
     }
 
     #[test]

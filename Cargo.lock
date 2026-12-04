@@ -4951,6 +4951,7 @@ dependencies = [
  "data-encoding",
  "hmac",
  "keyring",
+ "libc",
  "log",
  "portable-pty",
  "rand",
