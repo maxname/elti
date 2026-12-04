@@ -1,6 +1,6 @@
 ---
-title: Terminal
-description: SSH sessions and local shells in tabs, split panes, typing sent to several panes, find, pasting, and what happens when a connection is lost.
+title: "Terminal"
+description: "SSH sessions and local shells in tabs, split panes, typing sent to several panes, find, pasting, and what happens when a connection is lost."
 ---
 
 Every session opens in a tab of the main window: an SSH session to a host, or a shell on this Mac. A tab can be split into panes, each with a session of its own.
@@ -30,6 +30,8 @@ Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <k
 **Send typing to several panes** (the broadcast button in the title bar) lets you choose which panes receive what you type. A pane that receives it says **Receives your typing** in its header, and the status bar shows where typing goes, with **Stop** beside it. A paste goes to each of those panes too.
 
 ## Find in the output
+
+![A terminal on staging-api with the find bar searching for “orders” (1 of 5 matches) and the snippet panel open beside it.](../../../assets/screens/en/terminal.webp)
 
 <kbd>⌘</kbd> <kbd>F</kbd> opens the find bar over the terminal. It can match case and take a regular expression; <kbd>⌘</kbd> <kbd>G</kbd> steps to the next match and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd> to the previous one. Up to 1,000 matches are highlighted.
 

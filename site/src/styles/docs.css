@@ -112,6 +112,14 @@
   color: var(--ink2);
   font-size: 1.0625rem;
 }
+.sl-markdown-content :is(h1, h2, h3, h4, h5, h6),
+.content-panel h1#_top,
+.sl-link-card .title {
+  text-wrap: balance;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+}
 .sl-markdown-content :is(h1, h2, h3, h4, h5, h6) {
   color: var(--ink);
   font-family: var(--font-display);

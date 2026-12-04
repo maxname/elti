@@ -50,6 +50,10 @@ h3 {
   font-family: var(--font-display);
   letter-spacing: -0.02em;
   text-wrap: balance;
+  /* Long Russian words on a phone: break them with a hyphen, never off the edge. */
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 p {

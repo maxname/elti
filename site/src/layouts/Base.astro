@@ -27,10 +27,16 @@ const og = new URL(lang === "ru" ? "/og-ru.png" : "/og.png", site).href;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={new URL(en, site).href} />
-    <link rel="alternate" hreflang="ru" href={new URL(ru, site).href} />
-    <link rel="alternate" hreflang="x-default" href={new URL(en, site).href} />
+    {
+      !noindex && (
+        <>
+          <link rel="canonical" href={canonical} />
+          <link rel="alternate" hreflang="en" href={new URL(en, site).href} />
+          <link rel="alternate" hreflang="ru" href={new URL(ru, site).href} />
+          <link rel="alternate" hreflang="x-default" href={new URL(en, site).href} />
+        </>
+      )
+    }
     <link rel="icon" href="/favicon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="sitemap" href="/sitemap-index.xml" />

@@ -1,5 +1,58 @@
 ---
-title: Installation and first launch
+title: "Installation and first launch"
+description: "Build Elti from source on a Mac, open it for the first time, and bring over the hosts in ~/.ssh/config."
 ---
 
-DRAFT
+Elti is at version 0.1 and has no release yet, so for now it is built from source. The [Releases page](https://github.com/maxname/elti/releases) on GitHub is where downloads will appear.
+
+## What you need
+
+- A Mac. Elti runs on macOS; Windows and iOS are planned but are not built or tested today.
+- Rust 1.94 or newer.
+- Node.js with pnpm.
+- The Xcode command line tools (`xcode-select --install`).
+
+## Build it
+
+```bash
+git clone https://github.com/maxname/elti.git
+cd elti
+pnpm install
+pnpm tauri build    # Elti.app and a disk image
+```
+
+Tauri puts `Elti.app` and the disk image under `target/release/bundle/`. The build makes the `elti` command first and places it inside the app.
+
+To work on Elti itself, run it with live reload instead:
+
+```bash
+pnpm tauri dev
+```
+
+:::note
+A development build (`pnpm tauri dev`) keeps a separate vault, with its key in a file beside it, and never touches the Keychain or the vault of an installed Elti.
+:::
+
+## First launch
+
+On first launch Elti creates its vault, an encrypted file for your hosts, keys and secrets, and keeps the key to it in the macOS Keychain. See [Vault](/docs/vault/).
+
+The Hosts list starts empty. If Elti finds hosts in `~/.ssh/config`, it says how many and offers to import them; otherwise add a host with **New Host**.
+
+## Import from ~/.ssh/config
+
+**Import from ~/.ssh/config** (on the empty Hosts list, in the Hosts toolbar, or in the command palette) reads the file and lists every entry it found. The ones you tick are copied into the vault; the file itself is not changed.
+
+- Elti understands `Host`, `HostName`, `User`, `Port`, `IdentityFile` and `ProxyJump`, including defaults from wildcard sections such as `Host *`. `Match` blocks and `Include` are skipped.
+- Some entries are marked and left unticked: **Looks like a Git remote** (for example `github.com`), **In the vault already**, and **A pattern, not a single host**.
+- **Copy the keys these hosts use into the vault** imports the files named by `IdentityFile` along with the hosts.
+- **Add to group** puts the imported hosts in a group, a new one called “Imported” by default.
+- A `ProxyJump` that names another host in the vault becomes that host's jump host. One that is not a single host there is noted and left unset.
+
+The host keys you already trust can be brought over too, from `~/.ssh/known_hosts`: see [Keys and known hosts](/docs/keys/#import-from-sshknown_hosts).
+
+## Next
+
+- [Hosts and groups](/docs/hosts/): what a host holds and how Elti signs in.
+- [Terminal](/docs/terminal/): tabs and panes.
+- [The elti command and MCP](/docs/cli/): for scripts and AI agents.

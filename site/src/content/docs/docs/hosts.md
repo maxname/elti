@@ -1,5 +1,56 @@
 ---
-title: Hosts and groups
+title: "Hosts and groups"
+description: "What a host holds in Elti, how it signs in, jump hosts, groups, tags and colours."
 ---
 
-DRAFT
+A host is a server you connect to: an address with the user, port and way of signing in. Hosts live in the vault and are listed under **All Hosts**.
+
+![The Hosts list in the groups Production, Staging and Home; web-01 is selected and its details are on the right.](../../../assets/screens/en/hosts.webp)
+
+## A new host
+
+**New Host** opens the host editor:
+
+| Field | What it is |
+| --- | --- |
+| Label | The name in the list. Defaults to the address. |
+| Address, Port | Where the SSH server is. The port is a number from 1 to 65535; a new host starts with the port set in Settings › Connections (22 by default). |
+| User | The account to sign in as. |
+| Key | A key from the vault to sign in with. See [Keys](/docs/keys/). |
+| Password | Saved in the vault. Leave it empty to be asked when the server wants one. |
+| Jump host | Another host to reach this one through (ProxyJump). |
+| Group | One group, or none. **New Group…** makes one on the spot. |
+| Tags | Any number of words to narrow the list by. |
+| Colour | A mark beside the host in lists and tabs. **Automatic** picks one. |
+| Agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
+
+## How Elti signs in
+
+Elti tries the ways of signing in in the order OpenSSH users expect:
+
+1. the key saved for the host;
+2. the saved password;
+3. the SSH agent (unless turned off in Settings › Connections);
+4. whatever else the server asks for, such as a one-time code.
+
+A password or a question from the server that Elti has no answer for is asked in a sheet. A password typed there can be saved in the vault with **Save the password in the vault**. A key locked with a passphrase asks for it; see [Keys](/docs/keys/#keys-with-a-passphrase).
+
+## Jump hosts
+
+A host with a **Jump host** is reached through that host: Elti connects to the jump host, asks it to open a channel to the next address, and signs in over that. A jump host can have a jump host of its own, so chains work; a host cannot be its own jump host, and a loop is refused.
+
+In the list, the **Jump host** column shows the way, and connecting shows each hop as its own step.
+
+## Groups, tags and colours
+
+- The sidebar lists **Groups** and **Tags**; clicking one narrows the list. Groups keep the order you made them in.
+- A group's row in the list folds away, and has **Rename…** and **Delete…**. Deleting a group keeps its hosts; they become ungrouped.
+- <kbd>⌘</kbd> <kbd>F</kbd> puts the keyboard in the search field, which narrows whatever list is in front.
+
+## The details on the right
+
+Selecting a host shows its connection, how it signs in (key, password, the fingerprint of its trusted host key), its group, tags and whether agents may use it, its port forwarding rules, and when it was last connected. **Connect**, **Files** and **Edit…** are at the top.
+
+## Deleting a host
+
+**Delete Host…** in the editor removes the host, its saved password and its port forwarding rules from the vault. Keys stay.

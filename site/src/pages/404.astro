@@ -1,0 +1,58 @@
+---
+// Not found, in both languages: Cloudflare Pages serves this for any path
+// that has no page.
+import Base from "../layouts/Base.astro";
+import Header from "../components/landing/Header.astro";
+import Footer from "../components/landing/Footer.astro";
+import Icon from "../components/Icon.astro";
+---
+
+<Base lang="en" title="Page not found · Elti" description="There is no page at this address." en="/404" ru="/404" noindex>
+  <a class="skip" href="#main">Skip to content</a>
+  <Header lang="en" />
+  <main id="main" class="wrap missing">
+    <p class="eyebrow"><span class="lamp lamp-bad" aria-hidden="true"></span>404</p>
+    <h1>There is no page here.</h1>
+    <p class="lead">The address may be mistyped, or the page has moved.</p>
+    <div class="ctas">
+      <a class="btn btn-accent" href="/">Elti home<Icon name="arrow-right" size={16} /></a>
+      <a class="btn" href="/docs/"><Icon name="book-open" size={16} />Documentation</a>
+    </div>
+    <div lang="ru" class="missing-ru">
+      <h2>Такой страницы нет.</h2>
+      <p class="lead">Возможно, в адресе опечатка или страница переехала.</p>
+      <div class="ctas">
+        <a class="btn" href="/ru/">Главная по-русски<Icon name="arrow-right" size={16} /></a>
+        <a class="btn" href="/ru/docs/"><Icon name="book-open" size={16} />Документация</a>
+      </div>
+    </div>
+  </main>
+  <Footer lang="en" en="/" ru="/ru/" />
+</Base>
+
+<style>
+  .missing {
+    padding-block: 120px 140px;
+    text-align: center;
+  }
+  h1 {
+    margin-top: 24px;
+    font-size: clamp(36px, 5vw, 56px);
+    font-weight: 700;
+  }
+  .missing-ru {
+    margin-top: 72px;
+    padding-top: 56px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .missing-ru h2 {
+    font-size: clamp(26px, 3vw, 34px);
+    font-weight: 680;
+  }
+  .lamp-bad {
+    background: var(--bad);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.5),
+      0 0 6px rgba(244, 112, 134, 0.7);
+  }
+</style>

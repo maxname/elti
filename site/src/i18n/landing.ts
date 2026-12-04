@@ -178,9 +178,9 @@ const en: Copy = {
   more: {
     title: "And the rest of what an SSH client needs",
     items: [
-      { icon: "key-round", title: "Keys", text: "Ed25519 or RSA 4096 made in the app, or keys you already have imported. Install a public key on a host in one step.", href: "keys", shot: "keys", alt: "The Keys list with three keys." },
-      { icon: "shield-check", title: "Known hosts", text: "A new server’s key is shown for you to accept before signing in; a changed key stops the connection until you decide.", href: "keys", shot: "knownHosts", alt: "Known Hosts with the saved key of each server." },
-      { icon: "search", title: "Command palette", text: "⌘K, a few letters, Return: connect, open files, run a snippet or go anywhere in the app.", href: "terminal", shot: "palette", alt: "The command palette searching for “web”." },
+      { icon: "key-round", title: "Keys", text: "Ed25519 or RSA 4096 made in the app, or keys you already have imported. Install a public key on a host in one step.", href: "keys", shot: "keys", alt: "The Keys list with three keys; work-2026 is selected, with its public key and the hosts that sign in with it." },
+      { icon: "shield-check", title: "Known hosts", text: "A new server’s key is shown for you to accept before signing in; a changed key stops the connection until you decide.", href: "keys", shot: "knownHosts", alt: "Known Hosts with the saved key of each server, its fingerprint and when it was last checked." },
+      { icon: "search", title: "Command palette", text: "⌘K, a few letters, Return: connect, open files, run a snippet or go anywhere in the app.", href: "terminal", shot: "palette", alt: "The command palette searching for “web”, with web-01 and web-02 offered to connect or to open their files." },
     ],
   },
   build: {
@@ -199,20 +199,20 @@ const ru: Copy = {
   meta: {
     title: "Elti — SSH-клиент для macOS",
     description:
-      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP с докачкой, проброс портов в строке меню, сниппеты на нескольких хостах и всё секретное — в зашифрованном хранилище, которое открывается по Touch ID.",
+      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP с докачкой, проброс портов в строке меню, сниппеты на нескольких хостах и всё секретное — в зашифрованном хранилище, которое разблокируется по Touch ID.",
   },
   nav: { features: "Возможности", docs: "Документация", github: "GitHub", skip: "К содержимому", menu: "Главное" },
   hero: {
     eyebrow: "Версия 0.1 · macOS · MIT",
     title: "SSH на Mac, и все секреты — в хранилище.",
     lead:
-      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP и проброс портов — в одном окне. Пароли и закрытые ключи лежат в зашифрованном хранилище, которое открывается по Touch ID.",
+      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP и проброс портов — в одном окне. Пароли и закрытые ключи лежат в зашифрованном хранилище, которое разблокируется по Touch ID.",
     github: "Открыть на GitHub",
     download: "Скачать",
     note: "Релизов пока нет: «Скачать» ведёт на GitHub Releases. Сейчас Elti собирается из исходников.",
     alt: "Elti: вкладка разделена на три панели; web-01 и web-02 получают один и тот же ввод, в db-primary идёт журнал Postgres.",
   },
-  facts: ["Хранилище под XChaCha20-Poly1305", "Его ключ — в Связке ключей", "Открывается по Touch ID", "Ядро на Rust, окно на Tauri 2"],
+  facts: ["Хранилище под XChaCha20-Poly1305", "Его ключ — в Связке ключей", "Разблокируется по Touch ID", "Ядро на Rust, окно на Tauri 2"],
   features: [
     {
       id: "hosts",
@@ -303,13 +303,13 @@ const ru: Copy = {
       label: "Хранилище",
       title: "Секреты в одном зашифрованном файле, а не по всему диску.",
       text:
-        "Хосты, пароли и закрытые ключи лежат в одном файле хранилища под XChaCha20-Poly1305, а ключ к нему — в Связке ключей macOS. Хранилище блокируется вручную, когда Mac засыпает, или после простоя и открывается по Touch ID.",
+        "Хосты, пароли и закрытые ключи лежат в одном файле хранилища под XChaCha20-Poly1305, а ключ к нему — в Связке ключей macOS. Хранилище блокируется вручную, когда Mac засыпает, или после простоя и разблокируется по Touch ID.",
       points: [
         "Экспорт всего хранилища в один файл под выбранным паролем (Argon2id)",
         "Импорт добавляет содержимое файла и ничего не удаляет",
         "Пока хранилище заблокировано, elti и сервер MCP отказываются работать",
       ],
-      alt: "Настройки хранилища: открыто по Touch ID, блокируется во сне и после 15 минут простоя, экспорт и импорт.",
+      alt: "Настройки хранилища: открыто по Touch ID, блокируется во сне Mac и после 15 минут без дела, экспорт и импорт.",
       doc: "vault",
     },
   ],
@@ -325,9 +325,9 @@ const ru: Copy = {
   more: {
     title: "И всё остальное, что нужно SSH-клиенту",
     items: [
-      { icon: "key-round", title: "Ключи", text: "Ed25519 или RSA 4096, созданные в приложении, или ваши существующие ключи. Открытый ключ ставится на хост в один шаг.", href: "keys", shot: "keys", alt: "Список из трёх ключей." },
-      { icon: "shield-check", title: "Известные хосты", text: "Ключ нового сервера показывается до входа; изменившийся ключ останавливает подключение, пока вы не решите.", href: "keys", shot: "knownHosts", alt: "Известные хосты с сохранённым ключом каждого сервера." },
-      { icon: "search", title: "Палитра команд", text: "⌘K, пара букв, Return: подключиться, открыть файлы, запустить сниппет или перейти куда угодно.", href: "terminal", shot: "palette", alt: "Палитра команд ищет «web»." },
+      { icon: "key-round", title: "Ключи", text: "Ed25519 или RSA 4096, созданные в приложении, или ваши существующие ключи. Открытый ключ ставится на хост в один шаг.", href: "keys", shot: "keys", alt: "Список из трёх ключей; выбран work-2026, видны его открытый ключ и хосты, которые с ним входят." },
+      { icon: "shield-check", title: "Известные хосты", text: "Ключ нового сервера показывается до входа; изменившийся ключ останавливает подключение, пока вы не решите.", href: "keys", shot: "knownHosts", alt: "Известные хосты: сохранённый ключ каждого сервера, его отпечаток и когда он проверялся." },
+      { icon: "search", title: "Палитра команд", text: "⌘K, пара букв, Return: подключиться, открыть файлы, запустить сниппет или перейти куда угодно.", href: "terminal", shot: "palette", alt: "Палитра команд ищет «web» и предлагает подключиться к web-01 и web-02 или открыть их файлы." },
     ],
   },
   build: {

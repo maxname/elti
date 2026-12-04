@@ -41,8 +41,14 @@ export default defineConfig({
       },
       expressiveCode: {
         themes: ["github-dark-default"],
-        useStarlightUiThemeColors: true,
-        styleOverrides: { borderRadius: "8px", codeFontFamily: "var(--sl-font-mono)", uiFontFamily: "var(--sl-font)" },
+        styleOverrides: {
+          borderRadius: "8px",
+          borderColor: "rgba(255, 255, 255, 0.08)",
+          codeFontFamily: "var(--sl-font-mono)",
+          uiFontFamily: "var(--sl-font)",
+          codeBackground: "rgba(0, 0, 0, 0.36)",
+          frames: { editorTabBarBackground: "rgba(255, 255, 255, 0.05)", terminalTitlebarBackground: "rgba(255, 255, 255, 0.05)", frameBoxShadowCssValue: "none" },
+        },
       },
       sidebar: [
         {
