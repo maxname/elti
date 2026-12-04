@@ -92,7 +92,18 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
         tray.set_visible(false)?;
         return Ok(());
     };
-    tray.set_visible(core.settings.get().general.menu_bar)?;
+    let shown = core.settings.get().general.menu_bar;
+    tray.set_visible(shown)?;
+    // On Windows the icon is the only way back to a hidden window: taken
+    // away while the window is hidden, it brings the window back first.
+    #[cfg(windows)]
+    if !shown
+        && app
+            .get_webview_window(crate::window_chrome::MAIN)
+            .is_some_and(|w| !w.is_visible().unwrap_or(true))
+    {
+        show_main(app);
+    }
 
     let vault = core.vault.snapshot();
     let statuses = core.forwards.statuses();
