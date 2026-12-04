@@ -270,6 +270,8 @@ function rowNamed(text: string) {
 async function main() {
   await document.fonts.load('13px "JetBrains Mono Variable"').catch(() => undefined);
   await document.fonts.load('bold 13px "JetBrains Mono Variable"').catch(() => undefined);
+  // The face of the interface on any machine (screens/index.html), Latin and Cyrillic.
+  for (const weight of ["400", "600"]) await document.fonts.load(`${weight} 13px Inter`, "Aa Яя").catch(() => undefined);
   const root = createRoot(document.getElementById("root")!);
 
   if (label === "settings") {
