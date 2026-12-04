@@ -97,6 +97,7 @@
     "localTerminal": "local terminal: {{reason}}",
     "settingsNotWritten": "the settings could not be written: {{reason}}",
     "connectionLost": "the connection to {{target}} was lost",
+    "transferBusy": "another transfer is still copying {{name}} there. Try again when it is done",
     "terminalConnectionLost": "Connection to {{target}} was lost",
     "isDirectory": "{{path}} is a directory",
     "cannotList": "cannot list {{path}}: {{reason}}",
@@ -986,6 +987,8 @@
       "stopped": "Stopped",
       "cancelled": "Cancelled",
       "stoppedText": "The transfer stopped.",
+      "cancelledText": "The transfer was cancelled.",
+      "partKept": "What arrived is kept as {{name}}.part.",
       "remove": "Remove"
     }
   },
