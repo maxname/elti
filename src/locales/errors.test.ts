@@ -126,6 +126,15 @@ describe("error codes", () => {
     expect(bare(ru)).toEqual([]);
   });
 
+  it("are given by the core's own failures too, not only by the library's", () => {
+    // `Error::Vault` puts its whole text in `{{detail}}`: the vault's failures are coded instead.
+    const uncoded = Object.entries(SOURCES)
+      .filter(([file]) => !file.endsWith("sshterm-core/src/error.rs"))
+      .filter(([, source]) => /\bError::Vault\(/.test(source.split(/#\[cfg\(test\)\]\s*mod tests/)[0]))
+      .map(([file]) => file);
+    expect(uncoded).toEqual([]);
+  });
+
   it("each have their actions decided", () => {
     const undecided = [...all].filter((code) => remedyOf(code) === undefined).sort();
     expect(undecided).toEqual([]);

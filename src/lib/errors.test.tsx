@@ -7,7 +7,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StatusBar } from "../components/panes";
-import type { CoreError } from "./api";
+import { type CoreError, DEFAULT_SETTINGS, api } from "./api";
 import { ERROR_ACTIONS, actionLabel, errorHost, errorText, offeredActions, remedies, remedyOf } from "./errors";
 import { applyLanguageSetting } from "./i18n";
 import { notifyError, useStore } from "./store";
@@ -149,5 +149,33 @@ describe("an error in the status bar", () => {
     render(<StatusBar left={[]} />);
     act(() => notifyError(refused, { tryAgain: vi.fn() }, "Could not install the key"));
     expect(screen.getByRole("alert")).toHaveTextContent("Could not install the key");
+  });
+});
+
+describe("settings that were not saved", () => {
+  it("are saved as they are by then when tried again, so a later change is not undone", async () => {
+    const saved: number[] = [];
+    let refuse = true;
+    vi.spyOn(api, "settingsSave").mockImplementation(async (settings) => {
+      if (refuse) throw { code: "settingsNotWritten", args: { reason: "disk full" }, message: "the settings could not be written" };
+      saved.push(settings.terminal.fontSize);
+      return settings;
+    });
+    vi.spyOn(api, "settings").mockImplementation(async () => useStore.getState().settings);
+    useStore.setState({ settings: DEFAULT_SETTINGS });
+    render(<StatusBar left={[]} />);
+
+    await act(() => useStore.getState().saveSettings((s) => ({ ...s, terminal: { ...s.terminal, fontSize: 14 } })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Try Again");
+    refuse = false;
+    // A newer change lands while the note is up; the button must not put 14 back.
+    await act(() => useStore.getState().saveSettings((s) => ({ ...s, terminal: { ...s.terminal, fontSize: 16 } })));
+    await act(async () => screen.getByRole("button", { name: "Try Again" }).click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(saved.at(-1)).toBe(16);
+    expect(useStore.getState().settings.terminal.fontSize).toBe(16);
+    vi.restoreAllMocks();
   });
 });

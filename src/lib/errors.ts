@@ -100,6 +100,10 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   localTerminal: ["tryAgain"],
   keyStoreFailed: ["tryAgain"],
   vault: ["tryAgain"],
+  encryptFailed: ["tryAgain"],
+  keyDerivationFailed: ["tryAgain"],
+  keyDerivationRange: [],
+  masterKeyDamaged: [],
   json: [],
   unlockFailed: ["tryAgain"],
 

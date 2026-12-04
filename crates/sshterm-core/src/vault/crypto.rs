@@ -37,7 +37,7 @@ pub fn seal(key: &MasterKey, plaintext: &[u8]) -> Result<Vec<u8>> {
                 aad: MAGIC,
             },
         )
-        .map_err(|_| Error::Vault("encryption failed".into()))?;
+        .map_err(|_| encrypt_failed())?;
 
     let mut out = Vec::with_capacity(MAGIC.len() + NONCE_LEN + ciphertext.len());
     out.extend_from_slice(MAGIC);
@@ -119,12 +119,28 @@ impl KdfParams {
     }
 }
 
+/// Sealing failed inside the cipher: nothing the person did, nothing to add.
+fn encrypt_failed() -> Error {
+    Error::coded("encryptFailed", "vault: encryption failed", [])
+}
+
+/// Argon2 turned the costs or the output down; its words go to the log only.
+fn derive_failed(error: argon2::Error) -> Error {
+    Error::coded(
+        "keyDerivationFailed",
+        format!("vault: key derivation: {error}"),
+        [],
+    )
+}
+
 /// A 32-byte key from a password and a salt, with Argon2id (version 0x13).
 /// The key is wiped from memory when it is dropped.
 pub fn derive_key(password: &str, salt: &[u8], params: KdfParams) -> Result<Zeroizing<MasterKey>> {
     if !params.acceptable() {
-        return Err(Error::Vault(
-            "the key derivation costs are out of range".into(),
+        return Err(Error::coded(
+            "keyDerivationRange",
+            "vault: the key derivation costs are out of range",
+            [],
         ));
     }
     let params = Params::new(
@@ -133,11 +149,11 @@ pub fn derive_key(password: &str, salt: &[u8], params: KdfParams) -> Result<Zero
         params.parallelism,
         Some(KEY_LEN),
     )
-    .map_err(|e| Error::Vault(format!("key derivation: {e}")))?;
+    .map_err(derive_failed)?;
     let mut key = Zeroizing::new([0u8; KEY_LEN]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(password.as_bytes(), salt, key.as_mut())
-        .map_err(|e| Error::Vault(format!("key derivation: {e}")))?;
+        .map_err(derive_failed)?;
     Ok(key)
 }
 
@@ -158,7 +174,7 @@ pub(crate) fn seal_with(key: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result
                 aad,
             },
         )
-        .map_err(|_| Error::Vault("encryption failed".into()))?;
+        .map_err(|_| encrypt_failed())?;
     let mut out = Vec::with_capacity(NONCE_LEN + ciphertext.len());
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&ciphertext);

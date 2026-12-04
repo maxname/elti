@@ -208,7 +208,11 @@
     "vaultNotAFile": "the vault file is not a vault, or its format is unknown",
     "vaultUnreadable": "the vault cannot be decrypted: its master key is wrong or the file is damaged",
     "keyStoreFailed": "the system key store did not answer: {{detail}}",
-    "partNotConnected": "cannot remove {{path}}: the host is not connected"
+    "partNotConnected": "cannot remove {{path}}: the host is not connected",
+    "encryptFailed": "the data could not be encrypted",
+    "keyDerivationFailed": "the key could not be made from the password",
+    "keyDerivationRange": "the file asks for more work to open than Elti allows: it may be damaged",
+    "masterKeyDamaged": "the vault's master key in the system key store is damaged"
   },
   "errorActions": {
     "tryAgain": "Try Again",

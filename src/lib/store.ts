@@ -244,7 +244,8 @@ export const useStore = create<State>((set, get) => ({
         // What the core kept (brought into range) shows once nothing newer is on the way.
         if (settingsInFlight === 1) get().setSettings(kept);
       } catch (error) {
-        notifyError(error, { tryAgain: () => void get().saveSettings(change) }, t("settings.notSaved", { reason: errorMessage(error) }));
+        // Trying again saves the settings as they are by then, so a later change is not undone.
+        notifyError(error, { tryAgain: () => void get().saveSettings((now) => now) }, t("settings.notSaved", { reason: errorMessage(error) }));
         if (settingsInFlight === 1) get().setSettings(await api.settings().catch(() => get().settings));
       } finally {
         settingsInFlight -= 1;

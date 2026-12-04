@@ -49,10 +49,14 @@ pub trait KeyStore: Send + Sync {
 
 fn to_key(bytes: &[u8]) -> Result<MasterKey> {
     bytes.try_into().map_err(|_| {
-        Error::Vault(format!(
-            "master key has {} bytes, expected {KEY_LEN}",
-            bytes.len()
-        ))
+        Error::coded(
+            "masterKeyDamaged",
+            format!(
+                "vault: master key has {} bytes, expected {KEY_LEN}",
+                bytes.len()
+            ),
+            [],
+        )
     })
 }
 
