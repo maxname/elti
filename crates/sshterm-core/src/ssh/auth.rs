@@ -335,8 +335,17 @@ async fn unlock_key(
                 log::warn!("could not save the passphrase: {e}");
                 vault.keep_unlocked(key.id, private.clone());
             }
-        } else if reply.keep {
-            vault.keep_unlocked(key.id, private.clone());
+        } else {
+            // A saved passphrase that no longer opens the key is forgotten,
+            // so that it is not tried in vain at every sign-in.
+            if key.passphrase.is_some()
+                && let Err(e) = vault.set_key_passphrase(key.id, None)
+            {
+                log::warn!("could not forget the old passphrase: {e}");
+            }
+            if reply.keep {
+                vault.keep_unlocked(key.id, private.clone());
+            }
         }
         return Ok(private);
     }
@@ -903,6 +912,8 @@ mod tests {
         let asked = Person::replying(vec![reply("correct horse", false, false)]);
         locked.unlock(&asked).await.unwrap();
         assert_eq!(asked.kinds(), [AuthPromptKind::Passphrase]);
+        // Not saved again: the stale one is gone rather than tried each time.
+        assert_eq!(locked.vault.key(locked.key).unwrap().passphrase, None);
     }
 
     #[tokio::test]

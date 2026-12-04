@@ -393,7 +393,7 @@
       "choose": "Choose…",
       "example": "For example ~/.ssh/id_ed25519",
       "fileHint": "The key is copied into the vault; the file is left alone.",
-      "fileLinkHint": "The vault keeps only where the key is. Elti reads the file each time it signs in, so leave it where it is.",
+      "fileLinkHint": "The vault keeps only where the key is. Elti reads the file each time it signs in, so leave it where it is. A backup of the vault carries only the path, not the key.",
       "passphrasePlaceholder": "Only if the key has one",
       "passphraseHint": "It is kept in the vault with the key, so you are not asked again.",
       "savePassphrase": "Save the passphrase in the vault",
