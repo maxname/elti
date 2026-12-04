@@ -106,7 +106,8 @@
     "noFileName": "{{path}} has no file name",
     "downloadRoot": "cannot download the root directory",
     "cannotListen": "cannot listen on {{address}}: {{reason}}",
-    "portInUse": "cannot listen on {{address}}: {{reason}}",
+    "portInUse": "{{address}} is already in use on this computer. Stop what is listening there or change the port.",
+    "portInUseMac": "{{address}} is already in use on this Mac. Stop what is listening there or change the port.",
     "remoteListenRefused": "{{target}} refused to listen on {{address}}: {{reason}}",
     "listenerFailed": "the listener failed: {{reason}}",
     "keyInstallTimeout": "{{target}} did not finish adding the key in {{seconds}} s",
@@ -371,6 +372,7 @@
       "failed": "Failed",
       "stopped": "Off"
     },
+    "since": "since {{time}}",
     "stop": "Stop",
     "start": "Start",
     "columns": {

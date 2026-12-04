@@ -229,7 +229,8 @@ export interface ForwardInput {
 export type ForwardStatus =
   | { state: "stopped" }
   | { state: "starting" }
-  | { state: "active" }
+  /** `since`: when it started, in milliseconds since the epoch. */
+  | { state: "active"; since: number }
   | { state: "failed"; error: CoreError };
 
 export interface ImportCandidate {

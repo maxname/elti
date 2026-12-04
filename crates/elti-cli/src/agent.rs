@@ -489,7 +489,10 @@ impl Agent {
         self.pool.sweep(&allowed).await;
 
         for (rule_id, status) in self.core.forwards.statuses() {
-            if !matches!(status, ForwardStatus::Starting | ForwardStatus::Active) {
+            if !matches!(
+                status,
+                ForwardStatus::Starting | ForwardStatus::Active { .. }
+            ) {
                 continue;
             }
             let rule = vault.forwards.iter().find(|rule| rule.id == rule_id);
