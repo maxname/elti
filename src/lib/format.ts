@@ -52,16 +52,32 @@ function sameDay(a: Date, b: Date): boolean {
  * "Today, 09:15", "Yesterday, 18:42", "28 Nov", "2 Dec 2025". Takes milliseconds.
  */
 export function formatWhen(timestamp: number, now = Date.now()): string {
+  const step = whenStep(timestamp, now);
+  return step.step === "date" ? step.date : t(`when.${step.step}`, step);
+}
+
+/** A step of the ladder [formatWhen] writes, with what its words need. */
+export type WhenStep =
+  | { step: "justNow" }
+  | { step: "minutesAgo"; count: number }
+  | { step: "today" | "yesterday"; time: string }
+  | { step: "date"; date: string };
+
+/**
+ * Which step of the ladder a moment falls on, for words that put it in a
+ * sentence of their own: "Changed today, 23:06". Takes milliseconds.
+ */
+export function whenStep(timestamp: number, now = Date.now()): WhenStep {
   const minutes = Math.floor((now - timestamp) / 60_000);
-  if (minutes < 1) return t("when.justNow");
-  if (minutes < 60) return t("when.minutesAgo", { count: minutes });
+  if (minutes < 1) return { step: "justNow" };
+  if (minutes < 60) return { step: "minutesAgo", count: minutes };
   const date = new Date(timestamp);
   const today = new Date(now);
-  if (sameDay(date, today)) return t("when.today", { time: clock(date) });
+  if (sameDay(date, today)) return { step: "today", time: clock(date) };
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (sameDay(date, yesterday)) return t("when.yesterday", { time: clock(date) });
-  return dayMonth(date, date.getFullYear() !== today.getFullYear());
+  if (sameDay(date, yesterday)) return { step: "yesterday", time: clock(date) };
+  return { step: "date", date: dayMonth(date, date.getFullYear() !== today.getFullYear()) };
 }
 
 /** A short span of time as a countdown says it: "4 s", "12 s", "2 min". */

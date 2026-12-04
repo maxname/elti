@@ -1016,7 +1016,8 @@
       "address": "Address",
       "type": "Key type",
       "fingerprint": "Fingerprint",
-      "trusted": "Trusted on"
+      "trusted": "Trusted on",
+      "lastChecked": "Last checked"
     },
     "copied": "Fingerprint of {{host}} copied.",
     "title": "Known Hosts",
@@ -1040,6 +1041,24 @@
     "fingerprint": "Fingerprint",
     "history": "History",
     "trustedOn": "Trusted on",
+    "lastChecked": "Last checked",
+    "replacedOn": "Replaced on",
+    "notChecked": "Not yet",
+    "matched": "Matched",
+    "matchedCount_one": "{{count}} connection",
+    "matchedCount_other": "{{count}} connections",
+    "matchedNone": "No connections yet",
+    "changed": {
+      "justNow": "Changed just now",
+      "minutesAgo": "Changed {{count}} min ago",
+      "today": "Changed today, {{time}}",
+      "yesterday": "Changed yesterday, {{time}}",
+      "date": "Changed {{date}}"
+    },
+    "differentKey_one": "{{count}} host answers with a different key",
+    "differentKey_other": "{{count}} hosts answer with a different key",
+    "changedCount_one": "{{count}} changed",
+    "changedCount_other": "{{count}} changed",
     "appearsHere": "The selected key appears here in full.",
     "noneSelected": "No key selected",
     "forget": {
