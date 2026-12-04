@@ -5,7 +5,7 @@ use std::sync::Arc;
 use russh::ChannelMsg;
 
 use super::{Command, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize};
-use crate::error::Result;
+use crate::error::{Described, Result};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
 
@@ -73,8 +73,12 @@ pub(super) async fn spawn(
         client.disconnect().await;
         // A shell that exits reports a status first; a channel that just
         // disappears means the connection went away underneath it.
-        let error = (exit_code.is_none() && !closed_by_user)
-            .then(|| format!("Connection to {} was lost", client.target));
+        let error = (exit_code.is_none() && !closed_by_user).then(|| Described {
+            code: "terminalConnectionLost".into(),
+            args: [("target".to_owned(), client.target.clone())].into(),
+            message: format!("Connection to {} was lost", client.target),
+            cause: None,
+        });
         sink(TerminalEvent::Closed { exit_code, error });
     });
 

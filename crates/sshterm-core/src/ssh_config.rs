@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Result;
+use crate::error::{Described, Error, Result};
 use crate::model::{GroupInput, HostInput, Id, KeyImport, SecretChange};
 use crate::vault::Vault;
 
@@ -152,7 +152,7 @@ pub struct ImportReport {
     pub skipped: usize,
     pub keys: usize,
     /// Things worth telling the user, e.g. keys that need a passphrase.
-    pub notes: Vec<String>,
+    pub notes: Vec<Described>,
 }
 
 /// Why an entry of the config file is or is not offered for import.
@@ -366,10 +366,17 @@ pub fn import_chosen(
                     agent_access: host.agent_access,
                 })?;
             }
-            _ => report.notes.push(format!(
-                "{}: ProxyJump \"{jump}\" is not a single host in the vault and was not set",
-                entry.alias
-            )),
+            _ => report.notes.push(
+                Error::coded(
+                    "importJumpNotSet",
+                    format!(
+                        "{}: ProxyJump \"{jump}\" is not a single host in the vault and was not set",
+                        entry.alias
+                    ),
+                    [("alias", entry.alias.clone()), ("jump", jump.to_string())],
+                )
+                .describe(),
+            ),
         }
     }
 
@@ -432,12 +439,24 @@ fn patterns(text: &str) -> Vec<String> {
     found
 }
 
+/// "path: reason", with the reason in its own words.
+fn at_path(path: &Path, error: &Error) -> Described {
+    let path = path.display().to_string();
+    Error::coded(
+        "atPath",
+        format!("{path}: {error}"),
+        [("path", path), ("reason", error.to_string())],
+    )
+    .because(error)
+    .describe()
+}
+
 fn import_identity(vault: &Vault, path: &Path, report: &mut ImportReport) -> Option<Id> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     let private_key = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) => {
-            report.notes.push(format!("{}: {e}", path.display()));
+            report.notes.push(at_path(path, &e.into()));
             return None;
         }
     };
@@ -448,7 +467,7 @@ fn import_identity(vault: &Vault, path: &Path, report: &mut ImportReport) -> Opt
     }) {
         Ok(key) => Some(key.id),
         Err(e) => {
-            report.notes.push(format!("{}: {e}", path.display()));
+            report.notes.push(at_path(path, &e));
             None
         }
     }

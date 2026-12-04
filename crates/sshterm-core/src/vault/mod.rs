@@ -186,7 +186,7 @@ impl Vault {
     // ---- groups -----------------------------------------------------------
 
     pub fn save_group(&self, input: GroupInput) -> Result<Group> {
-        let name = required(&input.name, "group name")?;
+        let name = required(&input.name, "group name", "required.groupName")?;
         self.mutate(|data| {
             let group = Group {
                 id: input.id.unwrap_or_else(Id::new_v4),
@@ -219,10 +219,14 @@ impl Vault {
     }
 
     pub fn save_host(&self, input: HostInput) -> Result<HostView> {
-        let address = required(&input.address, "address")?;
-        let username = required(&input.username, "username")?;
+        let address = required(&input.address, "address", "required.address")?;
+        let username = required(&input.username, "username", "required.username")?;
         if input.port == 0 {
-            return Err(Error::invalid("port must be between 1 and 65535"));
+            return Err(Error::coded(
+                "portRange",
+                "port must be between 1 and 65535",
+                [],
+            ));
         }
         let label = match input.label.trim() {
             "" => address.clone(),
@@ -249,7 +253,11 @@ impl Vault {
             let id = input.id.unwrap_or_else(Id::new_v4);
 
             if input.jump_host_id == Some(id) {
-                return Err(Error::invalid("a host cannot be its own jump host"));
+                return Err(Error::coded(
+                    "ownJumpHost",
+                    "a host cannot be its own jump host",
+                    [],
+                ));
             }
             check_ref(input.key_id, &data.keys, |k| k.id, "key")?;
             check_ref(input.group_id, &data.groups, |g| g.id, "group")?;
@@ -347,13 +355,21 @@ impl Vault {
         let private =
             decode_secret_key(&input.private_key, passphrase.as_deref()).map_err(|e| {
                 match (&e, &passphrase) {
-                    (russh::keys::Error::KeyIsEncrypted, None) => {
-                        Error::invalid("this key is encrypted: enter its passphrase")
-                    }
-                    (_, Some(_)) => {
-                        Error::invalid(format!("cannot read the key (wrong passphrase?): {e}"))
-                    }
-                    _ => Error::invalid(format!("cannot read the key: {e}")),
+                    (russh::keys::Error::KeyIsEncrypted, None) => Error::coded(
+                        "keyEncrypted",
+                        "this key is encrypted: enter its passphrase",
+                        [],
+                    ),
+                    (_, Some(_)) => Error::coded(
+                        "keyWrongPassphrase",
+                        format!("cannot read the key (wrong passphrase?): {e}"),
+                        [("reason", e.to_string())],
+                    ),
+                    _ => Error::coded(
+                        "keyUnreadable",
+                        format!("cannot read the key: {e}"),
+                        [("reason", e.to_string())],
+                    ),
                 }
             })?;
         self.store_key(input.name, input.private_key, passphrase, &private)
@@ -361,7 +377,7 @@ impl Vault {
 
     /// Generates a new Ed25519 key pair.
     pub fn generate_key(&self, name: String) -> Result<KeyView> {
-        let name = required(&name, "key name")?;
+        let name = required(&name, "key name", "required.keyName")?;
         let mut private = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
             .map_err(|e| Error::invalid(format!("key generation failed: {e}")))?;
         private.set_comment(name.as_str());
@@ -411,7 +427,7 @@ impl Vault {
     }
 
     pub fn rename_key(&self, id: Id, name: String) -> Result<KeyView> {
-        let name = required(&name, "key name")?;
+        let name = required(&name, "key name", "required.keyName")?;
         self.mutate(|data| {
             let key = data
                 .keys
@@ -441,9 +457,9 @@ impl Vault {
     // ---- snippets ---------------------------------------------------------
 
     pub fn save_snippet(&self, input: SnippetInput) -> Result<Snippet> {
-        let name = required(&input.name, "snippet name")?;
+        let name = required(&input.name, "snippet name", "required.snippetName")?;
         if input.script.trim().is_empty() {
-            return Err(Error::invalid("the snippet is empty"));
+            return Err(Error::coded("snippetEmpty", "the snippet is empty", []));
         }
         self.mutate(|data| {
             let snippet = Snippet {
@@ -473,14 +489,20 @@ impl Vault {
 
     pub fn save_forward(&self, input: ForwardInput) -> Result<PortForward> {
         if input.bind_port == 0 {
-            return Err(Error::invalid(
+            return Err(Error::coded(
+                "listenPortRange",
                 "the listening port must be between 1 and 65535",
+                [],
             ));
         }
         let needs_destination = input.kind != ForwardKind::Dynamic;
         let dest_host = input.dest_host.trim().to_string();
         if needs_destination && (dest_host.is_empty() || input.dest_port == 0) {
-            return Err(Error::invalid("destination host and port are required"));
+            return Err(Error::coded(
+                "destinationRequired",
+                "destination host and port are required",
+                [],
+            ));
         }
         let bind_address = match input.bind_address.trim() {
             "" => "127.0.0.1".to_string(),
@@ -579,9 +601,10 @@ fn read_data(file: &Path, key: &MasterKey) -> Result<VaultData> {
     Ok(data)
 }
 
-fn required(value: &str, what: &str) -> Result<String> {
+/// `code` names the message the app translates.
+fn required(value: &str, what: &str, code: &'static str) -> Result<String> {
     match value.trim() {
-        "" => Err(Error::invalid(format!("{what} is required"))),
+        "" => Err(Error::coded(code, format!("{what} is required"), [])),
         value => Ok(value.to_string()),
     }
 }

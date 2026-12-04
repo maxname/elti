@@ -47,18 +47,34 @@ pub async fn install(client: &SshClient, public_key: &str, ssh_dir: &str) -> Res
     match (status.exit_code, said.trim()) {
         (Some(0), "added") => Ok(Installed::Added),
         (Some(0), "there") => Ok(Installed::AlreadyThere),
-        _ if status.timed_out => Err(Error::invalid(format!(
-            "{} did not finish adding the key in {} s",
-            client.target,
-            LIMIT.as_secs()
-        ))),
+        _ if status.timed_out => Err(Error::coded(
+            "keyInstallTimeout",
+            format!(
+                "{} did not finish adding the key in {} s",
+                client.target,
+                LIMIT.as_secs()
+            ),
+            [
+                ("target", client.target.clone()),
+                ("seconds", LIMIT.as_secs().to_string()),
+            ],
+        )),
         _ => {
             let reason = String::from_utf8_lossy(&err).trim().to_string();
-            Err(Error::invalid(if reason.is_empty() {
-                format!("{} could not add the key", client.target)
+            let target = client.target.clone();
+            Err(if reason.is_empty() {
+                Error::coded(
+                    "keyInstallFailed",
+                    format!("{target} could not add the key"),
+                    [("target", target)],
+                )
             } else {
-                format!("{} could not add the key: {reason}", client.target)
-            }))
+                Error::coded(
+                    "keyInstallFailedWhy",
+                    format!("{target} could not add the key: {reason}"),
+                    [("target", target), ("reason", reason)],
+                )
+            })
         }
     }
 }
@@ -70,7 +86,7 @@ pub async fn install(client: &SshClient, public_key: &str, ssh_dir: &str) -> Res
 fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
     let mut fields = public_key.split_whitespace();
     let (Some(kind), Some(body)) = (fields.next(), fields.next()) else {
-        return Err(Error::invalid("this is not a public key"));
+        return Err(Error::coded("notPublicKey", "this is not a public key", []));
     };
     let kind_ok = kind
         .chars()
@@ -79,7 +95,7 @@ fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='));
     if !kind_ok || !body_ok {
-        return Err(Error::invalid("this is not a public key"));
+        return Err(Error::coded("notPublicKey", "this is not a public key", []));
     }
     let comment: String = fields
         .collect::<Vec<_>>()
@@ -101,8 +117,10 @@ fn script(public_key: &str, ssh_dir: &str) -> Result<String> {
         format!("{kind} {body} {comment}")
     };
     if ssh_dir.contains(['"', '\'', '`', '\\', '\n']) {
-        return Err(Error::invalid(
+        return Err(Error::coded(
+            "authorizedKeysFolder",
             "the folder for authorized_keys cannot be used",
+            [],
         ));
     }
 

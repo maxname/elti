@@ -140,7 +140,11 @@ fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
     let mut next = Some(host_id);
     while let Some(id) = next {
         if !seen.insert(id) {
-            return Err(Error::invalid("the jump hosts of this host form a loop"));
+            return Err(Error::coded(
+                "jumpLoop",
+                "the jump hosts of this host form a loop",
+                [],
+            ));
         }
         let host = vault.host(id).ok_or(Error::NotFound("host"))?;
         next = host.jump_host_id;

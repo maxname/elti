@@ -7,8 +7,10 @@
 
 mod cli_install;
 mod commands;
+mod i18n;
 #[cfg(target_os = "macos")]
 mod menu;
+mod menu_text;
 mod prompts;
 mod settings_window;
 #[cfg(target_os = "macos")]
@@ -18,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::json;
+use sshterm_core::error::Described;
+use sshterm_core::settings::Language;
 use sshterm_core::vault::keystore::{self, KeyStore};
 use sshterm_core::{Core, CoreConfig};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -26,7 +30,7 @@ use prompts::UiPrompts;
 
 pub struct AppState {
     /// The core, or why it could not start (shown by the frontend).
-    core: Result<Arc<Core>, String>,
+    core: Result<Arc<Core>, Described>,
     prompts: Arc<UiPrompts>,
     home: PathBuf,
 }
@@ -74,8 +78,33 @@ fn keeps_running(app: &AppHandle) -> bool {
             .unwrap_or(false)
 }
 
-fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, String> {
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+/// Speaks the language the settings ask for: the menus and the menu bar item
+/// follow at once.
+pub(crate) fn apply_language(app: &AppHandle, setting: Language) {
+    let before = i18n::current();
+    if i18n::apply(setting) == before {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = menu::build(&handle) {
+                log::error!("the menu bar could not be rebuilt: {e}");
+            }
+        });
+        tray::refresh(app);
+    }
+    // The Settings window names itself, from the page, in the new language.
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Described> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| Described::plain(e.to_string()))?;
     let (data_dir, keystore) = storage(&app_data);
     let events = app.clone();
     let core = Core::new(CoreConfig {
@@ -88,7 +117,7 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Str
             tray::refresh(&events);
         }),
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.describe())?;
     Ok(Arc::new(core))
 }
 
@@ -110,13 +139,20 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
-            #[cfg(target_os = "macos")]
-            menu::install(&handle)?;
             let prompts = Arc::new(UiPrompts::new(handle.clone()));
             let core = start_core(&handle, prompts.clone());
-            if let Err(e) = &core {
-                log::error!("the vault could not be opened: {e}");
-            }
+            // The language is known before anything is put up: the settings
+            // are read with the core.
+            let language = match &core {
+                Ok(core) => core.settings.get().general.language,
+                Err(e) => {
+                    log::error!("the vault could not be opened: {e}");
+                    Language::System
+                }
+            };
+            i18n::apply(language);
+            #[cfg(target_os = "macos")]
+            menu::install(&handle)?;
             app.manage(AppState {
                 core,
                 prompts,

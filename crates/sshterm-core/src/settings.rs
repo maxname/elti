@@ -26,11 +26,13 @@ pub struct Settings {
     pub new_host: NewHostDefaults,
 }
 
-/// How the app sits on the desktop. Only the macOS shell has a use for these
-/// so far.
+/// How the app sits on the desktop, and the language it speaks. Only the
+/// macOS shell has a use for the menu bar and keep-running settings so far.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GeneralSettings {
+    /// The language of the interface: the system's, or one chosen.
+    pub language: Language,
     /// Elti's item in the menu bar, with the tunnels.
     pub menu_bar: bool,
     /// Closing the window hides it instead of quitting, so that tunnels and
@@ -41,9 +43,72 @@ pub struct GeneralSettings {
 impl Default for GeneralSettings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             menu_bar: true,
             keep_running: true,
         }
+    }
+}
+
+/// The language setting. Written as "system", "en" or "ru"; a value this
+/// version does not know (from a later one) reads as "system" rather than
+/// spoiling the rest of the file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Language {
+    #[default]
+    System,
+    English,
+    Russian,
+}
+
+impl Language {
+    /// The languages the interface is written in, as the setting names them.
+    pub const AVAILABLE: [Language; 2] = [Language::English, Language::Russian];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::System => "system",
+            Language::English => "en",
+            Language::Russian => "ru",
+        }
+    }
+
+    /// The language to speak: the one chosen, or for "system" the first of
+    /// the system's preferred languages (BCP 47 tags such as "ru-RU", most
+    /// wanted first) that the app is written in; English when there is none.
+    pub fn resolve<S: AsRef<str>>(self, preferred: &[S]) -> Language {
+        if self != Language::System {
+            return self;
+        }
+        preferred
+            .iter()
+            .find_map(|tag| {
+                let primary = tag
+                    .as_ref()
+                    .split(['-', '_'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                Self::AVAILABLE.into_iter().find(|l| l.code() == primary)
+            })
+            .unwrap_or(Language::English)
+    }
+}
+
+impl From<String> for Language {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "en" => Language::English,
+            "ru" => Language::Russian,
+            _ => Language::System,
+        }
+    }
+}
+
+impl From<Language> for String {
+    fn from(language: Language) -> Self {
+        language.code().to_owned()
     }
 }
 
@@ -218,8 +283,13 @@ impl SettingsStore {
             return Err(Error::ReadOnly);
         }
         let settings = settings.normalised();
-        let json = serde_json::to_vec_pretty(&settings)
-            .map_err(|e| Error::Invalid(format!("the settings could not be written: {e}")))?;
+        let json = serde_json::to_vec_pretty(&settings).map_err(|e| {
+            Error::coded(
+                "settingsNotWritten",
+                format!("the settings could not be written: {e}"),
+                [("reason", e.to_string())],
+            )
+        })?;
         write_private(&self.file, &json)?;
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = settings.clone();
         Ok(settings)
@@ -310,6 +380,54 @@ mod tests {
         std::fs::write(dir.join(SETTINGS_FILE), "not json").unwrap();
         assert_eq!(SettingsStore::open(&dir).get(), Settings::default());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_language_is_the_systems_until_one_is_chosen() {
+        let dir = scratch();
+        // A file from before the setting existed.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "menuBar": false } }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert_eq!(settings.general.language, Language::System);
+        assert!(!settings.general.menu_bar, "what it knew is kept");
+
+        let store = SettingsStore::open(&dir);
+        let mut chosen = settings.clone();
+        chosen.general.language = Language::Russian;
+        store.set(chosen).unwrap();
+        let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        assert!(written.contains(r#""language": "ru""#), "{written}");
+        assert_eq!(
+            SettingsStore::open(&dir).get().general.language,
+            Language::Russian
+        );
+
+        // One from a later version, with a language this one has not got.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "language": "de", "keepRunning": false } }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert_eq!(settings.general.language, Language::System);
+        assert!(!settings.general.keep_running);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_system_language_is_the_first_preferred_one_the_app_speaks() {
+        use Language::*;
+        assert_eq!(System.resolve(&["ru-RU", "en-US"]), Russian);
+        assert_eq!(System.resolve(&["de-DE", "ru_RU", "en"]), Russian);
+        assert_eq!(System.resolve(&["en-GB", "ru-RU"]), English);
+        assert_eq!(System.resolve(&["fr-FR"]), English);
+        assert_eq!(System.resolve::<&str>(&[]), English);
+        assert_eq!(English.resolve(&["ru-RU"]), English);
+        assert_eq!(Russian.resolve(&["en-US"]), Russian);
     }
 
     #[test]

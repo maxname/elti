@@ -76,10 +76,11 @@ pub async fn run(
             }
             // The answer to the exec request itself.
             Some(ChannelMsg::Failure) => {
-                return Err(Error::invalid(format!(
-                    "{} refused to run the command",
-                    client.target
-                )));
+                return Err(Error::coded(
+                    "commandRefused",
+                    format!("{} refused to run the command", client.target),
+                    [("target", client.target.clone())],
+                ));
             }
             Some(ChannelMsg::Close) | None => break,
             Some(_) => {}
@@ -87,10 +88,14 @@ pub async fn run(
     }
 
     if status.exit_code.is_none() && status.signal.is_none() && client.is_closed() {
-        return Err(Error::invalid(format!(
-            "the connection to {} was lost before the command finished",
-            client.target
-        )));
+        return Err(Error::coded(
+            "commandConnectionLost",
+            format!(
+                "the connection to {} was lost before the command finished",
+                client.target
+            ),
+            [("target", client.target.clone())],
+        ));
     }
     Ok(status)
 }

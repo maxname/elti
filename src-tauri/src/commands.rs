@@ -1,5 +1,5 @@
 //! The commands the frontend can invoke. Each one is a thin adapter: unpack
-//! arguments, call the core, turn the error into a message.
+//! arguments, call the core, turn the error into one the frontend can say.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::json;
+use sshterm_core::Error;
 use sshterm_core::authorized_keys::Installed;
+use sshterm_core::error::Described;
 use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
@@ -25,11 +27,12 @@ use crate::cli_install;
 use crate::prompts::Answer;
 use crate::settings_window;
 
-/// Errors cross the IPC boundary as their message.
-type Cmd<T> = Result<T, String>;
+/// Errors cross the IPC boundary as a code the frontend translates, its
+/// values and the English message (`sshterm_core::error::Described`).
+type Cmd<T> = Result<T, Described>;
 
-fn message(error: impl std::fmt::Display) -> String {
-    error.to_string()
+fn message(error: Error) -> Described {
+    error.describe()
 }
 
 fn core(state: &State<'_, AppState>) -> Cmd<Arc<Core>> {
@@ -45,7 +48,10 @@ pub struct AppInfo {
     capabilities: Capabilities,
     home: String,
     /// Set when the vault could not be opened; nothing else will work then.
-    vault_error: Option<String>,
+    vault_error: Option<Described>,
+    /// The system's preferred languages, most wanted first, for the
+    /// "System" language setting.
+    system_languages: Vec<String>,
 }
 
 #[tauri::command]
@@ -55,6 +61,7 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
         capabilities: sshterm_core::capabilities(),
         home: state.home.to_string_lossy().into_owned(),
         vault_error: state.core.as_ref().err().cloned(),
+        system_languages: crate::i18n::system_languages(),
     }
 }
 
@@ -85,6 +92,7 @@ pub fn settings_set(
     settings: Settings,
 ) -> Cmd<Settings> {
     let kept = core(&state)?.settings.set(settings).map_err(message)?;
+    crate::apply_language(&app, kept.general.language);
     let _ = app.emit("settings-changed", &kept);
     #[cfg(target_os = "macos")]
     crate::tray::refresh(&app);
@@ -111,7 +119,7 @@ pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
 /// Windows: this one is async.
 #[tauri::command]
 pub async fn settings_open(app: AppHandle) -> Cmd<()> {
-    settings_window::open(&app).map_err(message)
+    settings_window::open(&app).map_err(|e| Described::plain(e.to_string()))
 }
 
 #[derive(Serialize)]
@@ -180,7 +188,7 @@ pub fn key_import_file(
 ) -> Cmd<KeyView> {
     let path = PathBuf::from(path);
     let private_key = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        .map_err(|e| file_error("cannotReadFile", "read", &path, e))?;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -229,7 +237,7 @@ pub fn key_export(state: State<'_, AppState>, id: Id, path: String) -> Cmd<()> {
     let key = core(&state)?
         .vault
         .key(id)
-        .ok_or("the key is no longer in the vault")?;
+        .ok_or_else(|| message(Error::NotFound("key")))?;
     export_pair(&key.private_key, &key.public_key, &path)
 }
 
@@ -242,10 +250,28 @@ fn export_pair(private_key: &str, public_key: &str, path: &str) -> Cmd<()> {
         private_text.push('\n');
     }
     write_private(&private, private_text.as_bytes())
-        .map_err(|e| format!("cannot write {}: {e}", private.display()))?;
+        .map_err(|e| file_error("cannotWriteFile", "write", &private, e))?;
     std::fs::write(&public, format!("{}\n", public_key.trim_end()))
-        .map_err(|e| format!("cannot write {}: {e}", public.display()))?;
+        .map_err(|e| file_error("cannotWriteFile", "write", &public, e))?;
     Ok(())
+}
+
+/// "cannot read /path: reason", with the reason said in its own words.
+fn file_error(
+    code: &'static str,
+    verb: &str,
+    path: &std::path::Path,
+    error: std::io::Error,
+) -> Described {
+    let path = path.display().to_string();
+    let reason = error.to_string();
+    Error::coded(
+        code,
+        format!("cannot {verb} {path}: {reason}"),
+        [("path", path), ("reason", reason)],
+    )
+    .because(&Error::Io(error))
+    .describe()
 }
 
 /// A file only its owner can read, made so before anything is written to it.
@@ -323,7 +349,13 @@ fn ssh_config_path(state: &State<'_, AppState>) -> Cmd<PathBuf> {
     if config.is_file() {
         Ok(config)
     } else {
-        Err(format!("{} does not exist", config.display()))
+        let path = config.display().to_string();
+        Err(Error::coded(
+            "sshConfigMissing",
+            format!("{path} does not exist"),
+            [("path", path)],
+        )
+        .describe())
     }
 }
 
@@ -424,7 +456,15 @@ fn progress_sink(channel: Channel<TransferProgress>) -> ProgressSink {
 
 #[tauri::command(async)]
 pub fn local_list(path: String) -> Cmd<Vec<FileEntry>> {
-    files::list_local(&PathBuf::from(&path)).map_err(|e| format!("{path}: {e}"))
+    files::list_local(&PathBuf::from(&path)).map_err(|e| {
+        Error::coded(
+            "atPath",
+            format!("{path}: {e}"),
+            [("path", path.clone()), ("reason", e.to_string())],
+        )
+        .because(&e)
+        .describe()
+    })
 }
 
 #[tauri::command]
