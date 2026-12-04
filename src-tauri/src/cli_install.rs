@@ -83,9 +83,11 @@ pub fn bundled() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Whether the menu item has anything to install.
+/// Whether the menu item has anything to install. Only the macOS menu bar
+/// offers the item.
+#[cfg(target_os = "macos")]
 pub fn available() -> bool {
-    cfg!(unix) && bundled().is_some()
+    bundled().is_some()
 }
 
 #[cfg(not(unix))]
