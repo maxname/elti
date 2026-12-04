@@ -22,6 +22,7 @@ import {
   TERMINAL_COLOURS,
   type TerminalColours,
   fontsFor,
+  isTerminalColours,
   terminalColours,
   terminalFont,
   terminalGround,
@@ -352,7 +353,7 @@ export function TerminalPane() {
       <Row label={t("settings.terminal.colours")}>
         <div role="radiogroup" aria-label={t("settings.terminal.colours")} className="flex flex-wrap gap-[10px] pt-[3px] pl-[3px]">
           {/* Following the appearance is the default; a key this version does not know follows it too. */}
-          <MatchTile on={!(look.colours in TERMINAL_COLOURS)} onPick={() => terminal({ colours: MATCH_APPEARANCE })} />
+          <MatchTile on={!isTerminalColours(look.colours)} onPick={() => terminal({ colours: MATCH_APPEARANCE })} />
           {Object.entries(TERMINAL_COLOURS).map(([key, colours]) => (
             <ColoursTile key={key} colours={colours} on={look.colours === key} onPick={() => terminal({ colours: key })} />
           ))}

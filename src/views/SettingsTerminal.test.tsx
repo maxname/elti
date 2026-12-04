@@ -56,9 +56,10 @@ describe("Settings › Terminal › Colours", () => {
     expect(chosen()[0]).toMatch(/Match Appearance$/);
   });
 
-  it("takes a set this version does not know for following the appearance", () => {
-    useStore.setState({ settings: { ...DEFAULT_SETTINGS, terminal: { ...DEFAULT_SETTINGS.terminal, colours: "sepia" } } });
+  it.each(["sepia", "constructor", "toString"])("takes %s, a set this version does not have, for following the appearance", (colours) => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, terminal: { ...DEFAULT_SETTINGS.terminal, colours } } });
     render(<TerminalPane />);
+    expect(chosen()).toHaveLength(1);
     expect(chosen()[0]).toMatch(/Match Appearance$/);
   });
 

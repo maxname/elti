@@ -206,7 +206,12 @@ export const MATCHING: Record<Scheme, string> = { dark: "ember", light: "paper" 
  * default does.
  */
 export function terminalColours(key: string, scheme: Scheme): TerminalColours {
-  return TERMINAL_COLOURS[key] ?? TERMINAL_COLOURS[MATCHING[scheme]];
+  return isTerminalColours(key) ? TERMINAL_COLOURS[key] : TERMINAL_COLOURS[MATCHING[scheme]];
+}
+
+/** Whether `key` names a set (not "match", and not a name the object only inherits, such as "constructor"). */
+export function isTerminalColours(key: string): boolean {
+  return Object.hasOwn(TERMINAL_COLOURS, key);
 }
 
 /**

@@ -92,6 +92,10 @@ describe("terminal colours", () => {
     // A key this version does not know (from a later one) follows the appearance too.
     expect(terminalColours("sepia", "light")).toBe(TERMINAL_COLOURS.paper);
     expect(terminalColours("", "dark")).toBe(TERMINAL_COLOURS.ember);
+    // A name every object inherits, from a file edited by hand, is no set either.
+    for (const key of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(terminalColours(key, "light")).toBe(TERMINAL_COLOURS.paper);
+    }
   });
 
   it("keep a chosen set in both appearances", () => {
@@ -99,6 +103,6 @@ describe("terminal colours", () => {
       expect(terminalColours(key, "dark")).toBe(TERMINAL_COLOURS[key]);
       expect(terminalColours(key, "light")).toBe(TERMINAL_COLOURS[key]);
     }
-    expect(MATCH_APPEARANCE in TERMINAL_COLOURS).toBe(false);
+    expect(Object.hasOwn(TERMINAL_COLOURS, MATCH_APPEARANCE)).toBe(false);
   });
 });
