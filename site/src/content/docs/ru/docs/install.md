@@ -1,18 +1,36 @@
 ---
 title: "Установка и первый запуск"
-description: "Как собрать Elti из исходников на Mac, открыть его в первый раз и перенести хосты из ~/.ssh/config."
+description: "Как скачать Elti для macOS, Windows или Linux или собрать из исходников, открыть в первый раз и перенести хосты из ~/.ssh/config."
 ---
 
-Elti в версии 0.1, релизов пока нет, поэтому сейчас его собирают из исходников. Готовые сборки появятся на [странице релизов](https://github.com/maxname/elti/releases) на GitHub.
+## Скачать
 
-## Что нужно
+На [странице загрузки](/ru/download/) — последний релиз для каждой системы, с контрольными суммами и системными требованиями; все релизы есть и на [GitHub](https://github.com/maxname/elti/releases).
 
-- Mac. Elti работает на macOS. Windows на подходе: CI собирает и проверяет Elti там, но вручную его там ещё не пробовали. iOS в планах, но сегодня не собирается и не проверяется.
+| Система | Файл | Требования |
+| --- | --- | --- |
+| macOS | `Elti_<версия>_universal.dmg`: откройте и перетащите Elti в «Программы» | macOS 11 или новее, Apple silicon или Intel |
+| Windows | `Elti_<версия>_x64-setup.exe` (или `_arm64-setup.exe`, или `.msi`) | Windows 10 или 11 с WebView2 (установщик добавит его) |
+| Linux | `.AppImage`, `.deb` или `.rpm`, x64 | glibc 2.35 или новее (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, Secret Service |
+
+Пока сборки не подписаны, macOS и Windows спрашивают разрешения при первом запуске: на Mac откройте Elti один раз, затем **Системные настройки › Конфиденциальность и безопасность › Всё равно открыть**; в Windows — **Подробнее › Выполнить в любом случае** в окне SmartScreen. Нужно ли это для текущего релиза, сказано на странице загрузки.
+
+Установленная Elti обновляется сама: см. [Настройки › Основные › Обновления](/ru/docs/settings/#основные).
+
+### Linux
+
+- AppImage запускается где угодно: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте.
+- Пакеты `.deb` (`sudo apt install ./Elti_*_amd64.deb`) и `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) заодно кладут команду `elti` в `/usr/bin`.
+- Ключ хранилища Elti держит в Secret Service — его дают GNOME (GNOME Keyring) и KDE (KWallet). На рабочем столе без него установите `gnome-keyring`; иначе Elti скажет, что Secret Service не ответил, и не откроет хранилище.
+- Значка в трее в Linux (и Windows) пока нет: закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.
+
+## Сборка из исходников
+
+Нужны:
+
 - Rust 1.94 или новее.
 - Node.js с pnpm.
-- Xcode Command Line Tools (`xcode-select --install`).
-
-## Сборка
+- На Mac — Xcode Command Line Tools (`xcode-select --install`). В Linux — WebKitGTK и другие библиотеки, с которыми собирается Tauri; в Debian и Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev`. В Windows — Visual Studio C++ Build Tools.
 
 ```bash
 git clone https://github.com/maxname/elti.git
@@ -21,7 +39,7 @@ pnpm install
 pnpm tauri build    # Elti.app и образ диска
 ```
 
-Tauri кладёт `Elti.app` и образ диска в `target/release/bundle/`. Сборка сначала собирает команду `elti` и кладёт её внутрь приложения.
+Tauri кладёт `Elti.app` и образ диска (в Linux — AppImage, `.deb` и `.rpm`, в Windows — установщики) в `target/release/bundle/`. Сборка сначала собирает команду `elti` и кладёт её внутрь приложения.
 
 Чтобы работать над самим Elti, запустите его с живой перезагрузкой:
 
@@ -35,7 +53,7 @@ pnpm tauri dev
 
 ## Первый запуск
 
-При первом запуске Elti создаёт хранилище — зашифрованный файл для ваших хостов, ключей и секретов — и кладёт ключ к нему в Связку ключей macOS. См. [Хранилище](/ru/docs/vault/).
+При первом запуске Elti создаёт хранилище — зашифрованный файл для ваших хостов, ключей и секретов — и кладёт ключ к нему в Связку ключей macOS (в Windows — в Диспетчер учётных данных, в Linux — в Secret Service). См. [Хранилище](/ru/docs/vault/).
 
 Список хостов сначала пуст. Если Elti найдёт хосты в `~/.ssh/config`, он скажет, сколько их, и предложит импортировать; иначе добавьте хост кнопкой **Новый хост**.
 

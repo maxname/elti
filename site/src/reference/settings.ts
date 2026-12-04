@@ -67,6 +67,7 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
   "general.keepRunning": { pane: "general", row: "settings.general.menuBar", label: "settings.general.keepRunning", note: "settings.general.keepRunningNote", only: "mac" },
   "general.askBeforeClosingTab": { pane: "general", row: "settings.general.closing", label: "settings.general.askBeforeClosingTab" },
   "general.askBeforeQuitting": { pane: "general", row: "settings.general.closing", label: "settings.general.askBeforeQuitting" },
+  "general.checkUpdates": { pane: "general", row: "settings.general.updates", label: "settings.general.checkUpdates" },
 
   "terminal.font": { pane: "terminal", label: "settings.terminal.font" },
   "terminal.fontSize": { pane: "terminal", label: "settings.terminal.fontSize", unit: "settings.terminal.points" },

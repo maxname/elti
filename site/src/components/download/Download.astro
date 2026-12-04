@@ -1,0 +1,465 @@
+---
+// The download page: the latest release read when the site is built
+// (src/lib/releases.ts), every system's files in a list, and — in a browser
+// with scripts — the visitor's own system offered first. Without scripts, or
+// on a phone, the three systems are simply listed.
+import Base from "../../layouts/Base.astro";
+import Icon from "../Icon.astro";
+import Header from "../landing/Header.astro";
+import Footer from "../landing/Footer.astro";
+import { docHref, type Lang } from "../../i18n/landing";
+import { words } from "../../i18n/download";
+import { OSES, RELEASES_URL, downloadsFor, formatDate, formatSize, latestRelease, primaryDownload } from "../../lib/releases";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const EXTENSION = { dmg: ".dmg", exe: ".exe", msi: ".msi", appimage: ".AppImage", deb: ".deb", rpm: ".rpm" } as const;
+const w = words[lang];
+const release = await latestRelease();
+const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") : [];
+---
+
+<Base lang={lang} title={w.meta.title} description={w.meta.description} en="/download/" ru="/ru/download/">
+  <a class="skip" href="#main">{lang === "ru" ? "К содержимому" : "Skip to content"}</a>
+  <Header lang={lang} en="/download/" ru="/ru/download/" />
+
+  <main id="main" class="dl wrap" data-dl>
+    <section class="dl-hero" aria-labelledby="dl-title">
+      {
+        release ? (
+          <p class="eyebrow"><span class="lamp" aria-hidden="true" />{w.eyebrow(release.version, formatDate(release.date, lang))}</p>
+        ) : (
+          <p class="eyebrow"><span class="lamp lamp-warn" aria-hidden="true" />{w.soonEyebrow}</p>
+        )
+      }
+      <h1 id="dl-title">{w.title}</h1>
+      <p class="lead">{w.lead}</p>
+      {
+        release && (
+          <div class="dl-pick" data-pick hidden>
+            <div class="ctas">
+              <a class="btn btn-accent btn-lg" data-pick-link href={RELEASES_URL}><Icon name="download" size={18} /><span data-pick-label /></a>
+            </div>
+            <p class="note" data-pick-note />
+          </div>
+        )
+      }
+    </section>
+
+    {
+      release ? (
+        <>
+          <section class="dl-systems" aria-label={w.systemsLabel}>
+            {OSES.map((os) => {
+              const files = downloadsFor(release, os);
+              const first = primaryDownload(release, os);
+              const arm = os === "windows" ? primaryDownload(release, os, "arm64") : null;
+              return (
+                <article
+                  class="dl-os"
+                  id={os}
+                  aria-labelledby={`${os}-title`}
+                  data-os={os}
+                  data-label={w.pickFor(w.os[os])}
+                  data-note={first ? w.pickNote(first.name, formatSize(first.size, lang)) : undefined}
+                  data-arm-href={arm && arm !== first ? arm.url : undefined}
+                  data-arm-note={arm && arm !== first ? w.pickNote(arm.name, formatSize(arm.size, lang)) : undefined}
+                >
+                  <h2 id={`${os}-title`}>{w.os[os]}</h2>
+                  <p class="dl-req">{w.requires[os]}</p>
+                  {first ? (
+                    <>
+                      <a class="btn dl-main" href={first.url} data-primary>
+                        <Icon name="download" size={16} />
+                        {w.get(EXTENSION[first.kind], formatSize(first.size, lang))}
+                      </a>
+                      <div class="dl-table" role="region" aria-label={`${w.os[os]}: ${w.file}`} tabindex="0">
+                        <table class="dl-files">
+                          <thead>
+                            <tr>
+                              <th scope="col">{w.file}</th>
+                              <th scope="col">{w.forArch}</th>
+                              <th scope="col" class="num">{w.size}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {files.map((file) => (
+                              <tr>
+                                <td>
+                                  <a href={file.url}>{file.name}</a>
+                                  <span class="dl-kind">{w.kind[file.kind]}</span>
+                                  <code class="dl-sha" title={w.sha}>
+                                    <span class="sr-only">{w.sha}: </span>
+                                    {file.sha256 ?? w.noSha}
+                                  </code>
+                                </td>
+                                <td>{w.arch[file.arch]}</td>
+                                <td class="num">{formatSize(file.size, lang)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  ) : (
+                    <p class="dl-none">
+                      <a href={release.url}>{w.allFiles}</a>
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+
+          <p class="dl-links">
+            <a href={release.url}><Icon name="book-open" size={16} />{w.notes}</a>
+            {release.sums && <a href={release.sums}><Icon name="shield-check" size={16} />{w.sums}</a>}
+            <a href={RELEASES_URL}><Icon name="github" size={16} />{w.allFiles}</a>
+          </p>
+
+          <div class="dl-help">
+            {unsignedOses.length > 0 && (
+              <section aria-labelledby="unsigned-title" id="unsigned">
+                <h2 id="unsigned-title">{w.unsigned.title}</h2>
+                <p>{w.unsigned.intro}</p>
+                {unsignedOses.map((os) => (
+                  <>
+                    <h3>{w.os[os]}</h3>
+                    <ol>
+                      {w.unsigned[os as "macos" | "windows"].map((step) => (
+                        <li>{step}</li>
+                      ))}
+                    </ol>
+                  </>
+                ))}
+              </section>
+            )}
+            <section aria-labelledby="linux-title">
+              <h2 id="linux-title">{w.linux.title}</h2>
+              <ul>
+                {w.linux.steps.map((step) => (
+                  <li>
+                    {step.label}
+                    <code class="dl-cmd">{step.code}</code>
+                  </li>
+                ))}
+              </ul>
+              <p>{w.linux.keyring}</p>
+            </section>
+            <section aria-labelledby="verify-title">
+              <h2 id="verify-title">{w.verify.title}</h2>
+              <p>{w.verify.text}</p>
+<pre class="code" tabindex="0"><code>shasum -a 256 Elti_*.dmg               # macOS
+sha256sum -c SHA256SUMS --ignore-missing  # Linux
+Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)</code></pre>
+            </section>
+            <section aria-labelledby="updates-title">
+              <h2 id="updates-title">{w.updates.title}</h2>
+              <p>{w.updates.text}</p>
+            </section>
+          </div>
+        </>
+      ) : (
+        <section class="dl-soon" aria-labelledby="soon-title">
+          <h2 id="soon-title">{w.soon.title}</h2>
+          <p>{w.soon.text}</p>
+          <div class="ctas">
+            <a class="btn btn-accent" href={RELEASES_URL}><Icon name="github" size={16} />{w.soon.releases}</a>
+            <a class="btn" href={docHref(lang, "install")}><Icon name="book-open" size={16} />{w.soon.build}</a>
+          </div>
+          <ul class="dl-req-list">
+            {OSES.map((os) => (
+              <li><strong>{w.os[os]}</strong>: {w.requires[os]}</li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+  </main>
+
+  <Footer lang={lang} en="/download/" ru="/ru/download/" />
+
+  {/* The visitor's system first, with its file in the big button. The same test as detectOs in src/lib/releases.ts. */}
+  <script is:inline>
+    (() => {
+      const ua = navigator.userAgent || "";
+      const hints = navigator.userAgentData;
+      const all = `${(hints && hints.platform) || navigator.platform || ""} ${ua}`;
+      let os = null;
+      if (/iPhone|iPad|iPod|Android/i.test(all)) os = null;
+      else if (/Mac/i.test(all)) os = "macos";
+      else if (/Win/i.test(all)) os = "windows";
+      else if (/CrOS/i.test(all)) os = null;
+      else if (/Linux|X11/i.test(all)) os = "linux";
+      const card = os && document.getElementById(os);
+      const pick = document.querySelector("[data-pick]");
+      if (!card || !pick) return;
+      const primary = card.querySelector("[data-primary]");
+      if (!primary) return;
+      const systems = card.parentElement;
+      systems.prepend(card);
+      systems.classList.add("dl-picked");
+      card.classList.add("dl-os-mine");
+      const link = pick.querySelector("[data-pick-link]");
+      link.href = primary.href;
+      pick.querySelector("[data-pick-label]").textContent = card.dataset.label;
+      pick.querySelector("[data-pick-note]").textContent = card.dataset.note || "";
+      pick.hidden = false;
+      // Windows on Arm: its own installer, when the browser says so.
+      if (os === "windows" && card.dataset.armHref && hints && hints.getHighEntropyValues) {
+        hints.getHighEntropyValues(["architecture"]).then((v) => {
+          if (v.architecture !== "arm") return;
+          link.href = card.dataset.armHref;
+          pick.querySelector("[data-pick-note]").textContent = card.dataset.armNote || "";
+        }, () => {});
+      }
+    })();
+  </script>
+</Base>
+
+<style>
+  .dl {
+    padding-block: 72px 104px;
+  }
+  .dl-hero {
+    text-align: center;
+  }
+  .dl-hero h1 {
+    margin: 24px auto 0;
+    font-size: clamp(36px, 5vw, 60px);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  .dl-pick .ctas {
+    margin-top: 32px;
+  }
+  .lamp-warn {
+    background: var(--warn);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.5),
+      0 0 6px rgba(233, 192, 99, 0.6);
+  }
+
+  /* ---- the three systems ---- */
+  .dl-systems {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 56px;
+  }
+  /* The cards share their rows, so that the buttons and tables line up across them. */
+  .dl-os {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    align-content: start;
+    gap: 14px;
+    min-width: 0;
+    padding: 22px 20px;
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow:
+      0 0 0 1px var(--edge),
+      inset 0 1px 0 var(--hair);
+  }
+  /* The visitor's own system (set by the script): lit at the edge, not filled. */
+  .dl-os-mine {
+    background: linear-gradient(rgba(232, 112, 60, 0.07), var(--panel) 160px);
+    box-shadow:
+      0 0 0 1px var(--ember-line),
+      inset 0 1px 0 var(--hair);
+  }
+  .dl-os h2 {
+    font-size: 22px;
+    font-weight: 650;
+  }
+  .dl-req {
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .dl-main {
+    justify-self: start;
+  }
+  .dl-cmd {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 6px;
+    padding: 6px 10px;
+    overflow-x: auto;
+    border-radius: 7px;
+    background: var(--well);
+    box-shadow: var(--sunk);
+    color: var(--ink);
+    font-size: 12.5px;
+    white-space: pre;
+  }
+  .dl-table {
+    overflow-x: auto;
+    border-radius: 6px;
+  }
+  .dl-files {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .dl-files th {
+    padding: 6px 6px 6px 0;
+    color: var(--ink3);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    box-shadow: inset 0 -1px 0 var(--edge);
+  }
+  .dl-files td {
+    padding: 9px 6px 9px 0;
+    vertical-align: top;
+    color: var(--ink2);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.045);
+  }
+  .dl-files td a {
+    color: var(--ink);
+    font-weight: 550;
+    text-decoration: none;
+    word-break: break-all;
+  }
+  .dl-files td a:hover {
+    text-decoration: underline;
+  }
+  .dl-kind {
+    display: block;
+    color: var(--ink3);
+    font-size: 12px;
+  }
+  .dl-sha {
+    display: block;
+    margin-top: 4px;
+    color: var(--ink3);
+    font-size: 11px;
+    line-height: 1.4;
+    word-break: break-all;
+  }
+  .num {
+    text-align: right !important;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    padding-right: 0 !important;
+  }
+  .dl-none {
+    color: var(--ink2);
+    font-size: 14px;
+  }
+
+  .dl-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 28px;
+    margin-top: 28px;
+    font-size: 15px;
+  }
+  .dl-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink2);
+    text-decoration: none;
+  }
+  .dl-links a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+
+  /* ---- help ---- */
+  .dl-help {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 44px 56px;
+    margin-top: 80px;
+  }
+  .dl-help h2,
+  .dl-soon h2 {
+    font-size: 24px;
+    font-weight: 650;
+  }
+  .dl-help h3 {
+    margin-top: 18px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .dl-help p,
+  .dl-help li {
+    color: var(--ink2);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .dl-help p {
+    margin-top: 10px;
+  }
+  .dl-help ol,
+  .dl-help ul {
+    margin: 10px 0 0;
+    padding-left: 22px;
+  }
+  .dl-help li + li {
+    margin-top: 6px;
+  }
+  .dl-help .code {
+    max-width: none;
+    margin-top: 14px;
+    font-size: 12.5px;
+  }
+
+  /* ---- no release yet ---- */
+  .dl-soon {
+    max-width: 680px;
+    margin: 56px auto 0;
+    text-align: center;
+  }
+  .dl-soon > p {
+    margin-top: 12px;
+    color: var(--ink2);
+  }
+  .dl-soon .ctas {
+    margin-top: 28px;
+  }
+  .dl-req-list {
+    margin: 40px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink2);
+    font-size: 14px;
+    text-align: left;
+  }
+  .dl-req-list li + li {
+    margin-top: 10px;
+  }
+  .dl-req-list strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  @media (max-width: 960px) {
+    .dl-systems,
+    .dl-help {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .dl-os {
+      grid-row: auto;
+      grid-template-rows: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .dl {
+      padding-block: 48px 72px;
+    }
+    .dl-main {
+      justify-self: stretch;
+    }
+  }
+</style>
