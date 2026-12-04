@@ -104,7 +104,7 @@ function openSession(on: Host | null): string {
   return id;
 }
 
-const opened = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.hostId : null));
+const opened = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.panes[0].hostId : null));
 
 describe("the run path", () => {
   it("runs a snippet that does not ask at once, and notes it", async () => {
@@ -170,7 +170,7 @@ describe("the run path", () => {
     startSnippet(DISK, { kind: "local" });
     startSnippet(DISK, { kind: "hosts", hosts: [DB, WEB] });
     expect(opened()).toEqual([null, "h-db-primary", "h-web-01"]);
-    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.initialInput === "df -h /")).toBe(true);
+    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.panes[0].initialInput === "df -h /")).toBe(true);
     await waitFor(() => expect(ran).toHaveBeenCalledTimes(2));
     expect(ran.mock.calls).toEqual([
       ["s-Disk usage", []],

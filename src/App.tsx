@@ -7,7 +7,7 @@ import { Lock, PanelLeft } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
+import { Sidebar, TabStrip, Title, TitleLead, WindowChrome, tabLabel } from "./components/chrome";
 import { CliInstall } from "./components/CliInstall";
 import { usePaneToggle, usePaneSlide } from "./components/panes";
 import { Prompts } from "./components/Prompts";
@@ -16,7 +16,7 @@ import { Button, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from 
 import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
 import { errorText } from "./lib/errors";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
-import { HOME, type Section, notifyError, tabTitle, useStore } from "./lib/store";
+import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
@@ -178,8 +178,9 @@ export function App() {
       timer = window.setTimeout(() => {
         const sessions = useStore
           .getState()
-          .tabs.filter((tab) => tab.kind === "terminal" && tab.status === "open")
-          .map((tab) => ({ tabId: tab.id, title: tabTitle(tab) }));
+          // A split tab is one line, named after its hosts.
+          .tabs.filter((tab) => tab.kind === "terminal" && tab.panes.some((pane) => pane.status === "open"))
+          .map((tab) => ({ tabId: tab.id, title: tabLabel(tab) }));
         void api.trayUpdate(sessions).catch(() => undefined);
       }, 150);
     };

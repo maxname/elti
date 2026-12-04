@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Host } from "../lib/api";
 import { t } from "../lib/i18n";
-import { HOME, type Section, type Tab, tabTarget, tabTitle, useStore } from "../lib/store";
+import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
 
@@ -171,14 +171,20 @@ export function PaletteButton() {
 
 /** A tab's name in the language spoken now; call it while rendering. */
 export function tabLabel(tab: Tab): string {
-  return tab.kind === "files" ? t("tabs.files", { title: tabTitle(tab) }) : tabTitle(tab);
+  if (tab.kind === "files") return t("tabs.files", { title: tabTitle(tab) });
+  if (tab.kind === "terminal" && tab.panes.length > 1) {
+    // A split tab is named after every host in it, once each: "web-01, web-02, db-primary".
+    return [...new Set(panesInOrder(tab).map(paneTitle))].join(", ");
+  }
+  return tabTitle(tab);
 }
 
 function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
-  if (!tab.color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
-  // A session that has ended keeps its colour but loses its fill.
-  const ended = tab.kind === "terminal" && (tab.status === "closed" || tab.status === "failed");
-  return <HostMark color={tab.color} size={8} hollow={ended} />;
+  const color = tabColor(tab);
+  if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
+  // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.
+  const ended = tab.kind === "terminal" && tab.panes.every((pane) => pane.status === "closed" || pane.status === "failed");
+  return <HostMark color={color} size={8} hollow={ended} />;
 }
 
 export function TabStrip() {
@@ -393,7 +399,7 @@ export function VaultNote() {
 
 /** How many sessions are open and tunnels running, for the status bar. */
 export function useActivity(): { sessions: number; tunnels: number } {
-  const sessions = useStore((s) => s.tabs.filter((tab) => tab.kind === "terminal" && tab.status === "open").length);
+  const sessions = useStore((s) => allPanes(s.tabs).filter((pane) => pane.status === "open").length);
   const tunnels = useStore((s) => Object.values(s.forwardStatus).filter((status) => status.state === "active").length);
   return { sessions, tunnels };
 }

@@ -5,7 +5,7 @@ import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type Host, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { panesMoving } from "../lib/paneMotion";
-import { type TerminalTab, useStore } from "../lib/store";
+import { type TerminalPane, type TerminalTab, singlePaneTab, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
 
 // The screen is xterm.js, which jsdom cannot draw: a stand-in records what
@@ -101,9 +101,8 @@ function host(label: string, address: string, port: number, jumpHostId: string |
   } as Host;
 }
 
-function tab(patch: Partial<TerminalTab> = {}): TerminalTab {
+function pane(patch: Partial<TerminalPane> = {}): TerminalPane {
   return {
-    kind: "terminal",
     id: "t1",
     title: "db-primary",
     target: "deploy@10.0.4.12:5022",
@@ -119,6 +118,10 @@ function tab(patch: Partial<TerminalTab> = {}): TerminalTab {
     retries: 0,
     ...patch,
   };
+}
+
+function tab(patch: Partial<TerminalPane> = {}): TerminalTab {
+  return singlePaneTab(pane(patch));
 }
 
 // ---- a pretend animation engine and layout ----------------------------------------
@@ -196,11 +199,11 @@ function renderTerminal(at: TerminalTab = tab()) {
 }
 
 describe("TerminalView: title bar", () => {
-  it("puts Files and Snippets first and the search field last, as in the mockup", () => {
+  it("puts Files, the splits and Snippets first and the search field last, as in the mockup", () => {
     const { container } = renderTerminal();
     const tools = container.querySelector("header")!.lastElementChild!;
     const names = [...tools.children].map((element) => element.getAttribute("aria-label") ?? element.textContent);
-    expect(names).toEqual(["Browse files", "Show snippets", expect.stringContaining("Search or jump to…")]);
+    expect(names).toEqual(["Browse files", "Split right", "Split down", "Show snippets", expect.stringContaining("Search or jump to…")]);
   });
 });
 
@@ -301,7 +304,7 @@ describe("TerminalView: the lamp when the connection drops", () => {
     const { container, rerender } = renderTerminal();
     expect(lamp(container)).not.toHaveClass("lamp-pulse");
 
-    const at = (patch: Partial<TerminalTab>) =>
+    const at = (patch: Partial<TerminalPane>) =>
       rerender(
         <WindowChrome mac>
           <TerminalView tab={tab(patch)} active />

@@ -42,10 +42,20 @@ interface TabBase {
   color: string | null;
 }
 
-export interface TerminalTab extends TabBase {
-  kind: "terminal";
+/**
+ * One shell in a terminal tab, in a pane of its own with a connection of its
+ * own. A tab's first pane has the tab's id.
+ */
+export interface TerminalPane {
+  id: string;
   /** `null` for a shell on this machine. */
   hostId: Id | null;
+  /** The host's label; empty for the local shell, which `paneTitle` names. */
+  title: string;
+  /** `user@host`; empty for the local shell. */
+  target: string;
+  /** Colour label of the host; `null` for this computer. */
+  color: string | null;
   status: "connecting" | "open" | "closed" | "failed";
   /** Why the session is not open, when it is not. */
   note: string | null;
@@ -53,7 +63,7 @@ export interface TerminalTab extends TabBase {
   attempt: number;
   /** Typed into the shell once it is up (used to run snippets). */
   initialInput: string | null;
-  /** Whether a shell was ever open in this tab: until then there is no output to keep. */
+  /** Whether a shell was ever open in this pane: until then there is no output to keep. */
   opened: boolean;
   /** When an open connection went away underneath the shell; `null` while it holds. */
   lostAt: number | null;
@@ -61,6 +71,24 @@ export interface TerminalTab extends TabBase {
   failedAt: number | null;
   /** Attempts made since the connection was lost. */
   retries: number;
+}
+
+/** Where a new pane goes beside the one it is split from. */
+export type SplitDirection = "right" | "down";
+
+/** How a tab's panes share it: one pane, or parts side by side ("right") or one above the other ("down"). */
+export type PaneLayout = { pane: string } | { split: SplitDirection; parts: PaneLayout[] };
+
+export interface TerminalTab {
+  id: string;
+  kind: "terminal";
+  /** Every pane of the tab, in no particular order: `layout` places them. */
+  panes: TerminalPane[];
+  layout: PaneLayout;
+  /** The pane with the keyboard. */
+  focus: string;
+  /** While typing goes to several panes, the panes it goes to; `null` otherwise. */
+  broadcast: string[] | null;
 }
 
 /** Seconds to wait before each attempt after a lost connection; later ones wait as long as the last. */
@@ -84,14 +112,97 @@ export interface FilesTab extends TabBase {
 
 export type Tab = TerminalTab | FilesTab;
 
-/** A tab's name in the language spoken now: the host's label, or "Local". */
+/** A tab's name in the language spoken now: the host's label (of the pane with the keyboard), or "Local". */
 export function tabTitle(tab: Tab): string {
-  return tab.title || t("tabs.local");
+  return tab.kind === "terminal" ? paneTitle(focusedPane(tab)) : tab.title || t("tabs.local");
 }
 
 /** Where a tab is connected: `user@host`, or "this computer". */
 export function tabTarget(tab: Tab): string {
-  return tab.target || t("tabs.thisComputer");
+  return (tab.kind === "terminal" ? focusedPane(tab).target : tab.target) || t("tabs.thisComputer");
+}
+
+/** The colour label of the host a tab is on (of the pane with the keyboard); `null` for this computer. */
+export function tabColor(tab: Tab): string | null {
+  return tab.kind === "terminal" ? focusedPane(tab).color : tab.color;
+}
+
+/** A pane's name in the language spoken now: the host's label, or "Local". */
+export function paneTitle(pane: TerminalPane): string {
+  return pane.title || t("tabs.local");
+}
+
+/** The pane with the keyboard. */
+export function focusedPane(tab: TerminalTab): TerminalPane {
+  return tab.panes.find((pane) => pane.id === tab.focus) ?? tab.panes[0];
+}
+
+/** The ids of the panes of a layout, left to right and top to bottom. */
+export function layoutOrder(layout: PaneLayout): string[] {
+  return "pane" in layout ? [layout.pane] : layout.parts.flatMap(layoutOrder);
+}
+
+/** A tab's panes, left to right and top to bottom. */
+export function panesInOrder(tab: TerminalTab): TerminalPane[] {
+  return layoutOrder(tab.layout).flatMap((id) => tab.panes.find((pane) => pane.id === id) ?? []);
+}
+
+/** Every session in the terminal tabs. */
+export function allPanes(tabs: readonly Tab[]): TerminalPane[] {
+  return tabs.flatMap((tab) => (tab.kind === "terminal" ? tab.panes : []));
+}
+
+/**
+ * The layout with `added` beside pane `at`: after it among the parts of a
+ * split the same way, or sharing its place in a new split.
+ */
+export function splitLayout(layout: PaneLayout, at: string, direction: SplitDirection, added: string): PaneLayout {
+  if ("pane" in layout) return layout.pane === at ? { split: direction, parts: [layout, { pane: added }] } : layout;
+  if (layout.split === direction) {
+    const index = layout.parts.findIndex((part) => "pane" in part && part.pane === at);
+    if (index >= 0) return { ...layout, parts: [...layout.parts.slice(0, index + 1), { pane: added }, ...layout.parts.slice(index + 1)] };
+  }
+  return { ...layout, parts: layout.parts.map((part) => splitLayout(part, at, direction, added)) };
+}
+
+/**
+ * The layout without pane `gone`; `null` when it was the only one. A split
+ * left with one part gives its place to that part, and a part split the
+ * same way as its new parent joins the parent's parts.
+ */
+export function removeFromLayout(layout: PaneLayout, gone: string): PaneLayout | null {
+  if ("pane" in layout) return layout.pane === gone ? null : layout;
+  const parts = layout.parts.flatMap((part) => {
+    const left = removeFromLayout(part, gone);
+    if (!left) return [];
+    return "split" in left && left.split === layout.split ? left.parts : [left];
+  });
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0] : { ...layout, parts };
+}
+
+/** A new session on `host` (`null`: this computer), not yet connected. */
+function newPane(id: string, host: Host | null, initialInput: string | null): TerminalPane {
+  return {
+    id,
+    hostId: host?.id ?? null,
+    title: host?.label ?? "",
+    target: host ? hostTarget(host) : "",
+    color: host ? hostColor(host) : null,
+    status: "connecting",
+    note: null,
+    attempt: 0,
+    initialInput,
+    opened: false,
+    lostAt: null,
+    failedAt: null,
+    retries: 0,
+  };
+}
+
+/** A terminal tab of one pane, which takes the tab's id. */
+export function singlePaneTab(pane: TerminalPane): TerminalTab {
+  return { id: pane.id, kind: "terminal", panes: [pane], layout: { pane: pane.id }, focus: pane.id, broadcast: null };
 }
 
 /** One line in the status bar saying how the last action went. */
@@ -203,8 +314,18 @@ interface State {
   openTerminal(host: Host | null, initialInput?: string): void;
   openFiles(host: Host): void;
   closeTab(id: string): void;
-  updateTerminal(id: string, patch: Partial<TerminalTab>): void;
-  reconnect(id: string): void;
+  /** Opens a new session on `host` (`null`: this computer) in a pane beside pane `paneId`, and gives it the keyboard. */
+  splitPane(paneId: string, direction: SplitDirection, host: Host | null): void;
+  /** Closes a pane and its session; the last pane takes its tab with it. */
+  closePane(paneId: string): void;
+  /** Gives the keyboard to a pane. */
+  focusPane(paneId: string): void;
+  /** Sends typing to these panes of the tab as well; `null` sends it only where it is typed. */
+  setBroadcast(tabId: string, panes: string[] | null): void;
+  /** Changes the session of pane `paneId` (a single pane has its tab's id). */
+  updateTerminal(paneId: string, patch: Partial<Omit<TerminalPane, "id">>): void;
+  /** Connects pane `paneId` again. */
+  reconnect(paneId: string): void;
   setForwardStatus(id: Id, status: ForwardStatus): void;
   setForwardStatuses(all: Record<Id, ForwardStatus>): void;
   /** A new question joins the queue; one asked again (a refused password, the next round) takes its own place. */
@@ -309,22 +430,7 @@ export const useStore = create<State>((set, get) => ({
   activate: (activeTab) => set({ activeTab }),
 
   openTerminal: (host, initialInput) => {
-    const tab: TerminalTab = {
-      id: crypto.randomUUID(),
-      kind: "terminal",
-      hostId: host?.id ?? null,
-      title: host?.label ?? "",
-      target: host ? hostTarget(host) : "",
-      color: host ? hostColor(host) : null,
-      status: "connecting",
-      note: null,
-      attempt: 0,
-      initialInput: initialInput ?? null,
-      opened: false,
-      lostAt: null,
-      failedAt: null,
-      retries: 0,
-    };
+    const tab = singlePaneTab(newPane(crypto.randomUUID(), host, initialInput ?? null));
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },
 
@@ -356,26 +462,59 @@ export const useStore = create<State>((set, get) => ({
       return { tabs, activeTab, transfers: state.transfers.filter((t) => t.tabId !== id) };
     }),
 
-  updateTerminal: (id, patch) =>
+  splitPane: (paneId, direction, host) =>
     set((state) => ({
-      tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === "terminal" ? { ...tab, ...patch } : tab)),
+      tabs: state.tabs.map((tab) => {
+        if (tab.kind !== "terminal" || !tab.panes.some((pane) => pane.id === paneId)) return tab;
+        const pane = newPane(crypto.randomUUID(), host, null);
+        return { ...tab, panes: [...tab.panes, pane], layout: splitLayout(tab.layout, paneId, direction, pane.id), focus: pane.id };
+      }),
     })),
 
-  reconnect: (id) =>
+  closePane: (paneId) => {
+    const tab = get().tabs.find((t) => t.kind === "terminal" && t.panes.some((pane) => pane.id === paneId));
+    if (tab?.kind !== "terminal") return;
+    const layout = removeFromLayout(tab.layout, paneId);
+    if (!layout) {
+      get().closeTab(tab.id);
+      return;
+    }
+    // The keyboard goes to the pane after the closed one, or the one before when it was last.
+    const order = layoutOrder(tab.layout);
+    const at = order.indexOf(paneId);
+    const focus = tab.focus === paneId ? (order[at + 1] ?? order[at - 1]) : tab.focus;
+    const panes = tab.panes.filter((pane) => pane.id !== paneId);
+    const kept = tab.broadcast?.filter((id) => id !== paneId) ?? null;
+    // With one pane left there is nowhere else for typing to go.
+    const broadcast = panes.length > 1 ? kept : null;
+    set((state) => ({ tabs: state.tabs.map((t) => (t.id === tab.id ? { ...tab, panes, layout, focus, broadcast } : t)) }));
+  },
+
+  focusPane: (paneId) =>
     set((state) => ({
       tabs: state.tabs.map((tab) =>
-        tab.id === id && tab.kind === "terminal"
-          ? {
-              ...tab,
-              status: "connecting",
-              note: null,
-              attempt: tab.attempt + 1,
-              initialInput: null,
-              // While the connection is lost every attempt counts; one asked for after giving up starts over.
-              retries: tab.lostAt === null ? 0 : tab.retries >= reconnectDelays(state.settings).length ? 1 : tab.retries + 1,
-            }
-          : tab,
+        tab.kind === "terminal" && tab.focus !== paneId && tab.panes.some((pane) => pane.id === paneId) ? { ...tab, focus: paneId } : tab,
       ),
+    })),
+
+  setBroadcast: (tabId, broadcast) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.id === tabId && tab.kind === "terminal" ? { ...tab, broadcast } : tab)),
+    })),
+
+  updateTerminal: (paneId, patch) => set((state) => ({ tabs: withPane(state.tabs, paneId, (pane) => ({ ...pane, ...patch })) })),
+
+  reconnect: (paneId) =>
+    set((state) => ({
+      tabs: withPane(state.tabs, paneId, (pane) => ({
+        ...pane,
+        status: "connecting",
+        note: null,
+        attempt: pane.attempt + 1,
+        initialInput: null,
+        // While the connection is lost every attempt counts; one asked for after giving up starts over.
+        retries: pane.lostAt === null ? 0 : pane.retries >= reconnectDelays(state.settings).length ? 1 : pane.retries + 1,
+      })),
     })),
 
   setForwardStatus: (id, status) =>
@@ -436,6 +575,15 @@ export const useStore = create<State>((set, get) => ({
   requestVaultSheet: (vaultRequest) =>
     set(vaultRequest ? { vaultRequest, section: "hosts", hostFilter: { kind: "all" }, activeTab: HOME } : { vaultRequest }),
 }));
+
+/** The tabs with pane `paneId` changed by `change`; the same list when there is no such pane. */
+function withPane(tabs: Tab[], paneId: string, change: (pane: TerminalPane) => TerminalPane): Tab[] {
+  return tabs.map((tab) =>
+    tab.kind === "terminal" && tab.panes.some((pane) => pane.id === paneId)
+      ? { ...tab, panes: tab.panes.map((pane) => (pane.id === paneId ? change(pane) : pane)) }
+      : tab,
+  );
+}
 
 /**
  * Runs a vault change and reloads the vault. A failure goes to `onError` when
