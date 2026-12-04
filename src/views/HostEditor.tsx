@@ -350,10 +350,10 @@ function Swatch({
       onClick={onSelect}
       className="size-4 flex-none rounded-[4px]"
       style={{
-        background: value ?? "repeating-linear-gradient(135deg, #5c5965 0 3px, #44414c 3px 6px)",
+        background: value ?? "var(--no-colour)",
         boxShadow: selected
           ? "0 0 0 1px var(--color-edge), 0 0 0 2.5px var(--color-float), 0 0 0 4.5px var(--color-ink)"
-          : "0 0 0 1px var(--color-edge), inset 0 1px 0 rgba(255, 255, 255, 0.25)",
+          : "0 0 0 1px var(--color-edge), inset 0 1px 0 var(--chip-lit)",
       }}
     />
   );

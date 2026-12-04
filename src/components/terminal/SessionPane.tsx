@@ -12,7 +12,8 @@ import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from ".
 import { offeredActions } from "../../lib/errors";
 import { formatSeconds, hostTarget } from "../../lib/format";
 import { type TerminalPane, allPanes, mutate, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
-import { terminalColours } from "../../lib/terminalLook";
+import { terminalColours, terminalGround } from "../../lib/terminalLook";
+import { useTheme } from "../../lib/theme";
 import { HostEditor } from "../../views/HostEditor";
 import { ConnectProgress } from "../ConnectProgress";
 import { Button, Confirm, HostMark, ToolButton, cx } from "../ui";
@@ -77,7 +78,7 @@ export function SessionPane({
   const focusPane = useStore((s) => s.focusPane);
   const reconnect = useStore((s) => s.reconnect);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
-  const ground = terminalColours(useStore((s) => s.settings.terminal.colours)).ground;
+  const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours)), useTheme((s) => s.scheme));
   const delays = reconnectDelays(useStore((s) => s.settings));
   const { t } = useTranslation();
 

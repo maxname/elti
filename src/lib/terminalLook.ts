@@ -1,7 +1,12 @@
 // What a terminal can look like: the faces and the sets of colours offered in
 // Settings. The settings keep only the keys; an unknown key means the first.
+// Colours of terminals are data, not interface tokens: xterm.js draws on a
+// canvas and needs them as they are (src/styles.test.ts lets this file be).
 
+import type { ISearchOptions } from "@xterm/addon-search";
 import type { ITheme } from "@xterm/xterm";
+
+import type { Scheme } from "./theme";
 
 export interface TerminalFont {
   label: string;
@@ -34,36 +39,51 @@ export function terminalFont(key: string): TerminalFont {
 
 export interface TerminalColours {
   label: string;
+  /** The appearance the set is made for: its own ground is dark or light. */
+  scheme: Scheme;
   /**
-   * The pane's own ground. `null` lets the window's sanded ground show
-   * through the terminal's dark veil, as everywhere else in Elti.
+   * In a window of its own scheme, the set is drawn through the window's
+   * terminal veil, on the sanded ground as everywhere else in Elti. Without
+   * it, or in a window of the other scheme, it brings its own `ground`.
    */
-  ground: string | null;
-  /** What the sample in Settings is drawn on. */
+  veil: boolean;
+  /** The pane's own ground, opaque. */
+  ground: string;
+  /** What the tile in Settings is drawn on. */
   swatch: string;
   theme: ITheme;
 }
 
 // The cursor and the selection are the app's accent in every set: they are
-// where the eye goes, and the accent is kept for that.
-const SHARED: ITheme = {
+// where the eye goes, and the accent is kept for that. xterm.js paints no
+// background of its own: the pane under it does (`terminalGround`).
+const ON_DARK: ITheme = {
   background: "rgba(0, 0, 0, 0)",
   cursor: "#E8703C",
+  cursorAccent: "#16131A",
   selectionBackground: "rgba(232, 112, 60, 0.36)",
   selectionInactiveBackground: "rgba(255, 255, 255, 0.14)",
   // The strip along the right edge where find marks its matches: a hairline.
   overviewRulerBorder: "rgba(255, 255, 255, 0.07)",
 };
 
+const ON_LIGHT: ITheme = {
+  ...ON_DARK,
+  selectionBackground: "rgba(232, 112, 60, 0.3)",
+  selectionInactiveBackground: "rgba(0, 0, 0, 0.1)",
+  overviewRulerBorder: "rgba(0, 0, 0, 0.067)",
+};
+
 export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
   ember: {
     label: "Ember",
-    ground: null,
+    scheme: "dark",
+    veil: true,
+    ground: "#141217",
     swatch: "#141217",
     theme: {
-      ...SHARED,
+      ...ON_DARK,
       foreground: "#E6DEE4",
-      cursorAccent: "#16131A",
       black: "#1B1920",
       red: "#F47C8B",
       green: "#8BD49C",
@@ -84,10 +104,12 @@ export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
   },
   slate: {
     label: "Slate",
+    scheme: "dark",
+    veil: false,
     ground: "#1A1F29",
     swatch: "#1A1F29",
     theme: {
-      ...SHARED,
+      ...ON_DARK,
       foreground: "#D9DEE8",
       cursorAccent: "#1A1F29",
       black: "#232A36",
@@ -110,10 +132,12 @@ export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
   },
   moss: {
     label: "Moss",
+    scheme: "dark",
+    veil: false,
     ground: "#141A14",
     swatch: "#141A14",
     theme: {
-      ...SHARED,
+      ...ON_DARK,
       foreground: "#DCE3D5",
       cursorAccent: "#141A14",
       black: "#1C241C",
@@ -134,8 +158,70 @@ export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
       brightWhite: "#EEF2EA",
     },
   },
+  // For the light appearance (LightTerminal.dc.html): ink on paper. White and
+  // bright white are greys that still show on it, for the programs that write
+  // in them; as with black on the dark sets, they are the far end of the scale.
+  paper: {
+    label: "Paper",
+    scheme: "light",
+    veil: true,
+    ground: "#FAF9FB",
+    swatch: "#F5F3F7",
+    theme: {
+      ...ON_LIGHT,
+      foreground: "#2A2630",
+      black: "#2A2630",
+      red: "#C93A50",
+      green: "#1B8347",
+      yellow: "#946A00",
+      blue: "#2B5CC2",
+      magenta: "#8A45B8",
+      cyan: "#137E76",
+      white: "#8C8794",
+      brightBlack: "#746E7A",
+      brightRed: "#B02A42",
+      brightGreen: "#146B39",
+      brightYellow: "#7E5A00",
+      brightBlue: "#204AA3",
+      brightMagenta: "#73359E",
+      brightCyan: "#0F6B64",
+      brightWhite: "#B9B5C0",
+    },
+  },
 };
 
 export function terminalColours(key: string): TerminalColours {
   return TERMINAL_COLOURS[key] ?? TERMINAL_COLOURS.ember;
+}
+
+/**
+ * What a terminal in `colours` is drawn on in a window that is `scheme`:
+ * `null` lets the window's terminal veil show; otherwise an opaque colour.
+ */
+export function terminalGround(colours: TerminalColours, scheme: Scheme): string | null {
+  return colours.veil && colours.scheme === scheme ? null : colours.ground;
+}
+
+// Find tints its matches sand and the current one with the ember of a
+// selected row, ringed in the accent. The addon wants opaque colours: these
+// are the tints as they come out over each scheme's ground.
+const FIND_ON_DARK: ISearchOptions["decorations"] = {
+  matchBackground: "#55472D",
+  matchOverviewRuler: "#E9C063",
+  activeMatchBackground: "#8A3F22",
+  activeMatchBorder: "#E8703C",
+  activeMatchColorOverviewRuler: "#E8703C",
+};
+
+const FIND_ON_LIGHT: ISearchOptions["decorations"] = {
+  matchBackground: "#F1E1B6",
+  matchOverviewRuler: "#A87B12",
+  activeMatchBackground: "#F6C7AF",
+  activeMatchBorder: "#E8703C",
+  activeMatchColorOverviewRuler: "#E8703C",
+};
+
+/** How find marks its matches in a terminal drawn in `colours`. */
+export function findDecorations(colours: TerminalColours): ISearchOptions["decorations"] {
+  return colours.scheme === "light" ? FIND_ON_LIGHT : FIND_ON_DARK;
 }

@@ -253,7 +253,7 @@ export function Switch({
 
 // ---- small marks -------------------------------------------------------------
 
-const LAMP = { good: "var(--color-good)", warn: "var(--color-warn)", bad: "var(--color-bad)", off: "var(--color-ink3)" };
+const LAMP = { good: "var(--color-lamp-good)", warn: "var(--color-lamp-warn)", bad: "var(--color-lamp-bad)", off: "var(--color-ink3)" };
 
 /**
  * A status lamp. It never stands alone: a word says the same thing next to it.
@@ -322,7 +322,7 @@ export function Spinner({ size = 14, late }: { size?: number; late?: boolean }) 
       strokeLinecap="round"
       className={cx("flex-none", late && "after-wait")}
     >
-      <circle cx="12" cy="12" r="8.5" stroke="rgba(255, 255, 255, 0.16)" strokeWidth="3" />
+      <circle cx="12" cy="12" r="8.5" stroke="var(--color-track)" strokeWidth="3" />
       <path className="spin" style={{ transformOrigin: "12px 12px" }} d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" stroke="var(--color-accent)" strokeWidth="3" />
     </svg>
   );

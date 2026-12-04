@@ -313,7 +313,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </ToolButton>
         {split && (
           <>
-            <span aria-hidden className="h-4 w-px flex-none bg-white/12" />
+            <span aria-hidden className="h-4 w-px flex-none bg-sep" />
             <ToolButton
               label={t("terminal.split.broadcast")}
               pressed={tab.broadcast !== null}
@@ -763,7 +763,7 @@ function FindBar({
       >
         .*
       </ToolButton>
-      <span aria-hidden="true" className="h-4 w-px flex-none bg-white/12" />
+      <span aria-hidden="true" className="h-4 w-px flex-none bg-sep" />
       <ToolButton label={t("terminal.find.previous")} className="!w-[26px]" disabled={!found} onClick={() => onStep("previous")}>
         <ArrowUp size={14} />
       </ToolButton>

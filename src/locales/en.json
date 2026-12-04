@@ -886,6 +886,10 @@
     "sections": "Settings sections",
     "notRead": "The settings could not be read: {{reason}}",
     "general": {
+      "appearance": "Appearance",
+      "matchSystem": "Match System",
+      "dark": "Dark",
+      "light": "Light",
       "language": "Language",
       "system": "System",
       "menuBar": "Menu bar",

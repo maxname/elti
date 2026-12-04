@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sshterm_core::error::Described;
-use sshterm_core::settings::Language;
+use sshterm_core::settings::{Appearance, Language};
 use sshterm_core::vault::keystore::{self, KeyStore};
 use sshterm_core::{Core, CoreConfig};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -105,6 +105,26 @@ pub(crate) fn apply_language(app: &AppHandle, setting: Language) {
     let _ = app;
 }
 
+/// The windows' own appearance for the setting: `None` follows the system.
+fn theme_for(setting: Appearance) -> Option<tauri::Theme> {
+    match setting {
+        Appearance::System => None,
+        Appearance::Dark => Some(tauri::Theme::Dark),
+        Appearance::Light => Some(tauri::Theme::Light),
+    }
+}
+
+/// Dark or light as the settings ask, for what the pages do not draw: the
+/// title bar and its buttons, the system's menus and dialogs. The pages
+/// follow the same setting themselves (src/lib/theme.ts); for "system" they
+/// ask the web view, which then answers with the system's preference.
+pub(crate) fn apply_appearance(app: &AppHandle, setting: Appearance) {
+    #[cfg(desktop)]
+    app.set_theme(theme_for(setting));
+    #[cfg(mobile)]
+    let _ = (app, setting);
+}
+
 fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Described> {
     let app_data = app
         .path()
@@ -162,6 +182,13 @@ pub fn run() {
                 }
             };
             i18n::apply(language);
+            // A chosen appearance from the start; "system" is what the windows do anyway.
+            if let Ok(core) = &core {
+                let appearance = core.settings.get().general.appearance;
+                if appearance != Appearance::System {
+                    apply_appearance(&handle, appearance);
+                }
+            }
             #[cfg(target_os = "macos")]
             menu::install(&handle)?;
             app.manage(AppState {
@@ -254,4 +281,16 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_follow_the_system_unless_an_appearance_is_chosen() {
+        assert_eq!(theme_for(Appearance::System), None);
+        assert_eq!(theme_for(Appearance::Dark), Some(tauri::Theme::Dark));
+        assert_eq!(theme_for(Appearance::Light), Some(tauri::Theme::Light));
+    }
 }

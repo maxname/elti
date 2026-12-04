@@ -22,6 +22,7 @@ import { hostColor } from "./colors";
 import { type ErrorHandlers, type OfferedAction, errorHost, errorText, offeredActions } from "./errors";
 import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
+import { applyAppearanceSetting } from "./theme";
 import { type RateSample, addSample, rateOf } from "./transferRate";
 
 export type Section = "hosts" | "forwards" | "snippets" | "keys" | "knownHosts";
@@ -374,6 +375,7 @@ export const useStore = create<State>((set, get) => ({
   },
   setSettings: (settings) => {
     applyLanguageSetting(settings.general.language);
+    applyAppearanceSetting(settings.general.appearance);
     set({ settings });
   },
   receiveSettings: (settings) => {
@@ -382,6 +384,7 @@ export const useStore = create<State>((set, get) => ({
   saveSettings: (change) => {
     const next = change(get().settings);
     applyLanguageSetting(next.general.language);
+    applyAppearanceSetting(next.general.appearance);
     set({ settings: next });
     settingsInFlight += 1;
     settingsQueue = settingsQueue.then(async () => {

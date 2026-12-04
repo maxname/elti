@@ -424,7 +424,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         </ToolButton>
         {host && (
           <>
-            <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-white/12" />
+            <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-sep" />
             <ToolButton label={t("files.openTerminal", { host: tab.title })} onClick={() => openTerminal(host)}>
               <SquareTerminal size={16} />
             </ToolButton>
@@ -541,8 +541,8 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       />
 
       {dropping && ready && (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[rgba(8,5,9,0.55)]">
-          <div className="rounded-[10px] bg-float px-6 py-4 text-center shadow-[0_0_0_1px_var(--color-edge),inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_rgba(0,0,0,0.7)]">
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-scrim">
+          <div className="rounded-[10px] bg-float px-6 py-4 text-center shadow-(--float-bezel)">
             <p className="text-[15px] leading-5 font-semibold">{t("files.dropToUpload", { host: tab.title })}</p>
             <p className="mt-1 font-mono text-[12px] leading-4 text-ink2">{remote.path}</p>
           </div>
@@ -832,7 +832,7 @@ function FilePane({
           {mark}
           <span className="max-w-[140px] truncate">{caption}</span>
         </div>
-        <span aria-hidden className="h-3.5 w-px flex-none bg-white/12" />
+        <span aria-hidden className="h-3.5 w-px flex-none bg-sep" />
         {typing !== null ? (
           <input
             autoFocus
@@ -1169,7 +1169,7 @@ function TransferRow({
         <Cell column={T.name} row title={state === "running" && progress?.current ? progress.current : transfer.name}>
           <Arrow
             size={13}
-            className={state === "failed" ? "text-bad" : state === "running" && !wait ? "text-accent" : "text-ink3"}
+            className={state === "failed" ? "text-bad" : state === "running" && !wait ? "text-accent-ink" : "text-ink3"}
             style={{ strokeWidth: 2 }}
           />
           <span className="min-w-0 flex-none truncate">{transfer.name}</span>

@@ -99,8 +99,13 @@ pub fn settings_set(
     state: State<'_, AppState>,
     settings: Settings,
 ) -> Cmd<Settings> {
-    let kept = core(&state)?.settings.set(settings).map_err(message)?;
+    let core = core(&state)?;
+    let before = core.settings.get().general.appearance;
+    let kept = core.settings.set(settings).map_err(message)?;
     crate::apply_language(&app, kept.general.language);
+    if kept.general.appearance != before {
+        crate::apply_appearance(&app, kept.general.appearance);
+    }
     let _ = app.emit("settings-changed", &kept);
     #[cfg(target_os = "macos")]
     crate::tray::refresh(&app);

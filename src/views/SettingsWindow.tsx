@@ -16,7 +16,8 @@ import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { useStore } from "../lib/store";
-import { TERMINAL_COLOURS, type TerminalColours, fontsFor, terminalColours, terminalFont } from "../lib/terminalLook";
+import { TERMINAL_COLOURS, type TerminalColours, fontsFor, terminalColours, terminalFont, terminalGround } from "../lib/terminalLook";
+import { type AppearanceSetting, useTheme } from "../lib/theme";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
 type Pane = "general" | "terminal" | "connections" | "vault";
@@ -186,7 +187,7 @@ function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; c
 }
 
 function Rule() {
-  return <div aria-hidden className="my-[5px] h-px flex-none bg-edge shadow-[0_1px_0_var(--color-hair)]" />;
+  return <div aria-hidden className="my-[5px] h-px flex-none bg-edge shadow-[0_1px_0_var(--color-lit)]" />;
 }
 
 function Words({ children, quiet }: { children: ReactNode; quiet?: boolean }) {
@@ -262,13 +263,25 @@ function useSettings() {
 
 // ---- General --------------------------------------------------------------------
 
-function GeneralPane() {
+export function GeneralPane() {
   const { settings, general } = useSettings();
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
   const { t } = useTranslation();
   const g = settings.general;
   return (
     <>
+      <Row label={t("settings.general.appearance")}>
+        <Segmented<AppearanceSetting>
+          label={t("settings.general.appearance")}
+          value={g.appearance}
+          onChange={(appearance) => general({ appearance })}
+          options={[
+            { value: "system", label: t("settings.general.matchSystem") },
+            { value: "dark", label: t("settings.general.dark") },
+            { value: "light", label: t("settings.general.light") },
+          ]}
+        />
+      </Row>
       <Row label={t("settings.general.language")}>
         <Segmented<LanguageSetting>
           label={t("settings.general.language")}
@@ -409,6 +422,7 @@ function ColoursTile({ colours, on, onPick }: { colours: TerminalColours; on: bo
 function Sample({ settings }: { settings: Settings }) {
   const look = settings.terminal;
   const colours = terminalColours(look.colours);
+  const ground = terminalGround(colours, useTheme((s) => s.scheme));
   const t = colours.theme;
   const { t: say } = useTranslation();
   const prompt = (
@@ -430,7 +444,8 @@ function Sample({ settings }: { settings: Settings }) {
       aria-label={say("settings.terminal.sample")}
       className="w-full overflow-hidden rounded-[6px] px-[11px] py-2 whitespace-pre shadow-(--sunk)"
       style={{
-        background: colours.ground ?? colours.swatch,
+        // Through the veil as in a terminal, or on the set's own ground.
+        background: ground ?? "var(--color-term)",
         color: t.foreground,
         fontFamily: terminalFont(look.font).family,
         fontSize: look.fontSize,
