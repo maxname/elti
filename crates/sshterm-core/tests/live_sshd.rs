@@ -2,7 +2,8 @@
 //!
 //! Each test starts its own `sshd` as the current user on a random loopback
 //! port, with a throwaway host key and a single authorized key, and removes it
-//! afterwards. Where no `sshd` binary is installed the tests pass vacuously.
+//! afterwards. Where no `sshd` binary is installed the tests pass vacuously,
+//! unless `ELTI_REQUIRE_SSHD` is set (CI sets it), in which case they fail.
 
 #![cfg(unix)]
 
@@ -84,6 +85,10 @@ impl Env {
     /// `None` when there is no sshd to test against.
     async fn start() -> Option<Self> {
         if !Path::new(SSHD).exists() {
+            assert!(
+                std::env::var_os("ELTI_REQUIRE_SSHD").is_none(),
+                "{SSHD} not found, and ELTI_REQUIRE_SSHD says these tests must not be skipped"
+            );
             eprintln!("skipped: {SSHD} not found");
             return None;
         }
@@ -190,7 +195,7 @@ async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
     )
     .unwrap();
 
-    let child = Command::new(SSHD)
+    let mut child = Command::new(SSHD)
         .arg("-D")
         .arg("-e")
         .arg("-f")
@@ -209,6 +214,8 @@ async fn spawn_sshd(dir: &Path, port: u16, authorized_key: &str) -> Child {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let _ = child.kill();
+    let _ = child.wait();
     panic!(
         "sshd did not start:\n{}",
         std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default()

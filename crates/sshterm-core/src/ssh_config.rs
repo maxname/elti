@@ -88,11 +88,7 @@ pub fn parse(text: &str) -> Vec<ConfigHost> {
                 "proxyjump" if !value.eq_ignore_ascii_case("none") => {
                     set_once(&mut host.proxy_jump, value)
                 }
-                "port" => {
-                    if host.port.is_none() {
-                        host.port = value.parse().ok();
-                    }
-                }
+                "port" if host.port.is_none() => host.port = value.parse().ok(),
                 _ => {}
             }
         }
