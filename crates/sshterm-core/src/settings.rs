@@ -34,6 +34,8 @@ pub struct Settings {
 pub struct GeneralSettings {
     /// The language of the interface: the system's, or one chosen.
     pub language: Language,
+    /// Dark or light: the system's, or one chosen.
+    pub appearance: Appearance,
     /// Elti's item in the menu bar, with the tunnels.
     pub menu_bar: bool,
     /// Closing the window hides it instead of quitting, so that tunnels and
@@ -45,6 +47,7 @@ impl Default for GeneralSettings {
     fn default() -> Self {
         Self {
             language: Language::System,
+            appearance: Appearance::System,
             menu_bar: true,
             keep_running: true,
         }
@@ -110,6 +113,44 @@ impl From<String> for Language {
 impl From<Language> for String {
     fn from(language: Language) -> Self {
         language.code().to_owned()
+    }
+}
+
+/// The appearance setting. Written as "system", "dark" or "light"; a value
+/// this version does not know reads as "system", as with the language.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Appearance {
+    /// Dark or light as the system is, and changing when it does.
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl Appearance {
+    pub fn code(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Dark => "dark",
+            Appearance::Light => "light",
+        }
+    }
+}
+
+impl From<String> for Appearance {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "dark" => Appearance::Dark,
+            "light" => Appearance::Light,
+            _ => Appearance::System,
+        }
+    }
+}
+
+impl From<Appearance> for String {
+    fn from(appearance: Appearance) -> Self {
+        appearance.code().to_owned()
     }
 }
 
@@ -448,6 +489,54 @@ mod tests {
         let settings = SettingsStore::open(&dir).get();
         assert_eq!(settings.general.language, Language::System);
         assert!(!settings.general.keep_running);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_appearance_is_the_systems_until_one_is_chosen() {
+        let dir = scratch();
+        // A file from before the setting existed.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "language": "ru" } }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert_eq!(settings.general.appearance, Appearance::System);
+        assert_eq!(settings.general.language, Language::Russian);
+
+        let store = SettingsStore::open(&dir);
+        for (appearance, code) in [
+            (Appearance::Light, "light"),
+            (Appearance::Dark, "dark"),
+            (Appearance::System, "system"),
+        ] {
+            let mut chosen = settings.clone();
+            chosen.general.appearance = appearance;
+            assert_eq!(store.set(chosen).unwrap().general.appearance, appearance);
+            let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+            assert!(
+                written.contains(&format!(r#""appearance": "{code}""#)),
+                "{written}"
+            );
+            assert_eq!(
+                SettingsStore::open(&dir).get().general.appearance,
+                appearance
+            );
+        }
+
+        // One from a later version with an appearance this one has not got,
+        // or one spelt by hand: the system's, and the rest is kept.
+        for odd in ["sepia", "", "LIGHT", " dark"] {
+            std::fs::write(
+                dir.join(SETTINGS_FILE),
+                format!(r#"{{ "general": {{ "appearance": "{odd}", "keepRunning": false }} }}"#),
+            )
+            .unwrap();
+            let settings = SettingsStore::open(&dir).get();
+            assert_eq!(settings.general.appearance, Appearance::System, "{odd:?}");
+            assert!(!settings.general.keep_running, "{odd:?}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -194,7 +194,7 @@ function HostKeyChangedSheet({
       onSubmit={() => (confirming ? setConfirming(false) : onAnswer(false))}
     >
       {/* Red around the edge: this is the one question that may mean an attack. */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[10px] shadow-[inset_0_0_0_1px_rgba(244,112,134,0.6)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[10px] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-lamp-bad)_60%,transparent)]" />
       {confirming ? (
         <>
           <SheetQuestion icon={<TriangleAlert size={30} className="text-bad" style={{ strokeWidth: 1.6 }} />} title={title}>

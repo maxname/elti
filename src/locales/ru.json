@@ -966,6 +966,10 @@
     "sections": "Разделы настроек",
     "notRead": "Не удалось прочитать настройки: {{reason}}",
     "general": {
+      "appearance": "Оформление",
+      "matchSystem": "Как в системе",
+      "dark": "Тёмное",
+      "light": "Светлое",
       "language": "Язык",
       "system": "Системный",
       "menuBar": "Строка меню",

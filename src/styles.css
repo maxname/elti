@@ -11,6 +11,13 @@
   black one sinks (wells, the tab strip, the terminal). Orange is the app's
   only accent and is used sparingly; every other colour on screen is a state
   or a host's label.
+
+  Two sets: dark (here) and light (`:root[data-theme="light"]` below), picked
+  in Settings › General; src/lib/theme.ts writes `data-theme`. The light set
+  tells the same roles in other colours: the raising veils turn black, wells
+  and the terminal turn to paper, the hard line is a dense grey, highlights
+  stay white, and lamps do not glow on paper. Colours live only here: rules
+  below and components use the tokens (src/styles.test.ts checks).
 */
 @theme {
   --color-*: initial;
@@ -19,9 +26,6 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
 
-  --color-black: #000;
-  --color-white: #fff;
-
   /* Ground and the opaque surfaces that float over it. */
   --color-base-top: #1e1c23;
   --color-base-bottom: #121017;
@@ -29,15 +33,29 @@
   --color-raised: #35323b;
   --color-raised-hi: #423f49;
   --color-edge: #07060a;
+  /* What a sticky header hides the rows under. */
+  --color-under: #1d1b22;
 
   /* Veils. */
   --color-panel: rgba(255, 255, 255, 0.028);
   --color-strip: rgba(0, 0, 0, 0.3);
   --color-well: rgba(0, 0, 0, 0.36);
   --color-term: rgba(0, 0, 0, 0.42);
+  /* A divider inside a surface: between column headers, under a pane's rows. */
   --color-hair: rgba(255, 255, 255, 0.07);
+  /* The light along the top of a raised strip. */
+  --color-lit: rgba(255, 255, 255, 0.07);
   --color-alt: rgba(255, 255, 255, 0.025);
   --color-idle: rgba(255, 255, 255, 0.1);
+  /* Pressed in: a tool that is on, a pressed button. */
+  --color-pressed: rgba(0, 0, 0, 0.32);
+  /* A short upright rule between tools in a bar. */
+  --color-sep: rgba(255, 255, 255, 0.12);
+  /* The app's mark drawn faintly, in an empty pane. */
+  --color-faint: rgba(255, 255, 255, 0.2);
+  /* The ring a spinner turns on. */
+  --color-track: rgba(255, 255, 255, 0.16);
+  --color-scrim: rgba(8, 5, 9, 0.55);
 
   /* Inks. */
   --color-ink: #f1eff4;
@@ -48,10 +66,17 @@
   --color-accent: #e8703c;
   --color-accent-hi: #ec7b47;
   --color-accent-lo: #db5b30;
+  /* The accent as an ink: an icon drawn in it (the app's mark, the section in front). */
+  --color-accent-ink: #e8703c;
   --color-on-accent: #16131a;
+  /* State inks: words and icons. */
   --color-good: #5fd08a;
   --color-warn: #e9c063;
   --color-bad: #f47086;
+  /* State lamps, meters and other marks that have a word beside them. */
+  --color-lamp-good: #5fd08a;
+  --color-lamp-warn: #e9c063;
+  --color-lamp-bad: #f47086;
 }
 
 :root {
@@ -60,11 +85,66 @@
   --accent-fill: linear-gradient(var(--color-accent-hi), var(--color-accent-lo));
   --ember: linear-gradient(rgba(232, 112, 60, 0.26), rgba(232, 112, 60, 0.19));
   --ember-line: rgba(232, 112, 60, 0.5);
+  /* The halo of a focus ring, and the stronger one on the accent. */
+  --glow: rgba(232, 112, 60, 0.3);
+  --glow-strong: rgba(232, 112, 60, 0.45);
+  --selection: rgba(232, 112, 60, 0.4);
 
-  --bezel: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 0 1px var(--color-edge), 0 1px 2px rgba(0, 0, 0, 0.45);
-  --sunk: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-edge), 0 1px 0 1px rgba(255, 255, 255, 0.055);
-  --focus: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-accent), 0 0 0 3.5px rgba(232, 112, 60, 0.3);
+  --bevel-lit: rgba(255, 255, 255, 0.13);
+  --drop: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --sink: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  --lip: rgba(255, 255, 255, 0.055);
+  --bezel: inset 0 1px 0 var(--bevel-lit), 0 0 0 1px var(--color-edge), var(--drop);
+  --sunk: var(--sink), 0 0 0 1px var(--color-edge), 0 1px 0 1px var(--lip);
+  --focus: var(--sink), 0 0 0 1px var(--color-accent), 0 0 0 3.5px var(--glow);
+  --ring: 0 0 0 1px var(--color-accent), 0 0 0 3.5px var(--glow);
   --pressed: inset 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* The shade over a button held down. */
+  --press-shade: rgba(0, 0, 0, 0.26);
+  --press-sink: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  /* The light along the top of the accent button and a ticked box. */
+  --accent-lit: rgba(255, 255, 255, 0.26);
+  /* A key cap and a keycap on the accent button. */
+  --kbd-lit: rgba(255, 255, 255, 0.1);
+  --on-accent-well: rgba(22, 19, 26, 0.14);
+  --on-accent-line: rgba(22, 19, 26, 0.45);
+  /* The small cap of a pop-up button. */
+  --cap: linear-gradient(#5a5763, #4b4853);
+  --cap-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.5);
+  /* The well of a segmented control, and its raised segment. */
+  --seg-well: var(--color-well);
+  --seg-face: linear-gradient(#514e59, var(--color-raised-hi));
+  --seg-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(0, 0, 0, 0.5);
+  /* The knob of a switch, off and on, and the well it runs in when on. */
+  --knob: linear-gradient(#8a8792, #72707a);
+  --knob-on: linear-gradient(#fff, #e4e1e8);
+  --knob-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+  --switch-sink: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  /* Lamps glow on the dark. */
+  --lamp-ring: rgba(0, 0, 0, 0.5);
+  --lamp-glow: 6px;
+  /* A host's label and a tag. */
+  --mark-ring: rgba(0, 0, 0, 0.45);
+  --tag: rgba(255, 255, 255, 0.06);
+  --tag-line: rgba(255, 255, 255, 0.16);
+  --tag-line-on: rgba(255, 255, 255, 0.26);
+  /* A group's row inside a table. */
+  --group: rgba(255, 255, 255, 0.05);
+  --group-line: rgba(0, 0, 0, 0.35);
+  /* The stripes of "no colour" in the host's colour picker, and the light on a chosen colour. */
+  --no-colour: repeating-linear-gradient(135deg, #5c5965 0 3px, #44414c 3px 6px);
+  --chip-lit: rgba(255, 255, 255, 0.25);
+  /* Floating things: a sheet, the palette, a menu; and the smaller find bar. */
+  --float-bezel: 0 0 0 1px var(--color-edge), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 28px 80px rgba(0, 0, 0, 0.7);
+  --float-bezel-small: 0 0 0 1px var(--color-edge), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.6);
+  --sheet-foot: rgba(0, 0, 0, 0.18);
+  /* The warning strip over a terminal, tinted with the warning colour. */
+  --banner: linear-gradient(rgba(233, 192, 99, 0.13), rgba(233, 192, 99, 0.09));
+  /* The sand is light grains on the dark; on paper it is turned to dark ones. */
+  --sand-filter: none;
+
+  /* Native scrollbars and menus, drawn for a dark window. */
+  color-scheme: dark;
 
   /* Motion: docs/ui-rules.md, section 15. */
   --t-quick: 90ms;
@@ -77,16 +157,92 @@
   --ease-travel: cubic-bezier(0.45, 0, 0.25, 1);
 }
 
+/*
+  The light set (LightHosts.dc.html, LightTerminal.dc.html). Where the
+  mockups' inks fall short of 4.5:1 on the darker end of the ground, on a
+  striped row or a selected one, the ink is the nearest of the same hue that
+  does not: the third ink, and the state inks. Lamps keep the drawn colours,
+  since a word always stands beside them.
+*/
+:root[data-theme="light"] {
+  --color-base-top: #f4f2f6;
+  --color-base-bottom: #e5e2e9;
+  --color-float: #f8f7fa;
+  --color-raised: #efedf2;
+  --color-raised-hi: #ffffff;
+  --color-edge: #b9b5c0;
+  --color-under: #efedf2;
+
+  --color-panel: rgba(0, 0, 0, 0.027);
+  --color-strip: rgba(0, 0, 0, 0.055);
+  --color-well: rgba(255, 255, 255, 0.9);
+  --color-term: rgba(255, 255, 255, 0.82);
+  --color-hair: rgba(0, 0, 0, 0.067);
+  --color-lit: rgba(255, 255, 255, 0.85);
+  --color-alt: rgba(0, 0, 0, 0.024);
+  --color-idle: rgba(0, 0, 0, 0.095);
+  --color-pressed: rgba(0, 0, 0, 0.09);
+  --color-sep: rgba(0, 0, 0, 0.114);
+  --color-faint: rgba(0, 0, 0, 0.16);
+  --color-track: rgba(0, 0, 0, 0.12);
+  --color-scrim: rgba(52, 48, 60, 0.28);
+
+  --color-ink: #1d1b22;
+  --color-ink2: #4e4a57;
+  --color-ink3: #605b67;
+
+  --color-accent-ink: #c04a17;
+  --color-good: #166b3d;
+  --color-warn: #78580d;
+  --color-bad: #ae2942;
+  --color-lamp-good: #1f9a58;
+  --color-lamp-warn: #a87b12;
+  --color-lamp-bad: #cf3350;
+
+  --bar: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.32));
+  --selection: rgba(232, 112, 60, 0.3);
+
+  --bevel-lit: rgba(255, 255, 255, 0.85);
+  --drop: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --sink: inset 0 1px 2px rgba(0, 0, 0, 0.1);
+  --lip: rgba(255, 255, 255, 0.8);
+  --pressed: inset 0 1px 2px rgba(0, 0, 0, 0.1), 0 1px 0 rgba(255, 255, 255, 0.8);
+  --press-shade: rgba(0, 0, 0, 0.07);
+  --press-sink: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  --accent-lit: rgba(255, 255, 255, 0.4);
+  --kbd-lit: rgba(255, 255, 255, 0.85);
+  --cap: linear-gradient(#ffffff, #e9e7ed);
+  --cap-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.2);
+  --seg-well: rgba(0, 0, 0, 0.055);
+  --seg-face: linear-gradient(#ffffff, #f6f5f8);
+  --seg-bezel: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.16);
+  --knob: linear-gradient(#ffffff, #f1eff4);
+  --knob-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.2);
+  --switch-sink: inset 0 1px 2px rgba(0, 0, 0, 0.15);
+  --lamp-ring: rgba(0, 0, 0, 0.2);
+  --lamp-glow: 0px;
+  --mark-ring: rgba(0, 0, 0, 0.2);
+  --tag: rgba(0, 0, 0, 0.057);
+  --tag-line: rgba(0, 0, 0, 0.152);
+  --tag-line-on: rgba(0, 0, 0, 0.247);
+  --group: rgba(0, 0, 0, 0.048);
+  --group-line: rgba(0, 0, 0, 0.11);
+  --no-colour: repeating-linear-gradient(135deg, #d9d6de 0 3px, #c6c2cc 3px 6px);
+  --chip-lit: rgba(255, 255, 255, 0.5);
+  --float-bezel: 0 0 0 1px var(--color-edge), inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 28px 80px rgba(0, 0, 0, 0.24);
+  --float-bezel-small: 0 0 0 1px var(--color-edge), inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 30px rgba(0, 0, 0, 0.16);
+  --sheet-foot: rgba(0, 0, 0, 0.035);
+  --banner: linear-gradient(rgba(168, 123, 18, 0.14), rgba(168, 123, 18, 0.1));
+  --sand-filter: invert(1);
+
+  color-scheme: light;
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
-  }
-
-  :root {
-    /* Native scrollbars and menus, drawn for a dark window. */
-    color-scheme: dark;
   }
 
   body {
@@ -114,7 +270,7 @@
   }
 
   ::selection {
-    background: rgba(232, 112, 60, 0.4);
+    background: var(--selection);
   }
 
   :focus-visible {
@@ -156,13 +312,14 @@
     pointer-events: none;
     background-image: url("./assets/sand.png");
     background-size: 256px 256px;
+    filter: var(--sand-filter);
   }
 
   /* A raised strip: title bar, column headers, pane and status bars. */
   .bar {
     background: var(--bar);
     box-shadow:
-      inset 0 1px 0 var(--color-hair),
+      inset 0 1px 0 var(--color-lit),
       inset 0 -1px 0 var(--color-edge);
   }
   /* The same strip at the bottom of a pane: the hard line is on top. */
@@ -170,19 +327,19 @@
     background: var(--bar);
     box-shadow:
       inset 0 1px 0 var(--color-edge),
-      inset 0 2px 0 var(--color-hair);
+      inset 0 2px 0 var(--color-lit);
   }
   /* The header of a pane of a split terminal; the pane with the keyboard has a raised one. */
   .pane-head {
     background: var(--bar);
     box-shadow:
-      inset 0 1px 0 var(--color-hair),
+      inset 0 1px 0 var(--color-lit),
       inset 0 -1px 0 var(--color-edge);
   }
   .pane-head-focused {
     background: var(--raise);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 1px 0 var(--bevel-lit),
       inset 0 -1px 0 var(--color-edge);
   }
 
@@ -231,8 +388,8 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: rgba(0, 0, 0, 0.26);
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+    background: var(--press-shade);
+    box-shadow: var(--press-sink);
     opacity: 0;
     transition: opacity var(--t-quick) var(--ease-arrive);
     pointer-events: none;
@@ -254,7 +411,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    box-shadow: var(--ring, 0 0 0 1px var(--color-accent), 0 0 0 3.5px rgba(232, 112, 60, 0.3));
+    box-shadow: var(--btn-ring, var(--ring));
     opacity: 0;
     transform: scale(1.06, 1.3);
     pointer-events: none;
@@ -277,15 +434,15 @@
   .btn-primary {
     background: var(--accent-fill);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      inset 0 1px 0 var(--accent-lit),
       0 0 0 1px var(--color-edge),
-      0 1px 2px rgba(0, 0, 0, 0.45);
+      var(--drop);
     color: var(--color-on-accent);
     font-weight: 600;
   }
   /* On the accent the ring keeps the dark edge and only glows. */
   .btn-primary {
-    --ring: 0 0 0 1px var(--color-edge), 0 0 0 3.5px rgba(232, 112, 60, 0.45);
+    --btn-ring: 0 0 0 1px var(--color-edge), 0 0 0 3.5px var(--glow-strong);
   }
 
   /* A key cap on a button or beside a command. */
@@ -296,7 +453,7 @@
     border-radius: 4px;
     background: var(--raise);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      inset 0 1px 0 var(--kbd-lit),
       0 0 0 1px var(--color-edge);
     color: var(--color-ink2);
     font-family: var(--font-sans);
@@ -307,8 +464,8 @@
     white-space: nowrap;
   }
   .btn-primary .kbd {
-    background: rgba(22, 19, 26, 0.14);
-    box-shadow: 0 0 0 1px rgba(22, 19, 26, 0.45);
+    background: var(--on-accent-well);
+    box-shadow: 0 0 0 1px var(--on-accent-line);
     color: var(--color-on-accent);
   }
 
@@ -329,7 +486,7 @@
   }
   .tool:active:not(:disabled),
   .tool[aria-pressed="true"] {
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--color-pressed);
     box-shadow: var(--pressed);
     color: var(--color-ink);
   }
@@ -363,10 +520,10 @@
     border-radius: 0 5px 5px 0;
   }
   .joined > button:active:not(:disabled) {
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--color-pressed);
   }
   .joined > button:disabled {
-    color: rgba(241, 239, 244, 0.35);
+    color: color-mix(in srgb, var(--color-ink) 35%, transparent);
   }
 
   /* ---- fields ---------------------------------------------------------- */
@@ -398,7 +555,7 @@
   }
   .field[aria-invalid="true"] {
     box-shadow:
-      inset 0 1px 2px rgba(0, 0, 0, 0.6),
+      var(--sink),
       0 0 0 1px var(--color-bad);
   }
   .field-mono {
@@ -436,9 +593,8 @@
   }
   .popup > select:focus-visible {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.13),
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+      inset 0 1px 0 var(--bevel-lit),
+      var(--ring);
   }
   .popup > select:disabled {
     opacity: 0.45;
@@ -453,10 +609,8 @@
     width: 18px;
     height: 18px;
     border-radius: 4px;
-    background: linear-gradient(#5a5763, #4b4853);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.16),
-      0 0 0 1px rgba(0, 0, 0, 0.5);
+    background: var(--cap);
+    box-shadow: var(--cap-bezel);
     color: var(--color-ink);
     pointer-events: none;
   }
@@ -471,16 +625,14 @@
     flex: none;
     padding: 1px;
     border-radius: 6px;
-    background: var(--color-well);
+    background: var(--seg-well);
     box-shadow: var(--sunk);
   }
   .seg-thumb,
   .seg > button::after {
     border-radius: 5px;
-    background: linear-gradient(#514e59, var(--color-raised-hi));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 1px 2px rgba(0, 0, 0, 0.5);
+    background: var(--seg-face);
+    box-shadow: var(--seg-bezel);
   }
   .seg-thumb {
     position: absolute;
@@ -534,13 +686,11 @@
         center / 12px 12px no-repeat,
       var(--accent-fill);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      inset 0 1px 0 var(--accent-lit),
       0 0 0 1px var(--color-edge);
   }
   .check:focus-visible {
-    box-shadow:
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+    box-shadow: var(--ring);
   }
   .check:disabled {
     opacity: 0.45;
@@ -564,24 +714,22 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: linear-gradient(#8a8792, #72707a);
-    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+    background: var(--knob);
+    box-shadow: var(--knob-shadow);
     transition: transform var(--t-change) var(--ease-travel);
   }
   .switch[aria-checked="true"] {
     background: linear-gradient(var(--color-accent-lo), var(--color-accent-hi));
     box-shadow:
-      inset 0 1px 2px rgba(0, 0, 0, 0.35),
+      var(--switch-sink),
       0 0 0 1px var(--color-edge);
   }
   .switch[aria-checked="true"]::before {
-    background: linear-gradient(#fff, #e4e1e8);
+    background: var(--knob-on);
     transform: translateX(12px);
   }
   .switch:focus-visible {
-    box-shadow:
-      0 0 0 1px var(--color-accent),
-      0 0 0 3.5px rgba(232, 112, 60, 0.3);
+    box-shadow: var(--ring);
   }
   .switch:disabled {
     opacity: 0.45;
@@ -599,8 +747,8 @@
     border-radius: 50%;
     background: var(--lamp);
     box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.5),
-      0 0 6px color-mix(in srgb, var(--lamp) 50%, transparent);
+      0 0 0 1px var(--lamp-ring),
+      0 0 var(--lamp-glow) color-mix(in srgb, var(--lamp) 50%, transparent);
     /* Good news just changes colour. */
     transition:
       background-color var(--t-arrive) linear,
@@ -629,15 +777,15 @@
     width: 9px;
     height: 9px;
     border-radius: 2.5px;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 0 0 1px var(--mark-ring);
   }
 
   .tag {
     flex: none;
     padding: 0 5px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow: inset 0 0 0 1px var(--tag-line, rgba(255, 255, 255, 0.16));
+    background: var(--tag);
+    box-shadow: inset 0 0 0 1px var(--tag-ring, var(--tag-line));
     color: var(--i2, var(--color-ink2));
     font-size: 11px;
     line-height: 15px;
@@ -677,7 +825,7 @@
     background:
       var(--bar),
       url("./assets/sand.png") 0 0 / 256px 256px,
-      var(--under, #1d1b22);
+      var(--under, var(--color-under));
   }
 
   /* A row. Selected, it is grey; in the pane that has the keyboard it glows. */
@@ -702,19 +850,20 @@
     background: var(--color-alt);
   }
   .tr[aria-selected="true"] {
+    --i3: var(--color-ink2);
     background: var(--color-idle);
   }
   .list:focus .tr[aria-selected="true"],
   .list:focus-within .tr[aria-selected="true"] {
     --i2: var(--color-ink);
     --i3: var(--color-ink2);
-    --tag-line: rgba(255, 255, 255, 0.26);
+    --tag-ring: var(--tag-line-on);
     background: var(--ember);
     box-shadow:
       inset 0 1px 0 var(--ember-line),
       inset 0 -1px 0 var(--ember-line);
   }
-  /* Secondary inks of a row: on the ember tint they step up one grade. */
+  /* Secondary inks of a row: selected, they step up one grade (the third ink would fall under 4.5:1). */
   .r2 {
     color: var(--i2, var(--color-ink2));
   }
@@ -730,10 +879,10 @@
     gap: 6px;
     height: 22px;
     padding: 0 10px;
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--group);
     box-shadow:
-      inset 0 -1px 0 rgba(0, 0, 0, 0.35),
-      inset 0 1px 0 rgba(0, 0, 0, 0.35);
+      inset 0 -1px 0 var(--group-line),
+      inset 0 1px 0 var(--group-line);
     color: var(--color-ink2);
     font-size: 11px;
     font-weight: 600;
@@ -796,7 +945,7 @@
     background: var(--color-idle);
   }
   .side-item[aria-current="page"] > .lucide {
-    color: var(--color-accent);
+    color: var(--color-accent-ink);
   }
   .side-item:focus-visible {
     box-shadow: inset 0 0 0 1px var(--color-accent);
@@ -817,7 +966,7 @@
   }
   .tab-active {
     background: var(--bar);
-    box-shadow: inset 0 1px 0 var(--color-hair);
+    box-shadow: inset 0 1px 0 var(--color-lit);
     color: var(--color-ink);
     font-weight: 500;
   }
@@ -841,7 +990,7 @@
     display: flex;
   }
   .tab-close:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--color-idle);
     color: var(--color-ink);
   }
 
@@ -856,7 +1005,7 @@
     height: 24px;
     padding: 0 4px 0 7px;
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--color-strip);
     box-shadow: var(--pressed);
     color: var(--color-ink3);
     transition: box-shadow 120ms var(--ease-arrive);
@@ -895,13 +1044,13 @@
     color: var(--color-ink);
   }
   .settings-tab-on {
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--color-pressed);
     box-shadow: var(--pressed);
     color: var(--color-ink);
     font-weight: 500;
   }
   .settings-tab-on > svg {
-    color: var(--color-accent);
+    color: var(--color-accent-ink);
   }
   .settings-tab:focus-visible {
     outline: none;
@@ -912,7 +1061,7 @@
   .colours-tile {
     box-shadow:
       0 0 0 1px var(--color-edge),
-      0 1px 0 1px rgba(255, 255, 255, 0.055);
+      0 1px 0 1px var(--lip);
   }
   .colours-tile-on {
     box-shadow:
@@ -923,12 +1072,12 @@
     box-shadow:
       0 0 0 1px var(--color-edge),
       0 0 0 3px var(--color-accent),
-      0 0 0 6px rgba(232, 112, 60, 0.3);
+      0 0 0 6px var(--glow);
   }
   button:focus-visible > .colours-tile {
     box-shadow:
       0 0 0 1px var(--color-edge),
-      0 0 0 3px rgba(232, 112, 60, 0.45);
+      0 0 0 3px var(--glow-strong);
   }
 
   /* The command palette: middle top, grows in place (docs/ui-rules.md, sections 9 and 12). */
@@ -944,10 +1093,7 @@
     isolation: isolate;
     border-radius: 10px;
     background: var(--color-float);
-    box-shadow:
-      0 0 0 1px var(--color-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1),
-      0 28px 80px rgba(0, 0, 0, 0.7);
+    box-shadow: var(--float-bezel);
     transform: translateX(-50%);
     animation: palette-in var(--t-quick) var(--ease-arrive);
   }
@@ -989,10 +1135,7 @@
     padding: 5px 6px 5px 9px;
     border-radius: 8px;
     background: var(--color-float);
-    box-shadow:
-      0 0 0 1px var(--color-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1),
-      0 10px 30px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--float-bezel-small);
     /* It comes down 8 px from the corner it lives in as it appears; the text under it stays put. */
     animation: findbar-in var(--t-change) var(--ease-arrive);
   }
@@ -1006,7 +1149,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    background: rgba(8, 5, 9, 0.55);
+    background: var(--color-scrim);
     animation: fade-in var(--t-arrive) var(--ease-arrive);
   }
 
@@ -1048,10 +1191,7 @@
     overflow: hidden;
     border-radius: 10px;
     background: var(--color-float);
-    box-shadow:
-      0 0 0 1px var(--color-edge),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1),
-      0 28px 80px rgba(0, 0, 0, 0.7);
+    box-shadow: var(--float-bezel);
   }
   /* A refusal: the sheet flinches once, and the reason appears under the field. */
   .sheet-refused {
@@ -1064,14 +1204,14 @@
     align-items: center;
     gap: 8px;
     padding: 12px 24px 14px;
-    background: rgba(0, 0, 0, 0.18);
+    background: var(--sheet-foot);
     box-shadow: inset 0 1px 0 var(--color-edge);
   }
   .sheet-rule {
     height: 1px;
     margin: 4px 0;
     background: var(--color-edge);
-    box-shadow: 0 1px 0 var(--color-hair);
+    box-shadow: 0 1px 0 var(--color-lit);
   }
 
   /* The warning strip over a terminal whose session has ended. */
@@ -1082,7 +1222,7 @@
     gap: 12px;
     min-height: 44px;
     padding: 6px 10px 6px 14px;
-    background: linear-gradient(rgba(233, 192, 99, 0.13), rgba(233, 192, 99, 0.09));
+    background: var(--banner);
     box-shadow: inset 0 -1px 0 var(--color-edge);
     animation: fade-in var(--t-arrive) var(--ease-arrive);
   }
@@ -1115,7 +1255,7 @@
     background: var(--color-ink2);
   }
   .meter-failed > span {
-    background: var(--color-bad);
+    background: var(--color-lamp-bad);
   }
   /* A wait with no end in sight: a short bar sweeps across, 1.2 s a pass. */
   .meter-sweep > span {

@@ -4,7 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import "./styles.css";
 import { App } from "./App";
+import { startTheme } from "./lib/theme";
 import { SettingsWindow } from "./views/SettingsWindow";
+
+// Dark or light from the first frame: the one last shown, until the settings are read.
+startTheme();
 
 // xterm.js measures its font once, when a terminal opens. Wait for the
 // terminal face (briefly) so the first terminal is not laid out with a fallback.

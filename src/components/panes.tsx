@@ -426,7 +426,7 @@ export function InspectorHead({
 
 export function InspectorSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-none flex-col border-t border-edge pb-3 shadow-[inset_0_1px_0_var(--color-hair)]">
+    <section className="flex flex-none flex-col border-t border-edge pb-3 shadow-[inset_0_1px_0_var(--color-lit)]">
       <h3 className="px-3.5 pt-2.5 pb-[5px] text-[11px] leading-[14px] font-semibold text-ink3">{title}</h3>
       {children}
     </section>
@@ -469,7 +469,7 @@ export function StatusItem({ children, className }: { children: ReactNode; class
 function joined(items: ReactNode[]): ReactNode[] {
   return items.filter(Boolean).flatMap((item, index) =>
     index
-      ? [<span key={`rule-${index}`} aria-hidden className="h-3 w-px flex-none bg-white/12" />, <span key={index} className="contents">{item}</span>]
+      ? [<span key={`rule-${index}`} aria-hidden className="h-3 w-px flex-none bg-sep" />, <span key={index} className="contents">{item}</span>]
       : [<span key={index} className="contents">{item}</span>],
   );
 }
@@ -535,7 +535,7 @@ export function EmptyState({
   return (
     // Measures from Empty.dc.html. The deeper bottom padding sets the block a little above the middle of the pane.
     <div className="pointer-events-auto flex max-w-[480px] flex-col items-center gap-2 px-6 pt-6 pb-24 text-center">
-      <AppMark size={44} className="text-white/20" />
+      <AppMark size={44} className="text-faint" />
       <h2 className="mt-2.5 text-[17px] leading-[22px] font-semibold">{title}</h2>
       <p className="max-w-[400px] text-[13px] leading-[18px] text-balance text-ink2">{children}</p>
       {actions && <div className="mt-2.5 flex flex-wrap justify-center gap-2">{actions}</div>}

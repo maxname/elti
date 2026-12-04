@@ -4,6 +4,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { type LanguageSetting, i18n } from "./i18n";
+import type { AppearanceSetting } from "./theme";
 
 export type Id = string;
 
@@ -42,6 +43,8 @@ export interface Settings {
   general: {
     /** The language of the interface; "system" follows the system's. */
     language: LanguageSetting;
+    /** Dark or light; "system" follows the system's. */
+    appearance: AppearanceSetting;
     menuBar: boolean;
     keepRunning: boolean;
   };
@@ -87,7 +90,7 @@ export interface Settings {
 
 /** What the core starts with when there is no settings file. */
 export const DEFAULT_SETTINGS: Settings = {
-  general: { language: "system", menuBar: true, keepRunning: true },
+  general: { language: "system", appearance: "system", menuBar: true, keepRunning: true },
   terminal: {
     font: "jetbrains-mono",
     fontSize: 13,

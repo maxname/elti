@@ -205,7 +205,7 @@ export function TabStrip() {
           className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
           onClick={() => activate(HOME)}
         >
-          <AppMark size={12} className={activeTab === HOME ? "text-accent" : "text-ink3"} />
+          <AppMark size={12} className={activeTab === HOME ? "text-accent-ink" : "text-ink3"} />
           <span className="truncate">{t("tabs.hosts")}</span>
         </button>
       </div>

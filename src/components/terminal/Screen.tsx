@@ -15,7 +15,7 @@ import { errorText } from "../../lib/errors";
 import { locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { type TerminalPane, useStore } from "../../lib/store";
-import { terminalColours, terminalFont } from "../../lib/terminalLook";
+import { findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
 
 /** What the rest of the view can ask of a live screen. */
 export interface ScreenControl {
@@ -53,17 +53,6 @@ export interface FindResults {
 
 /** Matches beyond this many are found but not all highlighted. */
 export const FIND_LIMIT = 1000;
-
-// Matches are tinted sand, the current one gets the ember tint and accent
-// line of a selected row. The addon wants opaque colours: these are the
-// tints laid over the terminal's ground.
-const FIND_DECORATIONS: ISearchOptions["decorations"] = {
-  matchBackground: "#55472D",
-  matchOverviewRuler: "#E9C063",
-  activeMatchBackground: "#8A3F22",
-  activeMatchBorder: "#E8703C",
-  activeMatchColorOverviewRuler: "#E8703C",
-};
 
 /** The options of a screen that come from the settings. */
 function lookOf(settings: Settings): ITerminalOptions {
@@ -321,7 +310,7 @@ export function Screen({
           regex: options.regex,
           // As the query is typed the current match stays put while it still fits.
           incremental: step === "here",
-          decorations: FIND_DECORATIONS,
+          decorations: findDecorations(terminalColours(useStore.getState().settings.terminal.colours)),
         };
         try {
           // A pattern that does not compile is reported, before the addon trips over it.
