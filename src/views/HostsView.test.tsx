@@ -209,4 +209,63 @@ describe("HostsView group order", () => {
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
+
+  it("lists the hosts of a group in the order they were made, not by name", () => {
+    // Main.dc.html: Home lab holds nas, pi-hole, backup in that order.
+    setVault({
+      groups: [group("Home lab", 1)],
+      hosts: [host("nas", "g-Home lab"), host("pi-hole", "g-Home lab"), host("backup", "g-Home lab")],
+    });
+    renderHosts();
+    const labels = screen.getAllByRole("row").map((row) => row.textContent ?? "");
+    const order = ["nas", "pi-hole", "backup"].map((label) => labels.findIndex((text) => text.startsWith(label)));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("keeps that order while the list is narrowed by a search", () => {
+    useStore.setState({ query: "a" });
+    setVault({ hosts: [host("nas", null), host("pi-hole", null), host("backup", null)] });
+    renderHosts();
+    const labels = screen.getAllByRole("row").map((row) => row.textContent ?? "");
+    const order = ["nas", "backup"].map((label) => labels.findIndex((text) => text.startsWith(label)));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order[0]).toBeLessThan(order[1]);
+  });
+});
+
+describe("HostsView empty pane", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    useStore.setState({ info: INFO, inspectorOpen: false, hostFilter: { kind: "all" }, query: "" });
+  });
+
+  const filler = (container: HTMLElement) => container.querySelector(".filler");
+  const nameArrow = () => screen.getByRole("columnheader", { name: "Name" }).querySelector("svg");
+
+  it("has no stripes under the first-launch invitation", async () => {
+    vi.spyOn(api, "sshConfigPreview").mockResolvedValue(SEVEN);
+    setVault({});
+    const { container } = renderHosts();
+    await settle();
+    expect(filler(container)).toHaveClass("filler-plain");
+  });
+
+  it("keeps the stripes once there are hosts", () => {
+    setVault({ hosts: [host("nas", null)] });
+    const { container } = renderHosts();
+    expect(filler(container)).not.toHaveClass("filler-plain");
+  });
+
+  it("puts no sort arrow on Name, empty or not: the hosts are in made order, not by name", async () => {
+    vi.spyOn(api, "sshConfigPreview").mockResolvedValue(SEVEN);
+    setVault({});
+    const { unmount } = renderHosts();
+    await settle();
+    expect(nameArrow()).toBeNull();
+    unmount();
+    setVault({ hosts: [host("nas", null)] });
+    renderHosts();
+    expect(nameArrow()).toBeNull();
+  });
 });

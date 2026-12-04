@@ -886,4 +886,37 @@ mod tests {
         assert_eq!(names(&vault), ["Production", "Acceptance", "Home lab"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn hosts_keep_the_order_they_were_made_in() {
+        // The host list shows hosts in this order inside each group (not by name).
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let labels = |vault: &Vault| -> Vec<String> {
+            vault
+                .snapshot()
+                .hosts
+                .into_iter()
+                .map(|h| h.label)
+                .collect()
+        };
+        {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            vault.save_host(host_input("nas")).unwrap();
+            let pi = vault.save_host(host_input("pi-hole")).unwrap();
+            vault.save_host(host_input("backup")).unwrap();
+            // An edit, even of the label, leaves the host where it was.
+            vault
+                .save_host(HostInput {
+                    id: Some(pi.id),
+                    password: SecretChange::Keep,
+                    ..host_input("dns")
+                })
+                .unwrap();
+            assert_eq!(labels(&vault), ["nas", "dns", "backup"]);
+        }
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(labels(&vault), ["nas", "dns", "backup"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

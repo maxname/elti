@@ -684,6 +684,10 @@
       transparent calc(var(--row, 28px) * 2)
     );
   }
+  /* Under an empty state (Empty.dc.html) the pane is plain. */
+  .filler-plain {
+    background: none;
+  }
 
   /* An item of the source list. */
   .side-item {
