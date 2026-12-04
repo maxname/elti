@@ -8,16 +8,20 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type Ref,
+  type RefObject,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+
+import { leaveAsGhost, replay } from "../lib/motion";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -116,7 +120,10 @@ export function Popup({ className, children, ...rest }: SelectHTMLAttributes<HTM
   );
 }
 
-/** Two to four modes of one thing, all visible at once. */
+/**
+ * Two to four modes of one thing, all visible at once. The raised segment is a
+ * thumb of its own that slides to the choice; the labels never move.
+ */
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -130,8 +137,51 @@ export function Segmented<T extends string>({
   label: string;
   className?: string;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const placed = useRef(false);
+  const labels = options.map((option) => option.label).join("\n");
+
+  // The thumb goes under the chosen segment: at once the first time, sliding after that.
+  const place = useRef((slide: boolean) => {
+    const node = thumb.current;
+    const chosen = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!node) return;
+    if (!chosen) {
+      node.style.visibility = "hidden";
+      return;
+    }
+    if (!slide) node.style.transition = "none";
+    node.style.visibility = "";
+    node.style.width = `${chosen.offsetWidth}px`;
+    node.style.transform = `translateX(${chosen.offsetLeft}px)`;
+    if (!slide) {
+      void node.offsetWidth;
+      node.style.transition = "";
+    }
+  });
+
+  useLayoutEffect(() => {
+    place.current(placed.current);
+    placed.current = true;
+  }, [value, labels]);
+
+  // A segment changes width when the font arrives or the window's language changes: the thumb follows without sliding.
+  useEffect(() => {
+    const node = group.current;
+    if (typeof ResizeObserver !== "function" || !node) return;
+    let first = true;
+    const watch = new ResizeObserver(() => {
+      if (first) first = false;
+      else place.current(false);
+    });
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+
   return (
-    <div role="radiogroup" aria-label={label} className={cx("seg", className)}>
+    <div ref={group} role="radiogroup" aria-label={label} className={cx("seg", className)}>
+      <span ref={thumb} aria-hidden className="seg-thumb" />
       {options.map((option) => (
         <button
           key={option.value}
@@ -205,10 +255,25 @@ export function Switch({
 
 const LAMP = { good: "var(--color-good)", warn: "var(--color-warn)", bad: "var(--color-bad)", off: "var(--color-ink3)" };
 
-/** A status lamp. It never stands alone: a word says the same thing next to it. */
-export function Lamp({ tone, hollow }: { tone: keyof typeof LAMP; hollow?: boolean }) {
+/**
+ * A status lamp. It never stands alone: a word says the same thing next to it.
+ * A change of colour is good news and just fades over. For trouble nobody
+ * asked for, give `pulse` a new value (a count of drops, say): the lamp pulses
+ * once and holds still. The value it is first drawn with does not pulse.
+ */
+export function Lamp({ tone, hollow, pulse }: { tone: keyof typeof LAMP; hollow?: boolean; pulse?: string | number | null }) {
+  const node = useRef<HTMLSpanElement>(null);
+  const seen = useRef(pulse);
+  useEffect(() => {
+    if (pulse === seen.current) return;
+    seen.current = pulse;
+    if (pulse == null || pulse === "" || pulse === 0 || !node.current) return;
+    replay(node.current, "lamp-pulse");
+  }, [pulse]);
+
   return (
     <span
+      ref={node}
       aria-hidden
       className={cx("lamp", (hollow || tone === "off") && "lamp-hollow")}
       style={{ "--lamp": LAMP[tone] } as CSSProperties}
@@ -263,6 +328,38 @@ export function Spinner({ size = 14, late }: { size?: number; late?: boolean }) 
   );
 }
 
+/**
+ * A progress bar. With a `value` from 0 to 1 it follows the bytes at a steady
+ * pace and turns grey when done; without one it is a wait with no end in
+ * sight, and a short bar sweeps across it.
+ */
+export function Meter({
+  value,
+  state = "running",
+  label,
+  className,
+}: {
+  value?: number | null;
+  state?: "running" | "done" | "failed";
+  label: string;
+  className?: string;
+}) {
+  const known = value != null && Number.isFinite(value);
+  const percent = known ? Math.round(Math.min(1, Math.max(0, value)) * 100) : undefined;
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className={cx("meter", !known && "meter-sweep", state === "done" && "meter-done", state === "failed" && "meter-failed", className)}
+    >
+      <span style={known ? { width: `${percent}%` } : undefined} />
+    </div>
+  );
+}
+
 // ---- layers ------------------------------------------------------------------
 
 /**
@@ -276,6 +373,20 @@ export function useLayerActive(): boolean {
 }
 
 // ---- sheets ------------------------------------------------------------------
+
+/**
+ * When the layer `ref` points at is taken away, an inert copy of it plays the
+ * way out for `ms` (see leaveAsGhost). The real one is already gone: the
+ * keyboard is back where it was and nothing typed is lost.
+ */
+export function useLeaveAsGhost(ref: RefObject<HTMLElement | null>, ms: number) {
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node) leaveAsGhost(node, ms);
+    };
+  }, [ref, ms]);
+}
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 
@@ -301,6 +412,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const active = useLayerActive();
+  const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFormElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -334,17 +446,19 @@ export function Sheet({
   useEffect(() => {
     const node = panel.current;
     if (!refusal || !node) return;
-    node.classList.remove("sheet-refused");
-    void node.offsetWidth;
-    node.classList.add("sheet-refused");
+    replay(node, "sheet-refused");
   }, [refusal]);
+
+  // It leaves in 130 ms (with a little to spare), faster than it came.
+  useLeaveAsGhost(layer, 170);
 
   const root = document.getElementById("overlay");
   if (!root) return null;
 
   return createPortal(
     <div
-      className={cx("pointer-events-auto absolute inset-0 z-50", !active && "hidden")}
+      ref={layer}
+      className={cx("sheet-layer pointer-events-auto absolute inset-0 z-50", !active && "hidden")}
       onKeyDown={(event) => {
         // Enter presses the default button from anywhere that has no use of its own for the key.
         if (

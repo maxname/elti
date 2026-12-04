@@ -24,7 +24,7 @@ import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
 import { type Section, type TerminalTab, useStore } from "../lib/store";
 import { askTerminal } from "../lib/terminalRequests";
-import { HostMark, Lamp, cx } from "./ui";
+import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
 
 type Group = "hosts" | "snippets" | "forwards" | "commands";
 const GROUPS: Group[] = ["hosts", "snippets", "forwards", "commands"];
@@ -134,6 +134,7 @@ function PalettePanel() {
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
 
   // The keyboard comes into the query, and goes back where it was afterwards.
   useLayoutEffect(() => {
@@ -143,6 +144,8 @@ function PalettePanel() {
   }, []);
 
   const close = () => useStore.getState().setPaletteOpen(false);
+  // Called up from the keyboard, so it goes as fast as it came: 90 ms (with a little to spare).
+  useLeaveAsGhost(layer, 130);
 
   const items = useMemo<Item[]>(() => {
     const store = useStore.getState();
@@ -334,7 +337,7 @@ function PalettePanel() {
   if (!root) return null;
 
   return createPortal(
-    <div className="pointer-events-auto absolute inset-0 z-50" onMouseDown={close}>
+    <div ref={layer} className="palette-layer pointer-events-auto absolute inset-0 z-50" onMouseDown={close}>
       <div
         role="dialog"
         aria-label={t("palette.label")}
