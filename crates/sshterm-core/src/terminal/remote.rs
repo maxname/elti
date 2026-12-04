@@ -18,6 +18,11 @@ pub(super) async fn spawn(
 ) -> Result<TerminalId> {
     let client = SshClient::connect(ctx, host_id).await?;
     let channel = client.handle.channel_open_session().await?;
+    if client.forward_agent {
+        client
+            .forward_agent_to(&channel, ctx.progress.as_deref())
+            .await?;
+    }
     channel
         .request_pty(
             false,

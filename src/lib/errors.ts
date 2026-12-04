@@ -61,6 +61,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   // The host's key.
   hostKeyChanged: ["showInKnownHosts"],
   hostKeyRejected: ["tryAgain"],
+  // Refused by the settings: its key goes into Known Hosts first.
+  hostKeyNewRefused: ["showInKnownHosts"],
   // The vault.
   locked: ["unlock"],
   // Tunnels.

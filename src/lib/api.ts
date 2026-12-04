@@ -47,6 +47,14 @@ export interface Settings {
     appearance: AppearanceSetting;
     menuBar: boolean;
     keepRunning: boolean;
+    /** The tabs of last time, with their panes and shares, come back at the start. */
+    reopenTabs: boolean;
+    /** Elti starts at login; the system's login item is the truth of it. */
+    openAtLogin: boolean;
+    /** The shell of a new local terminal, as a path; "" for the login shell. */
+    localShell: string;
+    askBeforeClosingTab: boolean;
+    askBeforeQuitting: boolean;
   };
   terminal: {
     /** A key of `TERMINAL_FONTS`. */
@@ -60,6 +68,10 @@ export interface Settings {
     optionIsMeta: boolean;
     askBeforeMultilinePaste: boolean;
     copyOnSelect: boolean;
+    /** Sequences such as `->` drawn joined, where the font has them. */
+    ligatures: boolean;
+    /** What the bell does: the tab flashes once, or nothing. */
+    bell: BellSetting;
   };
   connections: {
     keepAlive: boolean;
@@ -69,6 +81,10 @@ export interface Settings {
     reconnectAttempts: number;
     connectTimeoutSeconds: number;
     useAgent: boolean;
+    /** "perHost": off unless a host turns it on; "never": off for every host. */
+    agentForwarding: AgentForwardingSetting;
+    /** A host seen for the first time: show its key and ask, save it, or refuse. */
+    newHostKey: NewHostKeySetting;
   };
   newHost: {
     user: string;
@@ -88,9 +104,31 @@ export interface Settings {
   };
 }
 
+export type BellSetting = "flash" | "off";
+export type AgentForwardingSetting = "perHost" | "never";
+export type NewHostKeySetting = "ask" | "trust" | "refuse";
+
+/** The shells a new local terminal can run. */
+export interface LocalShells {
+  /** The user's login shell, run when no other is chosen. */
+  login: string;
+  /** The others this computer has, as paths. */
+  others: string[];
+}
+
 /** What the core starts with when there is no settings file. */
 export const DEFAULT_SETTINGS: Settings = {
-  general: { language: "system", appearance: "system", menuBar: true, keepRunning: true },
+  general: {
+    language: "system",
+    appearance: "system",
+    menuBar: true,
+    keepRunning: true,
+    reopenTabs: true,
+    openAtLogin: false,
+    localShell: "",
+    askBeforeClosingTab: true,
+    askBeforeQuitting: true,
+  },
   terminal: {
     font: "jetbrains-mono",
     fontSize: 13,
@@ -101,6 +139,8 @@ export const DEFAULT_SETTINGS: Settings = {
     optionIsMeta: false,
     askBeforeMultilinePaste: true,
     copyOnSelect: false,
+    ligatures: false,
+    bell: "flash",
   },
   connections: {
     keepAlive: true,
@@ -110,6 +150,8 @@ export const DEFAULT_SETTINGS: Settings = {
     reconnectAttempts: 5,
     connectTimeoutSeconds: 15,
     useAgent: true,
+    agentForwarding: "perHost",
+    newHostKey: "ask",
   },
   newHost: { user: "", port: 22, keyId: null },
   vault: { lockOnSleep: true, lockWhenIdle: true, idleMinutes: 15, touchId: true, keepSessions: true },
@@ -140,6 +182,8 @@ export interface Host {
   color: string | null;
   /** Whether the `elti` command line and its MCP server may use this host. */
   agentAccess: boolean;
+  /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
+  forwardAgent?: boolean;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -257,6 +301,8 @@ export interface HostInput {
   tags: string[];
   color: string | null;
   agentAccess: boolean;
+  /** Left out, the host keeps what it had. */
+  forwardAgent?: boolean;
 }
 
 export interface ForwardInput {
@@ -595,6 +641,8 @@ export const api = {
   settingsOpen: () => invoke<void>("settings_open"),
   /** Quits Elti, tunnels and all. */
   appQuit: () => invoke<void>("app_quit"),
+  /** The shells a new local terminal can run. */
+  localShells: () => invoke<LocalShells>("local_shells"),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
   /** The terminal tabs the menu bar item lists; it reads the vault itself. */
   trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),

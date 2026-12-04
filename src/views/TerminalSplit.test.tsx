@@ -77,6 +77,9 @@ vi.mock("@xterm/xterm", () => ({
     onSelectionChange() {
       return { dispose() {} };
     }
+    onBell() {
+      return { dispose() {} };
+    }
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({
@@ -432,7 +435,13 @@ describe("a split terminal: one pane's trouble", () => {
     expect(screen.queryByRole("region", { name: "web-02" })).toBeNull();
     expect(tab()!.panes).toHaveLength(2);
 
+    // Its session is open: closing it asks first (Settings › General › Closing), and No leaves it be.
     fireEvent.click(screen.getByRole("button", { name: "Close the db-primary pane" }));
+    expect(useStore.getState().closing).toEqual({ kind: "pane", paneId: idOf("db-primary") });
+    act(() => useStore.getState().settleClose(false));
+    expect(tab()!.panes).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Close the db-primary pane" }));
+    act(() => useStore.getState().settleClose(true));
     await tick();
     expect(api.terminalClose).toHaveBeenCalledWith("s-db");
     // One pane left: no header, and the title says where it is again.
@@ -599,6 +608,7 @@ describe("a split terminal: the lines between panes", () => {
     act(() => useStore.getState().focusPane(idOf("db-primary")));
     expect(sizes()).toEqual([0.3, 0.7]);
     fireEvent.click(screen.getByRole("button", { name: "Close the web-02 pane" }));
+    act(() => useStore.getState().settleClose(true));
     expect(sizes()).toEqual([0.3, 0.7]);
     expect(boxOf("db-primary").style.left).toBe("30%");
     expect(screen.getAllByRole("separator")).toHaveLength(1);

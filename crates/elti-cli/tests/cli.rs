@@ -130,6 +130,7 @@ impl Env {
                     tags: vec![],
                     color: None,
                     agent_access,
+                    forward_agent: None,
                 })
                 .unwrap()
                 .id
@@ -197,6 +198,7 @@ impl Env {
                 tags: host.tags,
                 color: host.color,
                 agent_access,
+                forward_agent: None,
             })
             .unwrap();
     }
@@ -437,6 +439,7 @@ fn says_so_while_the_app_keeps_the_vault_locked() {
             tags: vec![],
             color: None,
             agent_access: true,
+            forward_agent: None,
         })
         .unwrap();
     owner.lock(LockEvent::Idle).unwrap();

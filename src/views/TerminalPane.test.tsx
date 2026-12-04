@@ -74,6 +74,9 @@ vi.mock("@xterm/xterm", () => ({
     onSelectionChange() {
       return { dispose() {} };
     }
+    onBell() {
+      return { dispose() {} };
+    }
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));

@@ -73,6 +73,12 @@ export interface TerminalPane {
   failedAt: number | null;
   /** Attempts made since the connection was lost. */
   retries: number;
+  /**
+   * Reopened from last time on a host that would ask something (a new host
+   * key, a password): it waits on its connection steps for Connect rather
+   * than putting questions up at the start.
+   */
+  held?: boolean;
 }
 
 /** Where a new pane goes beside the one it is split from. */
@@ -268,7 +274,7 @@ export function removeFromLayout(layout: PaneLayout, gone: string): PaneLayout |
 }
 
 /** A new session on `host` (`null`: this computer), not yet connected. */
-function newPane(id: string, host: Host | null, initialInput: string | null): TerminalPane {
+export function newPane(id: string, host: Host | null, initialInput: string | null): TerminalPane {
   return {
     id,
     hostId: host?.id ?? null,
@@ -437,9 +443,39 @@ interface State {
   patchTransfer(id: Id, patch: Partial<Pick<Transfer, "wait" | "onExisting" | "progress" | "collisions">>): void;
   setPaletteOpen(open: boolean): void;
   requestVaultSheet(request: VaultRequest | null): void;
+  /** A close or a quit waiting for a yes; `null` when none is. */
+  closing: CloseQuestion | null;
+  /** Closes a tab as the user asked, first asking when the settings say so and a session in it is open. */
+  requestCloseTab(id: string): void;
+  /** Closes a pane of a split tab as the user asked, asking first in the same way. */
+  requestClosePane(paneId: string): void;
+  /** Quits Elti as asked from the menu, asking first when sessions are open and the settings say so. */
+  requestQuit(): void;
+  /** Answers the question in `closing`: go ahead, or leave things as they are. */
+  settleClose(confirmed: boolean): void;
+  /** Tabs flashing for the terminal bell, with when it rang. */
+  bells: Record<string, number>;
+  /** The bell rang in pane `paneId`: its tab flashes, as the settings say. */
+  ring(paneId: string): void;
+  /** Connects a pane that was held when the tabs were reopened. */
+  release(paneId: string): void;
 }
 
 export type VaultRequest = "newHost" | "importConfig";
+
+/** A close or a quit waiting for a yes, because sessions would go with it (Settings › General › Closing). */
+export type CloseQuestion =
+  | { kind: "tab"; tabId: string; sessions: number }
+  | { kind: "pane"; paneId: string }
+  | { kind: "quit"; sessions: number };
+
+/** Sessions with an open shell among `panes`: what closing them would end. */
+export function runningSessions(panes: readonly TerminalPane[]): number {
+  return panes.filter((pane) => pane.status === "open").length;
+}
+
+/** How long a tab flashes for the bell; bells while it flashes add nothing. */
+export const BELL_MS = 600;
 
 let noticeCounter = 0;
 
@@ -461,6 +497,8 @@ export const useStore = create<State>((set, get) => ({
   transfers: [],
   paletteOpen: false,
   vaultRequest: null,
+  closing: null,
+  bells: {},
 
   setInfo: (info) => {
     setSystemLanguages(info.systemLanguages ?? []);
@@ -627,6 +665,7 @@ export const useStore = create<State>((set, get) => ({
       tabs: withPane(state.tabs, paneId, (pane) => ({
         ...pane,
         status: "connecting",
+        held: false,
         note: null,
         attempt: pane.attempt + 1,
         initialInput: null,
@@ -689,6 +728,57 @@ export const useStore = create<State>((set, get) => ({
       transfers: state.transfers.filter((t) => t.tabId !== tabId || t.progress?.state !== "done"),
     })),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+
+  requestCloseTab: (id) => {
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab) return;
+    const sessions = tab.kind === "terminal" ? runningSessions(tab.panes) : 0;
+    if (sessions > 0 && get().settings.general.askBeforeClosingTab) set({ closing: { kind: "tab", tabId: id, sessions } });
+    else get().closeTab(id);
+  },
+  requestClosePane: (paneId) => {
+    const pane = allPanes(get().tabs).find((p) => p.id === paneId);
+    if (!pane) return;
+    if (pane.status === "open" && get().settings.general.askBeforeClosingTab) set({ closing: { kind: "pane", paneId } });
+    else get().closePane(paneId);
+  },
+  requestQuit: () => {
+    const sessions = runningSessions(allPanes(get().tabs));
+    if (sessions > 0 && get().settings.general.askBeforeQuitting) set({ closing: { kind: "quit", sessions } });
+    else void api.appQuit();
+  },
+  settleClose: (confirmed) => {
+    const closing = get().closing;
+    set({ closing: null });
+    if (!confirmed || !closing) return;
+    if (closing.kind === "tab") get().closeTab(closing.tabId);
+    else if (closing.kind === "pane") get().closePane(closing.paneId);
+    else void api.appQuit();
+  },
+
+  ring: (paneId) => {
+    if (get().settings.terminal.bell === "off") return;
+    const tab = get().tabs.find((t) => t.kind === "terminal" && t.panes.some((pane) => pane.id === paneId));
+    if (!tab) return;
+    const now = Date.now();
+    const rang = get().bells[tab.id];
+    if (rang !== undefined && now - rang < BELL_MS) return;
+    set((state) => ({ bells: { ...state.bells, [tab.id]: now } }));
+    setTimeout(
+      () =>
+        set((state) => {
+          if (state.bells[tab.id] !== now) return state;
+          const { [tab.id]: _done, ...bells } = state.bells;
+          return { bells };
+        }),
+      BELL_MS,
+    );
+  },
+
+  release: (paneId) =>
+    set((state) => ({
+      tabs: withPane(state.tabs, paneId, (pane) => (pane.held ? { ...pane, held: false, attempt: pane.attempt + 1 } : pane)),
+    })),
   // The sheet belongs to the hosts list, so the vault comes to the front with it.
   requestVaultSheet: (vaultRequest) =>
     set(vaultRequest ? { vaultRequest, section: "hosts", hostFilter: { kind: "all" }, activeTab: HOME } : { vaultRequest }),

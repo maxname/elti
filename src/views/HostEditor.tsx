@@ -63,6 +63,8 @@ export function HostEditor({
   const [tagDraft, setTagDraft] = useState("");
   const [color, setColor] = useState<string | null>(colorKey(host?.color));
   const [agentAccess, setAgentAccess] = useState(host?.agentAccess ?? false);
+  const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
+  const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -117,6 +119,7 @@ export function HostEditor({
       tags: draft && !tags.includes(draft) ? [...tags, draft] : tags,
       color,
       agentAccess,
+      forwardAgent,
     };
     const saved = await mutate(() => api.hostSave(input), setRefusal);
     setSaving(false);
@@ -297,6 +300,14 @@ export function HostEditor({
         <FormRow label={t("hostEditor.agents")} top>
           <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
           <Hint>{t("hostEditor.agentsHint")}</Hint>
+        </FormRow>
+        <FormRow label={t("hostEditor.agentForwarding")} top>
+          <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
+          <Hint>
+            {forwardingAllowed
+              ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+              : t("hostEditor.forwardAgentOff")}
+          </Hint>
         </FormRow>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>

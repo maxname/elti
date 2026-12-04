@@ -6,7 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITerminalOptions, Terminal } from "@xterm/xterm";
+import { type ITerminalAddon, type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Channel, type ConnectEvent, type CoreError, type Id, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
@@ -191,13 +191,61 @@ export function Screen({
       }),
     );
     term.open(element);
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
-      term.loadAddon(webgl);
-    } catch {
-      // No WebGL: xterm falls back to its DOM renderer.
-    }
+    let webgl: WebglAddon | null = null;
+    const loadWebgl = () => {
+      try {
+        const addon = new WebglAddon();
+        addon.onContextLoss(() => {
+          addon.dispose();
+          if (webgl === addon) webgl = null;
+        });
+        term.loadAddon(addon);
+        webgl = addon;
+      } catch {
+        // No WebGL: xterm falls back to its DOM renderer.
+      }
+    };
+    // Ligatures (Settings › Terminal): the addon is fetched the first time
+    // they are turned on. WebGL draws from glyphs it made earlier, so it is
+    // loaded again after the addon comes or goes, to draw the joined forms.
+    let ligatures: ITerminalAddon | null = null;
+    let wantLigatures = false;
+    let disposed = false;
+    const setLigatures = (on: boolean) => {
+      wantLigatures = on;
+      if (on === (ligatures !== null)) return;
+      if (!on) {
+        ligatures?.dispose();
+        ligatures = null;
+        if (webgl) {
+          webgl.dispose();
+          webgl = null;
+          loadWebgl();
+        }
+        return;
+      }
+      void import("@xterm/addon-ligatures").then(
+        ({ LigaturesAddon }) => {
+          if (disposed || !wantLigatures || ligatures) return;
+          try {
+            const addon = new LigaturesAddon();
+            term.loadAddon(addon);
+            ligatures = addon;
+          } catch {
+            // Text is drawn unjoined, as without the setting.
+            return;
+          }
+          if (webgl) {
+            webgl.dispose();
+            webgl = null;
+            loadWebgl();
+          }
+        },
+        () => undefined,
+      );
+    };
+    loadWebgl();
+    setLigatures(useStore.getState().settings.terminal.ligatures);
     fit.fit();
     callbacks.current.onSize({ cols: term.cols, rows: term.rows });
     // xterm.js draws no cursor in a screen that has never had the keyboard;
@@ -282,7 +330,10 @@ export function Screen({
       if (state.settings.terminal === look) return;
       look = state.settings.terminal;
       restyle();
+      setLigatures(look.ligatures);
     });
+    // The bell flashes the tab, as the settings say.
+    const onBell = term.onBell(() => useStore.getState().ring(pane.id));
     const offTheme = useTheme.subscribe((state) => {
       if (state.scheme === scheme) return;
       scheme = state.scheme;
@@ -357,6 +408,8 @@ export function Screen({
     };
 
     return () => {
+      disposed = true;
+      onBell.dispose();
       observer.disconnect();
       offSettled();
       cancelAnimationFrame(frame);
@@ -381,7 +434,8 @@ export function Screen({
   // The session: one per connection attempt, wired to the same screen.
   useEffect(() => {
     const term = terminal.current;
-    if (!term) return;
+    // A pane reopened from last time on a host that would ask something waits for Connect.
+    if (!term || pane.held) return;
     const { updateTerminal, closePane } = useStore.getState();
     const remote = pane.hostId !== null;
     // A shell that comes back says so, under the output of the one before.

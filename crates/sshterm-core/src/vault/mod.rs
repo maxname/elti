@@ -475,6 +475,9 @@ impl Vault {
                 tags,
                 color: input.color.filter(|c| !c.trim().is_empty()),
                 agent_access: input.agent_access,
+                forward_agent: input
+                    .forward_agent
+                    .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.forward_agent)),
                 last_connected_at: existing.and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
@@ -1297,6 +1300,7 @@ mod tests {
             tags: vec![" prod ".into(), "".into()],
             color: None,
             agent_access: false,
+            forward_agent: None,
         }
     }
 

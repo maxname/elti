@@ -19,6 +19,23 @@ use crate::error::{Described, Error, Result};
 use crate::model::Id;
 use crate::ssh::SshContext;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use local::{LocalShells, local_shells};
+
+/// The shells a local terminal can run: none where there is no local terminal.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalShells {
+    pub login: String,
+    pub others: Vec<String>,
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn local_shells() -> LocalShells {
+    LocalShells::default()
+}
+
 pub type TerminalId = Uuid;
 
 #[derive(Debug, Clone)]
@@ -73,13 +90,25 @@ impl TerminalManager {
         cwd: Option<PathBuf>,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
+        self.open_local_shell(size, cwd, "", sink)
+    }
+
+    /// Starts `shell` on this machine (a path, as the settings keep it), or
+    /// the user's login shell when it is empty or no longer there.
+    pub fn open_local_shell(
+        self: &Arc<Self>,
+        size: TerminalSize,
+        cwd: Option<PathBuf>,
+        shell: &str,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
-            local::spawn(self, size, cwd, sink)
+            local::spawn(self, size, cwd, shell, sink)
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
-            let _ = (size, cwd, sink);
+            let _ = (size, cwd, shell, sink);
             Err(Error::Unsupported("a local terminal"))
         }
     }

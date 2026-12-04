@@ -11,6 +11,7 @@ import { hostColor } from "../../lib/colors";
 import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from "../../lib/connectProgress";
 import { offeredActions } from "../../lib/errors";
 import { formatSeconds, hostTarget } from "../../lib/format";
+import { plannedSteps } from "../../lib/lastTabs";
 import { type TerminalPane, allPanes, mutate, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
 import { terminalColours, terminalGround } from "../../lib/terminalLook";
 import { useTheme } from "../../lib/theme";
@@ -75,6 +76,9 @@ export function SessionPane({
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === pane.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
   const closePane = useStore((s) => s.closePane);
+  const requestClosePane = useStore((s) => s.requestClosePane);
+  const release = useStore((s) => s.release);
+  const vault = useStore((s) => s.vault);
   const focusPane = useStore((s) => s.focusPane);
   const reconnect = useStore((s) => s.reconnect);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
@@ -180,7 +184,7 @@ export function SessionPane({
             label={t("terminal.split.closePane", { host: title })}
             className="!h-[18px] !w-[22px]"
             onMouseDown={(event) => event.stopPropagation()}
-            onClick={() => closePane(pane.id)}
+            onClick={() => requestClosePane(pane.id)}
           >
             <X size={12} />
           </ToolButton>
@@ -273,11 +277,12 @@ export function SessionPane({
               host={title}
               color={pane.color}
               target={target}
-              connecting={current.connecting}
+              connecting={pane.held && host ? { steps: plannedSteps(host, vault), log: [] } : current.connecting}
               error={stopped ? (current.error ?? { code: "invalid", args: {}, message: pane.note ?? "" }) : null}
               active={active && focused}
               onCancel={() => closePane(pane.id)}
               onTryAgain={() => reconnect(pane.id)}
+              onConnect={pane.held ? () => release(pane.id) : undefined}
               onEditHost={host ? () => setEditing(true) : undefined}
               onShowKnownHosts={showInKnownHosts}
               onClose={() => closePane(pane.id)}

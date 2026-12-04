@@ -1,6 +1,7 @@
 //! The callbacks russh invokes on a client connection.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
@@ -11,6 +12,7 @@ use crate::error::Error;
 use crate::interaction::{
     HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest, Interaction,
 };
+use crate::settings::NewHostKey;
 use crate::vault::Vault;
 
 /// Remote forwards requested on a connection: port the server listens on ->
@@ -25,6 +27,27 @@ pub struct ClientHandler {
     pub(super) vault: Arc<Vault>,
     pub(super) interaction: Arc<dyn Interaction>,
     pub(super) forwards: RemoteForwards,
+    /// What to do about a host key Known Hosts has none of.
+    pub(super) new_host_key: NewHostKey,
+    /// Whether the server may open channels to the SSH agent of this
+    /// computer: only once a session asked for the agent to be forwarded.
+    pub(super) agent: AgentGate,
+}
+
+/// Opened when a session on the connection asks the server to forward the
+/// agent; a server that opens an agent channel before that, or on a
+/// connection that never asked, is refused.
+#[derive(Clone, Default)]
+pub struct AgentGate(Arc<AtomicBool>);
+
+impl AgentGate {
+    pub(super) fn open(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
 }
 
 impl client::Handler for ClientHandler {
@@ -80,6 +103,21 @@ impl client::Handler for ClientHandler {
             };
         }
 
+        if self.new_host_key == NewHostKey::Refuse {
+            return Err(Error::coded(
+                "hostKeyNewRefused",
+                format!(
+                    "{}:{} is not in Known Hosts, and Elti is set to connect only to hosts \
+                     whose key it already has",
+                    self.host, self.port
+                ),
+                [
+                    ("host", self.host.clone()),
+                    ("port", self.port.to_string()),
+                    ("fingerprint", fingerprint.clone()),
+                ],
+            ));
+        }
         let decision = self
             .interaction
             .confirm_host_key(HostKeyRequest {
@@ -142,6 +180,39 @@ impl client::Handler for ClientHandler {
                 Err(e) => log::warn!("remote forward: cannot reach {host}:{port}: {e}"),
             }
         });
+        Ok(())
+    }
+
+    /// The server wants to reach the SSH agent of this computer for a
+    /// program on the host (`ssh-add -l`, `git` over SSH). Only on a
+    /// connection that asked for it, and only while an agent is running here.
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Error> {
+        if !self.agent.is_open() {
+            log::warn!(
+                "{}:{} asked for the SSH agent without it being forwarded",
+                self.host,
+                self.port
+            );
+            reply
+                .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                .await;
+            return Ok(());
+        }
+        let agent = match super::agent_forward::connect().await {
+            Ok(agent) => agent,
+            Err(e) => {
+                log::info!("the SSH agent cannot be reached for forwarding: {e}");
+                reply.reject(ChannelOpenFailure::ConnectFailed).await;
+                return Ok(());
+            }
+        };
+        reply.accept().await;
+        tokio::spawn(super::agent_forward::relay(channel, agent));
         Ok(())
     }
 }

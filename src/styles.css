@@ -989,6 +989,16 @@
   .tab:hover .tab-close {
     display: flex;
   }
+  /* The terminal bell: the tab lights up once and fades (Settings › Terminal › Bell). */
+  .tab-bell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--color-ink);
+    opacity: 0;
+    animation: tab-bell 600ms var(--ease-leave) 1;
+    pointer-events: none;
+  }
   .tab-close:hover {
     background: var(--color-idle);
     color: var(--color-ink);
@@ -1344,6 +1354,15 @@
   }
 }
 
+@keyframes tab-bell {
+  from {
+    opacity: 0.16;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes lamp-pulse {
   from {
     opacity: 0.75;
@@ -1412,6 +1431,11 @@
   .sheet-refused,
   .lamp-pulse::after {
     animation: none;
+  }
+  /* The bell lights the tab for as long as the flash would last, without fading. */
+  .tab-bell::after {
+    animation: none;
+    opacity: 0.12;
   }
   .switch::before,
   .gr-tri {

@@ -5,12 +5,23 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
-import { type Settings, type VaultLocation, type VaultLock, api, errorMessage, isCancelled } from "../lib/api";
+import {
+  type AgentForwardingSetting,
+  type BellSetting,
+  type LocalShells,
+  type NewHostKeySetting,
+  type Settings,
+  type VaultLocation,
+  type VaultLock,
+  api,
+  errorMessage,
+  isCancelled,
+} from "../lib/api";
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
@@ -276,8 +287,12 @@ function useSettings() {
 export function GeneralPane() {
   const { settings, general } = useSettings();
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useStore((s) => s.info?.capabilities.os);
+  const localTerminal = useStore((s) => s.info?.capabilities.localTerminal ?? false);
   const { t } = useTranslation();
   const g = settings.general;
+  // A login item is a desktop's.
+  const desktop = os === "macos" || os === "windows" || os === "linux";
   return (
     <>
       <Row label={t("settings.general.appearance")}>
@@ -306,6 +321,28 @@ export function GeneralPane() {
         />
         <Note>{t("settings.general.languageNote")}</Note>
       </Row>
+      <Rule />
+      <Row label={t("settings.general.whenStarts")} htmlFor="set-start">
+        <Popup
+          id="set-start"
+          className="!w-[270px] flex-none"
+          value={g.reopenTabs ? "tabs" : "hosts"}
+          onChange={(e) => general({ reopenTabs: e.target.value === "tabs" })}
+        >
+          <option value="tabs">{t("settings.general.reopenTabs")}</option>
+          <option value="hosts">{t("settings.general.showHosts")}</option>
+        </Popup>
+      </Row>
+      {desktop && (
+        <Row>
+          <Checkbox label={t("settings.general.openAtLogin")} checked={g.openAtLogin} onChange={(openAtLogin) => general({ openAtLogin })} />
+        </Row>
+      )}
+      {localTerminal && (
+        <Row label={t("settings.general.newLocalTerminal")} htmlFor="set-shell">
+          <ShellPopup value={g.localShell} windows={os === "windows"} onChange={(localShell) => general({ localShell })} />
+        </Row>
+      )}
       {/* The menu bar and the Dock are a Mac's. */}
       {mac && (
         <>
@@ -323,7 +360,64 @@ export function GeneralPane() {
           </Row>
         </>
       )}
+      <Rule />
+      <Row label={t("settings.general.closing")}>
+        <Checkbox
+          label={t("settings.general.askBeforeClosingTab")}
+          checked={g.askBeforeClosingTab}
+          onChange={(askBeforeClosingTab) => general({ askBeforeClosingTab })}
+        />
+      </Row>
+      <Row>
+        <Checkbox
+          label={t("settings.general.askBeforeQuitting")}
+          checked={g.askBeforeQuitting}
+          onChange={(askBeforeQuitting) => general({ askBeforeQuitting })}
+        />
+      </Row>
     </>
+  );
+}
+
+/**
+ * The shell of a new local terminal: the login shell, or another this
+ * computer has. One chosen before that is not there any more stays in the
+ * list, marked, until another is chosen; a terminal starts the login shell
+ * meanwhile.
+ */
+function ShellPopup({ value, windows, onChange }: { value: string; windows: boolean; onChange(shell: string): void }) {
+  const [shells, setShells] = useState<LocalShells | null>(null);
+  const { t } = useTranslation();
+  useEffect(() => {
+    let cancelled = false;
+    api.localShells().then(
+      (found) => cancelled || setShells(found),
+      () => cancelled || setShells({ login: "", others: [] }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const login = shells?.login ?? "";
+  const missing = shells !== null && value !== "" && value !== login && !shells.others.includes(value);
+  return (
+    <Popup
+      id="set-shell"
+      className="!w-[270px] flex-none font-mono"
+      value={value === login ? "" : value}
+      disabled={shells === null}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="">
+        {login ? t(windows ? "settings.general.defaultShell" : "settings.general.loginShell", { path: login }) : t("settings.general.loginShellPlain")}
+      </option>
+      {shells?.others.map((shell) => (
+        <option key={shell} value={shell}>
+          {shell}
+        </option>
+      ))}
+      {missing && <option value={value}>{t("settings.general.shellMissing", { path: value })}</option>}
+    </Popup>
   );
 }
 
@@ -349,6 +443,7 @@ export function TerminalPane() {
         </Popup>
         <NumberField value={look.fontSize} label={t("settings.terminal.fontSize")} width={44} onCommit={(fontSize) => terminal({ fontSize })} />
         <Words quiet>{t("settings.terminal.points")}</Words>
+        <Checkbox label={t("settings.terminal.ligatures")} checked={look.ligatures} onChange={(ligatures) => terminal({ ligatures })} />
       </Row>
       <Row label={t("settings.terminal.colours")}>
         <div role="radiogroup" aria-label={t("settings.terminal.colours")} className="flex flex-wrap gap-[10px] pt-[3px] pl-[3px]">
@@ -403,6 +498,12 @@ export function TerminalPane() {
       </Row>
       <Row label={t("settings.terminal.selecting")}>
         <Checkbox label={t("settings.terminal.copyOnSelect")} checked={look.copyOnSelect} onChange={(copyOnSelect) => terminal({ copyOnSelect })} />
+      </Row>
+      <Row label={t("settings.terminal.bell")} htmlFor="set-bell">
+        <Popup id="set-bell" className="!w-[200px] flex-none" value={look.bell} onChange={(e) => terminal({ bell: e.target.value as BellSetting })}>
+          <option value="flash">{t("settings.terminal.bellFlash")}</option>
+          <option value="off">{t("settings.terminal.bellOff")}</option>
+        </Popup>
       </Row>
     </>
   );
@@ -495,7 +596,8 @@ function Sample({ settings }: { settings: Settings }) {
         fontFamily: terminalFont(look.font).family,
         fontSize: look.fontSize,
         lineHeight: 1.45,
-        fontVariantLigatures: "none",
+        fontVariantLigatures: look.ligatures ? "normal" : "none",
+        fontFeatureSettings: look.ligatures ? '"calt" on' : '"calt" off',
       }}
     >
       <div>
@@ -518,7 +620,7 @@ function Sample({ settings }: { settings: Settings }) {
 
 // ---- Connections ------------------------------------------------------------------
 
-function ConnectionsPane() {
+export function ConnectionsPane() {
   const { settings, connections, newHost } = useSettings();
   const info = useStore((s) => s.info);
   const keys = useStore((s) => s.vault.keys);
@@ -600,8 +702,37 @@ function ConnectionsPane() {
               onChange={(useAgent) => connections({ useAgent })}
             />
           </Row>
+          <Row label={t("settings.connections.agentForwarding")} htmlFor="set-forwarding">
+            <Popup
+              id="set-forwarding"
+              className="!w-[280px] flex-none"
+              value={c.agentForwarding}
+              onChange={(e) => connections({ agentForwarding: e.target.value as AgentForwardingSetting })}
+            >
+              <option value="perHost">{t("settings.connections.forwardingPerHost")}</option>
+              <option value="never">{t("settings.connections.forwardingNever")}</option>
+            </Popup>
+          </Row>
         </>
       )}
+      <Rule />
+      <Row label={t("settings.connections.newHostKey")} htmlFor="set-new-key">
+        <Popup
+          id="set-new-key"
+          className="!w-[280px] flex-none"
+          value={c.newHostKey}
+          onChange={(e) => connections({ newHostKey: e.target.value as NewHostKeySetting })}
+        >
+          <option value="ask">{t("settings.connections.newKeyAsk")}</option>
+          <option value="trust">{t("settings.connections.newKeyTrust")}</option>
+          <option value="refuse">{t("settings.connections.newKeyRefuse")}</option>
+        </Popup>
+        {c.newHostKey !== "ask" && <Note>{t(c.newHostKey === "trust" ? "settings.connections.newKeyTrustNote" : "settings.connections.newKeyRefuseNote")}</Note>}
+      </Row>
+      <Row label={t("settings.connections.changedHostKey")}>
+        <ShieldCheck aria-hidden size={14} className="flex-none text-ink2" style={{ strokeWidth: 1.7 }} />
+        <Words quiet>{t("settings.connections.changedHostKeyText")}</Words>
+      </Row>
       <Row>
         <Note>{t("settings.connections.cliToo")}</Note>
       </Row>

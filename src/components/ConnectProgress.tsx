@@ -31,6 +31,7 @@ export function ConnectProgress({
   active,
   onCancel,
   onTryAgain,
+  onConnect,
   onEditHost,
   onShowKnownHosts,
   onClose,
@@ -48,6 +49,11 @@ export function ConnectProgress({
   /** Stops waiting while connecting; without it there is no Cancel. */
   onCancel?(): void;
   onTryAgain(): void;
+  /**
+   * The connection has not been started: it waits for Connect (a tab
+   * reopened from last time on a host that would ask something).
+   */
+  onConnect?(): void;
   /** Opens the host's sheet; without it there is no Edit Host…. */
   onEditHost?(): void;
   /** Opens Known Hosts at the host, offered when its key is the reason; without it there is none. */
@@ -64,10 +70,11 @@ export function ConnectProgress({
   // ↵ presses Try Again, from this view or from nowhere in particular, unless
   // a sheet is open over the tab or the key has a use where it was pressed.
   const root = useRef<HTMLDivElement>(null);
+  const held = !stopped && onConnect !== undefined;
   const again = useRef(onTryAgain);
-  again.current = onTryAgain;
+  again.current = (held && onConnect) || onTryAgain;
   useEffect(() => {
-    if (!stopped || !active) return;
+    if (!(stopped || held) || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -79,7 +86,7 @@ export function ConnectProgress({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stopped, active]);
+  }, [stopped, held, active]);
 
   return (
     <div ref={root} className="flex h-full min-h-0 flex-1 flex-col items-stretch overflow-y-auto px-6 py-[22px]">
@@ -87,7 +94,7 @@ export function ConnectProgress({
         <div className="flex min-w-0 items-center gap-2">
           {color && <HostMark color={color} size={11} />}
           <h2 className="min-w-0 truncate text-[15px] leading-5 font-semibold">
-            {stopped ? t("connect.failedTitle", { host }) : t("connect.title", { host })}
+            {stopped ? t("connect.failedTitle", { host }) : held ? t("connect.heldTitle", { host }) : t("connect.title", { host })}
           </h2>
         </div>
         <p className="selectable mt-[3px] truncate font-mono text-[12px] leading-4 text-ink2">{target}</p>
@@ -100,7 +107,18 @@ export function ConnectProgress({
           </ol>
         )}
 
-        {stopped ? (
+        {held ? (
+          <>
+            <p className="mt-3.5 text-[13px] leading-[18px] text-ink2">{t("connect.held")}</p>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              <Button kind="primary" keys="↵" onClick={onConnect}>
+                {t("common.connect")}
+              </Button>
+              {onEditHost && <Button onClick={onEditHost}>{t("connect.editHost")}</Button>}
+              {onClose && <Button onClick={onClose}>{t("terminal.ended.closeTab")}</Button>}
+            </div>
+          </>
+        ) : stopped ? (
           <>
             <p role="alert" className="selectable mt-3.5 text-[13px] leading-[18px] break-words text-ink2">
               {failureText(failed, error)}

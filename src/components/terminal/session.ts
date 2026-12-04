@@ -12,8 +12,10 @@ export const STATE = {
   failed: { tone: "bad", hollow: false, word: "notConnected" },
 } as const;
 export const RECONNECTING = { tone: "warn", hollow: true, word: "reconnecting" } as const;
+/** Reopened from last time and waiting for Connect. */
+export const HELD = { tone: "off", hollow: true, word: "notConnected" } as const;
 
-export type Lamp = (typeof STATE)[keyof typeof STATE] | typeof RECONNECTING;
+export type Lamp = (typeof STATE)[keyof typeof STATE] | typeof RECONNECTING | typeof HELD;
 
 /** How quickly the server answers keep-alives: the last round trip, when it came, and how long the one in flight has gone unanswered. */
 export interface Heard {
@@ -52,7 +54,7 @@ export function sessionState(pane: TerminalPane, delays: readonly number[]): Ses
   const waiting = lost && pane.status === "failed" && pane.retries < delays.length;
   const retrying = lost && pane.status === "connecting";
   const ended = (pane.status === "closed" || pane.status === "failed") && !waiting && !stopped;
-  const lamp = waiting || retrying ? RECONNECTING : STATE[pane.status];
+  const lamp = pane.held ? HELD : waiting || retrying ? RECONNECTING : STATE[pane.status];
   const due = waiting && pane.failedAt !== null ? pane.failedAt + delays[pane.retries] * 1000 : null;
   return { remote, connecting, stopped, lost, waiting, retrying, ended, lamp, due };
 }

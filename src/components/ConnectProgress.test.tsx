@@ -54,6 +54,37 @@ afterEach(() => {
 });
 
 describe("ConnectProgress", () => {
+  it("waits for Connect on a tab reopened from last time: every step to come, nothing started, ↵ connects", () => {
+    applyLanguageSetting("en");
+    const onConnect = vi.fn();
+    const onTryAgain = vi.fn();
+    const onCancel = vi.fn();
+    const waiting: Connecting = { steps: [step({}), step({ kind: "hostKey" }), step({ kind: "signIn" }), step({ kind: "shell" })], log: [] };
+    render(
+      <ConnectProgress
+        host="backup"
+        color="#5CC17E"
+        target="root@192.0.2.61:2222"
+        connecting={waiting}
+        error={null}
+        active
+        onConnect={onConnect}
+        onTryAgain={onTryAgain}
+        onCancel={onCancel}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Not connected to backup yet" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close Tab" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: /^Connect/ }));
+    expect(onConnect).toHaveBeenCalledTimes(2);
+    expect(onTryAgain).not.toHaveBeenCalled();
+  });
+
   it("lists the steps with the one under way and offers Cancel while connecting", () => {
     applyLanguageSetting("en");
     const props = renderProgress(underWay, null);

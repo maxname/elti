@@ -149,7 +149,7 @@ pub fn handle(app: &AppHandle, id: &str) -> bool {
             let _ = app.emit_to("main", "tray", json!({ "action": "forwards" }));
         }
         "open" => show_main(app),
-        "quit" => app.exit(0),
+        "quit" => crate::quit::request(app),
         _ => {}
     }
     true
