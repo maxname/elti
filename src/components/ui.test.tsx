@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GroupRow } from "./panes";
-import { Lamp, Meter, Segmented, Sheet, Switch } from "./ui";
+import { Button, LayerProvider, Lamp, Meter, Segmented, Sheet, SheetFooter, Switch } from "./ui";
 
 describe("Segmented", () => {
   const options = [
@@ -228,5 +229,178 @@ describe("GroupRow movement", () => {
     // Closed from somewhere else (a search, say): at once.
     rerender(<Table open={false} onToggle={() => {}} />);
     expect(prototype.animate).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sheet keys and focus", () => {
+  let overlay: HTMLElement;
+  let onClose: Mock<() => void>;
+  let onSubmit: Mock<() => void>;
+
+  beforeEach(() => {
+    overlay = document.createElement("div");
+    overlay.id = "overlay";
+    document.body.append(overlay);
+    onClose = vi.fn<() => void>();
+    onSubmit = vi.fn<() => void>();
+  });
+
+  afterEach(() => overlay.remove());
+
+  function Rename({ refusal = null, children }: { refusal?: string | null; children?: ReactNode }) {
+    return (
+      <Sheet label="Rename" refusal={refusal} onClose={onClose} onSubmit={onSubmit}>
+        {children ?? (
+          <>
+            <p data-testid="words">Give the host a new name.</p>
+            <input aria-label="Name" defaultValue="web-01" />
+            <textarea aria-label="Notes" />
+          </>
+        )}
+        <SheetFooter>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit">
+            Rename
+          </Button>
+        </SheetFooter>
+      </Sheet>
+    );
+  }
+
+  it("presses the default button on Return from anywhere that has no use of its own for the key", () => {
+    render(<Rename />);
+    fireEvent.keyDown(screen.getByTestId("words"), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Return to a text area, a button and a field, and to whoever took it first", () => {
+    render(<Rename />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Notes" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Enter" });
+    const words = screen.getByTestId("words");
+    words.addEventListener("keydown", (event) => event.preventDefault());
+    fireEvent.keyDown(words, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("submits with the default button, and not with Cancel", () => {
+    render(<Rename />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Escape from anywhere in the window, and the key goes no further", () => {
+    const behind = vi.fn();
+    window.addEventListener("keydown", behind);
+    render(<Rename />);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(behind).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", behind);
+  });
+
+  it("leaves Escape that something before it has dealt with", () => {
+    const first = (event: KeyboardEvent) => event.key === "Escape" && event.preventDefault();
+    window.addEventListener("keydown", first, true);
+    render(<Rename />);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", first, true);
+  });
+
+  it("closes when the dimmed window behind it is clicked", () => {
+    render(<Rename />);
+    fireEvent.mouseDown(overlay.querySelector(".scrim")!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab inside: from the last stop to the first, and back with Shift", () => {
+    render(<Rename />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const submit = screen.getByRole("button", { name: "Rename" });
+    submit.focus();
+    fireEvent.keyDown(submit, { key: "Tab" });
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(name, { key: "Tab", shiftKey: true });
+    expect(submit).toHaveFocus();
+    // In between, the browser moves the keyboard as usual.
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    notes.focus();
+    expect(fireEvent.keyDown(notes, { key: "Tab" })).toBe(true);
+    expect(notes).toHaveFocus();
+  });
+
+  it("puts the keyboard in the field marked for it, else the first field, else the default button", () => {
+    const { unmount } = render(
+      <Rename>
+        <input aria-label="Name" defaultValue="web-01" />
+        <input aria-label="Port" defaultValue="22" data-autofocus="select" />
+      </Rename>,
+    );
+    const port = screen.getByRole<HTMLInputElement>("textbox", { name: "Port" });
+    expect(port).toHaveFocus();
+    expect([port.selectionStart, port.selectionEnd]).toEqual([0, 2]);
+    unmount();
+
+    const second = render(
+      <Rename>
+        <input type="checkbox" aria-label="Keep" />
+        <input aria-label="Off" disabled />
+        <input aria-label="Name" />
+      </Rename>,
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    second.unmount();
+
+    render(
+      <Rename>
+        <p>Delete web-01?</p>
+      </Rename>,
+    );
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  it("takes no keys and no keyboard while its tab is behind another", () => {
+    const behind = document.createElement("input");
+    document.body.append(behind);
+    behind.focus();
+    render(
+      <LayerProvider value={false}>
+        <Rename />
+      </LayerProvider>,
+    );
+    expect(behind).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(overlay.querySelector(".sheet-layer")).toHaveClass("hidden");
+    behind.remove();
+  });
+
+  it("flinches at each new refusal, and not before", () => {
+    const { rerender } = render(<Rename />);
+    const sheet = screen.getByRole("dialog");
+    expect(sheet).not.toHaveClass("sheet-refused");
+    rerender(<Rename refusal="That name is taken." />);
+    expect(sheet).toHaveClass("sheet-refused");
+    sheet.classList.remove("sheet-refused");
+    rerender(<Rename refusal="That name is taken." />);
+    expect(sheet).not.toHaveClass("sheet-refused");
+    rerender(<Rename refusal="A name cannot be empty." />);
+    expect(sheet).toHaveClass("sheet-refused");
+  });
+
+  it("draws nothing without the overlay to draw in", () => {
+    overlay.remove();
+    render(<Rename />);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -35,7 +35,20 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
+
+      # The tests, with how much of src/ they run (v8): a summary in the log,
+      # the full report (HTML, lcov, JSON) as an artifact.
+      - run: pnpm test:coverage
+
+      - name: Keep the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-coverage
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
       - run: pnpm build
 
   rust:

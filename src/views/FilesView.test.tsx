@@ -68,11 +68,16 @@ interface Upload {
   localPath: string;
   remoteDir: string;
   onExisting: string;
+  resumeFrom?: string | null;
 }
 
 let uploads: Upload[];
 let downloads: { remotePath: string; localDir: string; onExisting: string; collisions?: Record<string, string> }[];
 let space: number | null;
+/** What listing the remote folder fails with, while it does. */
+let remoteFailure: unknown;
+/** The stopped transfers whose `.part` file was asked to be deleted. */
+let discarded: string[];
 let localFiles: FileEntry[];
 let remoteFiles: FileEntry[];
 /** How the local folder compares names, as the core would find out; `null`: the core cannot say. */
@@ -154,11 +159,20 @@ function serve() {
       case "sftp_download_clashes":
         return foldingBatch(a.remotePaths as string[], a.localDir as string);
       case "sftp_list":
+        if (remoteFailure) throw remoteFailure;
         return a.path === REMOTE ? remoteFiles : [];
+      case "sftp_discard":
+        discarded.push(a.transferId as string);
+        return null;
       case "sftp_space":
         return space;
       case "sftp_upload":
-        uploads.push({ localPath: a.localPath as string, remoteDir: a.remoteDir as string, onExisting: a.onExisting as string });
+        uploads.push({
+          localPath: a.localPath as string,
+          remoteDir: a.remoteDir as string,
+          onExisting: a.onExisting as string,
+          ...(a.resumeFrom ? { resumeFrom: a.resumeFrom as string } : {}),
+        });
         // Stays running: the rows show where they are without a finish.
         return new Promise(() => {});
       case "vault_snapshot":
@@ -203,6 +217,8 @@ beforeEach(() => {
   document.body.append(overlay);
   applyLanguageSetting("en");
   space = 66 * GB;
+  remoteFailure = null;
+  discarded = [];
   localFiles = LOCAL_FILES;
   remoteFiles = REMOTE_FILES;
   disk = { ignoresCase: false, ignoresNormalization: false };
@@ -684,5 +700,156 @@ describe("files of one download that land on one name here", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "Оба есть в этом скачивании, а диск этого Mac считает их имена одним: второй заменит первый.",
     );
+  });
+});
+
+/** The words at the foot of a list: how many items, what is selected, the room left. */
+const foot = (grid: HTMLElement) => grid.closest("section")!.querySelector(".bar-foot")!.firstElementChild!.textContent;
+
+describe("the foot of a list", () => {
+  it("counts what is picked and adds up the size of the files among it", async () => {
+    const { local } = await open();
+    expect(foot(local)).toBe("5 items");
+    fireEvent.mouseDown(within(local).getByText("CHANGELOG.md"));
+    fireEvent.mouseDown(within(local).getByText("README.md"), { metaKey: true });
+    expect(foot(local)).toBe("2 of 5 selected, 20.6 kB");
+  });
+
+  it("gives no size for folders alone", async () => {
+    const { remote } = await open();
+    fireEvent.mouseDown(within(remote).getByText("assets"));
+    fireEvent.mouseDown(within(remote).getByText("migrations"), { metaKey: true });
+    expect(foot(remote)).toBe("2 of 5 selected");
+  });
+
+  it("says it in Russian, with the plural the number needs", async () => {
+    applyLanguageSetting("ru");
+    const { local } = await open({ remote: "Файлы на db-primary", local: "Файлы на этом Mac" });
+    expect(foot(local)).toBe("5 объектов");
+    fireEvent.mouseDown(within(local).getByText("CHANGELOG.md"));
+    expect(foot(local)).toMatch(/^Выбрано 1 из 5, /);
+  });
+});
+
+describe("a list that cannot be read", () => {
+  it("says why where the files would be, and Try Again reads the folder again", async () => {
+    remoteFailure = {
+      code: "cannotList",
+      args: { path: REMOTE },
+      message: "cannot list",
+      cause: { code: "sftp.permissionDenied", args: {}, message: "permission denied" },
+    };
+    render(
+      <WindowChrome mac>
+        <FilesView tab={TAB} active />
+      </WindowChrome>,
+    );
+    const remote = await screen.findByRole("grid", { name: "Files on db-primary" });
+    const alert = await within(remote.closest("section")!).findByRole("alert");
+    expect(alert.textContent).toMatch(/cannot list \/srv\/orders\/current/i);
+    expect(alert.textContent).toMatch(/denied permission/);
+    // No count of items that are not there, nor the room on a server it cannot read.
+    expect(foot(remote)).toBe("0 items");
+
+    remoteFailure = null;
+    fireEvent.click(within(remote.closest("section")!).getByRole("button", { name: "Try Again" }));
+    await within(remote).findByText("RELEASE");
+    expect(within(remote.closest("section")!).queryByRole("alert")).toBeNull();
+  });
+
+  it("says a folder is empty when it is", async () => {
+    remoteFiles = [];
+    render(
+      <WindowChrome mac>
+        <FilesView tab={TAB} active />
+      </WindowChrome>,
+    );
+    const remote = await screen.findByRole("grid", { name: "Files on db-primary" });
+    expect(await within(remote.closest("section")!).findByText("This folder is empty")).toBeInTheDocument();
+    await waitFor(() => expect(foot(remote)).toBe("0 items, 66 GB available"));
+  });
+});
+
+describe("a transfer that stopped", () => {
+  function stopped(id: string, patch: Partial<Transfer> = {}): Transfer {
+    return {
+      id,
+      tabId: TAB.id,
+      direction: "upload",
+      name: "orders-service",
+      source: `${LOCAL}/orders-service`,
+      from: LOCAL,
+      to: REMOTE,
+      onExisting: "keepBoth",
+      collisions: {},
+      progress: {
+        id,
+        state: "failed",
+        transferred: 9_000_000,
+        total: 19_084_000,
+        current: "orders-service",
+        error: { code: "sftp.connectionLost", args: {}, message: "lost" },
+        partial: `${REMOTE}/orders-service.part`,
+        resumed: 0,
+        savedAs: null,
+      },
+      ...patch,
+    };
+  }
+
+  it("says why and what is kept, and counts as stopped", async () => {
+    useStore.setState({ transfers: [stopped("t1")] });
+    await open();
+    const table = screen.getByRole("table", { name: "Transfers" });
+    expect(within(table).getByRole("alert")).toHaveTextContent("The connection for files was lost. What arrived is kept as /srv/orders/current/orders-service.part.");
+    expect(table.closest("section")).toHaveTextContent("1 stopped");
+  });
+
+  it("is tried again from where it stopped, the way it was asked for, in a new row", async () => {
+    useStore.setState({ transfers: [stopped("t1")] });
+    await open();
+    fireEvent.click(within(screen.getByRole("table", { name: "Transfers" })).getByRole("button", { name: "Try Again" }));
+    expect(uploads).toEqual([{ localPath: `${LOCAL}/orders-service`, remoteDir: REMOTE, onExisting: "keepBoth", resumeFrom: "t1" }]);
+    const now = useStore.getState().transfers;
+    expect(now.map((t) => t.id)).not.toContain("t1");
+    expect(now).toHaveLength(1);
+    expect(rows()[0]).toMatch(/orders-service/);
+    expect(rows()[0]).toMatch(/Starting/);
+  });
+
+  it("is forgotten with Remove, and the part file it left is deleted", async () => {
+    useStore.setState({ transfers: [stopped("t1"), stopped("t2", { name: "RELEASE", source: `${LOCAL}/RELEASE` })] });
+    await open();
+    const table = screen.getByRole("table", { name: "Transfers" });
+    fireEvent.click(within(table).getAllByRole("button", { name: "Remove" })[1]);
+    await waitFor(() => expect(discarded).toEqual(["t1"]));
+    expect(useStore.getState().transfers.map((t) => t.id)).toEqual(["t2"]);
+    expect(uploads).toEqual([]);
+  });
+
+  it("says a cancelled transfer was cancelled, without alarm, and offers the same", async () => {
+    const cancelled = stopped("t1");
+    cancelled.progress = { ...cancelled.progress!, state: "cancelled", error: null, partial: null };
+    useStore.setState({ transfers: [cancelled] });
+    await open();
+    const table = screen.getByRole("table", { name: "Transfers" });
+    expect(within(table).queryByRole("alert")).toBeNull();
+    expect(table).toHaveTextContent("The transfer was cancelled.");
+    expect(table.closest("section")).toHaveTextContent("1 cancelled");
+    expect(within(table).getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+  });
+
+  it("stays to be tried again while there is no session", async () => {
+    useStore.setState({ transfers: [stopped("t1")] });
+    // The session never opens.
+    mockIPC((cmd) => (cmd === "sftp_open" ? new Promise(() => {}) : cmd === "local_list" ? localFiles : null));
+    render(
+      <WindowChrome mac>
+        <FilesView tab={TAB} active />
+      </WindowChrome>,
+    );
+    const table = await screen.findByRole("table", { name: "Transfers" });
+    fireEvent.click(within(table).getByRole("button", { name: "Try Again" }));
+    expect(useStore.getState().transfers.map((t) => t.id)).toEqual(["t1"]);
   });
 });

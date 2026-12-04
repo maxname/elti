@@ -1,0 +1,407 @@
+// A terminal of one pane on a stand-in core. A paste: when it asks first,
+// what the sheet shows, and what reaches the shell (a paste into several
+// panes at once is in TerminalSplit.test.tsx, the decision alone in
+// layout.test.ts). A connection that fails or is lost: what the pane says,
+// and that trying again opens a new session.
+
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WindowChrome } from "../components/chrome";
+import { asTyped, pastedLines } from "../components/terminal/Screen";
+import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
+import { i18n } from "../lib/i18n";
+import { type TerminalTab, useStore } from "../lib/store";
+import { TerminalView } from "./TerminalView";
+
+// The screen is xterm.js, which jsdom cannot draw: a stand-in keeps what it
+// hands on as typed, and says whether the shell asked for bracketed paste.
+
+interface FakeScreen {
+  element: HTMLElement | null;
+  data: ((data: string) => void) | null;
+  focused: boolean;
+  modes: { bracketedPasteMode: boolean };
+}
+
+const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false }));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(() => new Promise(() => {})),
+  Channel: class {
+    onmessage: (message: unknown) => void = () => {};
+  },
+}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    options = {};
+    modes = { bracketedPasteMode: fake.bracketed };
+    element: HTMLElement | null = null;
+    data: ((data: string) => void) | null = null;
+    focused = false;
+    constructor() {
+      fake.screens.push(this);
+    }
+    loadAddon() {}
+    open(element: HTMLElement) {
+      this.element = element;
+    }
+    focus() {
+      this.focused = true;
+    }
+    write() {}
+    clear() {}
+    // As xterm.js does: a paste is handed on like typing.
+    paste(text: string) {
+      this.data?.(text);
+    }
+    dispose() {}
+    clearSelection() {}
+    hasSelection() {
+      return false;
+    }
+    attachCustomKeyEventHandler() {}
+    onData(handler: (data: string) => void) {
+      this.data = handler;
+      return { dispose() {} };
+    }
+    onResize() {
+      return { dispose() {} };
+    }
+    onSelectionChange() {
+      return { dispose() {} };
+    }
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-search", () => ({
+  SearchAddon: class {
+    onDidChangeResults() {
+      return { dispose() {} };
+    }
+    findNext() {}
+    findPrevious() {}
+    clearDecorations() {}
+  },
+}));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} } }));
+
+const INFO: AppInfo = {
+  version: "0.0.0",
+  capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+  home: "/Users/test",
+  vaultError: null,
+  systemLanguages: ["en-GB"],
+};
+
+const DB: Host = {
+  id: "db",
+  label: "db-primary",
+  address: "10.0.4.12",
+  port: 22,
+  username: "deploy",
+  hasPassword: false,
+  keyId: null,
+  groupId: null,
+  jumpHostId: null,
+  tags: [],
+  color: "blue",
+  agentAccess: false,
+  lastConnectedAt: null,
+  updatedAt: 0,
+};
+
+let writes: string[];
+let channel: { onmessage(message: TerminalMessage): void } | null;
+let saved: Settings[];
+
+const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+const theScreen = () => fake.screens.at(-1)!;
+
+function paste(text: string) {
+  return fireEvent.paste(theScreen().element!, { clipboardData: { getData: () => text } });
+}
+
+function Live() {
+  const now = useStore((s) => s.tabs.find((t) => t.kind === "terminal")) as TerminalTab | undefined;
+  return now ? <TerminalView tab={now} active /> : null;
+}
+
+async function openOn(host: Host | null) {
+  useStore.getState().openTerminal(host);
+  render(
+    <WindowChrome mac>
+      <Live />
+      <div id="overlay" />
+    </WindowChrome>,
+  );
+  await tick();
+}
+
+function settingsWith(terminal: Partial<Settings["terminal"]>): Settings {
+  return { ...DEFAULT_SETTINGS, terminal: { ...DEFAULT_SETTINGS.terminal, ...terminal } };
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
+  fake.screens = [];
+  fake.bracketed = false;
+  writes = [];
+  saved = [];
+  channel = null;
+  window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof ResizeObserver;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(api, "terminalOpenSsh").mockImplementation(async (_host, _cols, _rows, events) => {
+    channel = events as unknown as typeof channel;
+    return "s-db";
+  });
+  vi.spyOn(api, "terminalOpenLocal").mockResolvedValue("s-local");
+  vi.spyOn(api, "terminalWrite").mockImplementation(async (_id, data) => {
+    writes.push(data);
+  });
+  vi.spyOn(api, "terminalClose").mockResolvedValue(undefined);
+  vi.spyOn(api, "terminalResize").mockResolvedValue(undefined);
+  vi.spyOn(api, "settingsSave").mockImplementation(async (settings) => {
+    saved.push(settings);
+    return settings;
+  });
+  const vault = useStore.getState().vault;
+  useStore.setState({ info: INFO, tabs: [], settings: DEFAULT_SETTINGS, vault: { ...vault, hosts: [DB], snippets: [] } });
+});
+
+afterEach(async () => {
+  await tick();
+  useStore.setState({ tabs: [] });
+});
+
+describe("pastedLines", () => {
+  it("counts lines however they end, without the empty one after a final break", () => {
+    expect(pastedLines("one")).toEqual(["one"]);
+    expect(pastedLines("one\n")).toEqual(["one"]);
+    expect(pastedLines("one\r\ntwo\rthree\n")).toEqual(["one", "two", "three"]);
+    expect(pastedLines("one\n\n")).toEqual(["one", ""]);
+    expect(pastedLines("")).toEqual([""]);
+    expect(pastedLines("\n")).toEqual([""]);
+  });
+});
+
+describe("asTyped", () => {
+  it("turns line breaks into the Return a terminal expects", () => {
+    expect(asTyped("cd /srv\nls -la", false)).toBe("cd /srv\rls -la");
+    expect(asTyped("cd /srv\r\nls", false)).toBe("cd /srv\rls");
+  });
+
+  it("presses Return once at the end to run it, however the script ends", () => {
+    expect(asTyped("uptime", true)).toBe("uptime\r");
+    expect(asTyped("uptime\n", true)).toBe("uptime\r");
+  });
+
+  it("leaves the last line waiting when only pasted, even after several breaks", () => {
+    expect(asTyped("uptime\n", false)).toBe("uptime");
+    expect(asTyped("uptime\n\n\n", false)).toBe("uptime");
+  });
+
+  it("types nothing for nothing, and runs an empty line as Return", () => {
+    expect(asTyped("", false)).toBe("");
+    expect(asTyped("", true)).toBe("\r");
+  });
+});
+
+describe("a paste into one shell", () => {
+  it("lets one line through as it is, without asking", async () => {
+    await openOn(DB);
+    expect(paste("uptime")).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before several lines go into a shell that would run each one, and shows them numbered", async () => {
+    await openOn(DB);
+    expect(paste("cd /srv\nmake\nmake install\n")).toBe(false);
+    const sheet = screen.getByRole("dialog", { name: "Paste 3 lines" });
+    expect(sheet).toHaveTextContent("Paste 3 lines into db-primary?");
+    expect(sheet).toHaveTextContent("Each line runs as soon as it arrives");
+    const lines = within(sheet).getByRole("list", { name: "The lines on the clipboard" });
+    expect(within(lines).getAllByRole("listitem").map((line) => line.textContent)).toEqual(["1cd /srv", "2make", "3make install"]);
+    expect(within(sheet).getByRole("button", { name: /Paste 3 Lines/ })).toHaveFocus();
+    expect(writes).toEqual([]);
+  });
+
+  it("pastes the lines as they were copied on Return, and gives the keyboard back to the shell", async () => {
+    await openOn(DB);
+    paste("make\nmake install\n");
+    theScreen().focused = false;
+    fireEvent.submit(screen.getByRole("dialog"));
+    expect(writes).toEqual(["make\nmake install\n"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(theScreen().focused).toBe(true);
+  });
+
+  it("pastes nothing on Cancel or Escape", async () => {
+    await openOn(DB);
+    paste("make\nmake install");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Cancel/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    paste("make\nmake install");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(writes).toEqual([]);
+    expect(theScreen().focused).toBe(true);
+  });
+
+  it("calls a local shell this shell", async () => {
+    await openOn(null);
+    paste("a\nb");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Paste 2 lines into this shell?");
+  });
+
+  it("does not ask when the shell takes a paste as text", async () => {
+    fake.bracketed = true;
+    await openOn(DB);
+    expect(paste("make\nmake install\n")).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not ask when the settings say not to", async () => {
+    useStore.setState({ settings: settingsWith({ askBeforeMultilinePaste: false }) });
+    await openOn(DB);
+    paste("make\nmake install\n");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not ask while nothing is connected to take the lines", async () => {
+    vi.mocked(api.terminalOpenSsh).mockReturnValue(new Promise(() => {}));
+    await openOn(DB);
+    paste("make\nmake install\n");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not ask once the connection is lost", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: { code: "io", args: {}, message: "reset" } }));
+    paste("make\nmake install\n");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stops asking from then on when the box is cleared, but only once the lines are pasted", async () => {
+    await openOn(DB);
+    paste("a\nb");
+    let sheet = screen.getByRole("dialog");
+    const ask = within(sheet).getByRole("checkbox", { name: "Ask before pasting several lines" });
+    expect(ask).toBeChecked();
+    fireEvent.click(ask);
+    fireEvent.click(within(sheet).getByRole("button", { name: /Cancel/ }));
+    expect(useStore.getState().settings.terminal.askBeforeMultilinePaste).toBe(true);
+    expect(saved).toEqual([]);
+
+    paste("a\nb");
+    sheet = screen.getByRole("dialog");
+    // Asked again, the box is ticked again.
+    expect(within(sheet).getByRole("checkbox", { name: "Ask before pasting several lines" })).toBeChecked();
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Ask before pasting several lines" }));
+    fireEvent.submit(sheet);
+    expect(writes).toEqual(["a\nb"]);
+    expect(useStore.getState().settings.terminal.askBeforeMultilinePaste).toBe(false);
+    await tick();
+    expect(saved.at(-1)?.terminal.askBeforeMultilinePaste).toBe(false);
+
+    paste("c\nd");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the first hundred lines of a long paste and says how many more there are", async () => {
+    await openOn(DB);
+    const text = Array.from({ length: 250 }, (_, i) => `echo ${i + 1}`).join("\n");
+    paste(text);
+    const sheet = screen.getByRole("dialog", { name: "Paste 250 lines" });
+    expect(within(sheet).getAllByRole("listitem")).toHaveLength(100);
+    expect(sheet).toHaveTextContent("and 150 more lines");
+    fireEvent.submit(sheet);
+    // All of it goes, not only what was shown.
+    expect(writes).toEqual([text]);
+  });
+
+  it("keeps a very long line whole, and shows an empty line as a line", async () => {
+    await openOn(DB);
+    const long = "x".repeat(10_000);
+    paste(`${long}\n\nls`);
+    const items = within(screen.getByRole("dialog")).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent(long);
+    expect(items[1].textContent).toBe("2 ");
+  });
+
+  it("says it in Russian, with the plural the number needs", async () => {
+    await i18n.changeLanguage("ru");
+    await openOn(DB);
+    paste("a\nb\nc\nd\ne");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Вставить 5 строк в db-primary?");
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: /Вставить 5 строк/ })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    paste("a\nb");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Вставить 2 строки в db-primary?");
+  });
+});
+
+describe("a connection that fails", () => {
+  const REFUSED = { code: "io.connectionRefused", args: { detail: "Connection refused" }, message: "Connection refused" };
+
+  it("says where it stopped and why, and Try Again makes a new attempt", async () => {
+    vi.mocked(api.terminalOpenSsh).mockRejectedValueOnce(REFUSED);
+    await openOn(DB);
+    expect(await screen.findByRole("heading", { name: "Could not connect to db-primary" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The connection was refused: nothing is listening on that port.");
+    const [tab] = useStore.getState().tabs;
+    expect(tab.kind === "terminal" && tab.panes[0].status).toBe("failed");
+    // Nothing is connected to paste into.
+    paste("a\nb");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Try Again/ }));
+    await tick();
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("heading", { name: "Could not connect to db-primary" })).toBeNull();
+    paste("a\nb");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Paste 2 lines into db-primary?");
+  });
+
+  it("tries again by itself after a lost connection, and Reconnect Now does not wait", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: { code: "io", args: {}, message: "reset" } }));
+    const banner = screen.getByText(/Connection to db-primary lost/).closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent(/attempt 1 of 5/);
+    fireEvent.click(within(banner).getByRole("button", { name: "Reconnect Now" }));
+    await tick();
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Connection to db-primary lost/)).toBeNull();
+  });
+
+  it("waits to be asked when the settings say not to try again by itself", async () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, connections: { ...DEFAULT_SETTINGS.connections, reconnect: false } } });
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: { code: "io", args: {}, message: "reset" } }));
+    await tick();
+    expect(screen.queryByText(/Trying again in/)).toBeNull();
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(1);
+    const again = screen.getAllByRole("button").find((b) => /Try Again|Reconnect/.test(b.textContent ?? ""))!;
+    fireEvent.click(again);
+    await tick();
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(2);
+  });
+
+  it("says it in Russian", async () => {
+    await i18n.changeLanguage("ru");
+    vi.mocked(api.terminalOpenSsh).mockRejectedValueOnce(REFUSED);
+    await openOn(DB);
+    expect(await screen.findByRole("heading", { name: "Не удалось подключиться к db-primary" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Повторить/ })).toBeInTheDocument();
+  });
+});
