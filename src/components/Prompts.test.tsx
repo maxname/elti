@@ -142,7 +142,7 @@ describe("the host key changed", () => {
     await settle();
     expect(answers).toEqual([{ id: "k1", answer: { kind: "hostKeyChanged", replace: false } }]);
     expect(useStore.getState().section).toBe("knownHosts");
-    expect(useStore.getState().query).toBe(changed.savedFingerprint);
+    expect(useStore.getState().query).toBe(changed.host);
   });
 });
 

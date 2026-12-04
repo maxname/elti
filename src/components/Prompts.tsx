@@ -46,9 +46,9 @@ export function Prompts() {
           onAnswer={(replace) => answer(question.id, { kind: "hostKeyChanged", replace })}
           onShowKnownHosts={() => {
             answer(question.id, { kind: "hostKeyChanged", replace: false });
-            // The list narrowed to the saved fingerprint shows just that key, marked as changed.
+            // The list narrowed to the host's address, as the other ways there do.
             setSection("knownHosts");
-            setQuery(question.request.savedFingerprint);
+            setQuery(question.request.host);
             void refreshVault();
           }}
         />
