@@ -48,6 +48,15 @@ function begin(): () => void {
   };
 }
 
+/**
+ * Holds the terminals at their size while something else changes the room
+ * they have, a divider being dragged: they fit once, when the function
+ * returned is called (once, however often it is called).
+ */
+export function holdPanes(): () => void {
+  return begin();
+}
+
 // ---- asked for --------------------------------------------------------------
 
 // A pane moves only when it was shown or hidden by itself. One that comes and

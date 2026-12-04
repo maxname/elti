@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WindowChrome, tabLabel } from "../components/chrome";
 import { type AppInfo, type Host, type TerminalMessage, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
+import { panesMoving } from "../lib/paneMotion";
 import { type TerminalTab, focusedPane, useStore } from "../lib/store";
 import { askTerminal } from "../lib/terminalRequests";
 import { TerminalView } from "./TerminalView";
@@ -22,7 +23,7 @@ interface FakeScreen {
   written: string[];
 }
 
-const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[] }));
+const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], fits: 0 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -78,7 +79,13 @@ vi.mock("@xterm/xterm", () => ({
     }
   },
 }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {
+      fake.fits += 1;
+    }
+  },
+}));
 vi.mock("@xterm/addon-search", () => ({
   SearchAddon: class {
     onDidChangeResults() {
@@ -170,6 +177,7 @@ async function renderMockup() {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   fake.screens = [];
+  fake.fits = 0;
   connecting = new Set();
   channels = new Map();
   writes = [];
@@ -434,5 +442,165 @@ describe("a split terminal: one pane's trouble", () => {
     act(() => channels.get("web1")!.onmessage({ type: "closed", exitCode: 0, error: null }));
     expect(useStore.getState().tabs).toEqual([]);
     expect(screen.getByText("No tab")).toBeInTheDocument();
+  });
+});
+
+describe("a split terminal: the lines between panes", () => {
+  // The tab's room is 1000 × 600 px; `resized()` tells the screens their box changed, as every frame of a drag does.
+  let observers: (() => void)[] = [];
+  const resized = () => {
+    for (const callback of observers) callback();
+  };
+  beforeEach(() => {
+    observers = [];
+    window.ResizeObserver = class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 600,
+      width: 1000,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON() {},
+    } as DOMRect);
+  });
+
+  const column = () => screen.getByRole("separator", { name: "Between web-01, web-02 and db-primary" });
+  const row = () => screen.getByRole("separator", { name: "Between web-01 and web-02" });
+  const sizes = () => (tab()!.layout as { sizes?: number[] }).sizes?.map((size) => Math.round(size * 1000) / 1000);
+  const boxOf = (name: string) => pane(name).parentElement!;
+
+  it("draws one for each split, at the mockup's proportions, said in Russian too", async () => {
+    await renderMockup();
+    expect(column()).toHaveAttribute("aria-orientation", "vertical");
+    expect(column()).toHaveAttribute("aria-valuenow", "45");
+    expect(column()).toHaveAttribute("tabindex", "0");
+    expect(row()).toHaveAttribute("aria-orientation", "horizontal");
+    expect(row()).toHaveAttribute("aria-valuenow", "50");
+    expect(boxOf("db-primary").style.left).toBe("45%");
+    await act(() => i18n.changeLanguage("ru"));
+    expect(screen.getByRole("separator", { name: "Между web-01 и web-02" })).toBeInTheDocument();
+  });
+
+  it("moves under the pointer; the screens hold their size and fit once, when it is let go", async () => {
+    await renderMockup();
+    await tick();
+    const before = fake.fits;
+    fireEvent.pointerDown(column(), { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 600, clientY: 300 });
+    resized();
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 700, clientY: 300 });
+    resized();
+    await tick();
+    // The panes follow; the tab keeps its layout until the line is let go, and nothing fits yet.
+    expect(boxOf("db-primary").style.left).toBe("70%");
+    expect(column()).toHaveAttribute("data-dragging", "true");
+    expect(sizes()).toEqual([0.45, 0.55]);
+    expect(fake.fits).toBe(before);
+
+    fireEvent.pointerUp(column(), { pointerId: 1, clientX: 700, clientY: 300 });
+    await tick();
+    expect(sizes()).toEqual([0.7, 0.3]);
+    expect(column()).not.toHaveAttribute("data-dragging");
+    // One fit for each of the three screens.
+    expect(fake.fits).toBe(before + 3);
+    // The keyboard stayed in the terminal it was in.
+    expect(screenIn("web-01").focused).toBe(true);
+  });
+
+  it("ends where it is let go, even off the line", async () => {
+    await renderMockup();
+    fireEvent.pointerDown(column(), { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 600, clientY: 300 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 900, clientY: 300 });
+    expect(sizes()).toEqual([0.6, 0.4]);
+    expect(column()).not.toHaveAttribute("data-dragging");
+    expect(panesMoving()).toBe(false);
+  });
+
+  it("lets the screens go when the line being dragged goes with a pane", async () => {
+    await renderMockup();
+    await tick();
+    const before = fake.fits;
+    fireEvent.pointerDown(row(), { button: 0, pointerId: 1, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(row(), { pointerId: 1, clientX: 100, clientY: 400 });
+    expect(panesMoving()).toBe(true);
+    act(() => useStore.getState().closePane(idOf("web-02")));
+    await tick();
+    expect(panesMoving()).toBe(false);
+    expect(fake.fits).toBeGreaterThan(before);
+    // The tab keeps its layout; nothing of the drag is left over.
+    expect(sizes()).toEqual([0.45, 0.55]);
+    expect(boxOf("web-01").style.height).toBe("100%");
+  });
+
+  it("leaves every pane at least its least", async () => {
+    await renderMockup();
+    fireEvent.pointerDown(column(), { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 5, clientY: 300 });
+    fireEvent.pointerUp(column(), { pointerId: 1, clientX: 5, clientY: 300 });
+    expect(sizes()).toEqual([0.16, 0.84]);
+    fireEvent.pointerDown(row(), { button: 0, pointerId: 2, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(row(), { pointerId: 2, clientX: 100, clientY: 599 });
+    fireEvent.pointerUp(row(), { pointerId: 2, clientX: 100, clientY: 599 });
+    expect((tab()!.layout as { parts: { sizes?: number[] }[] }).parts[0].sizes![1]).toBeCloseTo(96 / 600);
+  });
+
+  it("moves with the arrow keys once it has the keyboard, and the screens fit once the keys rest", async () => {
+    await renderMockup();
+    await tick();
+    const before = fake.fits;
+    column().focus();
+    fireEvent.keyDown(column(), { key: "ArrowRight" });
+    fireEvent.keyDown(column(), { key: "ArrowRight" });
+    fireEvent.keyDown(column(), { key: "ArrowRight", shiftKey: true });
+    // 16 + 16 + 64 px of 1000.
+    expect(sizes()).toEqual([0.546, 0.454]);
+    resized();
+    await tick();
+    expect(fake.fits).toBe(before);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    expect(fake.fits).toBe(before + 3);
+
+    fireEvent.keyDown(column(), { key: "Home" });
+    expect(sizes()).toEqual([0.16, 0.84]);
+    fireEvent.keyDown(row(), { key: "ArrowDown" });
+    expect((tab()!.layout as { parts: { sizes?: number[] }[] }).parts[0].sizes![0]).toBeCloseTo(0.5 + 16 / 600);
+    // The keys go to the line, not to the terminal or the panes.
+    expect(focusedPane(tab()!).title).toBe("web-01");
+    expect(writes).toEqual([]);
+  });
+
+  it("shares the room out equally again on a double click or Enter", async () => {
+    await renderMockup();
+    fireEvent.doubleClick(column());
+    expect(sizes()).toBeUndefined();
+    expect(column()).toHaveAttribute("aria-valuenow", "50");
+    fireEvent.keyDown(column(), { key: "ArrowLeft" });
+    expect(sizes()).toEqual([0.484, 0.516]);
+    fireEvent.keyDown(column(), { key: "Enter" });
+    expect(sizes()).toBeUndefined();
+  });
+
+  it("keeps the shares for the tab: a pane that closes gives its room to the others", async () => {
+    await renderMockup();
+    fireEvent.pointerDown(column(), { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(column(), { pointerId: 1, clientX: 300, clientY: 300 });
+    act(() => useStore.getState().focusPane(idOf("db-primary")));
+    expect(sizes()).toEqual([0.3, 0.7]);
+    fireEvent.click(screen.getByRole("button", { name: "Close the web-02 pane" }));
+    expect(sizes()).toEqual([0.3, 0.7]);
+    expect(boxOf("db-primary").style.left).toBe("30%");
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 });

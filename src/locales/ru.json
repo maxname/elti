@@ -1631,7 +1631,9 @@
       "someConnected_few": "Подключено {{connected}} из {{count}} сеансов",
       "someConnected_many": "Подключено {{connected}} из {{count}} сеансов",
       "someConnected_other": "Подключено {{connected}} из {{count}} сеанса",
-      "closePaneButton": "Закрыть панель"
+      "closePaneButton": "Закрыть панель",
+      "divider": "Между {{before}} и {{after}}",
+      "dividerHint": "Перетащите, чтобы изменить размер панелей; двойной щелчок делит место поровну"
     }
   },
   "connect": {

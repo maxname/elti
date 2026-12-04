@@ -1455,7 +1455,9 @@
       "allConnected_other": "{{count}} sessions connected",
       "someConnected_one": "{{connected}} of {{count}} session connected",
       "someConnected_other": "{{connected}} of {{count}} sessions connected",
-      "closePaneButton": "Close Pane"
+      "closePaneButton": "Close Pane",
+      "divider": "Between {{before}} and {{after}}",
+      "dividerHint": "Drag to resize the panes; double-click to share the room equally"
     }
   },
   "connect": {
