@@ -87,7 +87,9 @@ export function HostsView() {
       (!needle ||
         [host.label, host.address, host.username, ...host.tags].some((text) => text.toLowerCase().includes(needle)));
 
-    const hosts = vault.hosts.filter(matches).sort((a, b) => a.label.localeCompare(b.label));
+    // Hosts, like groups, stay in the order they were made (Main.dc.html: nas,
+    // pi-hole, backup). The vault keeps them so, and an edit leaves a host in place.
+    const hosts = vault.hosts.filter(matches);
     const known = new Set(vault.groups.map((group) => group.id));
     const narrowed = needle !== "" || filter.kind === "tag";
     // Groups stay in the order they were made: the vault keeps them that way.
@@ -183,7 +185,8 @@ export function HostsView() {
               if (target) openTerminal(target);
             }}
             onDelete={(id) => setDeleting(vault.hosts.find((h) => h.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            // An empty table has nothing to sort: no arrow (Empty.dc.html).
+            header={<TableHeader columns={Object.values(COLUMNS).map((column) => (empty ? { ...column, sorted: false } : column))} />}
             focusOnMount
             empty={
               empty ? (
