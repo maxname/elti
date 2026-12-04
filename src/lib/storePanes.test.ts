@@ -12,6 +12,9 @@ import {
   layoutOrder,
   panesInOrder,
   removeFromLayout,
+  resizeLayout,
+  sharesOf,
+  splitAt,
   splitLayout,
   tabColor,
   tabTarget,
@@ -63,21 +66,37 @@ beforeEach(async () => {
   useStore.setState({ tabs: [], activeTab: HOME, transfers: [] });
 });
 
+/** The layout with its shares to four places, to compare. */
+function rounded(layout: PaneLayout | null): PaneLayout | null {
+  if (!layout || "pane" in layout) return layout;
+  const parts = layout.parts.map((part) => rounded(part) as PaneLayout);
+  return layout.sizes ? { ...layout, parts, sizes: layout.sizes.map((size) => Math.round(size * 1e4) / 1e4) } : { ...layout, parts };
+}
+
 describe("splitting a layout", () => {
   const one: PaneLayout = { pane: "a" };
 
-  it("puts a new pane beside the one split, sharing its place", () => {
-    expect(splitLayout(one, "a", "right", "b")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }] });
+  it("puts a new pane beside the one split, at the mockup's proportions", () => {
+    // Split right, the pane keeps 45 % and the new one takes 55 %, as db-primary beside web-01 in Split.dc.html.
+    expect(splitLayout(one, "a", "right", "b")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0.45, 0.55] });
+    // Split down, they share it equally, as web-01 above web-02.
+    expect(splitLayout(one, "a", "down", "b")).toEqual({ split: "down", parts: [{ pane: "a" }, { pane: "b" }] });
   });
 
-  it("adds to a split the same way instead of nesting, right after the pane split", () => {
+  it("adds to a split the same way instead of nesting, from the share of the pane split", () => {
     const row = splitLayout(splitLayout(one, "a", "right", "b"), "a", "right", "c");
-    expect(row).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "c" }, { pane: "b" }] });
+    expect(rounded(row)).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "c" }, { pane: "b" }], sizes: [0.2025, 0.2475, 0.55] });
+    const column = splitLayout(splitLayout(one, "a", "down", "b"), "b", "down", "c");
+    expect(column).toEqual({ split: "down", parts: [{ pane: "a" }, { pane: "b" }, { pane: "c" }], sizes: [0.5, 0.25, 0.25] });
   });
 
-  it("nests a split the other way", () => {
+  it("nests a split the other way, and the outer shares stay", () => {
     const layout = splitLayout(splitLayout(one, "a", "right", "b"), "a", "down", "c");
-    expect(layout).toEqual({ split: "right", parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "c" }] }, { pane: "b" }] });
+    expect(layout).toEqual({
+      split: "right",
+      parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "c" }] }, { pane: "b" }],
+      sizes: [0.45, 0.55],
+    });
     expect(layoutOrder(layout)).toEqual(["a", "c", "b"]);
   });
 
@@ -87,23 +106,71 @@ describe("splitting a layout", () => {
 });
 
 describe("taking a pane out of a layout", () => {
-  const layout: PaneLayout = { split: "right", parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "c" }] }, { pane: "b" }] };
+  const layout: PaneLayout = { split: "right", parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "c" }] }, { pane: "b" }], sizes: [0.3, 0.7] };
 
   it("gives a split left with one part to that part", () => {
-    expect(removeFromLayout(layout, "c")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }] });
+    expect(removeFromLayout(layout, "c")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0.3, 0.7] });
     expect(removeFromLayout(layout, "b")).toEqual({ split: "down", parts: [{ pane: "a" }, { pane: "c" }] });
   });
 
-  it("joins a part split the same way as its new parent into it", () => {
+  it("shares the room of the pane gone among the others, in proportion", () => {
+    const row: PaneLayout = { split: "right", parts: [{ pane: "a" }, { pane: "b" }, { pane: "c" }], sizes: [0.2, 0.3, 0.5] };
+    expect(rounded(removeFromLayout(row, "c"))).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0.4, 0.6] });
+    // Left equal, the shares are dropped.
+    const even: PaneLayout = { split: "right", parts: [{ pane: "a" }, { pane: "b" }, { pane: "c" }], sizes: [0.25, 0.25, 0.5] };
+    expect(removeFromLayout(even, "c")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }] });
+  });
+
+  it("joins a part split the same way as its new parent into it, with the share it had", () => {
     const nested: PaneLayout = {
       split: "right",
-      parts: [{ split: "down", parts: [{ split: "right", parts: [{ pane: "a" }, { pane: "b" }] }, { pane: "c" }] }, { pane: "d" }],
+      parts: [{ split: "down", parts: [{ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0.25, 0.75] }, { pane: "c" }] }, { pane: "d" }],
+      sizes: [0.6, 0.4],
     };
-    expect(removeFromLayout(nested, "c")).toEqual({ split: "right", parts: [{ pane: "a" }, { pane: "b" }, { pane: "d" }] });
+    expect(rounded(removeFromLayout(nested, "c"))).toEqual({
+      split: "right",
+      parts: [{ pane: "a" }, { pane: "b" }, { pane: "d" }],
+      sizes: [0.15, 0.45, 0.4],
+    });
   });
 
   it("leaves nothing when the last pane goes", () => {
     expect(removeFromLayout({ pane: "a" }, "a")).toBeNull();
+  });
+});
+
+describe("resizing a split", () => {
+  const layout: PaneLayout = { split: "right", parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "c" }] }, { pane: "b" }] };
+
+  it("gives the split at a path new shares, and evens them out again", () => {
+    const resized = resizeLayout(layout, [0], [0.7, 0.3]);
+    expect(splitAt(resized, [0])).toEqual({ split: "down", parts: [{ pane: "a" }, { pane: "c" }], sizes: [0.7, 0.3] });
+    expect(splitAt(resizeLayout(resized, [0], undefined), [0])).toEqual({ split: "down", parts: [{ pane: "a" }, { pane: "c" }] });
+  });
+
+  it("ignores a path that leads to no split, and shares that do not fit", () => {
+    expect(resizeLayout(layout, [1], [0.5, 0.5])).toEqual(layout);
+    expect(resizeLayout(layout, [7], [0.5, 0.5])).toEqual(layout);
+    expect(resizeLayout(layout, [], [0.2, 0.3, 0.5])).toEqual(layout);
+  });
+
+  it("reads shares that do not add up, or are not there, sensibly", () => {
+    expect(sharesOf({ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [1, 3] })).toEqual([0.25, 0.75]);
+    expect(sharesOf({ split: "right", parts: [{ pane: "a" }, { pane: "b" }], sizes: [0, 1] })).toEqual([0.5, 0.5]);
+    expect(sharesOf({ split: "right", parts: [{ pane: "a" }, { pane: "b" }, { pane: "c" }], sizes: [0.5, 0.5] })).toEqual([1 / 3, 1 / 3, 1 / 3]);
+  });
+
+  it("is kept with the tab: the store changes only that tab", () => {
+    const store = useStore.getState();
+    store.openTerminal(WEB1);
+    store.openTerminal(DB);
+    const first = terminal(0);
+    store.splitPane(first.id, "right", DB);
+    store.resizeSplit(first.id, [], [0.7, 0.3]);
+    expect(terminal(0).layout).toMatchObject({ sizes: [0.7, 0.3] });
+    store.focusPane(first.id);
+    expect(terminal(0).layout).toMatchObject({ sizes: [0.7, 0.3] });
+    expect(terminal(1).layout).toEqual({ pane: terminal(1).id });
   });
 });
 

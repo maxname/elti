@@ -12,6 +12,7 @@ import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } f
 import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
 import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
 import { type Heard, NOTHING_HEARD, sessionState, tabLamp } from "../components/terminal/session";
+import { PaneDividers } from "../components/terminal/PaneDividers";
 import { SplitSheet } from "../components/terminal/SplitSheet";
 import { pasteAction, typingTargets } from "../components/terminal/typing";
 import {
@@ -32,9 +33,11 @@ import { type Id, type Snippet } from "../lib/api";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
 import {
+  type PaneLayout,
   type SplitDirection,
   type TerminalTab,
   focusedPane,
+  layoutOrder,
   paneTitle,
   panesInOrder,
   reconnectDelays,
@@ -115,6 +118,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   usePaneToggle(snippetsPaneOf(tab.id), snippetsOpen);
   const [splitting, setSplitting] = useState<SplitDirection | null>(null);
+  const room = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<PaneLayout | null>(null);
 
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
@@ -287,7 +292,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   // Who typing goes to, while it goes to several panes: those of them that are connected.
   const receivers = tab.broadcast ? ordered.filter((pane) => tab.broadcast?.includes(pane.id) && pane.status === "open") : [];
   const listed = (names: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
-  const boxes = layoutBoxes(tab.layout);
+  // While a line between panes is dragged the panes follow it; the tab keeps the layout it is let go at.
+  // A pane that came or went meanwhile makes the preview stale: the kept layout is drawn.
+  const layout = preview && layoutOrder(preview).join(" ") === layoutOrder(tab.layout).join(" ") ? preview : tab.layout;
+  const boxes = layoutBoxes(layout);
   const title = paneTitle(focused);
 
   return (
@@ -337,7 +345,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {/* While the snippets come or go the screens keep their size, cut off or with room to spare, and fit once they are in place. */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* The panes are drawn flat and placed by the layout, so that a split never draws a screen again. */}
-        <div className="relative min-w-0 flex-1 overflow-hidden">
+        <div ref={room} className="relative min-w-0 flex-1 overflow-hidden">
+          {split && <PaneDividers tabId={tab.id} layout={layout} panes={tab.panes} room={room} onPreview={setPreview} />}
           {tab.panes.map((pane) => {
             const box = boxes.get(pane.id);
             if (!box) return null;

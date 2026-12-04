@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type PaneLayout, type TerminalPane, type TerminalTab } from "../../lib/store";
-import { layoutBoxes, paneShortcut, paneToward, stepPane } from "./layout";
+import { type PaneLayout, type PaneSplit, type TerminalPane, type TerminalTab } from "../../lib/store";
+import { MIN_PANE, layoutBoxes, layoutDividers, minExtent, moveDivider, paneShortcut, paneToward, stepPane } from "./layout";
 import { pasteAction, typingTargets } from "./typing";
 
 // The mockup: web-01 above web-02 on the left, db-primary on the right.
@@ -33,6 +33,85 @@ describe("layoutBoxes", () => {
     expect(boxes.get("a")!.right).toBe(boxes.get("b")!.left);
     expect(boxes.get("b")!.right).toBe(boxes.get("c")!.left);
     expect(boxes.get("c")!.right).toBe(1);
+  });
+});
+
+describe("layoutBoxes with shares", () => {
+  it("gives each part its share, the last ending at the edge", () => {
+    const boxes = layoutBoxes({ ...MOCKUP, sizes: [0.45, 0.55] } as PaneLayout);
+    expect(boxes.get("web1")).toEqual({ left: 0, top: 0, right: 0.45, bottom: 0.5 });
+    expect(boxes.get("db")).toEqual({ left: 0.45, top: 0, right: 1, bottom: 1 });
+  });
+});
+
+describe("layoutDividers", () => {
+  it("finds every line, outer splits first, with the panes on each side", () => {
+    const lines = layoutDividers({ ...MOCKUP, sizes: [0.45, 0.55] } as PaneLayout);
+    expect(lines).toEqual([
+      {
+        path: [],
+        index: 1,
+        direction: "right",
+        room: { left: 0, top: 0, right: 1, bottom: 1 },
+        at: 0.45,
+        before: ["web1", "web2"],
+        after: ["db"],
+      },
+      {
+        path: [0],
+        index: 1,
+        direction: "down",
+        room: { left: 0, top: 0, right: 0.45, bottom: 1 },
+        at: 0.5,
+        before: ["web1"],
+        after: ["web2"],
+      },
+    ]);
+  });
+
+  it("finds none in one pane", () => {
+    expect(layoutDividers({ pane: "a" })).toEqual([]);
+  });
+});
+
+describe("minExtent", () => {
+  it("needs a pane's least, the sum side by side, the largest the other way", () => {
+    expect(minExtent({ pane: "a" }, "right")).toBe(MIN_PANE.width);
+    expect(minExtent({ pane: "a" }, "down")).toBe(MIN_PANE.height);
+    expect(minExtent(MOCKUP, "right")).toBe(2 * MIN_PANE.width);
+    expect(minExtent(MOCKUP, "down")).toBe(2 * MIN_PANE.height);
+    expect(minExtent({ split: "down", parts: [{ pane: "a" }, { pane: "b" }] }, "right")).toBe(MIN_PANE.width);
+  });
+});
+
+describe("moveDivider", () => {
+  const row: PaneSplit = { split: "right", parts: [{ pane: "a" }, { pane: "b" }, { pane: "c" }] };
+
+  it("moves only the two parts beside the line", () => {
+    const shares = moveDivider(row, 1, 0.5, 1200);
+    expect(shares.map((x) => Math.round(x * 1000) / 1000)).toEqual([0.5, 0.167, 0.333]);
+  });
+
+  it("leaves each part at least its least", () => {
+    // 1200 px: 160 px is 0.1333 of it.
+    expect(moveDivider(row, 1, 0.01, 1200)[0]).toBeCloseTo(160 / 1200);
+    expect(moveDivider(row, 1, 0.9, 1200)[1]).toBeCloseTo(160 / 1200);
+    // A column of two panes beside it needs what its widest pane needs.
+    const mixed: PaneSplit = { split: "right", parts: [{ split: "down", parts: [{ pane: "a" }, { pane: "b" }] }, { pane: "c" }] };
+    expect(moveDivider(mixed, 1, 0, 800)[0]).toBeCloseTo(160 / 800);
+  });
+
+  it("shares a room too small for both in proportion to what they need", () => {
+    const pair: PaneSplit = { split: "right", parts: [{ pane: "a" }, { split: "right", parts: [{ pane: "b" }, { pane: "c" }] }] };
+    const shares = moveDivider(pair, 1, 0.9, 300);
+    expect(shares[0]).toBeCloseTo(1 / 3);
+    expect(shares[1]).toBeCloseTo(2 / 3);
+  });
+
+  it("changes nothing for a line that is not there or a room of no size", () => {
+    expect(moveDivider(row, 0, 0.5, 1200)).toEqual([1 / 3, 1 / 3, 1 / 3]);
+    expect(moveDivider(row, 3, 0.5, 1200)).toEqual([1 / 3, 1 / 3, 1 / 3]);
+    expect(moveDivider(row, 1, 0.5, 0)).toEqual([1 / 3, 1 / 3, 1 / 3]);
   });
 });
 

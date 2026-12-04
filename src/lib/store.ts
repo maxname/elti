@@ -77,8 +77,53 @@ export interface TerminalPane {
 /** Where a new pane goes beside the one it is split from. */
 export type SplitDirection = "right" | "down";
 
-/** How a tab's panes share it: one pane, or parts side by side ("right") or one above the other ("down"). */
-export type PaneLayout = { pane: string } | { split: SplitDirection; parts: PaneLayout[] };
+/**
+ * How a tab's panes share it: one pane, or parts side by side ("right") or
+ * one above the other ("down"), each with its share of the split's room
+ * (`sizes`, fractions adding up to 1; equal shares when there are none).
+ */
+export type PaneLayout = { pane: string } | PaneSplit;
+export type PaneSplit = { split: SplitDirection; parts: PaneLayout[]; sizes?: number[] };
+
+/**
+ * The share of its room a pane split right keeps, the new pane taking the
+ * rest, as in the mockup (Split.dc.html: 1 to 1.35 at 1440 px). Split down,
+ * the two share it equally.
+ */
+export const SPLIT_KEEPS: Record<SplitDirection, number> = { right: 0.45, down: 0.5 };
+
+/** The shares of a split's parts, as fractions of its room adding up to 1. */
+export function sharesOf(split: PaneSplit): number[] {
+  const { sizes, parts } = split;
+  if (sizes && sizes.length === parts.length && sizes.every((size) => Number.isFinite(size) && size > 0)) {
+    const total = sizes.reduce((sum, size) => sum + size, 0);
+    return sizes.map((size) => size / total);
+  }
+  return parts.map(() => 1 / parts.length);
+}
+
+/** The split at `path` (indices into `parts` from the top), or `null`. */
+export function splitAt(layout: PaneLayout, path: readonly number[]): PaneSplit | null {
+  let node: PaneLayout | undefined = layout;
+  for (const index of path) node = node && "split" in node ? node.parts[index] : undefined;
+  return node && "split" in node ? node : null;
+}
+
+/** The layout with the split at `path` given new shares; `undefined` shares it equally. */
+export function resizeLayout(layout: PaneLayout, path: readonly number[], sizes: number[] | undefined): PaneLayout {
+  if (!("split" in layout)) return layout;
+  if (path.length === 0) {
+    if (sizes && sizes.length !== layout.parts.length) return layout;
+    const { sizes: _old, ...rest } = layout;
+    return sizes ? { ...rest, sizes } : rest;
+  }
+  const [index, ...deeper] = path;
+  const part = layout.parts[index];
+  if (!part) return layout;
+  const parts = [...layout.parts];
+  parts[index] = resizeLayout(part, deeper, sizes);
+  return { ...layout, parts };
+}
 
 export interface TerminalTab {
   id: string;
@@ -155,31 +200,59 @@ export function allPanes(tabs: readonly Tab[]): TerminalPane[] {
 
 /**
  * The layout with `added` beside pane `at`: after it among the parts of a
- * split the same way, or sharing its place in a new split.
+ * split the same way, or sharing its place in a new split. Pane `at` keeps
+ * its share of its place as in the mockup (`SPLIT_KEEPS`), the new pane
+ * takes the rest; the other parts keep theirs.
  */
 export function splitLayout(layout: PaneLayout, at: string, direction: SplitDirection, added: string): PaneLayout {
-  if ("pane" in layout) return layout.pane === at ? { split: direction, parts: [layout, { pane: added }] } : layout;
+  const keeps = SPLIT_KEEPS[direction];
+  const sized = (parts: PaneLayout[], sizes: number[]): PaneSplit =>
+    sizes.every((size) => Math.abs(size - sizes[0]) < 1e-9) ? { split: direction, parts } : { split: direction, parts, sizes };
+  if ("pane" in layout) return layout.pane === at ? sized([layout, { pane: added }], [keeps, 1 - keeps]) : layout;
   if (layout.split === direction) {
     const index = layout.parts.findIndex((part) => "pane" in part && part.pane === at);
-    if (index >= 0) return { ...layout, parts: [...layout.parts.slice(0, index + 1), { pane: added }, ...layout.parts.slice(index + 1)] };
+    if (index >= 0) {
+      const shares = sharesOf(layout);
+      const share = shares[index];
+      return sized(
+        [...layout.parts.slice(0, index + 1), { pane: added }, ...layout.parts.slice(index + 1)],
+        [...shares.slice(0, index), share * keeps, share * (1 - keeps), ...shares.slice(index + 1)],
+      );
+    }
   }
   return { ...layout, parts: layout.parts.map((part) => splitLayout(part, at, direction, added)) };
 }
 
 /**
- * The layout without pane `gone`; `null` when it was the only one. A split
- * left with one part gives its place to that part, and a part split the
- * same way as its new parent joins the parent's parts.
+ * The layout without pane `gone`; `null` when it was the only one. Its
+ * share goes to the parts left, in proportion. A split left with one part
+ * gives its place to that part, and a part split the same way as its new
+ * parent joins the parent's parts with the share it had.
  */
 export function removeFromLayout(layout: PaneLayout, gone: string): PaneLayout | null {
   if ("pane" in layout) return layout.pane === gone ? null : layout;
-  const parts = layout.parts.flatMap((part) => {
+  const shares = sharesOf(layout);
+  const parts: PaneLayout[] = [];
+  const sizes: number[] = [];
+  layout.parts.forEach((part, index) => {
     const left = removeFromLayout(part, gone);
-    if (!left) return [];
-    return "split" in left && left.split === layout.split ? left.parts : [left];
+    if (!left) return;
+    if ("split" in left && left.split === layout.split) {
+      const inner = sharesOf(left);
+      left.parts.forEach((inside, at) => {
+        parts.push(inside);
+        sizes.push(shares[index] * inner[at]);
+      });
+    } else {
+      parts.push(left);
+      sizes.push(shares[index]);
+    }
   });
   if (parts.length === 0) return null;
-  return parts.length === 1 ? parts[0] : { ...layout, parts };
+  if (parts.length === 1) return parts[0];
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const even = sizes.every((size) => Math.abs(size - sizes[0]) < 1e-9);
+  return even ? { split: layout.split, parts } : { split: layout.split, parts, sizes: sizes.map((size) => size / total) };
 }
 
 /** A new session on `host` (`null`: this computer), not yet connected. */
@@ -323,6 +396,8 @@ interface State {
   focusPane(paneId: string): void;
   /** Sends typing to these panes of the tab as well; `null` sends it only where it is typed. */
   setBroadcast(tabId: string, panes: string[] | null): void;
+  /** Gives the parts of the split at `path` of a tab's layout new shares; `undefined` evens them out. Kept as long as the tab. */
+  resizeSplit(tabId: string, path: number[], sizes: number[] | undefined): void;
   /** Changes the session of pane `paneId` (a single pane has its tab's id). */
   updateTerminal(paneId: string, patch: Partial<Omit<TerminalPane, "id">>): void;
   /** Connects pane `paneId` again. */
@@ -503,6 +578,11 @@ export const useStore = create<State>((set, get) => ({
   setBroadcast: (tabId, broadcast) =>
     set((state) => ({
       tabs: state.tabs.map((tab) => (tab.id === tabId && tab.kind === "terminal" ? { ...tab, broadcast } : tab)),
+    })),
+
+  resizeSplit: (tabId, path, sizes) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.id === tabId && tab.kind === "terminal" ? { ...tab, layout: resizeLayout(tab.layout, path, sizes) } : tab)),
     })),
 
   updateTerminal: (paneId, patch) => set((state) => ({ tabs: withPane(state.tabs, paneId, (pane) => ({ ...pane, ...patch })) })),
