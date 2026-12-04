@@ -256,6 +256,8 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> S
 
 /// The hosts to connect through, outermost jump host first, target last.
 fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
+    // A locked vault has no hosts to give, and should say why.
+    vault.ensure_unlocked()?;
     let mut chain = Vec::new();
     let mut seen = HashSet::new();
     let mut next = Some(host_id);

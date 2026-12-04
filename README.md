@@ -24,9 +24,13 @@ Signing in follows the order OpenSSH users expect: the key saved for the host, t
 
 Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The 32-byte key to it is kept in the macOS Keychain, so the file on its own is of no use to anyone. Development builds use a separate vault with a key file beside it and never touch the Keychain or the vault of an installed app.
 
+The vault can be locked: by hand (**Lock Now**, ⌃⌘L), when the Mac sleeps or its screen locks, and after a set time without use (Settings › Vault). A locked vault forgets its contents in memory until it is unlocked with Touch ID or the password of the Mac account; on other systems, with a password of the vault's own, kept as an Argon2id hash. While it is locked, a marker file `vault.locked` lies beside the vault, and `elti` refuses to work. The lock keeps the vault from the screen and from agents, not from someone who can already read your files and Keychain.
+
+**Export…** writes the whole vault, secrets included, to one file encrypted with a password you choose (Argon2id, then XChaCha20-Poly1305 over a versioned header); **Import…** adds what such a file holds and removes nothing.
+
 ## For scripts and AI agents
 
-The app ships with a command-line tool, `elti`, for the hosts you choose to share. Sharing is off for every host until you turn on **Share this host with agents** in its editor. `elti` opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run.
+The app ships with a command-line tool, `elti`, for the hosts you choose to share. Sharing is off for every host until you turn on **Share this host with agents** in its editor. `elti` opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run. While the vault is locked in Elti, every command and MCP tool says so and does nothing.
 
 ```text
 elti hosts [--json]                         list the shared hosts

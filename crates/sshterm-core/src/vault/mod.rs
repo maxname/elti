@@ -10,9 +10,15 @@
 //! writers. So one process owns a vault; any other process that needs it (the
 //! `elti` command line beside the running app) opens it read-only and follows
 //! the owner's changes with [`Vault::refresh`].
+//!
+//! The owner can lock the vault ([`Vault::lock`]): it then forgets what it
+//! holds until it is unlocked, and readers refuse to work ([`lock`]).
 
+pub mod backup;
 pub mod crypto;
 pub mod keystore;
+pub mod lock;
+pub mod password;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -24,6 +30,8 @@ use crate::error::{Error, Result};
 use crate::model::*;
 use crypto::MasterKey;
 use keystore::KeyStore;
+use lock::{LOCK_MARKER, LockEvent, LockStatus};
+use password::PasswordCheck;
 
 const VAULT_FILE: &str = "vault.bin";
 const VAULT_VERSION: u32 = 1;
@@ -35,6 +43,9 @@ pub struct Vault {
     /// Present on a read-only vault: the state of the file when it was last
     /// read, to notice that its owner has written a newer one.
     seen: Option<Mutex<Stamp>>,
+    status: Mutex<LockStatus>,
+    /// Beside the file while the vault is locked.
+    marker: PathBuf,
 }
 
 /// Enough of a file's metadata to tell one written vault from the next.
@@ -95,11 +106,20 @@ impl Vault {
             VaultData::default()
         };
 
+        // Locked when the app last quit: it stays locked.
+        let marker = dir.join(LOCK_MARKER);
+        let status = lock::read_marker(&marker);
+        let data = match status {
+            Some(_) => forget(data),
+            None => data,
+        };
         Ok(Self {
             file,
             key,
             data: Mutex::new(data),
             seen: None,
+            status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
+            marker,
         })
     }
 
@@ -124,11 +144,21 @@ impl Vault {
         // picked up by the next refresh instead of being missed.
         let stamp = Stamp::of(&file)?;
         let data = read_data(&file, &key)?;
+        // A vault the app keeps locked opens, but holds nothing and refuses
+        // to work ([`Self::refresh`]) until the app unlocks it.
+        let marker = dir.as_ref().join(LOCK_MARKER);
+        let status = lock::read_marker(&marker);
+        let data = match status {
+            Some(_) => forget(data),
+            None => data,
+        };
         Ok(Self {
             file,
             key,
             data: Mutex::new(data),
             seen: Some(Mutex::new(stamp)),
+            status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
+            marker,
         })
     }
 
@@ -139,23 +169,152 @@ impl Vault {
     /// Re-reads a read-only vault if its owner has saved it since the last
     /// read. Returns whether anything was loaded. Saves replace the file in
     /// one step, so a read never sees half of one.
+    ///
+    /// While the owner keeps the vault locked, the vault forgets what it
+    /// held and this fails with [`Error::Locked`]; once the owner unlocks
+    /// it, the vault is read again.
     pub fn refresh(&self) -> Result<bool> {
         let Some(seen) = &self.seen else {
             return Ok(false);
         };
         let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = self.data();
+        let mut status = self.status();
+        if let Some(locked) = lock::read_marker(&self.marker) {
+            if !status.locked {
+                *data = forget(std::mem::take(&mut *data));
+                *status = locked;
+            }
+            return Err(Error::Locked);
+        }
         let stamp = Stamp::of(&self.file)?;
-        if *seen == stamp {
+        if *seen == stamp && !status.locked {
             return Ok(false);
         }
-        let data = read_data(&self.file, &self.key)?;
-        *self.lock() = data;
+        *data = read_data(&self.file, &self.key)?;
         *seen = stamp;
+        if status.locked {
+            *status = LockStatus::unlocked(LockEvent::Opened);
+        }
         Ok(true)
     }
 
-    fn lock(&self) -> MutexGuard<'_, VaultData> {
+    // ---- locking ------------------------------------------------------------
+
+    pub fn lock_status(&self) -> LockStatus {
+        *self.status()
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.status().locked
+    }
+
+    /// Fails with [`Error::Locked`] while the vault is locked. What the vault
+    /// would answer then (no hosts, no keys) is not to be taken as the truth.
+    pub fn ensure_unlocked(&self) -> Result<()> {
+        if self.is_locked() {
+            return Err(Error::Locked);
+        }
+        Ok(())
+    }
+
+    /// Locks the vault: it forgets its contents until [`Self::unlock`], and
+    /// a marker beside the file tells readers to refuse. Locking a locked
+    /// vault changes nothing. Only the owner locks.
+    pub fn lock(&self, how: LockEvent) -> Result<LockStatus> {
+        if self.is_read_only() {
+            return Err(Error::ReadOnly);
+        }
+        let mut data = self.data();
+        let mut status = self.status();
+        if status.locked {
+            return Ok(*status);
+        }
+        let locked = LockStatus::locked(how);
+        // The marker first: if it cannot be written, the vault stays as it
+        // was and says why, rather than look locked to the app alone.
+        write_private(&self.marker, &serde_json::to_vec(&locked)?)?;
+        *data = forget(std::mem::take(&mut *data));
+        *status = locked;
+        Ok(locked)
+    }
+
+    /// Unlocks the vault, once the shell has made sure the user is there
+    /// (Touch ID, the account password): the file is read again and the
+    /// marker removed. Unlocking an unlocked vault changes nothing.
+    pub fn unlock(&self, how: LockEvent) -> Result<LockStatus> {
+        if self.is_read_only() {
+            return Err(Error::ReadOnly);
+        }
+        let mut data = self.data();
+        let mut status = self.status();
+        if !status.locked {
+            return Ok(*status);
+        }
+        let read = if self.file.exists() {
+            read_data(&self.file, &self.key)?
+        } else {
+            VaultData::default()
+        };
+        match std::fs::remove_file(&self.marker) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        *data = read;
+        *status = LockStatus::unlocked(how);
+        Ok(*status)
+    }
+
+    /// Unlocks the vault with its own unlock password.
+    pub fn unlock_with_password(&self, password: &str) -> Result<LockStatus> {
+        let check = self.data().unlock_password.clone().ok_or_else(|| {
+            Error::coded(
+                "unlockPasswordNotSet",
+                "the vault has no unlock password: set one in Settings, Vault",
+                [],
+            )
+        })?;
+        if !check.matches(password) {
+            return Err(Error::coded(
+                "unlockPasswordWrong",
+                "that is not the password of the vault",
+                [],
+            ));
+        }
+        self.unlock(LockEvent::Password)
+    }
+
+    /// Whether the vault has an unlock password of its own. Known while it
+    /// is locked, too.
+    pub fn has_unlock_password(&self) -> bool {
+        self.data().unlock_password.is_some()
+    }
+
+    /// Sets the unlock password, or with `None` removes it.
+    pub fn set_unlock_password(&self, password: Option<&str>) -> Result<()> {
+        let check = password.map(PasswordCheck::new).transpose()?;
+        self.mutate(|data| {
+            data.unlock_password = check;
+            Ok(())
+        })
+    }
+
+    /// Removes every host, key, snippet, rule and known host key. The master
+    /// key, the unlock password and the file stay: the vault is empty, not gone.
+    pub fn erase(&self) -> Result<()> {
+        self.mutate(|data| {
+            *data = forget(std::mem::take(data));
+            Ok(())
+        })
+    }
+
+    fn data(&self) -> MutexGuard<'_, VaultData> {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Taken after [`Self::data`] wherever both are held.
+    fn status(&self) -> MutexGuard<'_, LockStatus> {
+        self.status.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Applies a change and writes the vault back to disk.
@@ -163,7 +322,10 @@ impl Vault {
         if self.is_read_only() {
             return Err(Error::ReadOnly);
         }
-        let mut data = self.lock();
+        let mut data = self.data();
+        // Checked with the data held: a lock in between cannot let an empty
+        // vault be written over the full one.
+        self.ensure_unlocked()?;
         let out = change(&mut data)?;
         data.version = VAULT_VERSION;
         let sealed = crypto::seal(&self.key, &serde_json::to_vec(&*data)?)?;
@@ -172,7 +334,7 @@ impl Vault {
     }
 
     pub fn snapshot(&self) -> VaultSnapshot {
-        let data = self.lock();
+        let data = self.data();
         VaultSnapshot {
             groups: data.groups.clone(),
             hosts: data.hosts.iter().map(HostView::from).collect(),
@@ -215,7 +377,7 @@ impl Vault {
     // ---- hosts ------------------------------------------------------------
 
     pub fn host(&self, id: Id) -> Option<Host> {
-        self.lock().hosts.iter().find(|h| h.id == id).cloned()
+        self.data().hosts.iter().find(|h| h.id == id).cloned()
     }
 
     pub fn save_host(&self, input: HostInput) -> Result<HostView> {
@@ -345,7 +507,7 @@ impl Vault {
     // ---- keys -------------------------------------------------------------
 
     pub fn key(&self, id: Id) -> Option<SshKey> {
-        self.lock().keys.iter().find(|k| k.id == id).cloned()
+        self.data().keys.iter().find(|k| k.id == id).cloned()
     }
 
     /// Imports a private key (OpenSSH, PEM/PKCS#8 or PuTTY). Importing the same
@@ -528,7 +690,7 @@ impl Vault {
     // ---- port forwarding rules ---------------------------------------------
 
     pub fn forward(&self, id: Id) -> Option<PortForward> {
-        self.lock().forwards.iter().find(|f| f.id == id).cloned()
+        self.data().forwards.iter().find(|f| f.id == id).cloned()
     }
 
     pub fn save_forward(&self, input: ForwardInput) -> Result<PortForward> {
@@ -598,7 +760,7 @@ impl Vault {
     // ---- known hosts ------------------------------------------------------
 
     pub fn known_hosts_for(&self, host: &str, port: u16) -> Vec<KnownHost> {
-        self.lock()
+        self.data()
             .known_hosts
             .iter()
             .filter(|k| k.port == port && k.host.eq_ignore_ascii_case(host))
@@ -630,6 +792,15 @@ impl Vault {
 
     pub fn delete_known_host(&self, id: Id) -> Result<()> {
         self.mutate(|data| remove(&mut data.known_hosts, |k| k.id == id, "known host"))
+    }
+}
+
+/// What a locked (or erased) vault keeps of its data: the unlock password,
+/// which it needs to be unlocked.
+fn forget(data: VaultData) -> VaultData {
+    VaultData {
+        unlock_password: data.unlock_password,
+        ..VaultData::default()
     }
 }
 
@@ -1104,6 +1275,162 @@ mod tests {
         }
         let vault = Vault::open(&dir, &keystore).unwrap();
         assert_eq!(labels(&vault), ["nas", "dns", "backup"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_locked_vault_forgets_refuses_changes_and_stays_locked_across_a_restart() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(vault.lock_status().how, LockEvent::Opened);
+        let web = vault.save_host(host_input("web")).unwrap();
+        let on_disk = std::fs::read(dir.join(VAULT_FILE)).unwrap();
+
+        let locked = vault.lock(LockEvent::Idle).unwrap();
+        assert!(locked.locked && vault.is_locked());
+        assert_eq!(locked.how, LockEvent::Idle);
+        // Locking again changes nothing, not even the time.
+        assert_eq!(vault.lock(LockEvent::Manual).unwrap(), locked);
+        assert!(vault.snapshot().hosts.is_empty());
+        assert!(vault.host(web.id).is_none());
+        assert!(matches!(vault.ensure_unlocked(), Err(Error::Locked)));
+        assert!(matches!(
+            vault.save_host(host_input("db")),
+            Err(Error::Locked)
+        ));
+        assert!(matches!(vault.erase(), Err(Error::Locked)));
+        vault.mark_connected(web.id);
+        assert_eq!(
+            std::fs::read(dir.join(VAULT_FILE)).unwrap(),
+            on_disk,
+            "nothing is written"
+        );
+        assert!(dir.join(LOCK_MARKER).exists());
+
+        // Quit and started again: still locked, for the same reason.
+        drop(vault);
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(vault.lock_status(), locked);
+        assert!(vault.snapshot().hosts.is_empty());
+
+        let unlocked = vault.unlock(LockEvent::TouchId).unwrap();
+        assert!(!unlocked.locked);
+        assert_eq!(unlocked.how, LockEvent::TouchId);
+        assert_eq!(
+            vault.host(web.id).unwrap().password.as_deref(),
+            Some("hunter2")
+        );
+        assert!(!dir.join(LOCK_MARKER).exists());
+        assert_eq!(vault.unlock(LockEvent::Password).unwrap(), unlocked);
+        vault.save_host(host_input("db")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_reader_refuses_while_the_owner_keeps_the_vault_locked() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let owner = Vault::open(&dir, &keystore).unwrap();
+        let web = owner.save_host(host_input("web")).unwrap();
+        let reader = Vault::open_read_only(&dir, &keystore).unwrap();
+        assert!(reader.host(web.id).is_some());
+        assert!(matches!(
+            reader.lock(LockEvent::Manual),
+            Err(Error::ReadOnly)
+        ));
+
+        owner.lock(LockEvent::Sleep).unwrap();
+        assert!(matches!(reader.refresh(), Err(Error::Locked)));
+        assert!(reader.host(web.id).is_none(), "the reader forgets too");
+        assert_eq!(reader.lock_status().how, LockEvent::Sleep);
+        assert!(matches!(reader.refresh(), Err(Error::Locked)));
+
+        // One that starts while the vault is locked opens, and refuses.
+        let late = Vault::open_read_only(&dir, &keystore).unwrap();
+        assert!(late.is_locked());
+        assert!(late.snapshot().hosts.is_empty());
+        assert!(matches!(late.refresh(), Err(Error::Locked)));
+
+        owner.unlock(LockEvent::Password).unwrap();
+        assert!(reader.refresh().unwrap());
+        assert!(reader.host(web.id).is_some());
+        assert!(late.refresh().unwrap());
+        assert!(late.host(web.id).is_some());
+        assert!(!late.refresh().unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_unlock_password_opens_the_vault_and_nothing_else_does() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        let web = vault.save_host(host_input("web")).unwrap();
+        vault.lock(LockEvent::Manual).unwrap();
+        let code = |result: Result<LockStatus>| result.unwrap_err().describe().code;
+        assert_eq!(
+            code(vault.unlock_with_password("anything")),
+            "unlockPasswordNotSet"
+        );
+        vault.unlock(LockEvent::Password).unwrap();
+
+        assert_eq!(
+            vault
+                .set_unlock_password(Some("short"))
+                .unwrap_err()
+                .describe()
+                .code,
+            "unlockPasswordShort"
+        );
+        vault.set_unlock_password(Some("correct horse")).unwrap();
+        assert!(vault.has_unlock_password());
+        let on_disk = std::fs::read(dir.join(VAULT_FILE)).unwrap();
+        assert!(!on_disk.windows(7).any(|w| w == b"correct"));
+
+        vault.lock(LockEvent::Manual).unwrap();
+        assert!(vault.has_unlock_password(), "known while locked");
+        assert_eq!(
+            code(vault.unlock_with_password("wrong horse")),
+            "unlockPasswordWrong"
+        );
+        assert!(vault.is_locked());
+        // Locked across a restart, the password still opens it.
+        drop(vault);
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(
+            vault.unlock_with_password("correct horse").unwrap().how,
+            LockEvent::Password
+        );
+        assert!(vault.host(web.id).is_some());
+
+        // Erasing keeps the password; removing it is a change of its own.
+        vault.erase().unwrap();
+        assert!(vault.snapshot().hosts.is_empty());
+        assert!(vault.has_unlock_password());
+        vault.set_unlock_password(None).unwrap();
+        assert!(!vault.has_unlock_password());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn erasing_empties_the_vault_on_disk() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            let web = vault.save_host(host_input("web")).unwrap();
+            vault.generate_key("laptop".into()).unwrap();
+            vault.delete_host(web.id).unwrap();
+            vault.save_host(host_input("db")).unwrap();
+            vault.erase().unwrap();
+        }
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        let snapshot = vault.snapshot();
+        assert!(snapshot.hosts.is_empty() && snapshot.keys.is_empty());
+        assert!(vault.data().tombstones.is_empty());
+        // The vault still works after.
+        vault.save_host(host_input("new")).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

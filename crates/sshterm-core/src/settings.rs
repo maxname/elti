@@ -24,6 +24,7 @@ pub struct Settings {
     pub terminal: TerminalSettings,
     pub connections: ConnectionSettings,
     pub new_host: NewHostDefaults,
+    pub vault: VaultSettings,
 }
 
 /// How the app sits on the desktop, and the language it speaks. Only the
@@ -210,6 +211,35 @@ impl Default for NewHostDefaults {
     }
 }
 
+/// When the app locks the vault by itself, how it is unlocked, and what
+/// carries on while it is locked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct VaultSettings {
+    /// When the computer sleeps or its screen locks.
+    pub lock_on_sleep: bool,
+    /// After `idle_minutes` without use of the app.
+    pub lock_when_idle: bool,
+    pub idle_minutes: u32,
+    /// On a Mac with Touch ID: offer it before the account password.
+    pub touch_id: bool,
+    /// Sessions and tunnels that are open go on while the vault is locked;
+    /// otherwise locking closes them.
+    pub keep_sessions: bool,
+}
+
+impl Default for VaultSettings {
+    fn default() -> Self {
+        Self {
+            lock_on_sleep: true,
+            lock_when_idle: true,
+            idle_minutes: 15,
+            touch_id: true,
+            keep_sessions: true,
+        }
+    }
+}
+
 impl Settings {
     /// The same settings with every number in its range.
     pub fn normalised(mut self) -> Self {
@@ -234,6 +264,9 @@ impl Settings {
         if n.port == 0 {
             n.port = 22;
         }
+
+        // From a minute to a day.
+        self.vault.idle_minutes = self.vault.idle_minutes.clamp(1, 24 * 60);
         self
     }
 }
@@ -415,6 +448,35 @@ mod tests {
         let settings = SettingsStore::open(&dir).get();
         assert_eq!(settings.general.language, Language::System);
         assert!(!settings.general.keep_running);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn vault_lock_settings_start_as_drawn_and_stay_in_range() {
+        let dir = scratch();
+        // A file from before the lock existed: everything as on the board.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "menuBar": false } }"#,
+        )
+        .unwrap();
+        let settings = SettingsStore::open(&dir).get();
+        assert_eq!(settings.vault, VaultSettings::default());
+        assert!(settings.vault.lock_on_sleep && settings.vault.lock_when_idle);
+        assert_eq!(settings.vault.idle_minutes, 15);
+        assert!(settings.vault.touch_id && settings.vault.keep_sessions);
+
+        let store = SettingsStore::open(&dir);
+        let mut wanted = settings.clone();
+        wanted.vault.idle_minutes = 0;
+        wanted.vault.keep_sessions = false;
+        let kept = store.set(wanted.clone()).unwrap();
+        assert_eq!(kept.vault.idle_minutes, 1);
+        assert!(!kept.vault.keep_sessions);
+        wanted.vault.idle_minutes = 100_000;
+        assert_eq!(store.set(wanted).unwrap().vault.idle_minutes, 24 * 60);
+        let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        assert!(written.contains(r#""idleMinutes": 1440"#), "{written}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

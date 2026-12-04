@@ -106,6 +106,7 @@ impl Core {
     /// Signs in to a host the way a session would and adds the public half
     /// of a vault key to the user's `authorized_keys` there.
     pub async fn install_key(&self, key_id: Id, host_id: Id) -> Result<authorized_keys::Installed> {
+        self.vault.ensure_unlocked()?;
         let key = self.vault.key(key_id).ok_or(Error::NotFound("key"))?;
         let client = SshClient::connect(&self.ssh(), host_id).await?;
         let installed =
