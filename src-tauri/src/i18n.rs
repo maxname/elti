@@ -75,29 +75,63 @@ pub fn text_count(language: Language, key: &str, count: usize, args: &[(&str, &s
     text(language, &format!("{key}_other"), &all)
 }
 
+/// An error from the core in `language`: the most specific sentence the
+/// catalogues have for its code (`io.timedOut`, else `io` where that is a
+/// sentence rather than a family of them), else the English message the core
+/// sent, else a plain "something went wrong". Never a catalogue key, never a
+/// `{{name}}` left unfilled and never nothing: the frontend's `errorMessage`
+/// (`src/lib/api.ts`) says errors the same way.
 pub fn error_text(language: Language, error: &Described) -> String {
-    if error.code == "invalid" {
-        return error.message.clone();
+    if error.code != "invalid" {
+        // The error underneath, in its own words, stands for the English reason.
+        let cause = error
+            .cause
+            .as_deref()
+            .map(|cause| error_text(language, cause));
+        let mut args: Vec<(&str, &str)> = error
+            .args
+            .iter()
+            .filter(|(name, _)| cause.is_none() || name.as_str() != "reason")
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        if let Some(cause) = &cause {
+            args.push(("reason", cause.as_str()));
+        }
+        if let Some(words) = known_words(language, &error.code, &args) {
+            return words;
+        }
     }
-    let key = format!("errors.{}", error.code);
-    let Some(template) = lookup(catalogue(language), &key) else {
-        return error.message.clone();
-    };
-    // The error underneath, in its own words, stands for the English reason.
-    let cause = error
-        .cause
-        .as_deref()
-        .map(|cause| error_text(language, cause));
-    let mut args: Vec<(&str, &str)> = error
-        .args
-        .iter()
-        .filter(|(name, _)| cause.is_none() || name.as_str() != "reason")
-        .map(|(name, value)| (name.as_str(), value.as_str()))
-        .collect();
-    if let Some(cause) = &cause {
-        args.push(("reason", cause.as_str()));
+    let message = error.message.trim();
+    if message.is_empty() {
+        text(language, "errors.unknown", &[])
+    } else {
+        message.to_owned()
     }
-    fill(template, &args)
+}
+
+/// The sentence for the most specific part of `code` that has one, in
+/// `language` or else in English, with `args` put in. A key that names a
+/// family of sentences, or one that asks for a value not in `args`, is passed
+/// over.
+fn known_words(language: Language, code: &str, args: &[(&str, &str)]) -> Option<String> {
+    let parts: Vec<&str> = code.split('.').collect();
+    (1..=parts.len()).rev().find_map(|length| {
+        let key = format!("errors.{}", parts[..length].join("."));
+        let template = lookup(catalogue(language), &key)
+            .or_else(|| lookup(catalogue(Language::English), &key))?;
+        let given = |name: &str| args.iter().any(|(n, _)| *n == name);
+        placeholders(template)
+            .all(given)
+            .then(|| fill(template, args))
+    })
+}
+
+/// The names a template asks for: `{{path}}`, `{{ size, number }}`.
+fn placeholders(template: &str) -> impl Iterator<Item = &str> {
+    template.split("{{").skip(1).filter_map(|piece| {
+        let (inside, _) = piece.split_once("}}")?;
+        Some(inside.split(',').next().unwrap_or_default().trim())
+    })
 }
 
 /// The CLDR plural category of a whole number, as `Intl.PluralRules` (and so
@@ -235,6 +269,139 @@ mod tests {
             ..Described::plain("the English")
         };
         assert_eq!(error_text(Russian, &unknown), "the English");
+    }
+
+    fn coded(code: &str, args: &[(&str, &str)], message: &str) -> Described {
+        Described {
+            code: code.into(),
+            args: args
+                .iter()
+                .map(|(name, value)| ((*name).into(), (*value).into()))
+                .collect(),
+            message: message.into(),
+            cause: None,
+        }
+    }
+
+    #[test]
+    fn an_error_takes_the_most_specific_sentence_there_is() {
+        let kex = error_text(English, &coded("ssh.kex", &[], "kex"));
+        assert_eq!(
+            error_text(English, &coded("ssh.kex.newAlgorithm", &[], "kex: new")),
+            kex
+        );
+        assert_ne!(kex, "kex", "ssh.kex has a sentence of its own");
+        assert_eq!(
+            error_text(Russian, &coded("io.connectionRefused.again", &[], "x")),
+            error_text(Russian, &coded("io.connectionRefused", &[], "y")),
+        );
+    }
+
+    #[test]
+    fn a_family_or_an_unknown_code_is_said_in_the_cores_english() {
+        for code in [
+            "io",
+            "sftp",
+            "cli",
+            "ssh",
+            "notFound",
+            "io.newKind",
+            "noSuchCode",
+            "a.b.c",
+        ] {
+            assert_eq!(
+                error_text(Russian, &coded(code, &[], "the core's own words")),
+                "the core's own words",
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sentence_that_would_keep_a_gap_is_passed_over() {
+        // `cannotList` reads "cannot list {{path}}: {{reason}}": without a path it is not said.
+        assert_eq!(
+            error_text(English, &coded("cannotList", &[], "cannot list the folder")),
+            "cannot list the folder"
+        );
+        // A value with braces of its own is not a gap.
+        assert_eq!(
+            error_text(
+                English,
+                &coded(
+                    "cannotReadFile",
+                    &[("path", "/tmp/{{x}}"), ("reason", "gone")],
+                    "x"
+                )
+            ),
+            "cannot read /tmp/{{x}}: gone"
+        );
+    }
+
+    #[test]
+    fn nothing_from_the_core_is_said_as_something_went_wrong() {
+        assert_eq!(
+            error_text(English, &coded("io", &[], "")),
+            "something went wrong"
+        );
+        assert_eq!(
+            error_text(English, &coded("noSuchCode", &[], "   ")),
+            "something went wrong"
+        );
+        assert_eq!(
+            error_text(English, &Described::plain("")),
+            "something went wrong"
+        );
+        assert_eq!(
+            error_text(Russian, &coded("io", &[], "")),
+            "что-то пошло не так"
+        );
+    }
+
+    #[test]
+    fn the_cause_is_said_whatever_step_its_words_come_from() {
+        let mut error = coded("cannotReadFile", &[("path", "a")], "x");
+        error.cause = Some(Box::new(coded("io", &[], "odd failure")));
+        assert_eq!(error_text(English, &error), "cannot read a: odd failure");
+        error.cause = Some(Box::new(coded("io", &[], "")));
+        assert_eq!(
+            error_text(English, &error),
+            "cannot read a: something went wrong"
+        );
+    }
+
+    #[test]
+    fn an_error_never_shows_a_key_or_a_gap() {
+        for code in [
+            "io",
+            "io.",
+            ".io",
+            "errors",
+            "errors.io",
+            "",
+            "sftp.other.x",
+            "required",
+            "key",
+            "cannotList",
+        ] {
+            for message in ["", "words"] {
+                for language in [English, Russian] {
+                    let said = error_text(language, &coded(code, &[], message));
+                    assert!(!said.is_empty(), "{code:?} said nothing");
+                    assert!(
+                        !said.contains("errors.") && !said.contains("{{"),
+                        "{code:?} said {said:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_template_names_what_it_asks_for() {
+        let names: Vec<_> = placeholders("{{a}} → {{ b, number }} and {{c").collect();
+        assert_eq!(names, ["a", "b"]);
+        assert_eq!(placeholders("no values").count(), 0);
     }
 
     /// Every key the shell asks for is in both catalogues, in every form a
