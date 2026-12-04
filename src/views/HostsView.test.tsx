@@ -243,19 +243,29 @@ describe("HostsView empty pane", () => {
   const filler = (container: HTMLElement) => container.querySelector(".filler");
   const nameArrow = () => screen.getByRole("columnheader", { name: "Name" }).querySelector("svg");
 
-  it("has no stripes and no sort arrow under the first-launch invitation", async () => {
+  it("has no stripes under the first-launch invitation", async () => {
     vi.spyOn(api, "sshConfigPreview").mockResolvedValue(SEVEN);
     setVault({});
     const { container } = renderHosts();
     await settle();
     expect(filler(container)).toHaveClass("filler-plain");
-    expect(nameArrow()).toBeNull();
   });
 
-  it("keeps the stripes and the arrow once there are hosts", () => {
+  it("keeps the stripes once there are hosts", () => {
     setVault({ hosts: [host("nas", null)] });
     const { container } = renderHosts();
     expect(filler(container)).not.toHaveClass("filler-plain");
-    expect(nameArrow()).not.toBeNull();
+  });
+
+  it("puts no sort arrow on Name, empty or not: the hosts are in made order, not by name", async () => {
+    vi.spyOn(api, "sshConfigPreview").mockResolvedValue(SEVEN);
+    setVault({});
+    const { unmount } = renderHosts();
+    await settle();
+    expect(nameArrow()).toBeNull();
+    unmount();
+    setVault({ hosts: [host("nas", null)] });
+    renderHosts();
+    expect(nameArrow()).toBeNull();
   });
 });

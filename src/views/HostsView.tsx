@@ -36,7 +36,9 @@ import { HostEditor } from "./HostEditor";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
-  name: { label: "hosts.columns.name", flex: "1.1 1 170px", sorted: true },
+  // No sort arrow: hosts are in the order they were made, not by name, and the
+  // arrow goes only on the column a list is sorted by (docs/ui-rules.md §8).
+  name: { label: "hosts.columns.name", flex: "1.1 1 170px" },
   address: { label: "hosts.columns.address", flex: "1.4 1 200px" },
   jump: { label: "hosts.columns.jump", width: 118 },
   tags: { label: "hosts.columns.tags", flex: "1 1 150px" },
@@ -185,8 +187,7 @@ export function HostsView() {
               if (target) openTerminal(target);
             }}
             onDelete={(id) => setDeleting(vault.hosts.find((h) => h.id === id) ?? null)}
-            // An empty table has nothing to sort: no arrow (Empty.dc.html).
-            header={<TableHeader columns={Object.values(COLUMNS).map((column) => (empty ? { ...column, sorted: false } : column))} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} />}
             focusOnMount
             empty={
               empty ? (
