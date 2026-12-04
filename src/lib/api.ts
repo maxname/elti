@@ -557,7 +557,13 @@ export interface ImportSummary {
 /** How a run went on one host (`sshterm_core::exec::HostOutcome`). */
 export type HostOutcome =
   /** The command ended: with an exit code, by a signal, or (neither) without the server saying how. */
-  | { kind: "exited"; exitCode: number | null; signal: string | null }
+  | {
+      kind: "exited";
+      exitCode: number | null;
+      signal: string | null;
+      /** It failed the way a command does that wanted a password, or a terminal to ask on (`sshterm_core::exec::WantedInput`). */
+      wantedInput: "password" | "terminal" | null;
+    }
   /** No connection: the command was not sent. */
   | { kind: "notReached"; error: CoreError }
   /** The command was sent, then the connection was lost or the server refused it. */
@@ -568,6 +574,8 @@ export type HostOutcome =
 /** What a run on several hosts says as it goes, by host id (`sshterm_core::exec::RunEvent`). */
 export type RunEvent =
   | { type: "running"; host: Id }
+  /** The output has stood still on what reads like a question: the command may be waiting for an answer. */
+  | { type: "waiting"; host: Id }
   /** More output; with `reset`, the whole kept tail in place of what came before. */
   | { type: "output"; host: Id; text: string; reset: boolean }
   /** `ms` since the run started. */

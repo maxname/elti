@@ -3169,6 +3169,7 @@ fn start_run(
 struct Heard {
     output: std::collections::HashMap<Id, String>,
     running: Vec<Id>,
+    waiting: Vec<Id>,
     finished: std::collections::HashMap<Id, exec::HostOutcome>,
     resets: usize,
     done: bool,
@@ -3179,6 +3180,7 @@ impl Heard {
         assert!(!self.done, "an event came after Done: {event:?}");
         match event {
             exec::RunEvent::Running { host } => self.running.push(host),
+            exec::RunEvent::Waiting { host } => self.waiting.push(host),
             exec::RunEvent::Output { host, text, reset } => {
                 let output = self.output.entry(host).or_default();
                 if reset {
@@ -3245,7 +3247,8 @@ async fn runs_a_command_on_several_hosts_at_once() {
             heard.finished[&host],
             exec::HostOutcome::Exited {
                 exit_code: Some(3),
-                signal: None
+                signal: None,
+                wanted_input: None
             }
         );
     }
@@ -3334,4 +3337,142 @@ async fn stopping_a_run_cuts_off_its_command_and_withdraws_its_questions() {
     .await
     .expect("the host key question was left waiting");
     assert!(env.core.vault.snapshot().known_hosts.is_empty());
+}
+
+/// Runs `command` on the test host and hears the run to its end, which must
+/// come within `within`.
+async fn run_to_the_end(env: &Env, command: &str, within: Duration) -> (Heard, Duration) {
+    let started = Instant::now();
+    let (_stop, mut events, task) = start_run(env, vec![env.host], command);
+    let mut heard = Heard::default();
+    timeout(within, hear_until(&mut events, &mut heard, |h| h.done))
+        .await
+        .unwrap_or_else(|_| panic!("`{command}` was still running after {within:?}: {heard:?}"));
+    task.await.unwrap();
+    (heard, started.elapsed())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_never_waits_for_input_and_says_what_was_wanted() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let quickly = Duration::from_secs(8);
+
+    // Input is closed at once: what reads it gets nothing and goes on.
+    let (heard, _) = run_to_the_end(
+        &env,
+        "read answer; echo \"read: $? [$answer]\"; cat; head -c 10; echo after-cat",
+        quickly,
+    )
+    .await;
+    assert!(heard.output(env.host).contains("read: 1 []\n"), "{heard:?}");
+    assert!(heard.output(env.host).contains("after-cat\n"), "{heard:?}");
+    assert_eq!(
+        heard.finished[&env.host],
+        exec::HostOutcome::Exited {
+            exit_code: Some(0),
+            signal: None,
+            wanted_input: None
+        }
+    );
+
+    // sudo -S with no password. Where sudo asks for one (not on a machine
+    // that lets this user in without, as CI runners do), the run says so.
+    let sudo_asks = Command::new("sudo")
+        .args(["-n", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| !status.success());
+    if Path::new("/usr/bin/sudo").exists() {
+        let (heard, _) = run_to_the_end(&env, "sudo -k -S true", quickly).await;
+        let outcome = &heard.finished[&env.host];
+        if sudo_asks {
+            assert!(
+                matches!(
+                    outcome,
+                    exec::HostOutcome::Exited {
+                        wanted_input: Some(exec::WantedInput::Password),
+                        ..
+                    }
+                ),
+                "{heard:?}"
+            );
+        } else {
+            let _ = writeln!(
+                std::io::stderr(),
+                "sudo lets this user in without a password: the stand-in below plays its part"
+            );
+            assert!(
+                matches!(
+                    outcome,
+                    exec::HostOutcome::Exited {
+                        exit_code: Some(0),
+                        ..
+                    }
+                ),
+                "{heard:?}"
+            );
+        }
+    }
+
+    // A stand-in for sudo that asks for a password on stdin as sudo -S does,
+    // and says what sudo 1.9 says when none comes: it runs everywhere.
+    let bin = env.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let stand_in = bin.join("sudo");
+    std::fs::write(
+        &stand_in,
+        "#!/bin/sh\n\
+         printf '[sudo] password for %s: ' \"$USER\" >&2\n\
+         if ! IFS= read -r password; then\n\
+           echo >&2\n\
+           echo 'sudo: no password was provided' >&2\n\
+           echo 'sudo: a password is required' >&2\n\
+           exit 1\n\
+         fi\n\
+         exit 0\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (heard, _) = run_to_the_end(
+        &env,
+        &format!("PATH={}:$PATH sudo -S true", bin.display()),
+        quickly,
+    )
+    .await;
+    assert!(
+        heard.output(env.host).contains("[sudo] password for"),
+        "{heard:?}"
+    );
+    assert_eq!(
+        heard.finished[&env.host],
+        exec::HostOutcome::Exited {
+            exit_code: Some(1),
+            signal: None,
+            wanted_input: Some(exec::WantedInput::Password)
+        }
+    );
+
+    // A question with nothing behind it: the run says the command may be
+    // waiting, and Stop ends it.
+    let (stop, mut events, task) =
+        start_run(&env, vec![env.host], "printf 'Continue? [y/N] '; sleep 30");
+    let mut heard = Heard::default();
+    let asked = Instant::now();
+    hear_until(&mut events, &mut heard, |h| h.waiting.contains(&env.host)).await;
+    assert!(asked.elapsed() >= exec::WAITING_AFTER);
+    assert_eq!(heard.output(env.host), "Continue? [y/N] ");
+    stop.stop();
+    hear_until(&mut events, &mut heard, |h| h.done).await;
+    task.await.unwrap();
+    assert_eq!(
+        heard.finished[&env.host],
+        exec::HostOutcome::Stopped { sent: true }
+    );
 }

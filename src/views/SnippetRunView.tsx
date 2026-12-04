@@ -17,6 +17,7 @@ import { hostTarget } from "../lib/format";
 import { t as words } from "../lib/i18n";
 import {
   type HostRun,
+  type LineOf,
   type ResultKind,
   type Run,
   exitOf,
@@ -51,6 +52,7 @@ const COLUMNS = {
 const TONE: Record<ResultKind, string> = {
   connecting: "r2",
   running: "r2",
+  waiting: "text-warn",
   done: "text-good",
   failed: "text-bad",
   notReached: "text-bad",
@@ -62,6 +64,7 @@ function ResultMark({ kind }: { kind: ResultKind }) {
   switch (kind) {
     case "connecting":
     case "running":
+    case "waiting":
       return <Lamp tone="warn" hollow />;
     case "done":
       return <Check size={13} className="flex-none" style={{ strokeWidth: 2.6 }} />;
@@ -151,6 +154,7 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
               included={run.include.includes(row.host.id)}
               onSelect={() => selectHost(tab.id, row.host.id)}
               onInclude={(include) => includeHost(tab.id, row.host.id, include)}
+              canOpen={hosts.some((h) => h.id === row.host.id)}
               onActivate={() => openTerminal(row)}
             />
           ))}
@@ -178,6 +182,7 @@ function ResultRow({
   selected,
   included,
   onSelect,
+  canOpen,
   onInclude,
   onActivate,
 }: {
@@ -185,8 +190,11 @@ function ResultRow({
   alt: boolean;
   selected: boolean;
   included: boolean;
+  /** The host is still in the vault, so a terminal can be opened on it. */
+  canOpen: boolean;
   onSelect(): void;
   onInclude(include: boolean): void;
+  /** Opens a terminal on the host. */
   onActivate(): void;
 }) {
   const { t } = useTranslation();
@@ -220,12 +228,37 @@ function ResultRow({
       <Cell
         column={COLUMNS.lastLine}
         title={line.text}
-        className={cx(line.mono && "font-mono text-[12px] whitespace-pre", line.tone === "bad" ? "text-bad" : line.tone === "faint" && "r3")}
+        row={line.input}
+        className={cx(line.mono && "font-mono text-[12px] whitespace-pre", lineTone(line))}
       >
-        {line.text}
+        {line.input ? (
+          <>
+            <span className="min-w-0 flex-1 truncate">{line.text}</span>
+            {/* What wanted input can be done in a terminal: the way there is on the row. */}
+            <Button size="xs" className="flex-none" disabled={!canOpen} onClick={onActivate}>
+              {t("snippetRun.openTerminal")}
+            </Button>
+          </>
+        ) : (
+          line.text
+        )}
       </Cell>
     </Row>
   );
+}
+
+/** The colour of the Last line words. */
+function lineTone(line: LineOf): string | false {
+  switch (line.tone) {
+    case "bad":
+      return "text-bad";
+    case "warn":
+      return "text-warn";
+    case "faint":
+      return "r3";
+    case "plain":
+      return false;
+  }
 }
 
 /** What the header of the output says about how the host's run ended. */
@@ -270,9 +303,9 @@ function Output({ row, script, canOpen, onOpenTerminal }: { row: HostRun; script
 
   // A note under the output when there is something to say that the output does not.
   let note: ReactNode = null;
-  if (row.state === "skipped" || (row.state === "finished" && line.tone !== "plain" && !text.trim()) || problem) {
+  if (row.state === "skipped" || (row.state === "finished" && line.tone !== "plain" && !text.trim()) || problem || line.input) {
     note = (
-      <div className={cx("font-sans text-[12px]", line.tone === "bad" ? "text-bad" : "opacity-60")}>
+      <div className={cx("font-sans text-[12px]", line.tone === "bad" ? "text-bad" : line.tone === "warn" ? "text-warn" : "opacity-60")}>
         {line.text}
       </div>
     );

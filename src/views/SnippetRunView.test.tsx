@@ -178,7 +178,7 @@ function runTheMockup() {
       { type: "running", host: `h-${label}` },
       { type: "output", host: `h-${label}`, text: DF, reset: false },
       { type: "output", host: `h-${label}`, text: line, reset: false },
-      { type: "finished", host: `h-${label}`, ms: times[label], outcome: { kind: "exited", exitCode: 0, signal: null } },
+      { type: "finished", host: `h-${label}`, ms: times[label], outcome: { kind: "exited", exitCode: 0, signal: null, wantedInput: null } },
     );
   }
   say({ type: "done", ms: 830 });
@@ -268,7 +268,7 @@ describe("the run tab", () => {
     await waitFor(() => expect(api.snippetRan).toHaveBeenLastCalledWith("s-disk", started[1].hostIds));
 
     // Late news of the run before is not taken for this one.
-    act(() => applyRunEvent(runTab().id, started[0].run, { type: "finished", host: "h-bastion", ms: 1, outcome: { kind: "exited", exitCode: 9, signal: null } }));
+    act(() => applyRunEvent(runTab().id, started[0].run, { type: "finished", host: "h-bastion", ms: 1, outcome: { kind: "exited", exitCode: 9, signal: null, wantedInput: null } }));
     expect(cells("bastion")[2]).toBe("Connecting…");
   });
 
@@ -364,15 +364,15 @@ describe("the run tab", () => {
     say(
       { type: "running", host: "h-web-01" },
       { type: "output", host: "h-web-01", text: "df: /: No such file or directory\n", reset: false },
-      { type: "finished", host: "h-web-01", ms: 300, outcome: { kind: "exited", exitCode: 1, signal: null } },
-      { type: "finished", host: "h-web-02", ms: 61_500, outcome: { kind: "exited", exitCode: null, signal: "TERM" } },
+      { type: "finished", host: "h-web-01", ms: 300, outcome: { kind: "exited", exitCode: 1, signal: null, wantedInput: null } },
+      { type: "finished", host: "h-web-02", ms: 61_500, outcome: { kind: "exited", exitCode: null, signal: "TERM", wantedInput: null } },
       {
         type: "finished",
         host: "h-bastion",
         ms: 900,
         outcome: { kind: "failed", error: { code: "commandConnectionLost", args: { target: "deploy@10.0.0.2:22" }, message: "lost" } },
       },
-      { type: "finished", host: "h-db-primary", ms: 12_345, outcome: { kind: "exited", exitCode: 0, signal: null } },
+      { type: "finished", host: "h-db-primary", ms: 12_345, outcome: { kind: "exited", exitCode: 0, signal: null, wantedInput: null } },
       { type: "done", ms: 61_500 },
     );
     expect(cells("web-01").slice(2)).toEqual(["Failed", "1", "0.30 s", "df: /: No such file or directory"]);
@@ -383,6 +383,77 @@ describe("the run tab", () => {
     const footer = screen.getByRole("contentinfo");
     expect(footer).toHaveTextContent("1 succeeded");
     expect(footer).toHaveTextContent("3 failed");
+  });
+
+  it("says in plain words when a command wanted input it could not get, with Open Terminal on the row", async () => {
+    const three = ["web-01", "web-02", "bastion"].map(byLabel);
+    startSnippet(DISK, { kind: "exec", hosts: three });
+    renderRun();
+    say(
+      { type: "running", host: "h-web-01" },
+      { type: "output", host: "h-web-01", text: "[sudo] password for deploy: \nsudo: no password was provided\nsudo: a password is required\n", reset: false },
+      { type: "finished", host: "h-web-01", ms: 300, outcome: { kind: "exited", exitCode: 1, signal: null, wantedInput: "password" } },
+      { type: "running", host: "h-web-02" },
+      { type: "output", host: "h-web-02", text: "the input device is not a TTY\n", reset: false },
+      { type: "finished", host: "h-web-02", ms: 200, outcome: { kind: "exited", exitCode: 1, signal: null, wantedInput: "terminal" } },
+      { type: "running", host: "h-bastion" },
+      { type: "output", host: "h-bastion", text: "Continue? [y/N] ", reset: false },
+    );
+    expect(cells("web-01").slice(2)).toEqual([
+      "Failed",
+      "1",
+      "0.30 s",
+      "It wanted a password, which a run cannot type. Run the command in a terminal.Open Terminal",
+    ]);
+    expect(cells("web-02")[5]).toBe("It wanted a terminal to ask its question on. Run the command in a terminal.Open Terminal");
+    // Nothing has said it waits yet: the question is just the last line (once the output's batch is in).
+    await waitFor(() => expect(cells("bastion").slice(2)).toEqual(["Running…", "", "", "Continue? [y/N]"]));
+
+    // The core says the output has stood still on the question.
+    say({ type: "waiting", host: "h-bastion" });
+    expect(cells("bastion")[2]).toBe("Needs input");
+    expect(cells("bastion")[5]).toBe("It seems to be waiting for an answer, which a run cannot give. Stop it, or run it in a terminal.Open Terminal");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("2 of 3 done");
+
+    // Open Terminal on the row opens a terminal on that host.
+    fireEvent.click(within(row("web-01")).getByRole("button", { name: "Open Terminal" }));
+    const terminal = useStore.getState().tabs.at(-1);
+    expect(terminal?.kind === "terminal" && terminal.panes.map((pane) => pane.hostId)).toEqual(["h-web-01"]);
+
+    // The output pane says the same under what the command wrote.
+    act(() => useStore.getState().activate(runTab().id));
+    fireEvent.mouseDown(row("web-01"));
+    const log = screen.getByRole("log", { name: "Output from web-01" });
+    expect(log).toHaveTextContent("sudo: a password is required");
+    expect(log).toHaveTextContent("It wanted a password, which a run cannot type.");
+
+    // More output: it was not waiting after all.
+    say({ type: "output", host: "h-bastion", text: "n\nskipped\n", reset: false });
+    await waitFor(() => expect(cells("bastion").slice(2)).toEqual(["Running…", "", "", "skipped"]));
+    // Waiting again, then stopped: the row keeps saying why it may have hung.
+    say(
+      { type: "output", host: "h-bastion", text: "Password: ", reset: false },
+      { type: "waiting", host: "h-bastion" },
+      { type: "finished", host: "h-bastion", ms: 9000, outcome: { kind: "stopped", sent: true } },
+      { type: "done", ms: 9000 },
+    );
+    expect(cells("bastion").slice(2, 3)).toEqual(["Stopped"]);
+    expect(cells("bastion")[5]).toBe("Stopped while it seemed to wait for an answer. Run the command in a terminal.Open Terminal");
+  });
+
+  it("says it in Russian too", () => {
+    applyLanguageSetting("ru");
+    startSnippet(DISK, { kind: "exec", hosts: [byLabel("web-01"), byLabel("web-02")] });
+    renderRun();
+    say(
+      { type: "finished", host: "h-web-01", ms: 300, outcome: { kind: "exited", exitCode: 1, signal: null, wantedInput: "password" } },
+      { type: "running", host: "h-web-02" },
+      { type: "output", host: "h-web-02", text: "Пароль: ", reset: false },
+      { type: "waiting", host: "h-web-02" },
+    );
+    expect(cells("web-01")[5]).toBe("Команда попросила пароль, а без терминала его не ввести. Выполните её в терминале.Открыть терминал");
+    expect(cells("web-02")[2]).toBe("Ждёт ввода");
+    expect(cells("web-02")[5]).toBe("Похоже, команда ждёт ответа, а здесь его не дать. Остановите её или выполните в терминале.Открыть терминал");
   });
 
   it("speaks Russian", () => {
@@ -451,7 +522,7 @@ describe("the output", () => {
 
       // Output still waiting goes in before the host is said to be done.
       sink({ type: "output", host: "h-web-02", text: "last\n", reset: false });
-      sink({ type: "finished", host: "h-web-02", ms: 5, outcome: { kind: "exited", exitCode: 0, signal: null } });
+      sink({ type: "finished", host: "h-web-02", ms: 5, outcome: { kind: "exited", exitCode: 0, signal: null, wantedInput: null } });
       expect(changes).toBe(2);
       expect(row("web-02")?.output.endsWith("b19\nlast\n")).toBe(true);
       expect(row("web-02")?.state).toBe("finished");
