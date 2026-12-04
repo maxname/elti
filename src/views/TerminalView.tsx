@@ -49,7 +49,7 @@ import { type TerminalTab, mutate, reconnectDelays, showInKnownHosts, tabTitle, 
 import { terminalColours, terminalFont } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { HostEditor } from "./HostEditor";
-import { SnippetSheet } from "./SnippetsView";
+import { RunQuestion, SnippetSheet } from "./SnippetsView";
 
 /** What the rest of the view can ask of a live screen. */
 interface ScreenControl {
@@ -419,6 +419,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {snippetsOpen && (
           <SnippetPanel
             enabled={tab.status === "open"}
+            hostId={tab.hostId}
+            where={remote ? title : null}
             onSend={(text) => {
               control.current?.send(text);
               control.current?.focus();
@@ -529,12 +531,27 @@ function Liveness({
   );
 }
 
-/** Snippets beside the terminal: run one here without leaving the session. */
-function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: string): void }) {
+/**
+ * Snippets beside the terminal: run one here without leaving the session.
+ * `where` names the host for the question a snippet may ask first; `null`
+ * is a shell on this machine.
+ */
+export function SnippetPanel({
+  enabled,
+  hostId,
+  where,
+  onSend,
+}: {
+  enabled: boolean;
+  hostId: Id | null;
+  where: string | null;
+  onSend(text: string): void;
+}) {
   const snippets = useStore((s) => s.vault.snippets);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Id | null>(null);
   const [adding, setAdding] = useState(false);
+  const [asking, setAsking] = useState<Snippet | null>(null);
   const { t } = useTranslation();
 
   const shown = useMemo(() => {
@@ -545,7 +562,17 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
   }, [snippets, filter]);
   const snippet = shown.find((s) => s.id === selected) ?? null;
 
-  const run = (target: Snippet) => enabled && onSend(asTyped(target.script, true));
+  // Runs it now, and notes where it ran. A snippet marked so asks first.
+  const runNow = (target: Snippet) => {
+    if (!enabled) return;
+    onSend(asTyped(target.script, true));
+    void mutate(() => api.snippetRan(target.id, hostId ? [hostId] : []));
+  };
+  const run = (target: Snippet) => {
+    if (!enabled) return;
+    if (target.askBeforeRunning) setAsking(target);
+    else runNow(target);
+  };
   const paste = (target: Snippet) => enabled && onSend(asTyped(target.script, false));
 
   return (
@@ -625,6 +652,16 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
       )}
 
       {adding && <SnippetSheet snippet={null} onSaved={(saved) => setSelected(saved.id)} onClose={() => setAdding(false)} />}
+      {asking && (
+        <RunQuestion
+          snippet={asking}
+          hosts={where === null ? null : [where]}
+          // The session can drop while the question is up: then it waits for the session.
+          blocked={enabled ? null : t("terminal.snippets.notOpen")}
+          onRun={() => runNow(asking)}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </aside>
   );
 }

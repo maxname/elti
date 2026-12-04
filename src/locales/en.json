@@ -147,6 +147,7 @@
     "keyUnreadable": "cannot read the key: {{reason}}",
     "keyGenerateFailed": "cannot create the key: {{reason}}",
     "snippetEmpty": "the snippet is empty",
+    "snippetNoHosts": "choose at least one host for the snippet to run on",
     "listenPortRange": "the listening port must be between 1 and 65535",
     "destinationRequired": "destination host and port are required",
     "required": {
@@ -1051,7 +1052,8 @@
     "columns": {
       "name": "Name",
       "command": "Command",
-      "lines": "Lines"
+      "runsOn": "Runs on",
+      "lastRun": "Last run"
     },
     "title": "Snippets",
     "newSnippet": "New Snippet",
@@ -1068,8 +1070,6 @@
     "count_other": "{{count}} snippets",
     "shownOf_one": "{{shown}} of {{count}} snippet",
     "shownOf_other": "{{shown}} of {{count}} snippets",
-    "linesTyped_one": "{{count}} line, typed into the shell",
-    "linesTyped_other": "{{count}} lines, typed into the shell one by one",
     "runEllipsis": "Run…",
     "command": "Command",
     "appearsHere": "The selected snippet appears here in full.",
@@ -1092,6 +1092,48 @@
       "localShell": "Local shell",
       "nowhere": "Add a host first: there is nowhere to run it yet.",
       "run": "Run"
+    },
+    "asksFirst": "asks first",
+    "askBeforeRunning": "Ask before running",
+    "asksBeforeRunning": "Asks before running.",
+    "duplicate": "Duplicate",
+    "copyName": "{{name}} copy",
+    "runOnHost": "Run on {{host}}",
+    "runOnHosts_one": "Run on {{count}} Host",
+    "runOnHosts_other": "Run on {{count}} Hosts",
+    "chooseHostsEllipsis": "Choose Hosts…",
+    "runsOn": {
+      "title": "Runs on",
+      "where": "Where the snippet runs",
+      "current": "Current terminal",
+      "chosen": "Chosen hosts",
+      "hosts_one": "{{count}} host",
+      "hosts_other": "{{count}} hosts",
+      "none": "No hosts",
+      "hostsLabel": "Hosts to run on",
+      "runOn": "Run on {{host}}",
+      "chosenHint_one": "Chosen: {{count}} host. Run opens a session on each and types the command into it.",
+      "chosenHint_other": "Chosen: {{count}} hosts. Run opens a session on each and types the command into it.",
+      "pickOne": "Tick at least one host.",
+      "currentHint": "Runs in the session in front, from its snippet panel or the palette. From the Snippets list you pick a host each time.",
+      "currentText": "The session in front, from its snippet panel or the palette. From here a host is picked each time.",
+      "noneText": "None of the chosen hosts is left: they were deleted. Choose new ones with Edit…"
+    },
+    "lastRun": {
+      "never": "Not run yet",
+      "today": "today at {{time}}",
+      "yesterday": "yesterday at {{time}}",
+      "local": "Last run {{when}} in a local shell",
+      "onHost": "Last run {{when}} on {{host}}",
+      "onHosts_one": "Last run {{when}} on {{count}} host",
+      "onHosts_other": "Last run {{when}} on {{count}} hosts"
+    },
+    "ask": {
+      "titleLocal": "Run “{{name}}” in a local shell?",
+      "titleOnHost": "Run “{{name}}” on {{host}}?",
+      "titleOnHosts_one": "Run “{{name}}” on {{count}} host?",
+      "titleOnHosts_other": "Run “{{name}}” on {{count}} hosts?",
+      "text": "This snippet asks before it runs. This is what will be typed into the shell:"
     }
   },
   "permissions": {

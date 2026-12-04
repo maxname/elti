@@ -1,6 +1,6 @@
 // Snippets: commands saved once and run on any host.
 
-import { PanelRight, Plus, SquareTerminal } from "lucide-react";
+import { PanelRight, Plus, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -25,45 +25,63 @@ import {
 } from "../components/panes";
 import {
   Button,
+  Checkbox,
   Confirm,
   FormRow,
   Hint,
   HostMark,
+  Para,
   Refusal,
+  Segmented,
   Sheet,
   SheetFooter,
   SheetForm,
+  SheetQuestion,
   SheetTitle,
+  Tag,
   TextArea,
   TextField,
   ToolButton,
 } from "../components/ui";
-import { type Id, type Snippet, api } from "../lib/api";
+import { type Host, type Snippet, type SnippetTarget, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
+import { locale } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
+import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
-  name: { label: "snippets.columns.name", flex: "1 1 200px", sorted: true },
-  command: { label: "snippets.columns.command", flex: "2.2 1 280px" },
-  lines: { label: "snippets.columns.lines", width: 70, align: "right" },
+  name: { label: "snippets.columns.name", flex: "1 1 190px", sorted: true },
+  command: { label: "snippets.columns.command", flex: "2.2 1 260px" },
+  runsOn: { label: "snippets.columns.runsOn", width: 140 },
+  lastRun: { label: "snippets.columns.lastRun", width: 126, align: "right" },
 } satisfies Record<string, Column>;
 
-function lineCount(script: string): number {
-  return script.trim().split("\n").length;
+/** Where a run goes: these hosts, or a shell on this machine. */
+type Where = Host[] | "local";
+
+/** Opens a session wherever the snippet runs and notes the run in the vault. */
+function runSnippet(snippet: Snippet, where: Where) {
+  const { openTerminal } = useStore.getState();
+  if (where === "local") openTerminal(null, snippet.script);
+  else for (const host of where) openTerminal(host, snippet.script);
+  void mutate(() => api.snippetRan(snippet.id, where === "local" ? [] : where.map((host) => host.id)));
 }
 
 export function SnippetsView() {
   const snippets = useStore((s) => s.vault.snippets);
+  const hosts = useStore((s) => s.vault.hosts);
   const query = useStore((s) => s.query);
   const inspector = useInspector();
   const activity = useActivity();
   const { t } = useTranslation();
 
-  const [selected, setSelected] = useState<Id | null>(null);
-  const [editing, setEditing] = useState<Snippet | "new" | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  // A copy carries the snippet it was made from.
+  const [editing, setEditing] = useState<Snippet | { copyOf: Snippet } | "new" | null>(null);
   const [deleting, setDeleting] = useState<Snippet | null>(null);
-  const [running, setRunning] = useState<Snippet | null>(null);
+  const [picking, setPicking] = useState<Snippet | null>(null);
+  const [asking, setAsking] = useState<{ snippet: Snippet; where: Where } | null>(null);
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -79,6 +97,19 @@ export function SnippetsView() {
   }, [selected, ids]);
 
   const byId = (id: string) => snippets.find((s) => s.id === id) ?? null;
+
+  /** Runs it where it should, asking first when the snippet says so. */
+  const go = (target: Snippet, where: Where) => {
+    if (target.askBeforeRunning) setAsking({ snippet: target, where });
+    else runSnippet(target, where);
+  };
+  const start = (target: Snippet | null) => {
+    if (!target) return;
+    const plan = runPlan(target, hosts);
+    if (plan.kind === "pick") setPicking(target);
+    else if (plan.kind === "hosts") go(target, plan.hosts);
+    else setEditing(target);
+  };
 
   return (
     <>
@@ -100,10 +131,10 @@ export function SnippetsView() {
             ids={ids}
             selected={selected}
             onSelect={setSelected}
-            onActivate={(id) => setRunning(byId(id))}
+            onActivate={(id) => start(byId(id))}
             onDelete={(id) => setDeleting(byId(id))}
             header={<TableHeader columns={Object.values(COLUMNS)} />}
-            minWidth={520}
+            minWidth={600}
             focusOnMount
             empty={
               snippets.length === 0 ? (
@@ -129,16 +160,18 @@ export function SnippetsView() {
                 selected={s.id === selected}
                 alt={index % 2 === 1}
                 onSelect={() => setSelected(s.id)}
-                onActivate={() => setRunning(s)}
+                onActivate={() => start(s)}
               >
-                <Cell column={COLUMNS.name} className="font-medium">
-                  {s.name}
+                <Cell column={COLUMNS.name} row>
+                  <span className="truncate font-medium">{s.name}</span>
+                  {s.askBeforeRunning && <Tag>{t("snippets.asksFirst")}</Tag>}
                 </Cell>
                 <Cell column={COLUMNS.command} className="r2 font-mono text-[12px]">
                   {s.script.trim().split("\n", 1)[0]}
                 </Cell>
-                <Cell column={COLUMNS.lines} className="r3">
-                  {lineCount(s.script)}
+                <RunsOnCell snippet={s} hosts={hosts} />
+                <Cell column={COLUMNS.lastRun} className="r3">
+                  {lastRunCell(s)}
                 </Cell>
               </Row>
             ))}
@@ -166,24 +199,14 @@ export function SnippetsView() {
         {inspector.open && (
           <Inspector label={snippet ? t("common.detailsOf", { name: snippet.name }) : t("common.details")}>
             {snippet ? (
-              <>
-                <InspectorHead
-                  title={snippet.name}
-                  detail={t("snippets.linesTyped", { count: lineCount(snippet.script) })}
-                >
-                  <Button kind="primary" size="lg" className="flex-1" keys="↵" onClick={() => setRunning(snippet)}>
-                    {t("snippets.runEllipsis")}
-                  </Button>
-                  <Button size="lg" onClick={() => setEditing(snippet)}>
-                    {t("common.editEllipsis")}
-                  </Button>
-                </InspectorHead>
-                <InspectorSection title={t("snippets.command")}>
-                  <pre className="field field-mono selectable mx-3.5 mt-0.5 h-auto max-h-[320px] w-auto overflow-auto px-2.5 py-2 leading-[18px] whitespace-pre-wrap">
-                    {snippet.script.trim()}
-                  </pre>
-                </InspectorSection>
-              </>
+              <SnippetDetails
+                snippet={snippet}
+                hosts={hosts}
+                onRun={() => start(snippet)}
+                onDuplicate={() => setEditing({ copyOf: snippet })}
+                onEdit={() => setEditing(snippet)}
+                onDelete={() => setDeleting(snippet)}
+              />
             ) : (
               <InspectorEmpty>{snippets.length === 0 ? t("snippets.appearsHere") : t("snippets.noneSelected")}</InspectorEmpty>
             )}
@@ -205,7 +228,8 @@ export function SnippetsView() {
 
       {editing && (
         <SnippetSheet
-          snippet={editing === "new" ? null : editing}
+          snippet={editing === "new" || "copyOf" in editing ? null : editing}
+          template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
           onSaved={(saved) => setSelected(saved.id)}
           onDelete={setDeleting}
           onClose={() => setEditing(null)}
@@ -221,7 +245,124 @@ export function SnippetsView() {
           {t("common.cannotBeUndone")}
         </Confirm>
       )}
-      {running && <RunSheet snippet={running} onClose={() => setRunning(null)} />}
+      {picking && (
+        <RunSheet
+          snippet={picking}
+          onRun={(host) => {
+            setPicking(null);
+            go(picking, host ? [host] : "local");
+          }}
+          onClose={() => setPicking(null)}
+        />
+      )}
+      {asking && (
+        <RunQuestion
+          snippet={asking.snippet}
+          hosts={asking.where === "local" ? null : asking.where.map((host) => host.label)}
+          onRun={() => runSnippet(asking.snippet, asking.where)}
+          onClose={() => setAsking(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function RunsOnCell({ snippet, hosts }: { snippet: Snippet; hosts: Host[] }) {
+  const { t } = useTranslation();
+  const where = runsOn(snippet, hosts);
+  switch (where.kind) {
+    case "current":
+      return (
+        <Cell column={COLUMNS.runsOn} className="r3 truncate">
+          {t("snippets.runsOn.current")}
+        </Cell>
+      );
+    case "host":
+      return (
+        <Cell column={COLUMNS.runsOn} row>
+          <HostMark color={hostColor(where.host)} />
+          <span className="truncate">{where.host.label}</span>
+        </Cell>
+      );
+    case "hosts":
+      return (
+        <Cell column={COLUMNS.runsOn} className="truncate">
+          {t("snippets.runsOn.hosts", { count: where.count })}
+        </Cell>
+      );
+    case "none":
+      return (
+        <Cell column={COLUMNS.runsOn} className="r3 truncate">
+          {t("snippets.runsOn.none")}
+        </Cell>
+      );
+  }
+}
+
+function SnippetDetails({
+  snippet,
+  hosts,
+  onRun,
+  onDuplicate,
+  onEdit,
+  onDelete,
+}: {
+  snippet: Snippet;
+  hosts: Host[];
+  onRun(): void;
+  onDuplicate(): void;
+  onEdit(): void;
+  onDelete(): void;
+}) {
+  const { t } = useTranslation();
+  const chosen = chosenHosts(snippet, hosts);
+  return (
+    <>
+      <InspectorHead title={snippet.name} detail={lastRunLine(snippet, hosts)}>
+        {/* A long label ("Выполнить на 6 хостах", a long host name) puts Duplicate on a line of its own rather than cutting where the run goes. */}
+        <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+          <Button kind="primary" size="lg" className="max-w-full min-w-0 flex-[1_1_auto] [&>span]:truncate" keys="↵" onClick={onRun}>
+            {runLabel(snippet, hosts)}
+          </Button>
+          <Button size="lg" className="flex-none" onClick={onDuplicate}>
+            {t("snippets.duplicate")}
+          </Button>
+        </div>
+      </InspectorHead>
+
+      <InspectorSection title={t("snippets.command")}>
+        <pre className="field field-mono selectable mx-3.5 mt-0.5 h-auto max-h-[320px] w-auto overflow-auto px-2.5 py-2 leading-[18px] whitespace-pre-wrap">
+          {snippet.script.trim()}
+        </pre>
+        {snippet.askBeforeRunning && <p className="mx-3.5 mt-2 text-[12px] leading-4 text-ink2">{t("snippets.asksBeforeRunning")}</p>}
+      </InspectorSection>
+
+      <InspectorSection title={t("snippets.runsOn.title")}>
+        {snippet.runsOn === "currentTerminal" ? (
+          <p className="mx-3.5 text-[12px] leading-4 text-ink2">{t("snippets.runsOn.currentText")}</p>
+        ) : chosen.length === 0 ? (
+          <p className="mx-3.5 text-[12px] leading-4 text-ink3">{t("snippets.runsOn.noneText")}</p>
+        ) : (
+          chosen.map((host) => (
+            <div key={host.id} className="flex h-[22px] items-center gap-2 px-3.5 text-[12px]">
+              <HostMark color={hostColor(host)} size={8} />
+              <span className="flex-none font-medium">{host.label}</span>
+              <span className="selectable min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
+            </div>
+          ))
+        )}
+      </InspectorSection>
+
+      <div className="min-h-0 flex-1" />
+      <PaneFooter className="h-[34px] gap-2">
+        <Button size="sm" onClick={onEdit}>
+          {t("common.editEllipsis")}
+        </Button>
+        <span className="flex-1" />
+        <Button size="sm" kind="danger" onClick={onDelete}>
+          {t("common.deleteEllipsis")}
+        </Button>
+      </PaneFooter>
     </>
   );
 }
@@ -229,28 +370,44 @@ export function SnippetsView() {
 /** Creating and editing a snippet. Also opened from a terminal's snippet list. */
 export function SnippetSheet({
   snippet,
+  template = null,
   onSaved,
   onDelete,
   onClose,
 }: {
   snippet: Snippet | null;
+  /** A new snippet starts as a copy of this one. */
+  template?: Snippet | null;
   onSaved?(snippet: Snippet): void;
   /** Asks to delete the snippet; that is another sheet, so this one closes first. */
   onDelete?(snippet: Snippet): void;
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(snippet?.name ?? "");
-  const [script, setScript] = useState(snippet?.script ?? "");
+  const vault = useStore((s) => s.vault);
+  const from = snippet ?? template;
+  const [name, setName] = useState(snippet?.name ?? (template ? t("snippets.copyName", { name: template.name }) : ""));
+  const [script, setScript] = useState(from?.script ?? "");
+  const [ask, setAsk] = useState(from?.askBeforeRunning ?? false);
+  const [target, setTarget] = useState<SnippetTarget>(from?.runsOn ?? "currentTerminal");
+  const [hostIds, setHostIds] = useState(from?.hostIds ?? []);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const valid = name.trim() !== "" && script.trim() !== "";
+
+  const hosts = useMemo(() => hostsInOrder(vault.hosts, vault.groups), [vault.hosts, vault.groups]);
+  // Hosts deleted since do not count, and are not sent back.
+  const ticked = chosenHosts({ hostIds }, vault.hosts).map((host) => host.id);
+  const noHosts = target === "chosenHosts" && ticked.length === 0;
+  const valid = name.trim() !== "" && script.trim() !== "" && !noHosts;
 
   const save = async () => {
     if (!valid || saving) return;
     setSaving(true);
     setRefusal(null);
-    const saved = await mutate(() => api.snippetSave({ id: snippet?.id, name, script }), setRefusal);
+    const saved = await mutate(
+      () => api.snippetSave({ id: snippet?.id, name, script, runsOn: target, hostIds: ticked, askBeforeRunning: ask }),
+      setRefusal,
+    );
     setSaving(false);
     if (!saved) return;
     onClose();
@@ -275,7 +432,7 @@ export function SnippetSheet({
         <FormRow label={t("snippets.command")} htmlFor="snippet-script" top>
           <TextArea
             id="snippet-script"
-            rows={8}
+            rows={6}
             value={script}
             placeholder="df -h"
             onChange={(event) => setScript(event.target.value)}
@@ -287,8 +444,62 @@ export function SnippetSheet({
             }}
           />
           <Hint>{t("snippets.commandHint")}</Hint>
-          <Refusal>{refusal}</Refusal>
         </FormRow>
+        <FormRow label="">
+          <Checkbox label={t("snippets.askBeforeRunning")} checked={ask} onChange={setAsk} />
+        </FormRow>
+        <FormRow label={t("snippets.runsOn.title")}>
+          <Segmented<SnippetTarget>
+            label={t("snippets.runsOn.where")}
+            className="w-[260px]"
+            value={target}
+            onChange={setTarget}
+            options={[
+              { value: "currentTerminal", label: t("snippets.runsOn.current") },
+              { value: "chosenHosts", label: t("snippets.runsOn.chosen") },
+            ]}
+          />
+        </FormRow>
+        {target === "chosenHosts" ? (
+          <FormRow label="" top>
+            {hosts.length === 0 ? (
+              <Hint>{t("snippets.run.nowhere")}</Hint>
+            ) : (
+              <>
+                <div
+                  role="group"
+                  aria-label={t("snippets.runsOn.hostsLabel")}
+                  className="field h-auto max-h-[148px] min-h-0 w-full overflow-y-auto px-0 py-0.5"
+                >
+                  {hosts.map((host) => (
+                    <label key={host.id} className="flex h-6 items-center gap-2 px-2 text-[12px]">
+                      <input
+                        type="checkbox"
+                        className="check"
+                        aria-label={t("snippets.runsOn.runOn", { host: host.label })}
+                        checked={ticked.includes(host.id)}
+                        onChange={(event) => setHostIds(toggleHost(ticked, host.id, event.target.checked))}
+                      />
+                      <HostMark color={hostColor(host)} size={8} />
+                      <span className="min-w-0 truncate font-medium">{host.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
+                    </label>
+                  ))}
+                </div>
+                <Hint>{noHosts ? t("snippets.runsOn.pickOne") : t("snippets.runsOn.chosenHint", { count: ticked.length })}</Hint>
+              </>
+            )}
+          </FormRow>
+        ) : (
+          <FormRow label="">
+            <Hint>{t("snippets.runsOn.currentHint")}</Hint>
+          </FormRow>
+        )}
+        {refusal && (
+          <FormRow label="">
+            <Refusal>{refusal}</Refusal>
+          </FormRow>
+        )}
       </SheetForm>
       <SheetFooter
         danger={
@@ -318,14 +529,72 @@ export function SnippetSheet({
   );
 }
 
+/**
+ * The question before a snippet marked "Ask before running" runs: what will
+ * be typed, and where. `hosts` are the labels of where it goes, `null` for a
+ * shell on this machine. While `blocked` says why, it cannot run.
+ */
+export function RunQuestion({
+  snippet,
+  hosts,
+  blocked,
+  onRun,
+  onClose,
+}: {
+  snippet: Snippet;
+  hosts: string[] | null;
+  blocked?: string | null;
+  onRun(): void;
+  onClose(): void;
+}) {
+  const { t } = useTranslation();
+  const title =
+    hosts === null
+      ? t("snippets.ask.titleLocal", { name: snippet.name })
+      : hosts.length === 1
+        ? t("snippets.ask.titleOnHost", { name: snippet.name, host: hosts[0] })
+        : t("snippets.ask.titleOnHosts", { name: snippet.name, count: hosts.length });
+  const run = () => {
+    if (blocked) return;
+    onClose();
+    onRun();
+  };
+
+  return (
+    <Sheet label={title} width={560} onClose={onClose} onSubmit={run}>
+      <SheetQuestion icon={<TriangleAlert size={30} className="text-warn" style={{ strokeWidth: 1.6 }} />} title={title}>
+        <Para>{t("snippets.ask.text")}</Para>
+        {hosts && hosts.length > 1 && (
+          <Para className="break-words">{new Intl.ListFormat(locale(), { type: "conjunction" }).format(hosts)}</Para>
+        )}
+      </SheetQuestion>
+      <div className="min-h-0 overflow-y-auto pr-6 pb-5 pl-[68px]">
+        <pre
+          aria-label={t("snippets.command")}
+          className="selectable max-h-[240px] overflow-auto rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[19px] break-all whitespace-pre-wrap shadow-[var(--sunk)]"
+        >
+          {snippet.script.trim()}
+        </pre>
+      </div>
+      <SheetFooter danger={blocked && <span className="text-[12px] leading-4 text-ink3">{blocked}</span>}>
+        <Button size="lg" keys="esc" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={Boolean(blocked)} data-autofocus>
+          {hosts && hosts.length > 1 ? t("snippets.runOnHosts", { count: hosts.length }) : t("snippets.run.run")}
+        </Button>
+      </SheetFooter>
+    </Sheet>
+  );
+}
+
 const LOCAL = "__local__";
 
-/** Picks where a snippet runs. It opens a new session there. */
-function RunSheet({ snippet, onClose }: { snippet: Snippet; onClose(): void }) {
+/** Picks where a snippet that runs in a terminal goes from here: a new session on a host, or a local shell. */
+function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: Host | null): void; onClose(): void }) {
   const hosts = useStore((s) => s.vault.hosts);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
-  const openTerminal = useStore((s) => s.openTerminal);
   const { t } = useTranslation();
 
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
@@ -336,8 +605,7 @@ function RunSheet({ snippet, onClose }: { snippet: Snippet; onClose(): void }) {
     if (!id) return;
     const host = sorted.find((h) => h.id === id);
     if (id !== LOCAL && !host) return;
-    openTerminal(host ?? null, snippet.script);
-    onClose();
+    onRun(host ?? null);
   };
 
   const title = t("snippets.run.title", { name: snippet.name });
