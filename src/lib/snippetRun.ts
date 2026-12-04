@@ -7,7 +7,7 @@
 import { create } from "zustand";
 
 import { type Host, type Id, type Snippet, api } from "./api";
-import { mutate, useStore } from "./store";
+import { mutate, tabTitle, useStore } from "./store";
 import { askTerminal } from "./terminalRequests";
 
 /** Where a run goes. */
@@ -22,6 +22,12 @@ export type RunTarget =
 export interface PendingRun {
   snippet: Snippet;
   target: RunTarget;
+  /**
+   * For a session: the host label of its tab when the run was started, or
+   * `null` for a local shell. The question keeps saying where the run was
+   * meant to go even if the tab is closed meanwhile.
+   */
+  sessionOn?: string | null;
 }
 
 /** The run waiting for its question, if any. One at a time: a new one replaces it. */
@@ -29,8 +35,21 @@ export const usePendingRun = create<{ pending: PendingRun | null }>(() => ({ pen
 
 /** Runs a snippet, asking first when it is marked so. */
 export function startSnippet(snippet: Snippet, target: RunTarget) {
-  if (snippet.askBeforeRunning) usePendingRun.setState({ pending: { snippet, target } });
-  else execute(snippet, target);
+  if (!snippet.askBeforeRunning) {
+    execute(snippet, target);
+    return;
+  }
+  let sessionOn: string | null | undefined;
+  if (target.kind === "session") {
+    const tab = useStore.getState().tabs.find((t) => t.id === target.tabId);
+    sessionOn = tab?.kind === "terminal" && tab.hostId ? tabTitle(tab) : null;
+  }
+  usePendingRun.setState({ pending: { snippet, target, sessionOn } });
+}
+
+/** The snippet as it is saved now; `null` once it has been deleted. */
+export function savedSnippet(id: Id): Snippet | null {
+  return useStore.getState().vault.snippets.find((s) => s.id === id) ?? null;
 }
 
 /** The question was answered with Run. */
@@ -59,12 +78,14 @@ export function hostsLeft(hosts: readonly Host[]): Host[] {
 
 /**
  * Runs it now. Things may have changed since the run was started, while its
- * question was up: the snippet is taken as it is saved now, a session that
+ * question was up: the snippet runs as it is saved now (the question shows
+ * that version too), a snippet deleted since does not run, a session that
  * closed takes nothing, and hosts deleted since are left out.
  */
 function execute(started: Snippet, target: RunTarget) {
-  const { vault, openTerminal } = useStore.getState();
-  const snippet = vault.snippets.find((s) => s.id === started.id) ?? started;
+  const { openTerminal } = useStore.getState();
+  const snippet = savedSnippet(started.id);
+  if (!snippet) return;
   let ranOn: Id[];
   switch (target.kind) {
     case "session": {

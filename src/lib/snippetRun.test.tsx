@@ -245,6 +245,41 @@ describe("a snippet from the command palette", () => {
     expect(typed).toEqual([{ tabId, kind: "type", script: RESTART.script, run: true }]);
   });
 
+  it("shows the command as it will run when the snippet is edited, and runs nothing once it is deleted", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(RESTART);
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+
+    const edited = { ...RESTART, script: "sudo systemctl reload postgresql@16-main" };
+    act(() => useStore.setState({ vault: vaultWith([DISK, edited]) }));
+    expect(within(question).getByText(edited.script)).toBeInTheDocument();
+    expect(within(question).queryByText(RESTART.script)).not.toBeInTheDocument();
+
+    act(() => useStore.setState({ vault: vaultWith([DISK]) }));
+    expect(within(question).getByText("This snippet was deleted.")).toBeInTheDocument();
+    expect(within(question).getByRole("button", { name: /Run/ })).toBeDisabled();
+    fireEvent.submit(question);
+    // Confirmed anyway (it cannot be from the sheet): still nothing.
+    act(() => confirmPendingRun());
+    expect(typed).toEqual([]);
+    expect(ran).not.toHaveBeenCalled();
+    expect(tabId).toBeTruthy();
+  });
+
+  it("still names the host when its tab is closed while the question is up", () => {
+    const tabId = openSession(DB);
+    renderWindow();
+    fireEvent.keyDown(openPalette("Restart"), { key: "Enter" });
+    act(() => useStore.getState().closeTab(tabId));
+    const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
+    expect(within(question).getByText("The session is not open")).toBeInTheDocument();
+    expect(within(question).getByRole("button", { name: /Run/ })).toBeDisabled();
+    act(() => confirmPendingRun());
+    expect(typed).toEqual([]);
+  });
+
   it("pastes without asking and without noting a run", () => {
     const ran = vi.spyOn(api, "snippetRan");
     const tabId = openSession(DB);

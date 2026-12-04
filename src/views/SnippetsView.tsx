@@ -48,7 +48,7 @@ import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
-import { mutate, tabTitle, useStore } from "../lib/store";
+import { mutate, useStore } from "../lib/store";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
@@ -514,22 +514,26 @@ export function SnippetSheet({
 export function PendingSnippetRun() {
   const pending = usePendingRun((s) => s.pending);
   const tabs = useStore((s) => s.tabs);
-  const vaultHosts = useStore((s) => s.vault.hosts);
+  const vault = useStore((s) => s.vault);
   const { t } = useTranslation();
   if (!pending) return null;
-  const { snippet, target } = pending;
+  const { target } = pending;
+  // What is shown is what will run: the snippet as it is saved now.
+  const saved = vault.snippets.find((s) => s.id === pending.snippet.id);
+  const snippet = saved ?? pending.snippet;
 
   let hosts: string[] | null = null;
   let blocked: string | null = null;
   if (target.kind === "session") {
     const tab = tabs.find((x) => x.id === target.tabId);
-    if (tab?.kind === "terminal" && tab.hostId) hosts = [tabTitle(tab)];
+    if (pending.sessionOn) hosts = [pending.sessionOn];
     if (tab?.kind !== "terminal" || tab.status !== "open") blocked = t("terminal.snippets.notOpen");
   } else if (target.kind === "hosts") {
-    const left = target.hosts.flatMap((host) => vaultHosts.find((h) => h.id === host.id) ?? []);
+    const left = target.hosts.flatMap((host) => vault.hosts.find((h) => h.id === host.id) ?? []);
     hosts = (left.length > 0 ? left : target.hosts).map((host) => host.label);
     if (left.length === 0) blocked = t("snippets.ask.noHostsLeft");
   }
+  if (!saved) blocked = t("snippets.ask.deleted");
 
   return <RunQuestion snippet={snippet} hosts={hosts} blocked={blocked} onRun={confirmPendingRun} onClose={cancelPendingRun} />;
 }
