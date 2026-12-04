@@ -34,6 +34,7 @@ use keystore::KeyStore;
 use lock::{LOCK_MARKER, LockEvent, LockStatus};
 use password::PasswordCheck;
 use unlocked::UnlockedKeys;
+pub(crate) use unlocked::{Outcome as UnlockOutcome, Unlocking, wait as wait_for_unlock};
 
 const VAULT_FILE: &str = "vault.bin";
 const VAULT_VERSION: u32 = 1;
@@ -628,6 +629,12 @@ impl Vault {
             return None;
         }
         self.unlocked.get(id)
+    }
+
+    /// What a sign-in that needs the passphrase of the key `id` does: find
+    /// it kept unlocked, ask for it, or wait for the sign-in asking already.
+    pub(crate) fn unlocking(&self, id: Id) -> Unlocking<'_> {
+        self.unlocked.unlocking(id, !self.is_locked())
     }
 
     /// Keeps the key `id`, unlocked, in memory until Elti quits, the vault
