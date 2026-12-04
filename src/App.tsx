@@ -17,6 +17,7 @@ import { type ForwardStatus, type Id, type Question, type Settings, type VaultLo
 import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
+import { currentOs, showOs } from "./lib/platform";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
@@ -291,13 +292,14 @@ export function App() {
   }, []);
 
   const failure = startError ?? (info?.vaultError ? errorText(info.vaultError) : null);
-  // Until the core has answered, the bar is laid out for the platform this was most likely built for.
-  const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
+  // Until the core has answered, the bar is laid out for the platform the web view says it is on.
+  const os = currentOs(info);
+  useEffect(() => showOs(os), [os]);
 
   return (
     <div className="window flex h-full flex-col overflow-hidden">
       <div className="sand" />
-      <WindowChrome mac={mac}>
+      <WindowChrome os={os}>
         {/* A start that failed on the way can be run again; a vault that would not open needs Elti opened again. */}
         {failure ? (
           <VaultFailure error={failure} onTryAgain={startError ? () => window.location.reload() : undefined} />

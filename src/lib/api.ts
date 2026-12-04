@@ -643,6 +643,8 @@ export const api = {
   appQuit: () => invoke<void>("app_quit"),
   /** The shells a new local terminal can run. */
   localShells: () => invoke<LocalShells>("local_shells"),
+  /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
+  windowSnapLayouts: () => invoke<void>("window_snap_layouts"),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
   /** The terminal tabs the menu bar item lists; it reads the vault itself. */
   trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),

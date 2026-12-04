@@ -6,7 +6,7 @@
 
 An SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
 
-Elti is at version 0.1 and there are no downloads yet, so for now it is built from source. It runs on macOS. Windows and iOS are planned and the core is written with them in mind, but neither is built or tested today.
+Elti is at version 0.1 and there are no downloads yet, so for now it is built from source. It runs on macOS. Windows is planned: CI builds and tests it there, but it has not been tried by hand yet. iOS is planned and the core is written with it in mind, but it is not built or tested today.
 
 ## What it does
 

@@ -142,6 +142,16 @@
   --banner: linear-gradient(rgba(233, 192, 99, 0.13), rgba(233, 192, 99, 0.09));
   /* The sand is light grains on the dark; on paper it is turned to dark ones. */
   --sand-filter: none;
+  /*
+    The window's buttons on Windows, as the system draws its own: a faint
+    veil under the pointer and a fainter one held down; Close turns red with
+    a white cross.
+  */
+  --caption-hover: rgba(255, 255, 255, 0.06);
+  --caption-press: rgba(255, 255, 255, 0.04);
+  --caption-close: #c42b1c;
+  --caption-close-press: rgba(196, 43, 28, 0.9);
+  --on-caption-close: #ffffff;
 
   /* Native scrollbars and menus, drawn for a dark window. */
   color-scheme: dark;
@@ -234,8 +244,18 @@
   --sheet-foot: rgba(0, 0, 0, 0.035);
   --banner: linear-gradient(rgba(168, 123, 18, 0.14), rgba(168, 123, 18, 0.1));
   --sand-filter: invert(1);
+  --caption-hover: rgba(0, 0, 0, 0.06);
+  --caption-press: rgba(0, 0, 0, 0.04);
 
   color-scheme: light;
+}
+
+/*
+  On Windows the interface speaks in the system's own face, Segoe UI Variable
+  (docs/ui-rules.md §4, §13). src/lib/platform.ts writes `data-os`.
+*/
+:root[data-os="windows"] {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif;
 }
 
 @layer base {
@@ -467,6 +487,43 @@
     background: var(--on-accent-well);
     box-shadow: 0 0 0 1px var(--on-accent-line);
     color: var(--color-on-accent);
+  }
+
+  /*
+    Minimize, Maximize and Close at the right end of the title bar on Windows:
+    the system's size, 46 × 40, flush with the top and the right edge, with
+    10 px glyphs drawn in a 1 px line. Dimmed while the window is not in front.
+  */
+  .caption-btn {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    color: var(--color-ink);
+  }
+  .caption-btn:hover {
+    background: var(--caption-hover);
+  }
+  .caption-btn:active {
+    background: var(--caption-press);
+  }
+  .caption-close:hover {
+    background: var(--caption-close);
+    color: var(--on-caption-close);
+  }
+  .caption-close:active {
+    background: var(--caption-close-press);
+    color: var(--on-caption-close);
+  }
+  .caption-away .caption-btn:not(:hover) {
+    color: var(--color-ink3);
+  }
+  .caption-glyph {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
   }
 
   /* An icon button in the title bar or a pane header. On is pressed in. */

@@ -19,8 +19,11 @@ import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, 
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import type { Host } from "../lib/api";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+import { type Host, api } from "../lib/api";
 import { t } from "../lib/i18n";
+import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
@@ -38,30 +41,167 @@ const SlotContext = createContext<Slots>({ lead: null, title: null, tools: null 
 /**
  * The title bar, and the places in it that the view in front fills: tools on
  * the left, what the window shows in the middle, tools on the right.
+ *
+ * On a Mac the traffic lights sit over its left end and the title is in the
+ * middle. On Windows the bar is the window's whole frame (WinHosts.dc.html):
+ * the title follows the tools on the left, and the window's own Minimize,
+ * Maximize and Close buttons end it on the right. Dragging the bar moves the
+ * window and a double click maximizes it, as with the system's title bar
+ * (`data-tauri-drag-region`).
  */
-export function WindowChrome({ mac, children }: { mac: boolean; children: ReactNode }) {
+export function WindowChrome({ os: system, mac, children }: { os?: Os; /** Short for `os="macos"`. */ mac?: boolean; children: ReactNode }) {
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [title, setTitle] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => ({ lead, title, tools }), [lead, title, tools]);
+  const os = system ?? (mac ? "macos" : "linux");
+  const frame = drawsWindowButtons(os);
 
   return (
     <SlotContext.Provider value={slots}>
-      <header
-        data-tauri-drag-region
-        className="bar grid h-10 flex-none items-center gap-2 pr-2.5"
-        style={{
-          // The traffic lights of a Mac window sit over the left end of the bar and end 70px in.
-          paddingLeft: mac ? 80 : 10,
-          gridTemplateColumns: "minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)",
-        }}
-      >
-        <div ref={setLead} data-tauri-drag-region className="flex items-center gap-0.5" />
-        <div ref={setTitle} className="pointer-events-none flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap" />
-        <div ref={setTools} data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-1.5" />
-      </header>
+      {frame ? (
+        <header data-tauri-drag-region className="bar flex h-10 flex-none items-center gap-2 pl-2">
+          <div ref={setLead} data-tauri-drag-region className="flex flex-none items-center gap-0.5 empty:hidden" />
+          <div ref={setTitle} className="pointer-events-none flex min-w-0 items-center gap-2 overflow-hidden px-1.5 whitespace-nowrap" />
+          <div data-tauri-drag-region className="min-w-0 flex-1" />
+          <div ref={setTools} data-tauri-drag-region className="flex flex-none items-center justify-end gap-1.5" />
+          <WindowButtons />
+        </header>
+      ) : (
+        <header
+          data-tauri-drag-region
+          className="bar grid h-10 flex-none items-center gap-2 pr-2.5"
+          style={{
+            // The traffic lights of a Mac window sit over the left end of the bar and end 70px in.
+            paddingLeft: os === "macos" ? 80 : 10,
+            gridTemplateColumns: "minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)",
+          }}
+        >
+          <div ref={setLead} data-tauri-drag-region className="flex items-center gap-0.5" />
+          <div ref={setTitle} className="pointer-events-none flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap" />
+          <div ref={setTools} data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-1.5" />
+        </header>
+      )}
       {children}
     </SlotContext.Provider>
+  );
+}
+
+/**
+ * How long the pointer rests on Maximize before Snap Layouts come up, as they
+ * do over the system's own button.
+ */
+export const SNAP_LAYOUTS_AFTER_MS = 500;
+
+/** How long a resize is quiet before the bar asks whether the window is maximized. */
+export const RESIZE_SETTLES_MS = 100;
+
+/**
+ * Minimize, Maximize (Restore Down when maximized) and Close, at the system's
+ * size, 46 × 40. Like the system's they are not in the Tab order: the keys
+ * are the system's (Win+Down, Win+Up, Alt+F4). Resting on Maximize brings up
+ * Snap Layouts on Windows 11. A window that is not in front draws them dimmed.
+ */
+function WindowButtons() {
+  const { t } = useTranslation();
+  const [maximized, setMaximized] = useState(false);
+  const [inFront, setInFront] = useState(true);
+  const snap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    const window = getCurrentWindow();
+    let live = true;
+    const stops: (() => unknown)[] = [];
+    // A window on its way out may refuse to stop listening; there is nothing left to stop then.
+    const end = (stop: () => unknown) => void Promise.resolve().then(stop).catch(() => undefined);
+    const keep = (listening: Promise<() => unknown>) =>
+      void listening.then((stop) => (live ? stops.push(stop) : end(stop))).catch(() => undefined);
+    // Maximized or not shows in the button; the window is resized either way, by the button, a double click, a drag or the keys.
+    const check = () =>
+      void window
+        .isMaximized()
+        .then((now) => live && setMaximized(now))
+        .catch(() => undefined);
+    // A drag by the edge resizes many times a second: ask once it has settled.
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    const resized = () => {
+      clearTimeout(settling);
+      settling = setTimeout(check, RESIZE_SETTLES_MS);
+    };
+    check();
+    keep(window.onResized(resized));
+    keep(window.onFocusChanged(({ payload }) => live && setInFront(payload)));
+    return () => {
+      live = false;
+      clearTimeout(settling);
+      clearTimeout(snap.current);
+      stops.forEach(end);
+    };
+  }, []);
+
+  const forgetSnap = () => {
+    clearTimeout(snap.current);
+    snap.current = undefined;
+  };
+  const restLabel = maximized ? t("window.restore") : t("window.maximize");
+
+  return (
+    <div className={cx("ml-1.5 flex flex-none self-stretch", !inFront && "caption-away")}>
+      <button
+        type="button"
+        tabIndex={-1}
+        className="caption-btn"
+        aria-label={t("window.minimize")}
+        title={t("window.minimize")}
+        onClick={() => void getCurrentWindow().minimize()}
+      >
+        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
+          <path d="M0 5.5h10" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        className="caption-btn"
+        aria-label={restLabel}
+        // No tooltip: Snap Layouts come up here instead, as over the system's button.
+        onPointerEnter={(event) => {
+          forgetSnap();
+          // A finger does not rest on a button; Snap Layouts are for the pointer.
+          if (event.pointerType === "touch") return;
+          snap.current = setTimeout(() => {
+            snap.current = undefined;
+            void api.windowSnapLayouts().catch(() => undefined);
+          }, SNAP_LAYOUTS_AFTER_MS);
+        }}
+        onPointerLeave={forgetSnap}
+        onPointerDown={forgetSnap}
+        onClick={() => void getCurrentWindow().toggleMaximize()}
+      >
+        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
+          {maximized ? (
+            <>
+              <rect x="0.5" y="2.5" width="7" height="7" rx="1.2" />
+              <path d="M2.5 2.5V1.7a1.2 1.2 0 0 1 1.2-1.2h4.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1-1.2 1.2h-0.8" />
+            </>
+          ) : (
+            <rect x="0.5" y="0.5" width="9" height="9" rx="1.2" />
+          )}
+        </svg>
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        className="caption-btn caption-close"
+        aria-label={t("window.close")}
+        title={t("window.close")}
+        onClick={() => void getCurrentWindow().close()}
+      >
+        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
+          <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
@@ -86,7 +226,8 @@ export function Title({ mark, detail, mono = true, children }: { mark?: ReactNod
   return (
     <Slot name="title">
       {mark}
-      <h1 className="flex-none text-[13px] leading-4 font-semibold">{children}</h1>
+      {/* Short of room, the detail gives way first, then the name, each with an ellipsis. */}
+      <h1 className="min-w-0 shrink-[0.01] truncate text-[13px] leading-4 font-semibold">{children}</h1>
       {detail && <span className={cx("truncate text-[12px] text-ink3", mono && "font-mono")}>{detail}</span>}
     </Slot>
   );
@@ -390,12 +531,14 @@ export function StatusRow({ children }: { children: ReactNode }) {
 
 /** Where everything is kept. It closes the status bar of every vault section. */
 export function VaultNote() {
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
   const { t } = useTranslation();
   return (
     <StatusItem>
       <Lock size={12} className="text-ink3" style={{ strokeWidth: 2 }} />
-      <span>{mac ? t("status.vaultEncryptedMac") : t("status.vaultEncrypted")}</span>
+      <span>
+        {onThisMachine(os, { mac: t("status.vaultEncryptedMac"), windows: t("status.vaultEncryptedWindows"), other: t("status.vaultEncrypted") })}
+      </span>
     </StatusItem>
   );
 }

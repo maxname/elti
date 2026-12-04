@@ -43,3 +43,15 @@ objc2-app-kit = { version = "0.3", features = ["NSWorkspace"] }
 objc2-foundation = { version = "0.3", features = ["block2", "NSNotification", "NSDistributedNotificationCenter", "NSString", "NSError", "NSOperation"] }
 objc2-local-authentication = { version = "0.3", features = ["block2", "objc2-security", "LAContext", "LAError"] }
 objc2-security = { version = "0.3", features = ["SecAccessControl", "SecBase", "SecItem"] }
+
+# The frame of the main window on Windows: rounded corners, and Snap Layouts
+# from the Maximize button the page draws (window_chrome.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Wdk_System_SystemServices",
+  "Win32_Graphics_Dwm",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
