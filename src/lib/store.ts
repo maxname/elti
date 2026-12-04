@@ -369,11 +369,11 @@ export const useStore = create<State>((set, get) => ({
       transfers: state.transfers.map((t) => (t.id === progress.id ? { ...t, progress } : t)),
     })),
   removeTransfer: (id) => set((state) => ({ transfers: state.transfers.filter((t) => t.id !== id) })),
+  // Only completed rows go: a stopped one may have left a `.part`, and its row is the
+  // only place to carry on from it (Try Again) or delete it (Remove).
   clearTransfers: (tabId) =>
     set((state) => ({
-      transfers: state.transfers.filter(
-        (t) => t.tabId !== tabId || !t.progress || t.progress.state === "running",
-      ),
+      transfers: state.transfers.filter((t) => t.tabId !== tabId || t.progress?.state !== "done"),
     })),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   // The sheet belongs to the hosts list, so the vault comes to the front with it.

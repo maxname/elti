@@ -128,7 +128,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const [dropping, setDropping] = useState(false);
 
   const transfer = useCallback(
-    (direction: Transfer["direction"], source: Source, to: string) => {
+    (direction: Transfer["direction"], source: Source, to: string, resumeFrom: Id | null = null) => {
       if (!sessionId) return;
       const { addTransfer, updateTransfer } = useStore.getState();
       const id = crypto.randomUUID();
@@ -147,8 +147,8 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       progress.onmessage = updateTransfer;
       const running =
         direction === "upload"
-          ? api.sftpUpload(sessionId, id, source.path, to, progress)
-          : api.sftpDownload(sessionId, id, source.path, to, progress);
+          ? api.sftpUpload(sessionId, id, source.path, to, progress, resumeFrom)
+          : api.sftpDownload(sessionId, id, source.path, to, progress, resumeFrom);
       const target = direction === "upload" ? "remote" : "local";
       running.then(
         () => panes.current[target].refresh(),
@@ -163,6 +163,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               total: known?.total ?? 0,
               current: "",
               error: asCoreError(error),
+              partial: known?.partial ?? null,
             });
           }
           panes.current[target].refresh();
@@ -185,9 +186,23 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
     [transfer],
   );
 
+  /** Tries a stopped transfer again, carrying on from what arrived the first time. */
   const retry = (failed: Transfer) => {
+    // Without a session the row stays, to be tried again once there is one.
+    if (!sessionId) return;
     useStore.getState().removeTransfer(failed.id);
-    transfer(failed.direction, { name: failed.name, path: failed.source }, failed.to);
+    transfer(failed.direction, { name: failed.name, path: failed.source }, failed.to, failed.id);
+  };
+
+  /** Forgets a stopped transfer and deletes the `.part` file it left. */
+  const discard = (stopped: Transfer) => {
+    useStore.getState().removeTransfer(stopped.id);
+    const target = stopped.direction === "upload" ? "remote" : "local";
+    // Without a connection the `.part` stays where it is, in plain sight in the list.
+    void api.sftpDiscard(stopped.id).then(
+      () => panes.current[target].refresh(),
+      () => {},
+    );
   };
 
   // Files dragged in from Finder are uploaded to the folder the remote list shows.
@@ -360,6 +375,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           home={home}
           remoteHome={session.state === "ready" ? session.home : null}
           onRetry={retry}
+          onRemove={discard}
         />
       )}
 
@@ -869,6 +885,7 @@ function Transfers({
   home,
   remoteHome,
   onRetry,
+  onRemove,
 }: {
   transfers: Transfer[];
   tabId: string;
@@ -876,6 +893,7 @@ function Transfers({
   /** The folder the host opened in; `null` while there is no session. */
   remoteHome: string | null;
   onRetry(transfer: Transfer): void;
+  onRemove(transfer: Transfer): void;
 }) {
   const clear = useStore((s) => s.clearTransfers);
   const { t } = useTranslation();
@@ -889,7 +907,7 @@ function Transfers({
     [count("cancelled"), "cancelled"],
     [count("done"), "done"],
   ] as const;
-  const finished = transfers.some((t) => t.progress && t.progress.state !== "running");
+  const finished = transfers.some((t) => t.progress?.state === "done");
 
   return (
     <section aria-label={t("files.transfers.title")} className="flex flex-none flex-col border-t border-edge">
@@ -917,6 +935,7 @@ function Transfers({
               home={home}
               remoteHome={remoteHome}
               onRetry={() => onRetry(transfer)}
+              onRemove={() => onRemove(transfer)}
             />
           ))}
         </div>
@@ -931,14 +950,15 @@ function TransferRow({
   home,
   remoteHome,
   onRetry,
+  onRemove,
 }: {
   transfer: Transfer;
   alt: boolean;
   home: string;
   remoteHome: string | null;
   onRetry(): void;
+  onRemove(): void;
 }) {
-  const remove = useStore((s) => s.removeTransfer);
   const { t } = useTranslation();
   const progress = transfer.progress;
   const state = progress?.state ?? "running";
@@ -1018,20 +1038,39 @@ function TransferRow({
           </Cell>
         )}
       </div>
-      {state === "failed" && (
-        <div className={cx("flex min-h-8 flex-none items-center gap-2 pr-2.5 pb-[5px] pl-[30px] text-[12px] leading-4 text-bad", alt && "bg-alt")}>
-          <TriangleAlert size={13} style={{ strokeWidth: 2 }} />
-          <span role="alert" className="selectable min-w-0 flex-1 break-words">
-            {progress?.error ? errorMessage(progress.error) : t("files.transfers.stoppedText")}
+      {(state === "failed" || state === "cancelled") && (
+        <div
+          className={cx(
+            "flex min-h-8 flex-none items-center gap-2 pr-2.5 pb-[5px] pl-[30px] text-[12px] leading-4",
+            state === "failed" ? "text-bad" : "text-ink2",
+            alt && "bg-alt",
+          )}
+        >
+          {state === "failed" && <TriangleAlert size={13} style={{ strokeWidth: 2 }} />}
+          <span role={state === "failed" ? "alert" : undefined} className="selectable min-w-0 flex-1 break-words">
+            {stoppedMessage(progress)}
           </span>
           <Button size="sm" onClick={onRetry}>
             {t("common.tryAgain")}
           </Button>
-          <Button size="sm" onClick={() => remove(transfer.id)}>
+          <Button size="sm" onClick={onRemove}>
             {t("files.transfers.remove")}
           </Button>
         </div>
       )}
     </>
   );
+}
+
+/** Why a transfer stopped, and where what arrived of the file it was copying is kept. */
+function stoppedMessage(progress: TransferProgress | null): string {
+  const said =
+    progress?.state === "cancelled"
+      ? t("files.transfers.cancelledText")
+      : progress?.error
+        ? errorMessage(progress.error).trim()
+        : t("files.transfers.stoppedText");
+  const reason = /[.!?]$/.test(said) ? said : `${said}.`;
+  if (!progress?.partial) return reason;
+  return `${reason} ${t("files.transfers.partKept", { name: progress.partial.replace(/\.part$/, "") })}`;
 }

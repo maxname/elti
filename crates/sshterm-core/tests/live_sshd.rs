@@ -12,10 +12,11 @@ use std::net::TcpListener as StdListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
 use sshterm_core::authorized_keys::{self, Installed};
 use sshterm_core::exec::{self, Stream};
 use sshterm_core::forward::ForwardStatus;
@@ -23,7 +24,7 @@ use sshterm_core::interaction::{
     AuthPrompt, HostKeyDecision, HostKeyRequest, Interaction, PromptReply,
 };
 use sshterm_core::model::{ForwardInput, ForwardKind, HostInput, Id, SecretChange};
-use sshterm_core::sftp::{RemoteFiles, TransferProgress, TransferState};
+use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
 use sshterm_core::ssh::SshClient;
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
 use sshterm_core::vault::keystore::MemoryKeyStore;
@@ -483,6 +484,7 @@ async fn sftp_transfers_trees_and_manages_files() {
         Id::new_v4(),
         tree.clone(),
         remote_dir.clone(),
+        None,
         sink.clone(),
     )
     .await
@@ -514,6 +516,7 @@ async fn sftp_transfers_trees_and_manages_files() {
         Id::new_v4(),
         format!("{remote_dir}/tree"),
         out.clone(),
+        None,
         sink.clone(),
     )
     .await
@@ -574,6 +577,7 @@ async fn sftp_transfers_trees_and_manages_files() {
             cancelled,
             tree.join("sub/b.bin"),
             remote_dir.clone(),
+            None,
             cancel_sink,
         )
         .await;
@@ -581,6 +585,474 @@ async fn sftp_transfers_trees_and_manages_files() {
 
     sftp.close(session).await;
     assert!(sftp.list(session, &remote_dir).await.is_err());
+}
+
+/// A TCP relay in front of `sshd` that drops every connection through it
+/// once a set number of bytes has gone one way, as a network that goes away
+/// in the middle of a transfer would. It also counts what crosses it.
+struct Relay {
+    port: u16,
+    /// Bytes relayed so far: client to server, and back.
+    up: Arc<AtomicU64>,
+    down: Arc<AtomicU64>,
+    /// Totals of `up` and `down` at which connections are dropped.
+    cut_up: Arc<AtomicU64>,
+    cut_down: Arc<AtomicU64>,
+}
+
+impl Relay {
+    async fn start(target: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = Self {
+            port: listener.local_addr().unwrap().port(),
+            up: Arc::default(),
+            down: Arc::default(),
+            cut_up: Arc::new(AtomicU64::new(u64::MAX)),
+            cut_down: Arc::new(AtomicU64::new(u64::MAX)),
+        };
+        let (up, down) = (relay.up.clone(), relay.down.clone());
+        let (cut_up, cut_down) = (relay.cut_up.clone(), relay.cut_down.clone());
+        tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let Ok(server) = TcpStream::connect(("127.0.0.1", target)).await else {
+                    continue;
+                };
+                let (client_in, client_out) = client.into_split();
+                let (server_in, server_out) = server.into_split();
+                let there = pass(client_in, server_out, up.clone(), cut_up.clone());
+                let back = pass(server_in, client_out, down.clone(), cut_down.clone());
+                // When either way ends, both sockets are dropped and closed.
+                tokio::spawn(async move {
+                    tokio::select! {
+                        () = there => {}
+                        () = back => {}
+                    }
+                });
+            }
+        });
+        relay
+    }
+
+    fn up(&self) -> u64 {
+        self.up.load(Ordering::SeqCst)
+    }
+
+    fn down(&self) -> u64 {
+        self.down.load(Ordering::SeqCst)
+    }
+
+    /// Drops the connections once `bytes` more have gone to the server.
+    fn cut_up_after(&self, bytes: u64) {
+        self.cut_up.store(self.up() + bytes, Ordering::SeqCst);
+    }
+
+    /// Drops the connections once `bytes` more have come from the server.
+    fn cut_down_after(&self, bytes: u64) {
+        self.cut_down.store(self.down() + bytes, Ordering::SeqCst);
+    }
+
+    /// Lets new connections through again.
+    fn heal(&self) {
+        self.cut_up.store(u64::MAX, Ordering::SeqCst);
+        self.cut_down.store(u64::MAX, Ordering::SeqCst);
+    }
+}
+
+async fn pass(
+    mut from: tokio::net::tcp::OwnedReadHalf,
+    mut to: tokio::net::tcp::OwnedWriteHalf,
+    count: Arc<AtomicU64>,
+    cut: Arc<AtomicU64>,
+) {
+    let mut buffer = vec![0u8; 16 * 1024];
+    loop {
+        let n = match from.read(&mut buffer).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        let total = count.fetch_add(n as u64, Ordering::SeqCst) + n as u64;
+        if total >= cut.load(Ordering::SeqCst) || to.write_all(&buffer[..n]).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Bytes that do not repeat, so that a copy resumed at the wrong offset
+/// cannot come out right by chance.
+fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+fn sha256(path: &Path) -> String {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn last_report(reports: &mut mpsc::UnboundedReceiver<TransferProgress>) -> TransferProgress {
+    let mut last = None;
+    while let Ok(report) = reports.try_recv() {
+        last = Some(report);
+    }
+    last.expect("no progress reported")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_transfers_resume_after_the_connection_drops() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let relay = Relay::start(env.port).await;
+    let direct = env.core.vault.host(env.host).unwrap();
+    let host = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "relayed".into(),
+            address: "127.0.0.1".into(),
+            port: relay.port,
+            username: direct.username,
+            password: SecretChange::Keep,
+            key_id: direct.key_id,
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let sftp: &SftpManager = &env.core.sftp;
+    let connect = || async { sftp.open(&env.core.ssh(), host).await.unwrap().id };
+
+    // Many chunks; the connection drops after a few hundred of them.
+    const SIZE: u64 = 8 * 1024 * 1024;
+    const CUT: u64 = 3 * 1024 * 1024;
+    // Handshake, SSH and SFTP framing and the like, on top of the file.
+    const SLACK: u64 = 1024 * 1024;
+
+    // Spaces, accents, Cyrillic and an emoji, on both sides.
+    let here = env.dir.join("on this Mac ü");
+    let there = env.dir.join("on the server — данные");
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&there).unwrap();
+    let there_dir = there.to_string_lossy().into_owned();
+    let name = "big file ü 🙂.bin";
+    let part_name = format!("{name}.part");
+    let source = here.join(name);
+    std::fs::write(&source, noise(SIZE as usize, 1)).unwrap();
+    let uploaded = there.join(name);
+    let uploaded_part = there.join(&part_name);
+
+    let (progress, mut reports) = mpsc::unbounded_channel::<TransferProgress>();
+    let sink = Arc::new(move |p: TransferProgress| {
+        let _ = progress.send(p);
+    });
+
+    // The connection drops in the middle of an upload: what arrived stays in
+    // the .part, and nothing takes the file's own name.
+    let session = connect().await;
+    relay.cut_up_after(CUT);
+    let first = Id::new_v4();
+    let result = timeout(
+        WAIT,
+        sftp.upload(
+            session,
+            first,
+            source.clone(),
+            there_dir.clone(),
+            None,
+            sink.clone(),
+        ),
+    )
+    .await
+    .expect("the upload hung when the connection dropped");
+    assert!(result.is_err(), "{result:?}");
+    let stopped = last_report(&mut reports);
+    assert_eq!(stopped.state, TransferState::Failed, "{stopped:?}");
+    assert!(
+        stopped
+            .error
+            .as_ref()
+            .is_some_and(|e| e.code == "connectionLost" && e.message.ends_with("was lost")),
+        "{stopped:?}"
+    );
+    assert_eq!(stopped.partial.as_deref(), Some(part_name.as_str()));
+    let held = std::fs::metadata(&uploaded_part).unwrap().len();
+    assert!(held > SLACK && held < SIZE, "the .part holds {held} bytes");
+    assert!(!uploaded.exists());
+
+    // Trying again on the lost connection fails at once, and hands the .part
+    // on to the attempt after.
+    let early = Id::new_v4();
+    let result = sftp
+        .upload(
+            session,
+            early,
+            source.clone(),
+            there_dir.clone(),
+            Some(first),
+            sink.clone(),
+        )
+        .await;
+    assert!(result.is_err(), "{result:?}");
+    let stopped = last_report(&mut reports);
+    assert_eq!(stopped.state, TransferState::Failed, "{stopped:?}");
+    assert_eq!(stopped.partial.as_deref(), Some(part_name.as_str()));
+
+    // Try Again carries on from the .part: the file arrives whole, and only
+    // what was missing crosses the network.
+    relay.heal();
+    let session = connect().await;
+    let before = relay.up();
+    sftp.upload(
+        session,
+        Id::new_v4(),
+        source.clone(),
+        there_dir.clone(),
+        Some(early),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    let sent = relay.up() - before;
+    eprintln!("upload: {held} of {SIZE} bytes kept, {sent} sent to finish");
+    assert_eq!(sha256(&uploaded), sha256(&source));
+    assert!(!uploaded_part.exists(), "the .part was not renamed");
+    assert!(
+        sent < SIZE - held + SLACK,
+        "sent {sent} bytes to finish the {} that were missing",
+        SIZE - held
+    );
+    let done = last_report(&mut reports);
+    assert_eq!(done.state, TransferState::Done);
+    assert_eq!((done.transferred, done.total), (SIZE, SIZE));
+
+    // A source that changed in between is copied from the start, and the
+    // finished copy replaces the file already there.
+    relay.cut_up_after(CUT);
+    let third = Id::new_v4();
+    let result = sftp
+        .upload(
+            session,
+            third,
+            source.clone(),
+            there_dir.clone(),
+            None,
+            sink.clone(),
+        )
+        .await;
+    assert!(result.is_err(), "{result:?}");
+    assert!(uploaded_part.exists());
+    std::fs::write(&source, noise(SIZE as usize, 2)).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(3600))
+        .unwrap();
+    relay.heal();
+    let session = connect().await;
+    let before = relay.up();
+    sftp.upload(
+        session,
+        Id::new_v4(),
+        source.clone(),
+        there_dir.clone(),
+        Some(third),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    let sent = relay.up() - before;
+    assert!(sent >= SIZE, "only {sent} bytes sent for a changed file");
+    assert_eq!(sha256(&uploaded), sha256(&source));
+    assert!(!uploaded_part.exists());
+
+    // Remove deletes the .part an upload left, over the next connection.
+    relay.cut_up_after(CUT);
+    let fourth = Id::new_v4();
+    let result = sftp
+        .upload(
+            session,
+            fourth,
+            source.clone(),
+            there_dir.clone(),
+            None,
+            sink.clone(),
+        )
+        .await;
+    assert!(result.is_err(), "{result:?}");
+    assert!(uploaded_part.exists());
+    relay.heal();
+    let session = connect().await;
+    sftp.discard(fourth).await.unwrap();
+    assert!(!uploaded_part.exists(), "Remove left the .part");
+    assert_eq!(
+        sha256(&uploaded),
+        sha256(&source),
+        "the finished file stays"
+    );
+
+    // A second upload to where one is still copying is turned down rather
+    // than let the two write the same .part; the first is not disturbed.
+    let (running, second) = tokio::join!(
+        sftp.upload(
+            session,
+            Id::new_v4(),
+            source.clone(),
+            there_dir.clone(),
+            None,
+            sink.clone()
+        ),
+        sftp.upload(
+            session,
+            Id::new_v4(),
+            source.clone(),
+            there_dir.clone(),
+            None,
+            sink.clone()
+        ),
+    );
+    running.unwrap();
+    let refused = second.expect_err("two uploads to one place").to_string();
+    assert!(
+        refused.contains("another transfer is still copying"),
+        "{refused}"
+    );
+    assert_eq!(sha256(&uploaded), sha256(&source));
+    assert!(!uploaded_part.exists());
+    // Once it is done, the place is free again.
+    sftp.upload(
+        session,
+        Id::new_v4(),
+        source.clone(),
+        there_dir.clone(),
+        None,
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+
+    // Downloads do the same, with the .part on this side.
+    let out = env.dir.join("downloads ü");
+    std::fs::create_dir_all(&out).unwrap();
+    let downloaded = out.join(name);
+    let downloaded_part = out.join(&part_name);
+    let remote_file = uploaded.to_string_lossy().into_owned();
+
+    relay.cut_down_after(CUT);
+    let fifth = Id::new_v4();
+    let result = timeout(
+        WAIT,
+        sftp.download(
+            session,
+            fifth,
+            remote_file.clone(),
+            out.clone(),
+            None,
+            sink.clone(),
+        ),
+    )
+    .await
+    .expect("the download hung when the connection dropped");
+    assert!(result.is_err(), "{result:?}");
+    let stopped = last_report(&mut reports);
+    assert_eq!(stopped.state, TransferState::Failed, "{stopped:?}");
+    assert!(
+        stopped
+            .error
+            .as_ref()
+            .is_some_and(|e| e.code == "connectionLost" && e.message.ends_with("was lost")),
+        "{stopped:?}"
+    );
+    assert_eq!(stopped.partial.as_deref(), Some(part_name.as_str()));
+    let held = std::fs::metadata(&downloaded_part).unwrap().len();
+    assert!(held > SLACK && held < SIZE, "the .part holds {held} bytes");
+    assert!(!downloaded.exists());
+
+    relay.heal();
+    let session = connect().await;
+    let before = relay.down();
+    sftp.download(
+        session,
+        Id::new_v4(),
+        remote_file.clone(),
+        out.clone(),
+        Some(fifth),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    let received = relay.down() - before;
+    eprintln!("download: {held} of {SIZE} bytes kept, {received} received to finish");
+    assert_eq!(sha256(&downloaded), sha256(&uploaded));
+    assert!(!downloaded_part.exists(), "the .part was not renamed");
+    assert!(
+        received < SIZE - held + SLACK,
+        "received {received} bytes to finish the {} that were missing",
+        SIZE - held
+    );
+
+    let (running, second) = tokio::join!(
+        sftp.download(
+            session,
+            Id::new_v4(),
+            remote_file.clone(),
+            out.clone(),
+            None,
+            sink.clone()
+        ),
+        sftp.download(
+            session,
+            Id::new_v4(),
+            remote_file.clone(),
+            out.clone(),
+            None,
+            sink.clone()
+        ),
+    );
+    running.unwrap();
+    let refused = second.expect_err("two downloads to one place").to_string();
+    assert!(
+        refused.contains("another transfer is still copying"),
+        "{refused}"
+    );
+    assert_eq!(sha256(&downloaded), sha256(&uploaded));
+    assert!(!downloaded_part.exists());
+
+    relay.cut_down_after(CUT);
+    let sixth = Id::new_v4();
+    let result = sftp
+        .download(
+            session,
+            sixth,
+            remote_file.clone(),
+            out.clone(),
+            None,
+            sink.clone(),
+        )
+        .await;
+    assert!(result.is_err(), "{result:?}");
+    assert!(downloaded_part.exists());
+    sftp.discard(sixth).await.unwrap();
+    assert!(!downloaded_part.exists(), "Remove left the .part");
+    assert_eq!(
+        sha256(&downloaded),
+        sha256(&uploaded),
+        "the finished file stays"
+    );
 }
 
 /// A TCP server that sends back what it receives, prefixed with "echo:".

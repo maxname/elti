@@ -538,6 +538,7 @@ pub async fn sftp_upload(
     transfer_id: TransferId,
     local_path: String,
     remote_dir: String,
+    resume_from: Option<TransferId>,
     progress: Channel<TransferProgress>,
 ) -> Cmd<()> {
     core(&state)?
@@ -547,6 +548,7 @@ pub async fn sftp_upload(
             transfer_id,
             PathBuf::from(local_path),
             remote_dir,
+            resume_from,
             progress_sink(progress),
         )
         .await
@@ -560,6 +562,7 @@ pub async fn sftp_download(
     transfer_id: TransferId,
     remote_path: String,
     local_dir: String,
+    resume_from: Option<TransferId>,
     progress: Channel<TransferProgress>,
 ) -> Cmd<()> {
     core(&state)?
@@ -569,8 +572,19 @@ pub async fn sftp_download(
             transfer_id,
             remote_path,
             PathBuf::from(local_dir),
+            resume_from,
             progress_sink(progress),
         )
+        .await
+        .map_err(message)
+}
+
+/// Deletes the `.part` a stopped transfer left behind.
+#[tauri::command]
+pub async fn sftp_discard(state: State<'_, AppState>, transfer_id: TransferId) -> Cmd<()> {
+    core(&state)?
+        .sftp
+        .discard(transfer_id)
         .await
         .map_err(message)
 }

@@ -255,6 +255,8 @@ export interface TransferProgress {
   total: number;
   current: string;
   error: CoreError | null;
+  /** When a transfer stopped part way through a file: the `.part` file that keeps what arrived of it. */
+  partial: string | null;
 }
 
 export interface HostKeyRequest {
@@ -372,15 +374,21 @@ export const api = {
     localPath: string,
     remoteDir: string,
     progress: Channel<TransferProgress>,
-  ) => invoke<void>("sftp_upload", { id, transferId, localPath, remoteDir, progress }),
+    /** A stopped upload of the same thing to carry on from. */
+    resumeFrom: Id | null = null,
+  ) => invoke<void>("sftp_upload", { id, transferId, localPath, remoteDir, resumeFrom, progress }),
   sftpDownload: (
     id: Id,
     transferId: Id,
     remotePath: string,
     localDir: string,
     progress: Channel<TransferProgress>,
-  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, progress }),
+    /** A stopped download of the same thing to carry on from. */
+    resumeFrom: Id | null = null,
+  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, resumeFrom, progress }),
   sftpCancel: (transferId: Id) => invoke<void>("sftp_cancel", { transferId }),
+  /** Deletes the `.part` file a stopped transfer left behind. */
+  sftpDiscard: (transferId: Id) => invoke<void>("sftp_discard", { transferId }),
 
   forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
   forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),

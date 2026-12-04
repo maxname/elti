@@ -101,6 +101,7 @@
     "localTerminal": "локальный терминал: {{reason}}",
     "settingsNotWritten": "не удалось записать настройки: {{reason}}",
     "connectionLost": "соединение с {{target}} потеряно",
+    "transferBusy": "туда ещё копирует {{name}} другая передача. Повторите, когда она закончится",
     "terminalConnectionLost": "Соединение с {{target}} потеряно",
     "isDirectory": "{{path}} — это папка",
     "cannotList": "не удалось прочитать папку {{path}}: {{reason}}",
@@ -1098,6 +1099,8 @@
       "stopped": "Остановлено",
       "cancelled": "Отменено",
       "stoppedText": "Передача остановилась.",
+      "cancelledText": "Передача отменена.",
+      "partKept": "Полученное сохранено как {{name}}.part.",
       "remove": "Убрать"
     }
   },
