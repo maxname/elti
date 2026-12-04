@@ -159,6 +159,7 @@
     "cannotReadFile": "cannot read {{path}}: {{reason}}",
     "cannotWriteFile": "cannot write {{path}}: {{reason}}",
     "sshConfigMissing": "{{path}} does not exist",
+    "knownHostsMissing": "{{path}} does not exist",
     "atPath": "{{path}}: {{reason}}",
     "cli": {
       "unavailable": "Installing the command-line tool is not available on this system.",
@@ -803,6 +804,46 @@
     "import": "Import",
     "importHosts_one": "Import {{count}} Host",
     "importHosts_other": "Import {{count}} Hosts"
+  },
+  "importKnownHosts": {
+    "button": "Import from ~/.ssh/known_hosts",
+    "label": "Import from the known hosts file",
+    "title": "Import from ~/.ssh/known_hosts",
+    "reading": "Reading the file",
+    "nothing": "The file has no host keys in it, so there is nothing to import.",
+    "found_one": "{{count}} key found. The ones you tick are copied into Known Hosts. The file itself is not changed.",
+    "found_other": "{{count}} keys found. The ones you tick are copied into Known Hosts. The file itself is not changed.",
+    "foundNew_one": "{{count}} key found, {{ready}} of them new. The ones you tick are copied into Known Hosts. The file itself is not changed.",
+    "foundNew_other": "{{count}} keys found, {{ready}} of them new. The ones you tick are copied into Known Hosts. The file itself is not changed.",
+    "tableLabel": "Host keys found in the known hosts file",
+    "columns": {
+      "import": "Import",
+      "address": "Address",
+      "type": "Key type",
+      "fingerprint": "Fingerprint",
+      "note": "Note"
+    },
+    "importAddress": "Import the key of {{address}}",
+    "hashed": "hashed",
+    "notes": {
+      "known": "Known already",
+      "differs": "The vault has another key",
+      "hashed": "Hashed, not in the vault",
+      "pattern": "A pattern, not a single host",
+      "marker": "Certificate authority or revoked key",
+      "unreadable": "The key cannot be read"
+    },
+    "selected_one": "{{chosen}} of {{count}} selected",
+    "selected_other": "{{chosen}} of {{count}} selected",
+    "import": "Import",
+    "importKeys_one": "Import {{count}} Key",
+    "importKeys_other": "Import {{count}} Keys",
+    "done": {
+      "imported_one": "{{count}} host key imported from ~/.ssh/known_hosts",
+      "imported_other": "{{count}} host keys imported from ~/.ssh/known_hosts",
+      "skipped_one": "{{count}} skipped",
+      "skipped_other": "{{count}} skipped"
+    }
   },
   "settings": {
     "notSaved": "The settings could not be saved: {{reason}}",

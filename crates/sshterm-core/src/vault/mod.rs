@@ -874,6 +874,49 @@ impl Vault {
         })
     }
 
+    /// Adds keys learnt elsewhere (an OpenSSH `known_hosts` file) in one
+    /// write. A key is left out when the vault already has one of its type
+    /// for that address and port, whether the same or not: the vault's own
+    /// word stands. Returns how many were added.
+    pub(crate) fn add_known_hosts(
+        &self,
+        keys: Vec<crate::known_hosts_import::LearntKey>,
+    ) -> Result<usize> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        self.mutate(|data| {
+            let now = now_ms();
+            let mut added = 0;
+            for key in keys {
+                let taken = data.known_hosts.iter().any(|k| {
+                    k.port == key.port
+                        && k.algorithm == key.algorithm
+                        && k.host.eq_ignore_ascii_case(&key.host)
+                });
+                if taken {
+                    continue;
+                }
+                data.known_hosts.push(KnownHost {
+                    id: Id::new_v4(),
+                    host: key.host,
+                    port: key.port,
+                    algorithm: key.algorithm,
+                    fingerprint: key.fingerprint,
+                    public_key: key.public_key,
+                    added_at: now,
+                    // Trusted here, never checked by a connection yet.
+                    last_checked_at: None,
+                    matched: 0,
+                    changed_at: None,
+                    replaced_at: None,
+                });
+                added += 1;
+            }
+            Ok(added)
+        })
+    }
+
     pub fn delete_known_host(&self, id: Id) -> Result<()> {
         self.mutate(|data| remove(&mut data.known_hosts, |k| k.id == id, "known host"))
     }

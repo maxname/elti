@@ -24,6 +24,7 @@ use sshterm_core::interaction::{
     AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
     Interaction, PromptReply,
 };
+use sshterm_core::known_hosts_import::{self, KnownHostPick, KnownHostState};
 use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
 };
@@ -2271,4 +2272,72 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
     assert_eq!(status.exit_code, Some(0));
     assert_eq!(String::from_utf8_lossy(&out), "signed-in\n");
     client.disconnect().await;
+}
+
+/// A key the server's host key was trusted with in OpenSSH, hashed the way
+/// `HashKnownHosts yes` writes it, comes into the vault through the import;
+/// the first connection from Elti then goes through without asking, and
+/// the file is left exactly as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn imported_known_hosts_key_connects_without_asking() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let public = std::fs::read_to_string(env.dir.join("host_key.pub")).unwrap();
+    let mut fields = public.split_whitespace();
+    let (algorithm, key) = (fields.next().unwrap(), fields.next().unwrap());
+    let file = env.dir.join("known_hosts");
+    std::fs::write(
+        &file,
+        format!("[127.0.0.1]:{} {algorithm} {key}\n", env.port),
+    )
+    .unwrap();
+    let hashed = Command::new("ssh-keygen")
+        .arg("-H")
+        .arg("-f")
+        .arg(&file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(hashed.success(), "ssh-keygen -H failed");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("|1|"), "not hashed: {text}");
+
+    let found = known_hosts_import::preview(&env.core.vault, &file).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].state, KnownHostState::Ready);
+    assert_eq!(
+        (found[0].host.as_str(), found[0].port),
+        ("127.0.0.1", env.port)
+    );
+    assert!(found[0].hashed);
+
+    let picks = [KnownHostPick {
+        host: found[0].host.clone(),
+        port: found[0].port,
+        fingerprint: found[0].fingerprint.clone(),
+    }];
+    let report = known_hosts_import::import(&env.core.vault, &file, &picks).unwrap();
+    assert_eq!((report.imported, report.skipped), (1, 0));
+    // Twice is still once.
+    let again = known_hosts_import::import(&env.core.vault, &file, &picks).unwrap();
+    assert_eq!(again.imported, 0);
+    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
+    assert_eq!(
+        known_hosts_import::preview(&env.core.vault, &file).unwrap()[0].state,
+        KnownHostState::Known
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+
+    let terminals = env.core.terminals.clone();
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals.close(id);
+    expect_closed(&mut events).await;
+    assert_eq!(env.prompts(), 0, "an imported key must not be asked about");
+    assert_eq!(env.core.vault.snapshot().known_hosts.len(), 1);
 }
