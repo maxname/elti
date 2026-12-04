@@ -137,16 +137,17 @@ const en: Copy = {
     {
       id: "snippets",
       icon: "braces",
-      shot: "snippets",
+      shot: "snippetRun",
       label: "Snippets",
       title: "The commands you keep retyping, on several hosts at once.",
       text:
-        "A snippet is typed into the shell line by line. Run it in the session in front, or let it open a session on each chosen host. One marked “Ask before running” shows exactly what will be typed first.",
+        "Type a saved command into the session in front, or send it to every chosen host at once and get a row for each: the result, the exit code, the time and the last line of output.",
       points: [
-        "From the Snippets list, the terminal’s snippet panel or the palette",
-        "Last run: when, and on which hosts",
+        "Select a host to read its whole output, or open a terminal there",
+        "Run Again, leaving out the hosts you untick",
+        "“Ask before running” shows exactly what will run first",
       ],
-      alt: "Snippets: “Reload nginx” runs on web-01 and web-02 and asks before running.",
+      alt: "A run of “Check disk space” on six hosts at once: four done, one failed with exit code 1, one not reached; the output of web-01 below.",
       doc: "snippets",
     },
     {
@@ -284,16 +285,17 @@ const ru: Copy = {
     {
       id: "snippets",
       icon: "braces",
-      shot: "snippets",
+      shot: "snippetRun",
       label: "Сниппеты",
       title: "Команды, которые вы набираете снова и снова, — сразу на нескольких хостах.",
       text:
-        "Сниппет вводится в оболочку построчно. Запустите его в текущей сессии или дайте ему открыть сессию на каждом выбранном хосте. Сниппет с флажком «Спрашивать перед запуском» сначала покажет, что именно будет введено.",
+        "Введите сохранённую команду в текущую сессию или отправьте её сразу на все выбранные хосты и получите строку по каждому: итог, код выхода, время и последнюю строку вывода.",
       points: [
-        "Из списка сниппетов, панели сниппетов в терминале или палитры",
-        "Последний запуск: когда и на каких хостах",
+        "Выберите хост, чтобы прочитать весь его вывод или открыть там терминал",
+        "«Запустить снова» без хостов, с которых сняли флажок",
+        "«Спрашивать перед запуском» сначала покажет, что именно выполнится",
       ],
-      alt: "Сниппеты: «Reload nginx» запускается на web-01 и web-02 и спрашивает перед запуском.",
+      alt: "Запуск «Check disk space» сразу на шести хостах: четыре готовы, один завершился с кодом 1, с одним нет связи; ниже — вывод web-01.",
       doc: "snippets",
     },
     {

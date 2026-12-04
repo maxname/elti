@@ -38,7 +38,7 @@ When something with the same name is already there, Elti asks before it writes, 
 
 The question shows both files' sizes and dates and which is newer. When several names are taken, **Do the same for the other files** answers them all at once.
 
-Elti also asks when this Mac's disk would take two different names as one: names that differ only in upper and lower case, or the same name written in different Unicode characters (an accented letter as one character or as two).
+Elti also asks when this Mac's disk would take two different names as one: names that differ only in upper and lower case, or the same name written in different Unicode characters (an accented letter as one character or as two). That includes two files of the same download that would land on one name, where the second would replace the first.
 
 ## Changing files on the server
 

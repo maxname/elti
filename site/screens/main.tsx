@@ -24,6 +24,7 @@ import { App } from "../../src/App";
 import { DEFAULT_SETTINGS, type FileEntry, type Host, type Vault } from "../../src/lib/api";
 import { useStore } from "../../src/lib/store";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
+import { beginRun } from "../../src/lib/runs";
 
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "hosts";
@@ -82,6 +83,7 @@ const VAULT: Vault = {
     { id: "s-reload", name: "Reload nginx", script: "sudo nginx -t\nsudo systemctl reload nginx", runsOn: "chosenHosts", hostIds: ["web1", "web2"], askBeforeRunning: true, lastRunAt: NOW - 3 * MIN, lastRunHostIds: ["web1", "web2"], updatedAt: 0 },
     { id: "s-logs", name: "Follow app logs", script: "journalctl -u orders -f --since '10 min ago'", runsOn: "currentTerminal", hostIds: [], askBeforeRunning: false, lastRunAt: NOW - DAY, lastRunHostIds: ["stg"], updatedAt: 0 },
     { id: "s-up", name: "Update packages", script: "sudo apt update\nsudo apt -y upgrade", runsOn: "chosenHosts", hostIds: ["web1", "web2", "stg", "ci"], askBeforeRunning: true, lastRunAt: NOW - 6 * DAY, lastRunHostIds: ["web1", "web2", "stg", "ci"], updatedAt: 0 },
+    { id: "s-check", name: "Check disk space", script: "df -h / | tail -n 1", runsOn: "chosenHosts", hostIds: ["web1", "web2", "db", "stg", "ci", "pi"], askBeforeRunning: false, lastRunAt: NOW - 2 * DAY, lastRunHostIds: ["web1", "web2", "db", "stg", "ci", "pi"], updatedAt: 0 },
     { id: "s-free", name: "Memory", script: "free -h", runsOn: "currentTerminal", hostIds: [], askBeforeRunning: false, lastRunAt: null, lastRunHostIds: [], updatedAt: 0 },
   ],
   forwards: [
@@ -209,6 +211,25 @@ mockIPC(
         setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT.local)), 60);
         return id;
       }
+      case "exec_run": {
+        // A run of "Check disk space": each host answers in its own time.
+        const events = a.events as { onmessage(m: unknown): void };
+        const plan: [string, number, string, unknown][] = [
+          ["web1", 640, "/dev/nvme0n1p1   40G   18G   20G  48% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["web2", 710, "/dev/nvme0n1p1   40G   19G   19G  50% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["db", 920, "/dev/nvme0n1p1  500G  455G   20G  96% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["stg", 480, "/dev/nvme0n1p1   80G   31G   46G  41% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["ci", 1310, "df: /: Permission denied\n", { kind: "exited", exitCode: 1, signal: null }],
+          ["pi", 15000, "", { kind: "notReached", error: { code: "timeout", args: { target: "pi@192.168.1.40" }, message: "" } }],
+        ];
+        for (const [host] of plan) setTimeout(() => events.onmessage({ type: "running", host }), 30);
+        for (const [host, ms, text, outcome] of plan) {
+          if (text) setTimeout(() => events.onmessage({ type: "output", host, text, reset: false }), 60);
+          setTimeout(() => events.onmessage({ type: "finished", host, ms, outcome }), 120);
+        }
+        setTimeout(() => events.onmessage({ type: "done", ms: 15000 }), 200);
+        return null;
+      }
       case "local_list":
         return LOCAL;
       case "sftp_open":
@@ -323,6 +344,13 @@ async function main() {
       store.setSection("snippets");
       go(() => rowNamed("Reload nginx"));
       break;
+    case "snippetRun": {
+      store.openTerminal(HOSTS[1]);
+      const snippet = VAULT.snippets.find((x) => x.id === "s-check")!;
+      beginRun(snippet, HOSTS.filter((h) => snippet.hostIds.includes(h.id)));
+      go(() => rowNamed("db-primary"), 600);
+      break;
+    }
     case "keys":
       store.activate("home");
       store.setSection("keys");

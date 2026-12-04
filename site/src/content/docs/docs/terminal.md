@@ -21,7 +21,7 @@ Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <k
 **Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this computer.
 
 - Move between panes with <kbd>⌥</kbd> <kbd>⌘</kbd> and the arrow keys, or <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd>.
-- Drag the line between two panes to resize them.
+- Drag the line between two panes to resize them; double-click it to share the room equally.
 - Each pane has its own header with the host, and its own trouble: a pane that lost its connection says so without stopping the others.
 - Closing the last pane closes the tab.
 

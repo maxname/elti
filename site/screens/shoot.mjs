@@ -29,6 +29,7 @@ const SCENES = {
   files: MAIN,
   forwards: MAIN,
   snippets: MAIN,
+  snippetRun: MAIN,
   keys: MAIN,
   knownHosts: MAIN,
   palette: MAIN,
