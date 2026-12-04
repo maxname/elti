@@ -42,6 +42,7 @@ export function resolveLanguage(setting: LanguageSetting, preferred: readonly st
  * Simplified for "zh" alone, the Hans script and the mainland, Singapore and
  * Malaysia; Hant, Taiwan, Hong Kong and Macau write Traditional, which the app
  * does not, so such a tag is passed over (as the core does, settings.rs).
+ * Any other Chinese tag (another region, or "zh-Latn", pinyin) gets Simplified.
  */
 function spoken(tag: string): Language | undefined {
   const [primary, ...rest] = tag.toLowerCase().split(/[-_.@]/);
@@ -55,13 +56,15 @@ function spoken(tag: string): Language | undefined {
   return LANGUAGES.find((language) => language === primary);
 }
 
+const LOCALES: Record<Language, string> = { en: "en-GB", ru: "ru-RU", "zh-Hans": "zh-CN" };
+
 /**
  * The locale dates and numbers are written in. English is British English, as
  * the interface is: the day before the month, a 24-hour clock. Chinese is the
  * mainland's: "2026年9月14日", "10,000".
  */
 export function localeOf(language: Language): string {
-  return language === "ru" ? "ru-RU" : language === "zh-Hans" ? "zh-CN" : "en-GB";
+  return LOCALES[language];
 }
 
 // Until the core says otherwise, the web view's idea of the system language.

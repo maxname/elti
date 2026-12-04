@@ -154,6 +154,8 @@ impl Language {
     /// "zh-Hans-HK"), if any. Chinese is Simplified for "zh" alone, the
     /// "Hans" script and the mainland, Singapore and Malaysia; "Hant",
     /// Taiwan, Hong Kong and Macau write Traditional, which the app does not.
+    /// Any other Chinese tag (another region, or "zh-Latn", pinyin) gets
+    /// Simplified.
     fn spoken(tag: &str) -> Option<Language> {
         let lower = tag.to_ascii_lowercase();
         let mut parts = lower.split(['-', '_', '.', '@']);
