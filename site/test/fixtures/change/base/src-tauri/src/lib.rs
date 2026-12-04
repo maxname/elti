@@ -1,0 +1,10 @@
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::host_save,
+            commands::sftp_list,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

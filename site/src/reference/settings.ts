@@ -249,8 +249,10 @@ export const WORDS: Record<"en" | "ru", Words> = {
 function say(catalogue: Tree, key: string, count?: { n: number; lang: string; shown: string }): string {
   if (key.startsWith("=")) return key.slice(1);
   const found = text(catalogue, key, count);
-  if (found === null) throw new Error(`The catalogue has no ${key}`);
-  return found;
+  if (found !== null) return found;
+  // Words the app no longer has: the page says the key, the Docs check names it.
+  console.warn(`[docs] the catalogue has no ${key} (site/src/reference/settings.ts)`);
+  return key;
 }
 
 const list = (items: string[], or: string) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${or} ${items[items.length - 1]}`);
@@ -335,10 +337,25 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
   return rows;
 }
 
-/** Settings of the app that SETTING_DOCS does not describe, and descriptions of settings the app no longer has. */
-export function settingGaps(defaults: Defaults, docs: Record<string, SettingDoc> = SETTING_DOCS): { undescribed: string[]; gone: string[] } {
+/** The keys into the catalogue a description uses. */
+function keysOf(doc: SettingDoc): string[] {
+  const keys = [...(typeof doc.label === "string" ? [doc.label] : doc.label), doc.row, doc.note, doc.unit, ...Object.values(doc.choices ?? {})];
+  return keys.filter((key): key is string => !!key && !key.startsWith("="));
+}
+
+/**
+ * What SETTING_DOCS lacks for this version of the app: settings it does not
+ * describe, descriptions of settings that are gone, and words it names that
+ * the catalogue (`has`) no longer has.
+ */
+export function settingGaps(
+  defaults: Defaults,
+  docs: Record<string, SettingDoc> = SETTING_DOCS,
+  has: (key: string) => boolean = () => true,
+): { undescribed: string[]; gone: string[]; missingWords: string[] } {
   return {
     undescribed: Object.keys(defaults).filter((path) => !(path in docs)),
     gone: Object.keys(docs).filter((path) => !(path in defaults)),
+    missingWords: [...new Set(Object.values(docs).flatMap(keysOf))].filter((key) => !has(key)),
   };
 }

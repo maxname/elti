@@ -1,0 +1,6 @@
+{
+  "hosts": { "newHost": "New Host", "count_one": "{{count}} host", "count_other": "{{count}} hosts", "gone": "Old words" },
+  "settings": { "terminal": { "fontSize": "Font size", "points": "pt" } },
+  "errors": { "timeout": "connection to {{target}} timed out" },
+  "shortcuts": { "groups": { "everywhere": "Everywhere" }, "palette": "Open the palette", "settings": "Settings" }
+}

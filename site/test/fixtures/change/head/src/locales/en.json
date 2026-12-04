@@ -1,0 +1,6 @@
+{
+  "hosts": { "newHost": "Add Host", "count_one": "{{count}} host", "count_other": "{{count}} hosts", "share": "Share this host with agents" },
+  "settings": { "terminal": { "fontSize": "Font size", "points": "pt" } },
+  "errors": { "timeout": "connection to {{target}} timed out" },
+  "shortcuts": { "groups": { "everywhere": "Everywhere" }, "palette": "Open the palette", "settings": "Settings" }
+}
