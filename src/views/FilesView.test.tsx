@@ -295,6 +295,31 @@ describe("the files window", () => {
     expect(screen.getByText("1 transfer")).toBeInTheDocument();
     expect(screen.getAllByText("2.4 MB/s")).toHaveLength(2);
     expect(screen.getByText("1 in progress, 1 done")).toBeInTheDocument();
+
+    // The shared meter: the bytes on a running row, grey when done.
+    const running65 = screen.getByRole("progressbar", { name: "orders-service" });
+    expect(running65).toHaveAttribute("aria-valuenow", "65");
+    expect(running65).not.toHaveClass("meter-done");
+    expect(screen.getByRole("progressbar", { name: "config.production.toml" })).toHaveClass("meter-done");
+  });
+
+  it("sweeps the meter of a transfer the core has not measured yet, and leaves a waiting one empty", async () => {
+    await open();
+    const base: Transfer = {
+      id: "s1",
+      tabId: TAB.id,
+      direction: "upload",
+      name: "starting.bin",
+      source: `${LOCAL}/starting.bin`,
+      from: LOCAL,
+      to: REMOTE,
+      progress: null,
+    };
+    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting" }] }));
+    expect(screen.getByRole("progressbar", { name: "starting.bin" })).toHaveClass("meter-sweep");
+    const waiting = screen.getByRole("progressbar", { name: "waiting.bin" });
+    expect(waiting).not.toHaveClass("meter-sweep");
+    expect(waiting).toHaveAttribute("aria-valuenow", "0");
   });
 
   it("says it in Russian", async () => {

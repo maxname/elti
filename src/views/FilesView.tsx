@@ -40,7 +40,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { ConnectProgress } from "../components/ConnectProgress";
 import { Cell, type Column, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
-import { Button, Confirm, HostMark, Lamp, TextPrompt, ToolButton, cx } from "../components/ui";
+import { Button, Confirm, HostMark, Lamp, Meter, TextPrompt, ToolButton, cx } from "../components/ui";
 import {
   Channel,
   type ConnectEvent,
@@ -1165,24 +1165,12 @@ function TransferRow({
           {to}
         </Cell>
         <Cell column={T.progress} row>
-          <div
-            role="progressbar"
-            aria-label={transfer.name}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-[3px] bg-well shadow-[inset_0_1px_2px_rgba(0,0,0,0.6),0_0_0_1px_var(--color-edge)]"
-          >
-            <div
-              className="h-full"
-              style={{
-                width: `${percent}%`,
-                background:
-                  state === "failed" ? "var(--color-bad)" : state === "running" && !wait ? "var(--accent-fill)" : "var(--color-ink3)",
-                transition: "width var(--t-change) linear",
-              }}
-            />
-          </div>
+          <Meter
+            label={transfer.name}
+            // Before the core has said how much there is, the bar sweeps; a row that waits stays empty.
+            value={wait || state !== "running" || (progress && progress.total > 0) ? fraction : null}
+            state={state === "failed" ? "failed" : state === "running" && !wait ? "running" : "done"}
+          />
           <span className="w-8 flex-none text-right font-mono text-[11.5px] text-ink2">{percent}%</span>
         </Cell>
         <Cell column={T.size} className="font-mono text-[11.5px] text-ink2">
