@@ -1,0 +1,63 @@
+name: Docs
+
+# The Docs check: does this pull request change what users see (texts of the
+# interface, Tauri commands, settings, the elti command and its MCP tools,
+# keyboard shortcuts, error actions) without touching the site? Then it says
+# so in the job summary, as a warning, and in a comment on the pull request
+# that names what changed and the pages that probably describe it. The label
+# `docs-not-needed` settles it. It never fails: it is there to be seen.
+#
+# Its own workflow, so that labelling a pull request re-runs only this.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The check runs on Node's built-ins only (types stripped): no install.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: site/.node-version
+
+      - name: What the change means for the site
+        id: check
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE: origin/${{ github.base_ref }}
+        run: node site/scripts/docs-check.ts --base "$BASE" --head HEAD --labels "$LABELS" --out "$RUNNER_TEMP/docs-check.md" --github
+
+      # One comment, kept up to date: written when there is something to warn
+      # about, and from then on updated with each run (to say it is settled).
+      # A pull request from a fork gets no token to write with: the summary
+      # and the warning are still there.
+      - name: Keep the comment on the pull request up to date
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          WARN: ${{ steps.check.outputs.warn }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- elti-docs-check -->")) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/docs-check.md" > /dev/null
+          elif [ "$WARN" = true ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/docs-check.md" > /dev/null
+          fi

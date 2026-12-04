@@ -21,15 +21,21 @@ Node 24 (`.node-version`). Building needs neither Rust nor Tauri. The build also
 | `src/components/starlight/` | Starlight overrides: dark only, the EN/RU switch, the title, the share picture |
 | `src/assets/screens/` | Screenshots of the real app, in each language |
 | `screens/` | What makes them (not part of the build) |
+| `src/reference/` | Readers of the app's sources for the pages made from them: settings, shortcuts, `elti` and MCP, error messages; and the Docs check |
+| `src/components/reference/` | The components those pages show them with |
+| `scripts/docs-check.ts` | The Docs check of a pull request |
+| `test/` | Tests of the readers and the Docs check (`pnpm --dir site test`), with fixtures |
 
 ## Screenshots of the app
 
-`screens/main.tsx` renders the app's own interface (`src/App.tsx` at the root) with the Tauri API stubbed and demo data in the vault; `screens/shoot.mjs` serves it with the app's Vite, shoots each scene in headless Chromium in both languages and saves WebP into `src/assets/screens/`:
+`screens/main.tsx` renders the app's own interface (`src/App.tsx` at the root) with the Tauri API stubbed and demo data in the vault; `screens/shoot.mjs` serves it with the app's Vite, shoots each scene in headless Chromium in both languages and saves WebP into `src/assets/screens/`, replacing a picture only when it changed noticeably:
 
 ```bash
-CHROME=/path/to/chromium pnpm --dir site screens            # all scenes
-CHROME=/path/to/chromium pnpm --dir site screens files keys  # some
-CHROME=/path/to/chromium node site/screens/og.mjs           # the share pictures in public/
+pnpm --dir site screenshots              # all scenes (CHROME=/path/to/chromium if none is found)
+pnpm --dir site screenshots files keys   # some
+CHROME=/path/to/chromium node site/screens/og.mjs   # the share pictures in public/
 ```
 
-Facts on the site come from the app's README and code; when the app changes, change the page that describes it.
+## Keeping it in step with the app
+
+Some pages are made from the app's sources at build time, the rest is written by hand, and a check on each pull request says when the site should change with it. How it all works: [CONTRIBUTING.md](../CONTRIBUTING.md#the-site).
