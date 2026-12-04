@@ -65,6 +65,8 @@ impl ForwardManager {
 
     /// Connects and starts forwarding. Does nothing if the rule already runs.
     pub async fn start(self: &Arc<Self>, ctx: &SshContext, rule_id: Id) -> Result<()> {
+        // A locked vault has no rules to give, and should say why.
+        ctx.vault.ensure_unlocked()?;
         let rule = ctx
             .vault
             .forward(rule_id)

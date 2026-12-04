@@ -72,6 +72,17 @@ export interface Settings {
     port: number;
     keyId: Id | null;
   };
+  /** When the vault locks by itself and what goes on while it is locked. */
+  vault: {
+    lockOnSleep: boolean;
+    lockWhenIdle: boolean;
+    /** 1 to 1440. */
+    idleMinutes: number;
+    /** On a Mac with Touch ID: offered before the account password. */
+    touchId: boolean;
+    /** Open sessions and tunnels go on while the vault is locked. */
+    keepSessions: boolean;
+  };
 }
 
 /** What the core starts with when there is no settings file. */
@@ -98,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
     useAgent: true,
   },
   newHost: { user: "", port: 22, keyId: null },
+  vault: { lockOnSleep: true, lockWhenIdle: true, idleMinutes: 15, touchId: true, keepSessions: true },
 };
 
 export interface VaultLocation {
@@ -329,6 +341,39 @@ export type CliInstall =
     }
   | { state: "occupied"; path: string; linksTo: string | null };
 
+/** What last locked or unlocked the vault (`sshterm_core::vault::lock::LockEvent`). */
+export type LockEvent = "opened" | "touchId" | "password" | "manual" | "sleep" | "idle";
+
+/** The vault's lock (`src-tauri/src/lock.rs`), also the payload of the `vault-lock` event. */
+export interface VaultLock {
+  locked: boolean;
+  /** Milliseconds since the Unix epoch. */
+  since: number;
+  how: LockEvent;
+  /** "system": macOS asks (Touch ID, the account password); "password": the vault's own. */
+  unlockWith: "system" | "password";
+  /** The Mac has Touch ID ready. */
+  touchId: boolean;
+  /** The vault has a password of its own. */
+  passwordSet: boolean;
+  /** There is a way back in, so the vault may be locked. */
+  canLock: boolean;
+  /** In the event: locking closed the sessions and stopped the tunnels. */
+  closedSessions: boolean;
+}
+
+/** What importing an export added to the vault or brought up to date. */
+export interface ImportSummary {
+  groups: number;
+  hosts: number;
+  keys: number;
+  snippets: number;
+  forwards: number;
+  knownHosts: number;
+  /** Records the vault had already. */
+  unchanged: number;
+}
+
 export { Channel };
 
 export const api = {
@@ -412,6 +457,19 @@ export const api = {
   forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
   forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),
   forwardStatuses: () => invoke<Record<Id, ForwardStatus>>("forward_statuses"),
+
+  vaultLockStatus: () => invoke<VaultLock>("vault_lock_status"),
+  vaultLock: () => invoke<VaultLock>("vault_lock"),
+  /** On macOS the system asks for Touch ID or the account password; elsewhere `password` is the vault's own. */
+  vaultUnlock: (password: string | null = null) => invoke<VaultLock>("vault_unlock", { password }),
+  /** A window was used: the time without use starts again. */
+  vaultTouch: () => invoke<void>("vault_touch"),
+  /** Sets the vault's own unlock password, or with `null` removes it. */
+  vaultUnlockPassword: (password: string | null) => invoke<VaultLock>("vault_unlock_password", { password }),
+  /** Writes the whole vault to `path`, encrypted with `password`. */
+  vaultExport: (path: string, password: string) => invoke<void>("vault_export", { path, password }),
+  vaultImport: (path: string, password: string) => invoke<ImportSummary>("vault_import", { path, password }),
+  vaultErase: () => invoke<void>("vault_erase"),
 };
 
 function isCoreError(error: unknown): error is CoreError {
@@ -444,4 +502,9 @@ export function errorMessage(error: unknown): string {
 /** Any failure as a core error, for what keeps one to show later; a plain message gets no code. */
 export function asCoreError(error: unknown): CoreError {
   return isCoreError(error) ? error : { code: "invalid", args: {}, message: errorMessage(error) };
+}
+
+/** Whether a command failed only because someone said no (closed a system dialog). */
+export function isCancelled(error: unknown): boolean {
+  return isCoreError(error) && error.code === "cancelled";
 }

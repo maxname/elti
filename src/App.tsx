@@ -3,16 +3,17 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { PanelLeft } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Lock, PanelLeft } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
 import { CliInstall } from "./components/CliInstall";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
-import { LayerProvider, Para, ToolButton, cx } from "./components/ui";
-import { type ForwardStatus, type Id, type Question, type Settings, api, errorMessage } from "./lib/api";
+import { Button, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
+import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api, errorMessage } from "./lib/api";
+import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { HOME, type Section, tabTitle, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
@@ -46,10 +47,28 @@ function stepTab(by: number) {
   showTab((ids.indexOf(activeTab) + by + ids.length) % ids.length);
 }
 
+/**
+ * Starts the rules marked to start with Elti, one after another, so that a
+ * question about a host key or a password comes one at a time. One that
+ * fails says so in its own row. A vault locked at launch starts them once it
+ * is first unlocked.
+ */
+async function startLaunchRules(cancelled: () => boolean) {
+  const statuses = await api.forwardStatuses();
+  useStore.getState().setForwardStatuses(statuses);
+  for (const rule of useStore.getState().vault.forwards) {
+    if (cancelled()) return;
+    const state = statuses[rule.id]?.state ?? "stopped";
+    if (!rule.startOnLaunch || state === "active" || state === "starting") continue;
+    await api.forwardStart(rule.id).catch(() => undefined);
+  }
+}
+
 export function App() {
   const info = useStore((s) => s.info);
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
+  const locked = useLock((s) => s.lock?.locked ?? false);
   const [startError, setStartError] = useState<string | null>(null);
   useTranslation();
 
@@ -66,9 +85,34 @@ export function App() {
       ),
     );
     keep(listen<Settings>("settings-changed", (event) => useStore.getState().receiveSettings(event.payload)));
+    // Locked and unlocked from anywhere: the menu bar, Settings, by itself.
+    let launchRulesWaiting = false;
+    keep(
+      listen<VaultLock>("vault-lock", (event) => {
+        const unlocked = applyLock(event.payload, "main");
+        if (unlocked && launchRulesWaiting) {
+          launchRulesWaiting = false;
+          void (async () => {
+            await useStore.getState().refreshVault();
+            await startLaunchRules(() => cancelled);
+          })();
+        }
+      }),
+    );
+    // Imported or erased in Settings.
+    keep(
+      listen("vault-changed", () => {
+        const store = useStore.getState();
+        void store.refreshVault();
+        void api.forwardStatuses().then(store.setForwardStatuses, () => undefined);
+      }),
+    );
+    stops.push(watchUse());
     // Clicks in the menu bar item's menu that need this window.
     keep(
       listen<{ action: "tab" | "connect" | "forwards"; id?: string }>("tray", ({ payload }) => {
+        // Locked, there is nothing behind the lock screen to go to.
+        if (isLocked()) return;
         const store = useStore.getState();
         if (payload.action === "tab" && payload.id) store.activate(payload.id);
         if (payload.action === "connect") {
@@ -80,6 +124,11 @@ export function App() {
     );
     keep(
       listen<string>("menu", (event) => {
+        // Locked, Close Tab closes the window (there is no tab in sight), and nothing opens.
+        if (isLocked()) {
+          if (event.payload === "close-tab" && document.hasFocus()) void getCurrentWindow().close();
+          return;
+        }
         if (event.payload === "new-local-terminal") newLocalTerminal();
         // The Settings window may be the one in front: then it is the one that closes.
         if (event.payload === "close-tab" && document.hasFocus()) closeFront();
@@ -94,17 +143,14 @@ export function App() {
         store.setInfo(loaded);
         if (loaded.vaultError) return;
         store.setSettings(await api.settings());
+        const lock = await api.vaultLockStatus();
+        useLock.getState().setLock(lock);
         await store.refreshVault();
-        const statuses = await api.forwardStatuses();
-        store.setForwardStatuses(statuses);
-        // Rules marked to start with Elti start now, one after another, so that a
-        // question about a host key or a password comes one at a time. One that
-        // fails says so in its own row.
-        for (const rule of useStore.getState().vault.forwards) {
-          if (cancelled) return;
-          const state = statuses[rule.id]?.state ?? "stopped";
-          if (!rule.startOnLaunch || state === "active" || state === "starting") continue;
-          await api.forwardStart(rule.id).catch(() => undefined);
+        if (lock.locked) {
+          launchRulesWaiting = true;
+          store.setForwardStatuses(await api.forwardStatuses());
+        } else {
+          await startLaunchRules(() => cancelled);
         }
       } catch (error) {
         setStartError(errorMessage(error));
@@ -147,6 +193,15 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mac = useStore.getState().info?.capabilities.os === "macos";
+      // Lock Now: ⌃⌘L comes from the menu bar on a Mac, Ctrl+Shift+L elsewhere.
+      if (isLockShortcut(event, mac)) {
+        event.preventDefault();
+        event.stopPropagation();
+        void api.vaultLock().catch((error) => useStore.getState().notify(errorMessage(error), "error"));
+        return;
+      }
+      // A locked vault takes no shortcuts: there is nothing to go to.
+      if (isLocked()) return;
       // The palette: Cmd+K on a Mac; Ctrl+Shift+P elsewhere, as in Windows
       // Terminal, since Ctrl+K belongs to the shell. Not over a sheet.
       const palette = mac
@@ -200,23 +255,27 @@ export function App() {
           <VaultFailure error={failure} />
         ) : (
           info && (
-            <>
-              <TabStrip />
-              <main className="relative min-h-0 flex-1">
-                <Layer active={activeTab === HOME}>
-                  <Vault />
-                </Layer>
-                {tabs.map((tab) => (
-                  <Layer key={tab.id} active={activeTab === tab.id}>
-                    {tab.kind === "terminal" ? (
-                      <TerminalView tab={tab} active={activeTab === tab.id} />
-                    ) : (
-                      <FilesView tab={tab} active={activeTab === tab.id} />
-                    )}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              {/* Locked, the tabs stay where they are, out of sight and out of reach: the sessions in them go on. */}
+              <div inert={locked} aria-hidden={locked || undefined} className={cx("flex min-h-0 flex-1 flex-col", locked && "invisible")}>
+                <TabStrip />
+                <main className="relative min-h-0 flex-1">
+                  <Layer active={!locked && activeTab === HOME}>
+                    <Vault />
                   </Layer>
-                ))}
-              </main>
-            </>
+                  {tabs.map((tab) => (
+                    <Layer key={tab.id} active={!locked && activeTab === tab.id}>
+                      {tab.kind === "terminal" ? (
+                        <TerminalView tab={tab} active={!locked && activeTab === tab.id} />
+                      ) : (
+                        <FilesView tab={tab} active={!locked && activeTab === tab.id} />
+                      )}
+                    </Layer>
+                  ))}
+                </main>
+              </div>
+              {locked && <LockScreen />}
+            </div>
           )
         )}
         {/* Sheets are drawn here, over the whole window. */}
@@ -281,6 +340,79 @@ function SectionView({ section }: { section: Section }) {
     case "knownHosts":
       return <KnownHostsView />;
   }
+}
+
+/** What the main window shows while the vault is locked: why, and the way back in. */
+export function LockScreen() {
+  const lock = useLock((s) => s.lock);
+  const settings = useStore((s) => s.settings.vault);
+  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const [password, setPassword] = useState("");
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const { t } = useTranslation();
+
+  // A refusal makes the form flinch, as a sheet does.
+  useEffect(() => {
+    const node = form.current;
+    if (!refusal || !node) return;
+    node.classList.remove("sheet-refused");
+    void node.offsetWidth;
+    node.classList.add("sheet-refused");
+  }, [refusal]);
+
+  if (!lock) return null;
+  const withPassword = lock.unlockWith === "password";
+  const touchId = lock.touchId && settings.touchId;
+
+  const submit = async () => {
+    if (busy || (withPassword && !password)) return;
+    setBusy(true);
+    setRefusal(null);
+    const refused = await unlock(withPassword ? password : null);
+    setBusy(false);
+    setRefusal(refused);
+    if (refused) setPassword("");
+  };
+
+  return (
+    <>
+      <Title>Elti</Title>
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-8 pb-16 text-center">
+        <Lock aria-hidden size={28} className="text-ink2" style={{ strokeWidth: 1.5 }} />
+        <h1 className="mt-3 text-[17px] leading-[22px] font-semibold">{t("lock.screen.title")}</h1>
+        <Para className="mt-2 max-w-[440px]">
+          {lockReason(lock, settings.idleMinutes, mac)} {settings.keepSessions ? t("lock.screen.keep") : t("lock.screen.closed")}
+        </Para>
+        <form
+          ref={form}
+          className="mt-4 flex max-w-[360px] flex-wrap items-center justify-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          {withPassword && (
+            <TextField
+              type="password"
+              autoFocus
+              aria-label={t("lock.screen.password")}
+              placeholder={t("lock.screen.password")}
+              aria-invalid={refusal ? true : undefined}
+              className="!w-[220px]"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+          <Button kind="primary" size="lg" type="submit" keys="↵" autoFocus={!withPassword} disabled={busy || (withPassword && !password)}>
+            {withPassword ? t("lock.screen.unlock") : touchId ? t("lock.screen.unlockTouchId") : t("lock.screen.unlockSystem")}
+          </Button>
+          <Refusal className="text-center">{refusal}</Refusal>
+        </form>
+      </div>
+    </>
+  );
 }
 
 function VaultFailure({ error }: { error: string }) {

@@ -30,6 +30,7 @@ use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferSta
 use sshterm_core::ssh::SshClient;
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
 use sshterm_core::vault::keystore::MemoryKeyStore;
+use sshterm_core::vault::lock::LockEvent;
 use sshterm_core::{Core, CoreConfig, Error};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -1323,6 +1324,84 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
     // Stopped on request it is stopped, not failed.
     env.core.forwards.stop(rule);
     wait_for_status(&env.core, rule, ForwardStatus::Stopped).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = &env.core.terminals;
+    let echo = echo_server().await;
+
+    let (sink, mut events) = collector();
+    let shell = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    let tunnel_port = free_port();
+    let tunnel = env
+        .core
+        .vault
+        .save_forward(ForwardInput {
+            id: None,
+            label: String::new(),
+            host_id: env.host,
+            kind: ForwardKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: tunnel_port,
+            dest_host: "127.0.0.1".into(),
+            dest_port: echo,
+            start_on_launch: false,
+        })
+        .unwrap()
+        .id;
+    env.core.forwards.start(&ctx, tunnel).await.unwrap();
+
+    env.core.vault.lock(LockEvent::Manual).unwrap();
+
+    // What was open goes on: the shell answers, the tunnel carries.
+    terminals
+        .write(shell, b"echo still-$((6*7))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "still-42").await;
+    round_trip(
+        TcpStream::connect(("127.0.0.1", tunnel_port))
+            .await
+            .unwrap(),
+        "through the lock",
+    )
+    .await;
+
+    // Nothing new starts, and each refusal says why.
+    let (sink, _events) = collector();
+    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{refused:?}");
+    let refused = env.core.sftp.open(&ctx, env.host).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{:?}", refused.err());
+    let refused = SshClient::connect(&ctx, env.host).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{:?}", refused.err());
+    env.core.forwards.stop(tunnel);
+    wait_for_status(&env.core, tunnel, ForwardStatus::Stopped).await;
+    let refused = env.core.forwards.start(&ctx, tunnel).await;
+    assert!(matches!(refused, Err(Error::Locked)), "{refused:?}");
+
+    // Unlocked, the same calls work again.
+    env.core.vault.unlock(LockEvent::Password).unwrap();
+    env.core.forwards.start(&ctx, tunnel).await.unwrap();
+    let (sink, mut events) = collector();
+    let again = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    terminals
+        .write(again, b"echo back-$((2*21))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "back-42").await;
+    terminals.close(again);
+    terminals.close(shell);
+    env.core.forwards.stop(tunnel);
 }
 
 #[tokio::test(flavor = "multi_thread")]
