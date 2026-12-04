@@ -3265,7 +3265,8 @@ struct Heard {
     running: Vec<Id>,
     waiting: Vec<Id>,
     finished: std::collections::HashMap<Id, exec::HostOutcome>,
-    resets: usize,
+    /// The most output any one event carried, in bytes.
+    largest: usize,
     done: bool,
 }
 
@@ -3276,9 +3277,9 @@ impl Heard {
             exec::RunEvent::Running { host } => self.running.push(host),
             exec::RunEvent::Waiting { host } => self.waiting.push(host),
             exec::RunEvent::Output { host, text, reset } => {
+                self.largest = self.largest.max(text.len());
                 let output = self.output.entry(host).or_default();
                 if reset {
-                    self.resets += 1;
                     output.clear();
                 }
                 output.push_str(&text);
@@ -3356,6 +3357,11 @@ async fn runs_a_command_on_several_hosts_at_once() {
     }
 
     // Long output keeps its end, and the run's connections are gone after it.
+    // How it is cut into events depends on how fast it comes; what holds
+    // however it is cut: no event carries more than the run keeps, and what a
+    // listener has, put in place at each reset, is the very end of the output
+    // with nothing of its last OUTPUT_KEPT bytes missing. (That the run drops
+    // the rest and says so is OutputTail's own test.)
     let (_stop, mut events, task) = start_run(
         &env,
         vec![env.host],
@@ -3364,10 +3370,19 @@ async fn runs_a_command_on_several_hosts_at_once() {
     let mut heard = Heard::default();
     hear_until(&mut events, &mut heard, |h| h.done).await;
     task.await.unwrap();
+    assert!(heard.largest <= exec::OUTPUT_KEPT, "{}", heard.largest);
     let output = heard.output(env.host);
-    assert!(output.len() <= exec::OUTPUT_KEPT, "{}", output.len());
-    assert!(output.ends_with("aaa\nпоследняя строка\n"));
-    assert!(heard.resets > 0, "700 kB went by without dropping any");
+    let last = "\nпоследняя строка\n";
+    let before = output.strip_suffix(last).expect("the output lost its end");
+    assert!(
+        before.bytes().all(|b| b == b'a'),
+        "the output is not the end of what came"
+    );
+    assert!(
+        output.len() >= exec::OUTPUT_KEPT,
+        "{} bytes kept",
+        output.len()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
