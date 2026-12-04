@@ -19,6 +19,7 @@ import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, 
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
+import type { Host } from "../lib/api";
 import { t } from "../lib/i18n";
 import { HOME, type Section, type Tab, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
@@ -275,6 +276,18 @@ function SideItem({
   );
 }
 
+/**
+ * Each tag with the number of hosts that carry it, most used first. Ties keep
+ * the order the tags first came up in the vault, which keeps hosts in the
+ * order they were made.
+ */
+export function tagsByUse(hosts: readonly Pick<Host, "tags">[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const host of hosts) for (const tag of new Set(host.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  // The sort is stable: equal counts stay in the order the map met them.
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
 /** The source list: the vault's sections, then the host groups and tags. */
 export function Sidebar() {
   const vault = useStore((s) => s.vault);
@@ -285,18 +298,12 @@ export function Sidebar() {
   const running = useStore((s) => Object.values(s.forwardStatus).filter((status) => status.state === "active").length);
   const { t } = useTranslation();
 
+  // Groups stay in the order they were made: the vault keeps them that way.
   const groups = useMemo(
-    () =>
-      [...vault.groups]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((group) => ({ group, count: vault.hosts.filter((host) => host.groupId === group.id).length })),
+    () => vault.groups.map((group) => ({ group, count: vault.hosts.filter((host) => host.groupId === group.id).length })),
     [vault],
   );
-  const tags = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const host of vault.hosts) for (const tag of host.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    return [...counts].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [vault]);
+  const tags = useMemo(() => tagsByUse(vault.hosts), [vault]);
 
   const sections: { id: Section; label: string; icon: ReactNode; count: number; lamp?: string | false }[] = [
     { id: "hosts", label: t("sidebar.allHosts"), icon: <Server size={15} />, count: vault.hosts.length },

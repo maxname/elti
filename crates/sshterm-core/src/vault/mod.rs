@@ -852,4 +852,38 @@ mod tests {
         assert!(vault.snapshot().forwards.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn groups_keep_the_order_they_were_made_in() {
+        // The host list and the sidebar show groups in this order (not by name).
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let names = |vault: &Vault| -> Vec<String> {
+            vault
+                .snapshot()
+                .groups
+                .into_iter()
+                .map(|g| g.name)
+                .collect()
+        };
+        let group = |name: &str, id: Option<Id>| GroupInput {
+            id,
+            name: name.into(),
+        };
+        {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            vault.save_group(group("Production", None)).unwrap();
+            let staging = vault.save_group(group("Staging", None)).unwrap();
+            vault.save_group(group("Home lab", None)).unwrap();
+            // A rename keeps the group where it was.
+            vault
+                .save_group(group("Acceptance", Some(staging.id)))
+                .unwrap();
+            assert_eq!(names(&vault), ["Production", "Acceptance", "Home lab"]);
+        }
+        // So does writing the vault out and reading it back.
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        assert_eq!(names(&vault), ["Production", "Acceptance", "Home lab"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
