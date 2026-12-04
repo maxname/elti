@@ -828,6 +828,8 @@
     "notes": {
       "known": "Known already",
       "differs": "The vault has another key",
+      "conflict": "The file has two keys for it",
+      "revoked": "Revoked in the file",
       "hashed": "Hashed, not in the vault",
       "pattern": "A pattern, not a single host",
       "marker": "Certificate authority or revoked key",

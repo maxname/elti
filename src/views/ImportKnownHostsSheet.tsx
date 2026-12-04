@@ -14,6 +14,8 @@ import { formatAlgorithm, shortFingerprint } from "../lib/format";
 const NOTE = {
   known: "importKnownHosts.notes.known",
   differs: "importKnownHosts.notes.differs",
+  conflict: "importKnownHosts.notes.conflict",
+  revoked: "importKnownHosts.notes.revoked",
   hashed: "importKnownHosts.notes.hashed",
   pattern: "importKnownHosts.notes.pattern",
   marker: "importKnownHosts.notes.marker",

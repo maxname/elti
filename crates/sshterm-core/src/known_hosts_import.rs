@@ -28,9 +28,15 @@ pub enum KnownHostState {
     Ready,
     /// The vault trusts this very key already.
     Known,
-    /// The vault, or an earlier line of the file, has another key of the
-    /// same type for this address. The vault keeps its own.
+    /// The vault has another key of the same type for this address. The
+    /// vault keeps its own.
     Differs,
+    /// The file has more than one key of the same type for this address,
+    /// and the vault none: which one the server has is not for the import
+    /// to guess.
+    Conflict,
+    /// The file revokes this key (`@revoked`), as OpenSSH would refuse it.
+    Revoked,
     /// A hashed name that is none of the addresses in the vault.
     Hashed,
     /// A pattern (`*.example.com`, `!bastion`) rather than one host.
@@ -184,14 +190,27 @@ fn read(vault: &Vault, file: &Path) -> Result<Vec<Entry>> {
             ))
             .or_insert_with(|| known.fingerprint.clone());
     }
-    let vault_has: HashSet<(String, u16, String)> = trusted.keys().cloned().collect();
 
+    // Keys the file revokes (`@revoked`): OpenSSH refuses them under any name.
+    let lines: Vec<(usize, Line<'_>)> = text
+        .lines()
+        .enumerate()
+        .filter_map(|(index, raw)| Some((index + 1, parse_line(raw)?)))
+        .collect();
+    let revoked: HashSet<String> = lines
+        .iter()
+        .filter(|(_, parsed)| parsed.revoked)
+        .filter_map(|(_, parsed)| parse_public_key_base64(parsed.key).ok())
+        .map(|key| key.fingerprint(HashAlg::Sha256).to_string())
+        .collect();
+
+    // First every name as the file has it, then what each can become.
     let mut entries = Vec::new();
-    for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
-        let Some(parsed) = parse_line(raw) else {
-            continue;
-        };
+    // (address, port, fingerprint) already listed: the same key once more
+    // (by its hashed name and its plain one, say) is listed once.
+    let mut listed: HashSet<(String, u16, String)> = HashSet::new();
+    for (line, parsed) in &lines {
+        let line = *line;
         let key = parse_public_key_base64(parsed.key).ok();
         let (algorithm, fingerprint, public_key) = match &key {
             Some(key) => (
@@ -247,31 +266,28 @@ fn read(vault: &Vault, file: &Path) -> Result<Vec<Entry>> {
             } else if hashed && candidate.host.is_empty() {
                 candidate.state = KnownHostState::Hashed;
             } else {
+                let seen = (
+                    candidate.host.to_lowercase(),
+                    candidate.port,
+                    fingerprint.clone(),
+                );
+                if !listed.insert(seen) {
+                    continue;
+                }
                 let slot = (
                     candidate.host.to_lowercase(),
                     candidate.port,
                     algorithm.clone(),
                 );
-                match trusted.get(&slot) {
-                    // The same key once more (by its hashed name and its
-                    // plain one, say): listed once.
-                    Some(seen) if *seen == fingerprint && !vault_has.contains(&slot) => continue,
-                    Some(seen) if *seen == fingerprint => candidate.state = KnownHostState::Known,
-                    Some(_) => candidate.state = KnownHostState::Differs,
-                    None => {
-                        trusted.insert(slot, fingerprint.clone());
+                candidate.state = if revoked.contains(&fingerprint) {
+                    KnownHostState::Revoked
+                } else {
+                    match trusted.get(&slot) {
+                        Some(known) if *known == fingerprint => KnownHostState::Known,
+                        Some(_) => KnownHostState::Differs,
+                        None => KnownHostState::Ready,
                     }
-                }
-                if candidate.state == KnownHostState::Known
-                    && entries.iter().any(|e: &Entry| {
-                        e.candidate.state == KnownHostState::Known
-                            && e.candidate.port == candidate.port
-                            && e.candidate.fingerprint == candidate.fingerprint
-                            && e.candidate.host.eq_ignore_ascii_case(&candidate.host)
-                    })
-                {
-                    continue;
-                }
+                };
             }
             entries.push(Entry {
                 candidate,
@@ -279,11 +295,32 @@ fn read(vault: &Vault, file: &Path) -> Result<Vec<Entry>> {
             });
         }
     }
+
+    // Two keys of one type for one address, both new: OpenSSH lets either
+    // in, but the vault keeps one and refuses the other, so which is the
+    // live one is for the person to find out, not for the import to guess.
+    let mut keys_of: HashMap<(String, u16, String), usize> = HashMap::new();
+    for entry in entries.iter().filter(|e| e.candidate.state.importable()) {
+        let c = &entry.candidate;
+        *keys_of
+            .entry((c.host.to_lowercase(), c.port, c.algorithm.clone()))
+            .or_default() += 1;
+    }
+    for entry in &mut entries {
+        let c = &mut entry.candidate;
+        if c.state.importable()
+            && keys_of[&(c.host.to_lowercase(), c.port, c.algorithm.clone())] > 1
+        {
+            c.state = KnownHostState::Conflict;
+        }
+    }
     Ok(entries)
 }
 
 struct Line<'a> {
     marker: bool,
+    /// `@revoked`: the key must not be trusted under any name.
+    revoked: bool,
     names: &'a str,
     key: &'a str,
 }
@@ -298,6 +335,7 @@ fn parse_line(raw: &str) -> Option<Line<'_>> {
     let mut fields = text.split_whitespace();
     let mut first = fields.next()?;
     let marker = first.starts_with('@');
+    let revoked = first == "@revoked";
     if marker {
         first = fields.next()?;
     }
@@ -305,6 +343,7 @@ fn parse_line(raw: &str) -> Option<Line<'_>> {
     let key = fields.next().unwrap_or("");
     Some(Line {
         marker,
+        revoked,
         names: first,
         key,
     })
@@ -452,11 +491,11 @@ mod tests {
             [
                 (s("web.example.com"), 22, false, KnownHostState::Ready),
                 (s("192.0.2.10"), 22, false, KnownHostState::Ready),
-                (s("db.internal"), 2222, false, KnownHostState::Ready),
+                // Two keys for [db.internal]:2222 (line 4, and line 6 by its
+                // hashed name): neither is taken.
+                (s("db.internal"), 2222, false, KnownHostState::Conflict),
                 (s(""), 22, true, KnownHostState::Hashed),
-                // The hashed name of [db.internal]:2222, matched by the
-                // vault's address, with another key than line 4.
-                (s("db.internal"), 2222, true, KnownHostState::Differs),
+                (s("db.internal"), 2222, true, KnownHostState::Conflict),
                 (s("*.corp"), 22, false, KnownHostState::Pattern),
                 (s("!bastion.corp"), 22, false, KnownHostState::Pattern),
                 (s("*.example.com"), 22, false, KnownHostState::Marker),
@@ -619,6 +658,103 @@ mod tests {
             import(&read_only, &file, &picks),
             Err(Error::ReadOnly)
         ));
+    }
+
+    #[test]
+    fn two_keys_for_one_address_are_left_for_the_person_to_choose() {
+        let f = Fixture::new();
+        let text = format!(
+            "web ssh-ed25519 {ED}\n\
+             db ssh-ed25519 {ED}\n\
+             web ssh-ed25519 {ED2}\n"
+        );
+        let file = f.file(&text);
+        let found = preview(&f.vault, &file).unwrap();
+        let s = |h: &str| h.to_string();
+        assert_eq!(
+            summary(&found),
+            [
+                (s("web"), 22, false, KnownHostState::Conflict),
+                (s("db"), 22, false, KnownHostState::Ready),
+                (s("web"), 22, false, KnownHostState::Conflict),
+            ]
+        );
+        let picks: Vec<KnownHostPick> = found
+            .iter()
+            .map(|c| KnownHostPick {
+                host: c.host.clone(),
+                port: c.port,
+                fingerprint: c.fingerprint.clone(),
+            })
+            .collect();
+        let report = import(&f.vault, &file, &picks).unwrap();
+        assert_eq!((report.imported, report.skipped), (1, 2));
+        let known = f.vault.snapshot().known_hosts;
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].host, "db");
+    }
+
+    #[test]
+    fn a_revoked_key_is_not_trusted_under_any_name() {
+        let f = Fixture::new();
+        let text = format!(
+            "web,192.0.2.10 ssh-ed25519 {ED}\n\
+             db ssh-ed25519 {ED2}\n\
+             @revoked * ssh-ed25519 {ED}\n"
+        );
+        let file = f.file(&text);
+        let found = preview(&f.vault, &file).unwrap();
+        let s = |h: &str| h.to_string();
+        assert_eq!(
+            summary(&found),
+            [
+                (s("web"), 22, false, KnownHostState::Revoked),
+                (s("192.0.2.10"), 22, false, KnownHostState::Revoked),
+                (s("db"), 22, false, KnownHostState::Ready),
+                (s("*"), 22, false, KnownHostState::Marker),
+            ]
+        );
+        let report = import(
+            &f.vault,
+            &file,
+            &[KnownHostPick {
+                host: "web".into(),
+                port: 22,
+                fingerprint: fingerprint(ED),
+            }],
+        )
+        .unwrap();
+        assert_eq!(report.imported, 0);
+        assert!(f.vault.snapshot().known_hosts.is_empty());
+    }
+
+    #[test]
+    fn a_large_file_of_known_keys_previews_quickly() {
+        let f = Fixture::new();
+        let hosts: Vec<LearntKey> = (0..500)
+            .map(|n| LearntKey {
+                host: format!("h{n}"),
+                port: 22,
+                algorithm: "ssh-ed25519".into(),
+                fingerprint: fingerprint(ED),
+                public_key: format!("ssh-ed25519 {ED}"),
+            })
+            .collect();
+        assert_eq!(f.vault.add_known_hosts(hosts).unwrap(), 500);
+        // 20 000 lines, every one of them known: each host listed once.
+        let big: String = (0..20_000)
+            .map(|n| format!("h{} ssh-ed25519 {ED}\n", n % 500))
+            .collect();
+        let file = f.file(&big);
+        let started = std::time::Instant::now();
+        let found = preview(&f.vault, &file).unwrap();
+        assert_eq!(found.len(), 500);
+        assert!(found.iter().all(|c| c.state == KnownHostState::Known));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

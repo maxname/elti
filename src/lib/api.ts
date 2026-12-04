@@ -286,7 +286,7 @@ export interface KnownHostCandidate {
   /** Empty when the key cannot be read. */
   algorithm: string;
   fingerprint: string;
-  state: "ready" | "known" | "differs" | "hashed" | "pattern" | "marker" | "unreadable";
+  state: "ready" | "known" | "differs" | "conflict" | "revoked" | "hashed" | "pattern" | "marker" | "unreadable";
 }
 
 export interface KnownHostPick {

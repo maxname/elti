@@ -29,6 +29,8 @@ const FOUND: KnownHostCandidate[] = [
   candidate({ line: 7, host: "*.corp", state: "pattern" }),
   candidate({ line: 8, host: "*.example.com", state: "marker" }),
   candidate({ line: 9, host: "broken", algorithm: "", fingerprint: "", state: "unreadable" }),
+  candidate({ line: 10, host: "ci.example.net", state: "conflict" }),
+  candidate({ line: 11, host: "old.example.net", state: "revoked" }),
 ];
 
 const coreError = (code: string, args: Record<string, string>, message: string): CoreError => ({ code, args, message });
@@ -68,11 +70,11 @@ describe("the known_hosts import sheet", () => {
     expect(screen.getByText("Reading the file")).toBeInTheDocument();
     await settle();
 
-    expect(screen.getByText(/^9 keys found, 3 of them new\./)).toBeInTheDocument();
+    expect(screen.getByText(/^11 keys found, 3 of them new\./)).toBeInTheDocument();
     expect(screen.getByText(/The file itself is not changed\./)).toBeInTheDocument();
     const boxes = screen.getAllByRole("checkbox");
-    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true, false, false, false, false, false, false]);
-    expect(boxes.map((box) => (box as HTMLInputElement).disabled)).toEqual([false, false, false, true, true, true, true, true, true]);
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true, false, false, false, false, false, false, false, false]);
+    expect(boxes.map((box) => (box as HTMLInputElement).disabled)).toEqual([false, false, false, true, true, true, true, true, true, true, true]);
 
     // A port other than 22 is written after the address; a matched hashed name says so.
     expect(within(rowOf("db.internal")).getByText("db.internal:2222")).toBeInTheDocument();
@@ -84,6 +86,8 @@ describe("the known_hosts import sheet", () => {
     expect(screen.getByText("A pattern, not a single host")).toBeInTheDocument();
     expect(screen.getByText("Certificate authority or revoked key")).toBeInTheDocument();
     expect(screen.getByText("The key cannot be read")).toBeInTheDocument();
+    expect(screen.getByText("The file has two keys for it")).toBeInTheDocument();
+    expect(screen.getByText("Revoked in the file")).toBeInTheDocument();
 
     expect(screen.getByText("3 of 3 selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Import 3 Keys/ })).toBeEnabled();
