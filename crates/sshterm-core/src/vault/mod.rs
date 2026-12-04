@@ -805,13 +805,22 @@ impl Vault {
         })
     }
 
-    /// The host showed the saved key `id` again.
+    /// The host showed the saved key `id` again. Noted in memory only: the
+    /// connection's own record ([`Self::mark_connected`]) writes it down
+    /// moments later, so a connection costs one write, not two.
     pub(crate) fn known_host_matched(&self, id: Id) {
-        self.note_known_host(id, |known, now| {
-            known.last_checked_at = Some(now);
+        if self.is_read_only() {
+            return;
+        }
+        let mut data = self.data();
+        if self.ensure_unlocked().is_err() {
+            return;
+        }
+        if let Some(known) = data.known_hosts.iter_mut().find(|k| k.id == id) {
+            known.last_checked_at = Some(now_ms());
             known.matched = known.matched.saturating_add(1);
             known.changed_at = None;
-        });
+        }
     }
 
     /// The host answered with a key other than the saved `id`, of its type.
@@ -1049,6 +1058,12 @@ mod tests {
         vault.known_host_matched(known.id);
         let back = vault.known_hosts_for("10.0.4.21", 22).remove(0);
         assert_eq!((back.matched, back.changed_at), (3, None));
+        // A match is written down with the connection's own record.
+        vault.mark_connected(Id::new_v4());
+        drop(vault);
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        let reopened = vault.known_hosts_for("10.0.4.21", 22).remove(0);
+        assert_eq!((reopened.matched, reopened.changed_at), (3, None));
 
         vault.known_host_changed(known.id);
         vault

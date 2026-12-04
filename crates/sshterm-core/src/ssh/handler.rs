@@ -72,7 +72,7 @@ impl client::Handler for ClientHandler {
                     actual: fingerprint,
                 }),
                 HostKeyChangedDecision::Replace => {
-                    let public_key = key.to_openssh().unwrap_or_default();
+                    let public_key = openssh_line(&key);
                     self.vault
                         .replace_known_host(entry.id, fingerprint, public_key)?;
                     Ok(true)
@@ -102,7 +102,7 @@ impl client::Handler for ClientHandler {
             HostKeyDecision::Trust => {}
         }
 
-        let public_key = key.to_openssh().unwrap_or_default();
+        let public_key = openssh_line(&key);
         self.vault
             .add_known_host(&self.host, self.port, algorithm, fingerprint, public_key)?;
         Ok(true)
@@ -144,4 +144,14 @@ impl client::Handler for ClientHandler {
         });
         Ok(())
     }
+}
+
+/// The key as an OpenSSH public key line, for Known Hosts. The fingerprint is
+/// what connections are checked against, so a key that cannot be written out
+/// is still saved, without the line, and the log says so.
+fn openssh_line(key: &PublicKey) -> String {
+    key.to_openssh().unwrap_or_else(|e| {
+        log::warn!("the host key cannot be written out for Known Hosts: {e}");
+        String::new()
+    })
 }
