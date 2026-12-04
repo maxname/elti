@@ -187,6 +187,39 @@ header.header {
   color: var(--ink);
 }
 
+/* Tables made from the app (src/components/reference/). */
+.sl-markdown-content .ref-muted {
+  color: var(--ink3);
+}
+.sl-markdown-content .ref-note {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--ink3);
+  font-size: 0.875em;
+}
+.sl-markdown-content .ref-keys {
+  white-space: nowrap;
+}
+.sl-markdown-content .ref-keys kbd + kbd {
+  margin-inline-start: 0.2em;
+}
+.sl-markdown-content .ref-params {
+  margin: 0;
+  padding-inline-start: 1rem;
+}
+.sl-markdown-content .ref-params li + li {
+  margin-top: 0.25rem;
+}
+.sl-markdown-content .ref-cli td:not(:last-child) {
+  white-space: nowrap;
+}
+.sl-markdown-content .ref-errors td:first-child {
+  white-space: nowrap;
+}
+.sl-markdown-content var {
+  color: var(--ink);
+}
+
 /* Screenshots in the docs: a window with its edge and shadow. */
 .sl-markdown-content figure.screen {
   margin: 1.75rem 0;

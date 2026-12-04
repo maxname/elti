@@ -1,0 +1,39 @@
+---
+// One group of the keyboard shortcuts, made from the app's catalogue of them
+// (src/lib/shortcuts.ts) and its words (`shortcuts` in src/locales).
+import { type Lang, shortcuts } from "../../reference/load.ts";
+
+interface Props {
+  lang: Lang;
+  group: string;
+}
+const { lang, group } = Astro.props;
+const found = shortcuts(lang).find((g) => g.group === group);
+if (!found) throw new Error(`The app has no shortcuts in the group ${group}`);
+const head = lang === "ru" ? ["Клавиши", "Что делают"] : ["Keys", "What they do"];
+const or = lang === "ru" ? "или" : "or";
+const words: Record<string, string> = lang === "ru" ? { click: "щелчок" } : {};
+---
+
+<table class="ref-table" data-generated="shortcuts">
+  <thead>
+    <tr>{head.map((h) => <th>{h}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      found.rows.map((row) => (
+        <tr>
+          <td class="ref-keys">
+            {row.chords.map((keys, at) => (
+              <>
+                {at > 0 && <span class="ref-muted"> {or} </span>}
+                {keys.map((key) => <kbd>{words[key] ?? key}</kbd>)}
+              </>
+            ))}
+          </td>
+          <td>{row.text}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

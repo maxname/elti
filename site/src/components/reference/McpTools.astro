@@ -1,0 +1,53 @@
+---
+// The tools of `elti mcp`, read from the #[tool] functions of
+// crates/elti-cli/src/mcp.rs (site/src/reference/cli.ts).
+import { type Lang, mcp } from "../../reference/load.ts";
+import { translate } from "../../reference/translations.ts";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const ru = lang === "ru";
+const head = ru ? ["Инструмент", "Что делает", "Параметры"] : ["Tool", "What it does", "Parameters"];
+const types: Record<string, string> = ru ? { string: "строка", integer: "целое", number: "число", boolean: "да/нет", array: "список" } : {};
+// `code` in the words of the Rust doc comments.
+const inline = (words: string) => words.split(/`([^`]+)`/);
+---
+
+<table class="ref-table" data-generated="mcp">
+  <thead>
+    <tr>{head.map((h) => <th>{h}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      mcp().map((tool) => (
+        <tr>
+          <td>
+            <code>{tool.name}</code>
+            {tool.readOnly && <span class="ref-note">{ru ? "только читает" : "read-only"}</span>}
+          </td>
+          <td>{translate(tool.description, lang)}</td>
+          <td>
+            {tool.params.length === 0 ? (
+              <span class="ref-muted">—</span>
+            ) : (
+              <ul class="ref-params">
+                {tool.params.map((p) => (
+                  <li>
+                    <code>{p.name}</code>{" "}
+                    <span class="ref-muted">
+                      ({types[p.type] ?? p.type}
+                      {!p.required && (ru ? ", необязательный" : ", optional")})
+                    </span>{" "}
+                    {inline(translate(p.help, lang)).map((part, at) => (at % 2 ? <code>{part}</code> : part))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

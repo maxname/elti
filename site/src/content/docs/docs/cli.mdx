@@ -3,6 +3,9 @@ title: "The elti command and MCP"
 description: "Run commands, read and write files and start tunnels on the hosts you share, from scripts and from AI agents over the Model Context Protocol."
 ---
 
+import CliCommands from "../../../components/reference/CliCommands.astro";
+import McpTools from "../../../components/reference/McpTools.astro";
+
 Elti ships with a command-line tool, `elti`, for the hosts you choose to share. It works beside the running app, never instead of it: the app owns the vault, and `elti` opens it read-only.
 
 ## What an agent may do
@@ -20,17 +23,11 @@ Elti ships with a command-line tool, `elti`, for the hosts you choose to share. 
 
 ## Commands
 
-```text
-elti hosts [--json]                         list the shared hosts
-elti exec <host> [--timeout <s>] <command>  run a command, pass its output and exit code through
-elti log [-n <count>]                       show what was done through elti
-elti mcp                                    serve the Model Context Protocol on stdin and stdout
-```
+<CliCommands lang="en" />
 
-- `<host>` is a host's label or id.
-- `elti exec` runs the command with no terminal and no input. Its output and exit code are passed through. If the host cannot be reached, `elti` exits with 255; a command cut off by `--timeout` exits with 124 and may still be running on the host.
-- `elti log` shows the latest 20 entries by default.
-- `--data-dir <dir>` (or `ELTI_DATA_DIR`) uses the vault in that directory, with the `master.key` beside it, instead of the app's.
+The list above and the table are read from the command's own definition, so they match the `elti` of this version; `elti help <command>` says the same.
+
+A command cut off by `--timeout` may still be running on the host: `elti` stops waiting for it, it does not stop the command.
 
 ```console
 $ elti hosts
@@ -49,16 +46,7 @@ active
 
 `elti mcp` serves the Model Context Protocol on standard input and output, with these tools:
 
-| Tool | What it does |
-| --- | --- |
-| `list_hosts` | The hosts shared with agents. |
-| `run_command` | Runs a command on a shared host and returns its output and exit code. No terminal and no input, so anything that asks a question fails or ends at once. 60 seconds unless given another limit, at most 600; long output is cut in the middle. |
-| `list_directory` | Lists a directory: kind, permissions, size, time of last change and name of each entry. |
-| `read_file` | Reads a text file, up to 256 KiB unless asked for more, at most 1 MiB. |
-| `write_file` | Writes a text file of up to 1 MiB, replacing it if it exists. Its directory must exist. |
-| `list_port_forwards` | The port forwarding rules of shared hosts, and whether each is running in this server. |
-| `start_port_forward` | Starts one of those rules. It runs inside the MCP server and stops when the server does. |
-| `stop_port_forward` | Stops a rule started with `start_port_forward`. |
+<McpTools lang="en" />
 
 Rules are made and edited in Elti, not through MCP. A connection to a host that nobody has used for 5 minutes is closed.
 
