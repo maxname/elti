@@ -26,11 +26,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItemBuilder::with_id("settings", &text.settings)
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
+    let lock_vault = MenuItemBuilder::with_id("lock-vault", &text.lock_vault)
+        .accelerator("Cmd+Ctrl+L")
+        .build(app)?;
 
     let mut application = SubmenuBuilder::new(app, "Elti")
         .about_with_text(&text.about, None)
         .separator()
         .item(&settings)
+        .item(&lock_vault)
         .separator();
     // Offered only by a copy of the app that carries the `elti` command; the
     // frontend does the asking and shows where the command went.
@@ -81,6 +85,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         let id = event.id().as_ref();
         // The menu bar item's own menu.
         if crate::tray::handle(app, id) {
+            return;
+        }
+        if id == "lock-vault" {
+            crate::lock::lock_now(app);
             return;
         }
         if id == "settings" {

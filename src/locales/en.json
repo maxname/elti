@@ -9,7 +9,8 @@
         "hide": "Hide Elti",
         "hideOthers": "Hide Others",
         "showAll": "Show All",
-        "quit": "Quit Elti"
+        "quit": "Quit Elti",
+        "lockVault": "Lock Vault"
       },
       "shell": {
         "title": "Shell",
@@ -49,6 +50,10 @@
       "quit": "Quit Elti",
       "tooltip_one": "Elti, {{count}} tunnel running",
       "tooltip_other": "Elti, {{count}} tunnels running"
+    },
+    "unlock": {
+      "reason": "unlock the vault",
+      "usePassword": "Use Password…"
     }
   },
   "errors": {

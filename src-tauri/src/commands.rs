@@ -18,6 +18,8 @@ use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferP
 use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
+use sshterm_core::vault::backup::ImportSummary;
+use sshterm_core::vault::lock::LockEvent;
 use sshterm_core::{Capabilities, Core};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, State};
@@ -25,6 +27,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::cli_install;
+use crate::lock::{self, VaultLock};
 use crate::prompts::Answer;
 use crate::settings_window;
 
@@ -383,6 +386,107 @@ fn local_user() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "root".into())
+}
+
+// ---- vault lock and backup -------------------------------------------------
+
+#[tauri::command]
+pub fn vault_lock_status(state: State<'_, AppState>) -> Cmd<VaultLock> {
+    Ok(lock::describe(&*core(&state)?))
+}
+
+#[tauri::command(async)]
+pub fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> Cmd<VaultLock> {
+    lock::lock(&app, &*core(&state)?, LockEvent::Manual)
+}
+
+/// On macOS the system asks for Touch ID or the account password, and this
+/// returns once it is answered; elsewhere `password` is the vault's own.
+#[tauri::command(async)]
+pub fn vault_unlock(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Cmd<VaultLock> {
+    lock::unlock(&app, &*core(&state)?, &state.lock, password)
+}
+
+/// A window was used: the time without use starts again.
+#[tauri::command]
+pub fn vault_touch(state: State<'_, AppState>) {
+    state.lock.used();
+}
+
+/// Sets the vault's own unlock password, or with `null` removes it.
+#[tauri::command(async)]
+pub fn vault_unlock_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Cmd<VaultLock> {
+    lock::set_password(&app, &*core(&state)?, password)
+}
+
+/// Writes everything in the vault to `path`, encrypted with `password`. The
+/// path comes from a save panel, which asked before replacing a file.
+#[tauri::command(async)]
+pub fn vault_export(state: State<'_, AppState>, path: String, password: String) -> Cmd<()> {
+    let sealed = core(&state)?.vault.export(&password).map_err(message)?;
+    let path = PathBuf::from(path);
+    write_private(&path, &sealed).map_err(|e| file_error("cannotWriteFile", "write", &path, e))
+}
+
+/// Adds what an export at `path` holds to the vault.
+#[tauri::command(async)]
+pub fn vault_import(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+) -> Cmd<ImportSummary> {
+    let path = PathBuf::from(path);
+    let file = read_export(&path)?;
+    let core = core(&state)?;
+    let summary = core.vault.import(&file, &password).map_err(message)?;
+    let _ = app.emit("vault-changed", ());
+    #[cfg(target_os = "macos")]
+    crate::tray::refresh(&app);
+    Ok(summary)
+}
+
+/// An export is small; a file that is not one is not read whole to find out.
+fn read_export(path: &std::path::Path) -> Cmd<Vec<u8>> {
+    use std::io::Read;
+    const MAX: u64 = 64 * 1024 * 1024;
+    let cannot = |e| file_error("cannotReadFile", "read", path, e);
+    let mut file = std::fs::File::open(path).map_err(cannot)?;
+    let mut head = [0u8; 8];
+    let read = file.read(&mut head).map_err(cannot)?;
+    let size = file.metadata().map_err(cannot)?.len();
+    if read < head.len() || &head[..7] != b"ELTIBAK" || size > MAX {
+        // The core words it: not an export.
+        return Err(message(
+            sshterm_core::vault::backup::open("", &head[..read]).unwrap_err(),
+        ));
+    }
+    let mut bytes = head[..read].to_vec();
+    file.read_to_end(&mut bytes).map_err(cannot)?;
+    Ok(bytes)
+}
+
+/// Removes every host, key, snippet, rule and known host key. Tunnels stop
+/// (their rules are gone); open sessions stay connected.
+#[tauri::command(async)]
+pub fn vault_erase(app: AppHandle, state: State<'_, AppState>) -> Cmd<()> {
+    let core = core(&state)?;
+    core.vault.erase().map_err(message)?;
+    for id in core.forwards.statuses().into_keys() {
+        core.forwards.stop(id);
+    }
+    let _ = app.emit("vault-changed", ());
+    #[cfg(target_os = "macos")]
+    crate::tray::refresh(&app);
+    Ok(())
 }
 
 // ---- terminals ------------------------------------------------------------
