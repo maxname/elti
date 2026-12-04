@@ -2,7 +2,9 @@
 //!
 //! A question is emitted to the frontend as a `prompt` event carrying an id;
 //! the dialog answers with the `prompt_answer` command and the waiting
-//! connection attempt continues.
+//! connection attempt continues. A question nobody waits for any more (the
+//! attempt was cancelled) is withdrawn with a `prompt-closed` event, so its
+//! sheet closes.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -81,7 +83,31 @@ impl UiPrompts {
                 .remove(&id);
             return None;
         }
+        let _withdraw = Withdraw { prompts: self, id };
         rx.await.ok()
+    }
+
+    /// Forgets a question still waiting; true if there was one.
+    fn forget(&self, id: Uuid) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id)
+            .is_some()
+    }
+}
+
+/// Withdraws a question whose asker stopped waiting before it was answered.
+struct Withdraw<'a> {
+    prompts: &'a UiPrompts,
+    id: Uuid,
+}
+
+impl Drop for Withdraw<'_> {
+    fn drop(&mut self) {
+        if self.prompts.forget(self.id) {
+            let _ = self.prompts.app.emit("prompt-closed", self.id);
+        }
     }
 }
 

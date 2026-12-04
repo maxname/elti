@@ -169,6 +169,11 @@ impl SshClient {
                 }
             };
             report(&|p| p.done(hop, StepKind::Reach, None));
+            // Cancelling the attempt fails the stream, which ends the handshake.
+            let stream: Box<dyn Stream> = match &progress {
+                Some(progress) => Box::new(progress::Cancellable::new(stream, progress.clone())),
+                None => stream,
+            };
 
             report(&|p| p.begin(hop, StepKind::HostKey));
             let known = ctx.vault.known_hosts_for(&host.address, host.port);

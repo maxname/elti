@@ -97,15 +97,19 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   useEffect(() => {
     let cancelled = false;
+    let settled = false;
     let opened: Id | null = null;
+    // Leaving while this is connecting gives up on it in the core.
+    const attemptId = crypto.randomUUID();
     setSession({ state: "connecting" });
     setConnecting(NOT_STARTED);
     const progress = new Channel<ConnectEvent>();
     progress.onmessage = (event) => {
       if (!cancelled) setConnecting((last) => applyConnectEvent(last, event));
     };
-    api.sftpOpen(tab.hostId, progress).then(
+    api.sftpOpen(tab.hostId, progress, attemptId).then(
       (result) => {
+        settled = true;
         if (cancelled) {
           void api.sftpClose(result.id);
           return;
@@ -115,12 +119,14 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         void useStore.getState().refreshVault();
       },
       (error) => {
+        settled = true;
         if (!cancelled) setSession({ state: "failed", error: asCoreError(error) });
       },
     );
     return () => {
       cancelled = true;
       if (opened) void api.sftpClose(opened);
+      else if (!settled) void api.connectCancel(attemptId);
     };
   }, [tab.hostId, attempt]);
 

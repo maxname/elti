@@ -79,6 +79,8 @@ export function App() {
       void listening.then((stop) => (cancelled ? stop() : stops.push(stop)));
 
     keep(listen<Question>("prompt", (event) => useStore.getState().ask(event.payload)));
+    // A question the core stopped waiting for (the attempt was cancelled) closes its sheet.
+    keep(listen<Id>("prompt-closed", (event) => useStore.getState().answered(event.payload)));
     keep(
       listen<{ id: Id; status: ForwardStatus }>("forward-status", (event) =>
         useStore.getState().setForwardStatus(event.payload.id, event.payload.status),

@@ -15,6 +15,7 @@ use sshterm_core::forward::ForwardStatus;
 use sshterm_core::model::*;
 use sshterm_core::settings::Settings;
 use sshterm_core::sftp::{ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress};
+use sshterm_core::ssh::progress::Attempts;
 use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
@@ -507,6 +508,20 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
 
 /// The steps of connecting, and later how quickly the server answers, go to
 /// the terminal's channel as JSON beside its output (`{"type": "steps", …}`).
+/// Connections being made, by the id the app gave each attempt.
+fn attempts() -> &'static Arc<Attempts> {
+    static ATTEMPTS: std::sync::OnceLock<Arc<Attempts>> = std::sync::OnceLock::new();
+    ATTEMPTS.get_or_init(Arc::default)
+}
+
+/// Gives up on a connection that is still being made (`attempt` as given to
+/// `terminal_open_ssh` or `sftp_open`): its command returns `cancelled` at
+/// once, its questions are withdrawn and its socket is closed.
+#[tauri::command]
+pub fn connect_cancel(attempt: Uuid) {
+    attempts().cancel(attempt);
+}
+
 fn terminal_progress(channel: Channel<InvokeResponseBody>) -> Arc<Progress> {
     Progress::new(
         StepKind::Shell,
@@ -525,9 +540,11 @@ pub async fn terminal_open_ssh(
     cols: u16,
     rows: u16,
     events: Channel<InvokeResponseBody>,
+    attempt: Option<Uuid>,
 ) -> Cmd<TerminalId> {
     let core = core(&state)?;
     let progress = terminal_progress(events.clone());
+    let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
     let opening = core.terminals.open_ssh(
         &ctx,
@@ -609,6 +626,7 @@ pub async fn sftp_open(
     state: State<'_, AppState>,
     host_id: Id,
     progress: Channel<ProgressEvent>,
+    attempt: Option<Uuid>,
 ) -> Cmd<SftpOpened> {
     let core = core(&state)?;
     let channel = progress;
@@ -618,6 +636,7 @@ pub async fn sftp_open(
             let _ = channel.send(event);
         }),
     );
+    let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
     progress
         .watch(core.sftp.open(&ctx, host_id))

@@ -12,14 +12,18 @@
 //! The steps carry codes and values, never sentences: the app words them in
 //! its own language.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::Notify;
+use uuid::Uuid;
 
 use crate::error::{Described, Error};
 use crate::interaction::{
@@ -135,6 +139,8 @@ pub struct Progress {
     last: StepKind,
     sink: ProgressSink,
     state: Mutex<State>,
+    /// Woken when the attempt is cancelled.
+    cancel: Notify,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -152,6 +158,10 @@ struct State {
     asked_key: BTreeMap<usize, (HostKeyRequest, HostKeyDecision)>,
     /// Per hop: what the user was asked while signing in.
     asked: BTreeMap<usize, Asked>,
+    /// The person gave up on the attempt.
+    cancelled: bool,
+    /// The connection is up: cancelling no longer applies.
+    finished: bool,
 }
 
 impl Progress {
@@ -161,7 +171,41 @@ impl Progress {
             last,
             sink,
             state: Mutex::new(State::default()),
+            cancel: Notify::new(),
         })
+    }
+
+    /// Gives up on the attempt: [`Progress::watch`] returns
+    /// [`Error::Cancelled`] at once, dropping the attempt, the questions it
+    /// is waiting on are withdrawn, and the socket or jump channel it runs
+    /// over fails, so nothing of it is left behind. Once the connection is
+    /// up, this does nothing.
+    pub fn cancel(&self) {
+        {
+            let mut state = self.lock();
+            if state.finished {
+                return;
+            }
+            state.cancelled = true;
+        }
+        self.cancel.notify_waiters();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.lock().cancelled
+    }
+
+    /// Resolves once the attempt is cancelled; never, if it is not.
+    pub async fn cancelled(&self) {
+        loop {
+            let notified = self.cancel.notified();
+            let mut notified = pin!(notified);
+            notified.as_mut().enable();
+            if self.is_cancelled() {
+                return;
+            }
+            notified.await;
+        }
     }
 
     /// The steps as they stand.
@@ -220,7 +264,12 @@ impl Progress {
         &self,
         attempt: impl Future<Output = crate::Result<T>>,
     ) -> crate::Result<T> {
-        let result = attempt.await;
+        let result = tokio::select! {
+            // A cancel that comes with the result still cancels.
+            biased;
+            () = self.cancelled() => Err(Error::Cancelled),
+            result = attempt => result,
+        };
         match &result {
             Ok(_) => self.finish(),
             Err(error) => self.fail(error),
@@ -230,7 +279,14 @@ impl Progress {
 
     /// The last step (the shell, SFTP) is done: the connection is ready.
     pub fn finish(&self) {
-        let hop = self.lock().steps.last().map(|s| s.hop).unwrap_or_default();
+        let hop = {
+            let mut state = self.lock();
+            if state.cancelled {
+                return;
+            }
+            state.finished = true;
+            state.steps.last().map(|s| s.hop).unwrap_or_default()
+        };
         self.done(hop, self.last, None);
         self.log("ready", []);
     }
@@ -498,7 +554,11 @@ impl Interaction for Watched {
                 ("fingerprint", request.fingerprint.clone()),
             ],
         );
-        let decision = self.inner.confirm_host_key(request.clone()).await;
+        // A cancelled attempt withdraws the question: its sheet closes.
+        let decision = tokio::select! {
+            decision = self.inner.confirm_host_key(request.clone()) => decision,
+            () = self.progress.cancelled() => HostKeyDecision::Reject,
+        };
         self.progress
             .lock()
             .asked_key
@@ -518,7 +578,149 @@ impl Interaction for Watched {
                     .password = true;
             }
         }
-        self.inner.prompt(prompt).await
+        tokio::select! {
+            reply = self.inner.prompt(prompt) => reply,
+            () = self.progress.cancelled() => None,
+        }
+    }
+}
+
+/// The attempts under way, by the id the app gave each, so that one can be
+/// cancelled while its command is still running. A cancel may overtake the
+/// attempt it names (both are sent at once): it is kept until the attempt
+/// begins, and cancels it then.
+#[derive(Default)]
+pub struct Attempts {
+    state: Mutex<AttemptsState>,
+}
+
+#[derive(Default)]
+struct AttemptsState {
+    running: HashMap<Uuid, Arc<Progress>>,
+    /// Cancels that came first, newest last; only a few are kept.
+    early: Vec<Uuid>,
+}
+
+/// How many early cancels are remembered: one for an attempt that already
+/// ended is never claimed.
+const EARLY_CANCELS: usize = 32;
+
+impl Attempts {
+    /// Registers an attempt until the returned guard is dropped.
+    pub fn begin(self: &Arc<Self>, id: Uuid, progress: &Arc<Progress>) -> AttemptGuard {
+        let mut state = self.lock();
+        if let Some(at) = state.early.iter().position(|early| *early == id) {
+            state.early.remove(at);
+            progress.cancel();
+        }
+        state.running.insert(id, progress.clone());
+        AttemptGuard {
+            attempts: self.clone(),
+            id,
+        }
+    }
+
+    /// Cancels the attempt with this id, now or as soon as it begins.
+    pub fn cancel(&self, id: Uuid) {
+        let mut state = self.lock();
+        match state.running.get(&id) {
+            Some(progress) => progress.cancel(),
+            None => {
+                state.early.push(id);
+                if state.early.len() > EARLY_CANCELS {
+                    state.early.remove(0);
+                }
+            }
+        }
+    }
+
+    /// How many attempts are under way.
+    pub fn running(&self) -> usize {
+        self.lock().running.len()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, AttemptsState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Keeps an attempt in [`Attempts`] while it runs.
+pub struct AttemptGuard {
+    attempts: Arc<Attempts>,
+    id: Uuid,
+}
+
+impl Drop for AttemptGuard {
+    fn drop(&mut self) {
+        self.attempts.lock().running.remove(&self.id);
+    }
+}
+
+/// The socket or jump channel of an attempt, which fails once the attempt
+/// is cancelled. The handshake runs in a task of the SSH library that only
+/// stops when its stream does; this is what stops it.
+pub(crate) struct Cancellable<S> {
+    inner: S,
+    cancelled: Pin<Box<dyn Future<Output = ()> + Send>>,
+    gone: bool,
+}
+
+impl<S> Cancellable<S> {
+    pub(crate) fn new(inner: S, progress: Arc<Progress>) -> Self {
+        Self {
+            inner,
+            cancelled: Box::pin(async move { progress.cancelled().await }),
+            gone: false,
+        }
+    }
+
+    /// Whether the attempt was cancelled, noting the waker to call when it is.
+    fn cancelled(&mut self, cx: &mut Context<'_>) -> bool {
+        if !self.gone && self.cancelled.as_mut().poll(cx).is_ready() {
+            self.gone = true;
+        }
+        self.gone
+    }
+}
+
+fn aborted() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "cancelled")
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Cancellable<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if self.cancelled(cx) {
+            return Poll::Ready(Err(aborted()));
+        }
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Cancellable<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        if self.cancelled(cx) {
+            return Poll::Ready(Err(aborted()));
+        }
+        Pin::new(&mut self.inner).poll_write(cx, data)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        if self.cancelled(cx) {
+            return Poll::Ready(Err(aborted()));
+        }
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
 
@@ -915,6 +1117,139 @@ mod tests {
             event,
             serde_json::json!({ "type": "noReply", "seconds": 4 })
         );
+    }
+
+    #[tokio::test]
+    async fn cancelling_ends_the_attempt_at_once_and_only_before_it_is_up() {
+        let (progress, events) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        progress.begin(0, StepKind::Reach);
+        let canceller = progress.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            canceller.cancel();
+        });
+        let started = Instant::now();
+        let result: crate::Result<()> = progress.watch(std::future::pending()).await;
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let step = &progress.steps()[0];
+        assert_eq!(step.state, StepState::Failed);
+        assert_eq!(step.error.as_ref().unwrap().code, "cancelled");
+        assert_eq!(logged(&events), ["failed"]);
+
+        // Once the connection is up, a late cancel changes nothing.
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("web-01", "10.0.4.21", "deploy")]);
+        assert_eq!(progress.watch(async { Ok(7) }).await.unwrap(), 7);
+        progress.cancel();
+        assert!(!progress.is_cancelled());
+        assert_eq!(progress.steps()[3].state, StepState::Done);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_may_come_before_the_attempt_it_names() {
+        let attempts = Arc::new(Attempts::default());
+        let (early, _) = recorded(StepKind::Shell);
+        let id = Uuid::new_v4();
+        attempts.cancel(id);
+        let guard = attempts.begin(id, &early);
+        assert!(early.is_cancelled());
+        assert_eq!(attempts.running(), 1);
+        drop(guard);
+        assert_eq!(attempts.running(), 0);
+
+        let (late, _) = recorded(StepKind::Shell);
+        let other = Uuid::new_v4();
+        let _guard = attempts.begin(other, &late);
+        assert!(!late.is_cancelled());
+        attempts.cancel(other);
+        assert!(late.is_cancelled());
+
+        // Cancels nobody claims are not kept for ever.
+        for _ in 0..100 {
+            attempts.cancel(Uuid::new_v4());
+        }
+        assert!(attempts.lock().early.len() <= EARLY_CANCELS);
+    }
+
+    /// Asks, then waits for ever; notes when the wait is given up.
+    struct Stalls {
+        withdrawn: Arc<AtomicUsize>,
+    }
+
+    struct Withdrawn(Arc<AtomicUsize>);
+    impl Drop for Withdrawn {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[async_trait]
+    impl Interaction for Stalls {
+        async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+            let _withdrawn = Withdrawn(self.withdrawn.clone());
+            std::future::pending().await
+        }
+        async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
+            let _withdrawn = Withdrawn(self.withdrawn.clone());
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_withdraws_the_question_waiting_for_an_answer() {
+        let (progress, _) = recorded(StepKind::Shell);
+        progress.plan(&[host("backup", "192.0.2.61", "root")]);
+        let withdrawn = Arc::new(AtomicUsize::new(0));
+        let questions = Arc::new(Watched {
+            inner: Arc::new(Stalls {
+                withdrawn: withdrawn.clone(),
+            }),
+            progress: progress.clone(),
+            hop: 0,
+            key: None,
+        });
+        let asking = {
+            let questions = questions.clone();
+            tokio::spawn(async move { questions.confirm_host_key(request()).await })
+        };
+        let password = {
+            let questions = questions.clone();
+            tokio::spawn(async move { questions.prompt(prompt(AuthPromptKind::Password)).await })
+        };
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        progress.cancel();
+        assert_eq!(asking.await.unwrap(), HostKeyDecision::Reject);
+        assert!(password.await.unwrap().is_none());
+        assert_eq!(withdrawn.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_attempt_cuts_its_stream() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (progress, _) = recorded(StepKind::Shell);
+        let (ours, mut theirs) = tokio::io::duplex(64);
+        let mut stream = Cancellable::new(ours, progress.clone());
+        theirs.write_all(b"SSH-2.0").await.unwrap();
+        let mut buf = [0; 7];
+        stream.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"SSH-2.0");
+
+        // A read waiting on a silent peer ends when the attempt is cancelled.
+        let reading = tokio::spawn(async move {
+            let mut buf = [0; 1];
+            let result = stream.read(&mut buf).await;
+            (result, stream)
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        progress.cancel();
+        let (result, mut stream) = reading.await.unwrap();
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::ConnectionAborted
+        );
+        assert!(stream.write_all(b"x").await.is_err());
     }
 
     #[tokio::test(start_paused = true)]

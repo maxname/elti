@@ -204,6 +204,7 @@ pub fn run() {
             commands::terminal_close,
             commands::local_list,
             commands::sftp_open,
+            commands::connect_cancel,
             commands::sftp_close,
             commands::sftp_list,
             commands::sftp_mkdir,
