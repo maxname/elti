@@ -93,6 +93,9 @@ export function WindowChrome({ os: system, mac, children }: { os?: Os; /** Short
  */
 export const SNAP_LAYOUTS_AFTER_MS = 500;
 
+/** How long a resize is quiet before the bar asks whether the window is maximized. */
+export const RESIZE_SETTLES_MS = 100;
+
 /**
  * Minimize, Maximize (Restore Down when maximized) and Close, at the system's
  * size, 46 × 40. Like the system's they are not in the Tab order: the keys
@@ -119,11 +122,18 @@ function WindowButtons() {
         .isMaximized()
         .then((now) => live && setMaximized(now))
         .catch(() => undefined);
+    // A drag by the edge resizes many times a second: ask once it has settled.
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    const resized = () => {
+      clearTimeout(settling);
+      settling = setTimeout(check, RESIZE_SETTLES_MS);
+    };
     check();
-    keep(window.onResized(check));
+    keep(window.onResized(resized));
     keep(window.onFocusChanged(({ payload }) => live && setInFront(payload)));
     return () => {
       live = false;
+      clearTimeout(settling);
       clearTimeout(snap.current);
       stops.forEach(end);
     };

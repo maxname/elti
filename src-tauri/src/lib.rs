@@ -55,7 +55,7 @@ fn storage(app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
 /// Brings the main window back: from the Dock, the menu bar, or for a
 /// question the core asks while it is hidden.
 pub(crate) fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(window_chrome::MAIN) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -66,7 +66,7 @@ pub(crate) fn show_main(app: &AppHandle) {
 /// Dock; one in sight is left where it is, so that a question does not pull
 /// Elti in front of the app being worked in.
 pub(crate) fn reveal_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main")
+    if let Some(window) = app.get_webview_window(window_chrome::MAIN)
         && (!window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false))
     {
         show_main(app);
@@ -154,7 +154,7 @@ pub fn run() {
             // Closing the main window hides it (Keep Running on a Mac), asks
             // first with sessions open, or quits Elti, Settings and all.
             if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == "main"
+                && window.label() == window_chrome::MAIN
             {
                 api.prevent_close();
                 let app = window.app_handle();

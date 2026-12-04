@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppInfo } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { PaletteButton, SNAP_LAYOUTS_AFTER_MS, SearchField, Title, TitleTools, VaultNote, WindowChrome } from "./chrome";
+import { PaletteButton, RESIZE_SETTLES_MS, SNAP_LAYOUTS_AFTER_MS, SearchField, Title, TitleTools, VaultNote, WindowChrome } from "./chrome";
 import { LayerProvider } from "./ui";
 
 /** The commands the window sent, with their arguments. */
@@ -114,10 +114,14 @@ describe("the title bar on Windows", () => {
     expect(within(bar).getByRole("button", { name: "Maximize" })).toBeInTheDocument();
     // A double click on the bar, Win+Up or a drag to the top: the window says it was resized.
     maximized = true;
-    await waitFor(async () => {
-      await act(() => emit("tauri://resize", { width: 1920, height: 1040 }));
-      expect(within(bar).getByRole("button", { name: "Restore Down" })).toBeInTheDocument();
-    });
+    // Sent until the bar is listening, less often than a resize takes to settle.
+    await waitFor(
+      async () => {
+        await act(() => emit("tauri://resize", { width: 1920, height: 1040 }));
+        expect(within(bar).getByRole("button", { name: "Restore Down" })).toBeInTheDocument();
+      },
+      { interval: RESIZE_SETTLES_MS * 2, timeout: RESIZE_SETTLES_MS * 20 },
+    );
     maximized = false;
     await act(() => emit("tauri://resize", { width: 1280, height: 820 }));
     await waitFor(() => expect(within(bar).getByRole("button", { name: "Maximize" })).toBeInTheDocument());
@@ -141,6 +145,29 @@ describe("the title bar on Windows", () => {
     const keys = [...bar.querySelectorAll("kbd")].map((kbd) => kbd.textContent);
     expect(keys).toEqual(["Ctrl+F", "Ctrl+Shift+P"]);
     expect(bar.textContent).not.toMatch(/[⌘⌥⇧⌃]/);
+  });
+});
+
+describe("while the window is resized", () => {
+  it("asks whether it is maximized once the resizing has settled, not on every step", async () => {
+    vi.useFakeTimers();
+    windowBar("windows");
+    const asked = () => commands().filter((cmd) => cmd === "plugin:window|is_maximized").length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const before = asked();
+    for (let step = 0; step < 20; step += 1) {
+      await act(() => emit("tauri://resize", { width: 1000 + step, height: 800 }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RESIZE_SETTLES_MS / 4);
+      });
+    }
+    expect(asked()).toBe(before);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RESIZE_SETTLES_MS);
+    });
+    expect(asked()).toBe(before + 1);
   });
 });
 

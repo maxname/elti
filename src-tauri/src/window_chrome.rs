@@ -77,9 +77,11 @@ const WIN_Z: [(u16, bool); 4] = [
 ];
 
 /// Whether to ask for Snap Layouts: only for our window while it is the one
-/// in front (Win+Z acts on whatever window is), and only where there are any.
-fn should_show_snap_layouts(ours_in_front: bool, build: u32) -> bool {
-    ours_in_front && offers_snap_layouts(build)
+/// in front (Win+Z acts on whatever window is), only where there are any, and
+/// not when the user turned off "Show snap layouts when I hover over a
+/// window's maximize button" (`EnableSnapAssistFlyout` is 0; no value is on).
+fn should_show_snap_layouts(ours_in_front: bool, build: u32, on_hover: Option<u32>) -> bool {
+    ours_in_front && offers_snap_layouts(build) && on_hover != Some(0)
 }
 
 /// Brings up Snap Layouts under the Maximize button the page draws, as
@@ -100,6 +102,7 @@ mod win {
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
     use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
@@ -118,6 +121,29 @@ mod win {
         // SAFETY: `info` is a valid OSVERSIONINFOW with its size filled in.
         let status = unsafe { RtlGetVersion(&mut info) };
         if status == 0 { info.dwBuildNumber } else { 0 }
+    }
+
+    /// The setting behind "Show snap layouts when I hover over a window's
+    /// maximize button", or `None` where it was never written.
+    fn on_hover() -> Option<u32> {
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
+        let name = wide("EnableSnapAssistFlyout");
+        let mut value: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: NUL-terminated wide strings, and a u32 with its size for a DWORD.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut value).cast(),
+                &mut size,
+            )
+        };
+        (status == 0).then_some(value)
     }
 
     /// Corners rounded as the system rounds a window's (8 px); Windows 10
@@ -140,7 +166,7 @@ mod win {
         let Ok(hwnd) = window.hwnd() else { return };
         // SAFETY: no arguments; a null handle when no window is in front.
         let front = unsafe { GetForegroundWindow() };
-        if !should_show_snap_layouts(front == hwnd.0, build()) {
+        if !should_show_snap_layouts(front == hwnd.0, build(), on_hover()) {
             return;
         }
         let inputs = WIN_Z.map(|(key, up)| INPUT {
@@ -225,11 +251,14 @@ mod tests {
         assert!(!offers_snap_layouts(19045)); // Windows 10 22H2
         assert!(offers_snap_layouts(22000));
         assert!(offers_snap_layouts(26100));
-        assert!(should_show_snap_layouts(true, 22631));
-        assert!(!should_show_snap_layouts(false, 22631));
-        assert!(!should_show_snap_layouts(true, 19045));
+        assert!(should_show_snap_layouts(true, 22631, None));
+        assert!(should_show_snap_layouts(true, 22631, Some(1)));
+        assert!(!should_show_snap_layouts(false, 22631, None));
+        assert!(!should_show_snap_layouts(true, 19045, None));
+        // Turned off in Settings › System › Multitasking.
+        assert!(!should_show_snap_layouts(true, 22631, Some(0)));
         // A build that could not be read is taken for an old one.
-        assert!(!should_show_snap_layouts(true, 0));
+        assert!(!should_show_snap_layouts(true, 0, None));
     }
 
     #[test]
