@@ -1,12 +1,14 @@
 // The one way a snippet runs, wherever it was started from: the Snippets
 // screen, a terminal's snippet panel or the command palette. A snippet marked
 // "Ask before running" waits here for its question (drawn once for the
-// window by `PendingSnippetRun`), and every run is noted in the vault.
+// window by `PendingSnippetRun`), and every run is noted in the vault. A run
+// on several hosts at once asks once for all of them.
 // Pasting a snippet without Enter is not a run and does not come here.
 
 import { create } from "zustand";
 
 import { type Host, type Id, type Snippet, api } from "./api";
+import { beginRun } from "./runs";
 import { focusedPane, mutate, tabTitle, useStore } from "./store";
 import { askTerminal } from "./terminalRequests";
 
@@ -16,6 +18,12 @@ export type RunTarget =
   | { kind: "session"; tabId: string }
   /** A new session on each of these hosts. */
   | { kind: "hosts"; hosts: Host[] }
+  /**
+   * The command on all of these hosts at once, without a terminal, in a run
+   * tab: the tab `tabId` of an earlier run when it is still open (Run
+   * Again), a new one otherwise.
+   */
+  | { kind: "exec"; hosts: Host[]; tabId?: string }
   /** A new shell on this machine. */
   | { kind: "local" };
 
@@ -104,6 +112,13 @@ function execute(started: Snippet, target: RunTarget) {
       const hosts = hostsLeft(target.hosts);
       if (hosts.length === 0) return;
       for (const host of hosts) openTerminal(host, snippet.script);
+      ranOn = hosts.map((host) => host.id);
+      break;
+    }
+    case "exec": {
+      const hosts = hostsLeft(target.hosts);
+      if (hosts.length === 0) return;
+      beginRun(snippet, hosts, target.tabId);
       ranOn = hosts.map((host) => host.id);
       break;
     }

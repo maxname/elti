@@ -535,6 +535,27 @@ export interface ImportSummary {
   knownHostConflicts: number;
 }
 
+/** How a run went on one host (`sshterm_core::exec::HostOutcome`). */
+export type HostOutcome =
+  /** The command ended: with an exit code, by a signal, or (neither) without the server saying how. */
+  | { kind: "exited"; exitCode: number | null; signal: string | null }
+  /** No connection: the command was not sent. */
+  | { kind: "notReached"; error: CoreError }
+  /** The command was sent, then the connection was lost or the server refused it. */
+  | { kind: "failed"; error: CoreError }
+  /** The run was stopped; `sent`: the command may still be running on the host. */
+  | { kind: "stopped"; sent: boolean };
+
+/** What a run on several hosts says as it goes, by host id (`sshterm_core::exec::RunEvent`). */
+export type RunEvent =
+  | { type: "running"; host: Id }
+  /** More output; with `reset`, the whole kept tail in place of what came before. */
+  | { type: "output"; host: Id; text: string; reset: boolean }
+  /** `ms` since the run started. */
+  | { type: "finished"; host: Id; ms: number; outcome: HostOutcome }
+  /** Every host is done: always the last event. */
+  | { type: "done"; ms: number };
+
 export { Channel };
 
 export const api = {
@@ -638,6 +659,12 @@ export const api = {
   sftpDiscard: (transferId: Id) => invoke<void>("sftp_discard", { transferId }),
   /** Bytes free for this user where `path` is on the server; `null` when the server cannot say. */
   sftpSpace: (id: Id, path: string) => invoke<number | null>("sftp_space", { id, path }),
+
+  /** Runs `command` on every host at once, without a terminal; it resolves after the `done` event. */
+  execRun: (run: string, hostIds: Id[], command: string, events: Channel<RunEvent>) =>
+    invoke<void>("exec_run", { run, hostIds, command, events }),
+  /** Stops a run: connections being made are given up on, their questions withdrawn, commands cut off. */
+  execStop: (run: string) => invoke<void>("exec_stop", { run }),
 
   forwardStart: (id: Id) => invoke<void>("forward_start", { id }),
   forwardStop: (id: Id) => invoke<void>("forward_stop", { id }),

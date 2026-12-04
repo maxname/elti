@@ -204,6 +204,7 @@ impl SshClient {
                 progress.log(
                     match kind {
                         StepKind::Files => "openingFiles",
+                        StepKind::Command => "sendingCommand",
                         _ => "openingShell",
                     },
                     [],

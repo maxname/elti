@@ -888,6 +888,43 @@ pub fn forward_statuses(state: State<'_, AppState>) -> Cmd<HashMap<Id, ForwardSt
     Ok(core(&state)?.forwards.statuses())
 }
 
+// ---- a snippet run on several hosts --------------------------------------
+
+/// Runs under way, by the id the app gave each.
+fn runs() -> &'static Arc<sshterm_core::exec::Runs> {
+    static RUNS: std::sync::OnceLock<Arc<sshterm_core::exec::Runs>> = std::sync::OnceLock::new();
+    RUNS.get_or_init(Arc::default)
+}
+
+/// Runs `command` on every host at once, each over a connection of its own,
+/// without a terminal. What happens goes to `events` as it happens, ending
+/// with `{"type": "done"}`; the command returns then. `run` names the run
+/// for `exec_stop`. Questions of connecting come as sheets, one at a time.
+#[tauri::command]
+pub async fn exec_run(
+    state: State<'_, AppState>,
+    run: Uuid,
+    host_ids: Vec<Id>,
+    command: String,
+    events: Channel<sshterm_core::exec::RunEvent>,
+) -> Cmd<()> {
+    let core = core(&state)?;
+    sshterm_core::exec::check_command(&command).map_err(message)?;
+    let guard = runs().begin(run);
+    let sink: sshterm_core::exec::RunSink = Arc::new(move |event| {
+        let _ = events.send(event);
+    });
+    sshterm_core::exec::run_on_hosts(&core.ssh(), &host_ids, &command, &guard.stop, sink).await;
+    Ok(())
+}
+
+/// Stops a run: connections being made are given up on, their questions
+/// withdrawn, and commands under way are cut off.
+#[tauri::command]
+pub fn exec_stop(run: Uuid) {
+    runs().stop(run);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{export_pair, read_export};

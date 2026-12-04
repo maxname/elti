@@ -1,3 +1,4 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -106,6 +107,7 @@ function vaultWith(snippets: Snippet[] = SNIPPETS, hosts: Host[] = HOSTS): Vault
 }
 
 const initial = useStore.getState();
+let execRuns: { hostIds: string[]; command: string }[];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -116,9 +118,16 @@ beforeEach(() => {
   applyLanguageSetting("en");
   useStore.setState({ info: INFO, inspectorOpen: true, query: "", vault: vaultWith(), tabs: [], activeTab: initial.activeTab });
   vi.spyOn(api, "vault").mockImplementation(async () => useStore.getState().vault);
+  // Runs on several hosts open a channel to the core; nothing answers on it here.
+  mockIPC(() => null);
+  execRuns = [];
+  vi.spyOn(api, "execRun").mockImplementation(async (_run, hostIds, command) => {
+    execRuns.push({ hostIds, command });
+  });
 });
 
 afterEach(() => {
+  clearMocks();
   vi.useRealTimers();
   usePendingRun.setState({ pending: null });
   document.getElementById("overlay")?.remove();
@@ -138,6 +147,8 @@ function renderSnippets() {
 const row = (name: string) => screen.getAllByRole("row").find((r) => r.textContent?.includes(name)) as HTMLElement;
 const cells = (name: string) => within(row(name)).getAllByRole("cell").map((cell) => cell.textContent);
 const openedOn = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.panes[0].hostId : null));
+/** The run tabs, by their names. */
+const runTabs = () => useStore.getState().tabs.flatMap((tab) => (tab.kind === "run" ? [`${tab.title}, ${tab.hosts}`] : []));
 
 describe("where a snippet runs", () => {
   it("is the current terminal, one host, several, or none left", () => {
@@ -228,7 +239,7 @@ describe("the Snippets screen", () => {
     expect(within(inspector).getByText("deploy@10.0.4.12:5022")).toBeInTheDocument();
   });
 
-  it("opens a session on each chosen host and notes the run", async () => {
+  it("runs the command on every chosen host at once in a run tab, and notes the run", async () => {
     const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(SNIPPETS[1]);
     renderSnippets();
     fireEvent.mouseDown(row("Disk usage"));
@@ -236,6 +247,10 @@ describe("the Snippets screen", () => {
 
     expect(openedOn()).toEqual(SIX);
     expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.panes[0].initialInput === "df -h /")).toBe(true);
+    expect(openedOn()).toEqual([null]);
+    expect(runTabs()).toEqual(["Disk usage, 6"]);
+    expect(useStore.getState().activeTab).toBe(useStore.getState().tabs[0].id);
+    expect(execRuns).toEqual([{ hostIds: SIX, command: "df -h /" }]);
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", SIX));
   });
 
@@ -250,27 +265,33 @@ describe("the Snippets screen", () => {
     expect(within(question).getByText("sudo systemctl restart postgresql@16-main")).toBeInTheDocument();
     fireEvent.click(within(question).getByRole("button", { name: /Cancel/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(openedOn()).toEqual([]);
+    expect(useStore.getState().tabs).toEqual([]);
+    expect(execRuns).toEqual([]);
     expect(ran).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Run on db-primary/ }));
     question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
     fireEvent.submit(question);
-    expect(openedOn()).toEqual([id("db-primary")]);
+    expect(execRuns).toEqual([{ hostIds: [id("db-primary")], command: "sudo systemctl restart postgresql@16-main" }]);
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", [id("db-primary")]));
   });
 
-  it("leaves out a host deleted while the question was up", async () => {
+  it("asks once for a run on several hosts, and leaves out a host deleted while the question was up", async () => {
     const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(SNIPPETS[1]);
     useStore.setState({ vault: vaultWith([{ ...SNIPPETS[1], askBeforeRunning: true }]) });
     renderSnippets();
     fireEvent.mouseDown(row("Disk usage"));
     fireEvent.click(screen.getByRole("button", { name: /Run on 6 Hosts/ }));
     const question = screen.getByRole("dialog", { name: "Run “Disk usage” on 6 hosts?" });
+    // It says the command runs on each host, not that it is typed into a shell.
+    expect(within(question).getByText(/will run on each host at once/)).toBeInTheDocument();
     act(() => useStore.setState({ vault: vaultWith([{ ...SNIPPETS[1], askBeforeRunning: true }], HOSTS.filter((h) => h.label !== "web-02")) }));
     fireEvent.submit(question);
     const five = SIX.filter((h) => h !== id("web-02"));
-    expect(openedOn()).toEqual(five);
+    // One question, one run.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(execRuns).toEqual([{ hostIds: five, command: "df -h /" }]);
+    expect(runTabs()).toEqual(["Disk usage, 5"]);
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", five));
   });
 

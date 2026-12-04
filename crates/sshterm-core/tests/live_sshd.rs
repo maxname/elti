@@ -3046,3 +3046,205 @@ async fn three_connections_with_one_locked_key_ask_once() {
     }
     assert_eq!(asked().len(), 1);
 }
+
+// ---- a snippet run on several hosts ------------------------------------------
+
+/// Starts a run of `command` on `hosts` as the app does; its events arrive
+/// on the receiver, and the run ends with the task.
+fn start_run(
+    env: &Env,
+    hosts: Vec<Id>,
+    command: &str,
+) -> (
+    Arc<exec::RunStop>,
+    mpsc::UnboundedReceiver<exec::RunEvent>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let stop = Arc::new(exec::RunStop::default());
+    let ctx = env.core.ssh();
+    let command = command.to_owned();
+    let task = tokio::spawn({
+        let stop = stop.clone();
+        async move {
+            let sink: exec::RunSink = Arc::new(move |event| {
+                let _ = tx.send(event);
+            });
+            exec::run_on_hosts(&ctx, &hosts, &command, &stop, sink).await;
+        }
+    });
+    (stop, rx, task)
+}
+
+/// What a host's output reads as, put together as the app does: a reset
+/// replaces what came before.
+#[derive(Default, Debug)]
+struct Heard {
+    output: std::collections::HashMap<Id, String>,
+    running: Vec<Id>,
+    finished: std::collections::HashMap<Id, exec::HostOutcome>,
+    resets: usize,
+    done: bool,
+}
+
+impl Heard {
+    fn take(&mut self, event: exec::RunEvent) {
+        assert!(!self.done, "an event came after Done: {event:?}");
+        match event {
+            exec::RunEvent::Running { host } => self.running.push(host),
+            exec::RunEvent::Output { host, text, reset } => {
+                let output = self.output.entry(host).or_default();
+                if reset {
+                    self.resets += 1;
+                    output.clear();
+                }
+                output.push_str(&text);
+            }
+            exec::RunEvent::Finished { host, outcome, .. } => {
+                assert!(
+                    self.finished.insert(host, outcome).is_none(),
+                    "a host finished twice"
+                );
+            }
+            exec::RunEvent::Done { .. } => self.done = true,
+        }
+    }
+
+    fn output(&self, host: Id) -> &str {
+        self.output
+            .get(&host)
+            .map(String::as_str)
+            .unwrap_or_default()
+    }
+}
+
+/// Takes events until `until` holds.
+async fn hear_until(
+    events: &mut mpsc::UnboundedReceiver<exec::RunEvent>,
+    heard: &mut Heard,
+    until: impl Fn(&Heard) -> bool,
+) {
+    timeout(WAIT, async {
+        while !until(heard) {
+            heard.take(events.recv().await.expect("the run ended early"));
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the run never got there: {heard:?}"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_a_command_on_several_hosts_at_once() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let second = local_host(&env, "second", env.port);
+    let closed = local_host(&env, "closed", free_port());
+
+    let (_stop, mut events, task) = start_run(
+        &env,
+        vec![env.host, second, closed],
+        "echo out-$((6*7)); echo to-err >&2; exit 3",
+    );
+    let mut heard = Heard::default();
+    hear_until(&mut events, &mut heard, |h| h.done).await;
+    task.await.unwrap();
+
+    for host in [env.host, second] {
+        assert!(heard.running.contains(&host));
+        assert!(heard.output(host).contains("out-42\n"), "{heard:?}");
+        assert!(heard.output(host).contains("to-err\n"), "{heard:?}");
+        assert_eq!(
+            heard.finished[&host],
+            exec::HostOutcome::Exited {
+                exit_code: Some(3),
+                signal: None
+            }
+        );
+    }
+    // A host out of reach says why, and the command never went there.
+    assert!(!heard.running.contains(&closed));
+    match &heard.finished[&closed] {
+        exec::HostOutcome::NotReached { error } => {
+            assert_eq!(error.code, "io.connectionRefused")
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // Long output keeps its end, and the run's connections are gone after it.
+    let (_stop, mut events, task) = start_run(
+        &env,
+        vec![env.host],
+        "head -c 700000 /dev/zero | tr '\\0' a; echo; printf 'последняя строка\\n'",
+    );
+    let mut heard = Heard::default();
+    hear_until(&mut events, &mut heard, |h| h.done).await;
+    task.await.unwrap();
+    let output = heard.output(env.host);
+    assert!(output.len() <= exec::OUTPUT_KEPT, "{}", output.len());
+    assert!(output.ends_with("aaa\nпоследняя строка\n"));
+    assert!(heard.resets > 0, "700 kB went by without dropping any");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_run_cuts_off_its_command_and_withdraws_its_questions() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    // A command under way is cut off.
+    let (stop, mut events, task) = start_run(&env, vec![env.host], "echo started; sleep 30");
+    let mut heard = Heard::default();
+    hear_until(&mut events, &mut heard, |h| {
+        h.output(env.host).contains("started")
+    })
+    .await;
+    let started = Instant::now();
+    stop.stop();
+    hear_until(&mut events, &mut heard, |h| h.done).await;
+    assert!(started.elapsed() < Duration::from_secs(2));
+    task.await.unwrap();
+    assert_eq!(
+        heard.finished[&env.host],
+        exec::HostOutcome::Stopped { sent: true }
+    );
+
+    // A host key question nobody answers is withdrawn, and nothing is sent.
+    let other = local_host(&env, "other", env.port);
+    env.core
+        .vault
+        .delete_known_host(env.core.vault.snapshot().known_hosts[0].id)
+        .unwrap();
+    env.interaction.stall.store(true, Ordering::SeqCst);
+    let asked = env.prompts();
+    let (stop, mut events, task) = start_run(&env, vec![other], "touch never");
+    timeout(WAIT, async {
+        while env.prompts() == asked {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the host key was never asked about");
+    stop.stop();
+    let mut heard = Heard::default();
+    timeout(
+        Duration::from_secs(1),
+        hear_until(&mut events, &mut heard, |h| h.done),
+    )
+    .await
+    .expect("the run did not end within a second of Stop");
+    task.await.unwrap();
+    assert_eq!(
+        heard.finished[&other],
+        exec::HostOutcome::Stopped { sent: false }
+    );
+    assert!(heard.running.is_empty());
+    // The question is dropped in the SSH library's own task, a moment later.
+    timeout(Duration::from_secs(1), async {
+        while env.interaction.withdrawn.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the host key question was left waiting");
+    assert!(env.core.vault.snapshot().known_hosts.is_empty());
+}

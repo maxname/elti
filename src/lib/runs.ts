@@ -1,0 +1,388 @@
+// How a snippet run on several hosts goes, per run tab. The core runs the
+// command on every host at once (`exec_run`) and says what happens; this
+// keeps it for the tab (`src/views/SnippetRunView.tsx`). A run starts here
+// only through `startSnippet` (src/lib/snippetRun.ts), so that a snippet
+// marked "Ask before running" asks once for the whole run and every run is
+// noted in the vault.
+
+import { create } from "zustand";
+
+import { Channel, type CoreError, type Host, type HostOutcome, type Id, type RunEvent, type Snippet, api, asCoreError } from "./api";
+import { errorText } from "./errors";
+import { locale, t } from "./i18n";
+import { useStore } from "./store";
+
+/** How much of a host's output is kept: the end of it, as the core keeps it. */
+export const OUTPUT_KEPT = 256 * 1024;
+
+export interface HostRun {
+  /** The host as it was when the run started. */
+  host: Host;
+  /**
+   * "skipped": left out of this run (its box was unticked), kept as a row so
+   * that it can be ticked for the next one.
+   */
+  state: "connecting" | "running" | "finished" | "skipped";
+  /** Both streams as they came, at most the last `OUTPUT_KEPT` characters. */
+  output: string;
+  /** Since the run started, once the host is done. */
+  ms: number | null;
+  outcome: HostOutcome | null;
+}
+
+export interface Run {
+  /** The core's name for the run, for `execStop`; a new one each time it runs. */
+  id: string;
+  /** The snippet as it ran. */
+  snippet: Snippet;
+  /** Every host of the tab, in the order they were chosen. */
+  hosts: HostRun[];
+  startedAt: number;
+  /** When the last host was done; `null` while the run goes on. */
+  finishedAt: number | null;
+  /** How long the whole run took, by the core's clock. */
+  ms: number | null;
+  /** The hosts ticked for the next run. */
+  include: Id[];
+  /** The host whose output is shown. */
+  selected: Id | null;
+  /** Stop was asked for and the core has not finished yet. */
+  stopping: boolean;
+}
+
+/** The runs by the id of their tab. */
+export const useRuns = create<{ runs: Record<string, Run> }>(() => ({ runs: {} }));
+
+function update(tabId: string, runId: string, change: (run: Run) => Partial<Run>) {
+  useRuns.setState((state) => {
+    const run = state.runs[tabId];
+    // Events of a run that has since been replaced by the next one are late: they are dropped.
+    if (!run || run.id !== runId) return state;
+    return { runs: { ...state.runs, [tabId]: { ...run, ...change(run) } } };
+  });
+}
+
+function updateHost(tabId: string, runId: string, host: Id, change: (row: HostRun) => Partial<HostRun>) {
+  update(tabId, runId, (run) => ({
+    hosts: run.hosts.map((row) => (row.host.id === host && row.state !== "skipped" ? { ...row, ...change(row) } : row)),
+  }));
+}
+
+/** The end of `text`, at most `OUTPUT_KEPT` characters, cut only when it has grown well past that. */
+function kept(text: string): string {
+  return text.length > OUTPUT_KEPT * 1.25 ? text.slice(-OUTPUT_KEPT) : text;
+}
+
+/** Takes in what the core says about a run. */
+export function applyRunEvent(tabId: string, runId: string, event: RunEvent) {
+  switch (event.type) {
+    case "running":
+      updateHost(tabId, runId, event.host, () => ({ state: "running" }));
+      break;
+    case "output":
+      updateHost(tabId, runId, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text) }));
+      break;
+    case "finished":
+      updateHost(tabId, runId, event.host, () => ({ state: "finished", ms: event.ms, outcome: event.outcome }));
+      break;
+    case "done":
+      update(tabId, runId, (run) => ({
+        finishedAt: Date.now(),
+        ms: event.ms,
+        stopping: false,
+        // A host the core never spoke of (it cannot happen, but) is not left waiting.
+        hosts: run.hosts.map((row) =>
+          row.state === "connecting" || row.state === "running"
+            ? { ...row, state: "finished", outcome: { kind: "stopped", sent: row.state === "running" } }
+            : row,
+        ),
+      }));
+      break;
+  }
+}
+
+/** The run could not start or broke off: every host still waiting is said to be out of reach, with why. */
+function failRun(tabId: string, runId: string, error: CoreError) {
+  update(tabId, runId, (run) => ({
+    finishedAt: Date.now(),
+    ms: Date.now() - run.startedAt,
+    stopping: false,
+    hosts: run.hosts.map((row) =>
+      row.state === "connecting" || row.state === "running"
+        ? { ...row, state: "finished", ms: Date.now() - run.startedAt, outcome: { kind: "notReached", error } }
+        : row,
+    ),
+  }));
+}
+
+/**
+ * Runs `snippet` on `hosts` at once in a run tab, in front: in tab `tabId`
+ * when it is still open (Run Again), in a new one otherwise. Returns the
+ * tab's id. Rows of the tab that are not in `hosts` stay, unticked.
+ */
+export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string): string {
+  const store = useStore.getState();
+  const open = tabId ? store.tabs.find((tab) => tab.id === tabId && tab.kind === "run") : undefined;
+  const id = open?.id ?? crypto.randomUUID();
+  const previous = open ? useRuns.getState().runs[id] : undefined;
+  if (previous && previous.finishedAt === null) void api.execStop(previous.id).catch(() => undefined);
+
+  // The rows: those of the last run whose hosts are still there, as they are now, then any new ones.
+  const vault = store.vault.hosts;
+  const running = new Set(hosts.map((host) => host.id));
+  const rows: Host[] = [];
+  for (const row of previous?.hosts ?? []) {
+    const now = vault.find((host) => host.id === row.host.id);
+    if (now) rows.push(now);
+  }
+  for (const host of hosts) if (!rows.some((row) => row.id === host.id)) rows.push(host);
+
+  const run: Run = {
+    id: crypto.randomUUID(),
+    snippet,
+    hosts: rows.map((host) => ({
+      host,
+      state: running.has(host.id) ? "connecting" : "skipped",
+      output: "",
+      ms: null,
+      outcome: null,
+    })),
+    startedAt: Date.now(),
+    finishedAt: null,
+    ms: null,
+    include: rows.filter((host) => running.has(host.id)).map((host) => host.id),
+    selected: previous?.selected && rows.some((host) => host.id === previous.selected) ? previous.selected : (hosts[0]?.id ?? null),
+    stopping: false,
+  };
+  useRuns.setState((state) => ({ runs: { ...state.runs, [id]: run } }));
+  store.openRun(id, snippet, hosts.length);
+
+  const events = new Channel<RunEvent>();
+  events.onmessage = (event) => applyRunEvent(id, run.id, event);
+  api
+    .execRun(
+      run.id,
+      hosts.map((host) => host.id),
+      snippet.script,
+      events,
+    )
+    .catch((error) => failRun(id, run.id, asCoreError(error)));
+  return id;
+}
+
+/** Stops the run in tab `tabId`, if it is still going. */
+export function stopRun(tabId: string) {
+  const run = useRuns.getState().runs[tabId];
+  if (!run || run.finishedAt !== null || run.stopping) return;
+  update(tabId, run.id, () => ({ stopping: true }));
+  void api.execStop(run.id).catch(() => undefined);
+}
+
+/** Ticks or unticks a host for the next run. */
+export function includeHost(tabId: string, host: Id, include: boolean) {
+  const run = useRuns.getState().runs[tabId];
+  if (!run) return;
+  update(tabId, run.id, (now) => ({
+    include: include ? [...new Set([...now.include, host])] : now.include.filter((id) => id !== host),
+  }));
+}
+
+/** Shows the output of `host`. */
+export function selectHost(tabId: string, host: Id | null) {
+  const run = useRuns.getState().runs[tabId];
+  if (run) update(tabId, run.id, () => ({ selected: host }));
+}
+
+// A run tab that closes stops its run and is forgotten. Locking the vault
+// closes the tabs, and so stops the runs too.
+useStore.subscribe((state, previous) => {
+  if (state.tabs === previous.tabs) return;
+  const { runs } = useRuns.getState();
+  const gone = Object.keys(runs).filter((tabId) => !state.tabs.some((tab) => tab.id === tabId));
+  if (gone.length === 0) return;
+  for (const tabId of gone) {
+    const run = runs[tabId];
+    if (run.finishedAt === null) void api.execStop(run.id).catch(() => undefined);
+  }
+  useRuns.setState((now) => ({ runs: Object.fromEntries(Object.entries(now.runs).filter(([tabId]) => !gone.includes(tabId))) }));
+});
+
+// ---- reading the output ----------------------------------------------------------
+
+/** Escape sequences (colours, cursor moves, titles): output without a terminal rarely has them, but some programs send them anyway. */
+const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+
+/**
+ * One line as a terminal would leave it: without escape sequences, and with
+ * what a carriage return went back over written over (a progress counter
+ * shows its last state).
+ */
+function plainLine(line: string): string {
+  const parts = line.replace(ESCAPES, "").split("\r");
+  let shown = "";
+  for (const part of parts) shown = part + shown.slice(part.length);
+  return shown;
+}
+
+/** The output as text to read: escape sequences gone, carriage returns applied. */
+export function plainText(output: string): string {
+  return output
+    .split("\n")
+    .map((line) => plainLine(line))
+    .join("\n");
+}
+
+/** The last line of the output with something on it; "" when there is none. */
+export function lastLine(output: string): string {
+  let end = output.length;
+  while (end > 0) {
+    const start = output.lastIndexOf("\n", end - 1) + 1;
+    const line = plainLine(output.slice(start, end)).trimEnd();
+    if (line.trim()) return line;
+    end = start - 1;
+  }
+  return "";
+}
+
+// ---- words -------------------------------------------------------------------------
+
+/** What the Result column says of a host, and in which tone. */
+export type ResultKind = "connecting" | "running" | "done" | "failed" | "notReached" | "stopped" | "skipped";
+
+export function resultOf(row: HostRun): ResultKind {
+  if (row.state !== "finished" || !row.outcome) return row.state === "finished" ? "stopped" : row.state;
+  switch (row.outcome.kind) {
+    case "exited":
+      return row.outcome.exitCode === 0 ? "done" : "failed";
+    case "failed":
+      return "failed";
+    case "notReached":
+      return "notReached";
+    case "stopped":
+      return "stopped";
+  }
+}
+
+/** Why the command never went to a host, in a sentence. */
+export function notSent(error: CoreError): string {
+  switch (error.code) {
+    case "hostKeyChanged":
+    case "hostKeyRejected":
+    case "authFailed":
+    case "locked":
+      return t(`snippetRun.notSent.${error.code}`);
+    default:
+      return t("snippetRun.notSent.other", { reason: errorText(error) });
+  }
+}
+
+/**
+ * The Exit column: the exit code, the signal that ended the command, or a
+ * dash when there is neither; nothing while the host has not finished.
+ */
+export function exitOf(row: HostRun): string {
+  if (row.state === "skipped" || row.state !== "finished") return "";
+  if (row.outcome?.kind !== "exited") return "–";
+  if (row.outcome.exitCode !== null) return String(row.outcome.exitCode);
+  return row.outcome.signal ?? "–";
+}
+
+/**
+ * The Last line column: the last line of output with something on it, or
+ * why there is none. `problem`: it says what went wrong, in the colour of trouble.
+ */
+export function lineOf(row: HostRun): { text: string; mono: boolean; tone: "plain" | "faint" | "bad" } {
+  const last = lastLine(row.output);
+  const output = { text: last, mono: true, tone: "plain" as const };
+  switch (row.state) {
+    case "skipped":
+      return { text: t("snippetRun.leftOut"), mono: false, tone: "faint" };
+    case "connecting":
+      return { text: "", mono: false, tone: "faint" };
+    case "running":
+      return last ? output : { text: t("snippetRun.waiting"), mono: false, tone: "faint" };
+  }
+  const outcome = row.outcome;
+  if (!outcome) return { text: "", mono: false, tone: "faint" };
+  switch (outcome.kind) {
+    case "notReached":
+      return { text: notSent(outcome.error), mono: false, tone: "bad" };
+    case "failed":
+      return { text: errorText(outcome.error), mono: false, tone: "bad" };
+    case "stopped":
+      if (last) return output;
+      return { text: t(outcome.sent ? "snippetRun.stoppedWhile" : "snippetRun.stoppedBefore"), mono: false, tone: "faint" };
+    case "exited":
+      if (last) return output;
+      if (outcome.signal) return { text: t("snippetRun.signal", { signal: outcome.signal }), mono: false, tone: "faint" };
+      if (outcome.exitCode === null) return { text: t("snippetRun.noStatus"), mono: false, tone: "faint" };
+      return { text: t("snippetRun.noOutput"), mono: false, tone: "faint" };
+  }
+}
+
+/** "0.41 s", "12.3 s", "2 min 05 s". */
+export function runTime(ms: number, digits?: number): string {
+  if (ms < 60_000) {
+    const fraction = digits ?? (ms < 10_000 ? 2 : 1);
+    const value = new Intl.NumberFormat(locale(), { minimumFractionDigits: fraction, maximumFractionDigits: fraction }).format(ms / 1000);
+    return t("snippetRun.seconds", { value });
+  }
+  const seconds = Math.floor(ms / 1000);
+  return t("snippetRun.minutes", { minutes: Math.floor(seconds / 60), seconds: String(seconds % 60).padStart(2, "0") });
+}
+
+/** The time of day with seconds: "23:02:14". */
+export function clockTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+/** How many hosts of the run ended each way. */
+export function tally(run: Run): Record<ResultKind, number> {
+  const counts: Record<ResultKind, number> = { connecting: 0, running: 0, done: 0, failed: 0, notReached: 0, stopped: 0, skipped: 0 };
+  for (const row of run.hosts) counts[resultOf(row)] += 1;
+  return counts;
+}
+
+/** The run's outcome in a line: "5 succeeded · 1 not reached · Finished at 23:02:14". */
+export function summaryOf(run: Run): string[] {
+  const counts = tally(run);
+  const ran = run.hosts.length - counts.skipped;
+  if (run.finishedAt === null) {
+    const done = ran - counts.connecting - counts.running;
+    return [
+      run.stopping ? t("snippetRun.summary.stopping") : t("snippetRun.summary.running", { count: ran }),
+      t("snippetRun.summary.progress", { done, count: ran }),
+    ];
+  }
+  const parts: string[] = [];
+  if (counts.done) parts.push(t("snippetRun.summary.succeeded", { count: counts.done }));
+  if (counts.failed) parts.push(t("snippetRun.summary.failed", { count: counts.failed }));
+  if (counts.notReached) parts.push(t("snippetRun.summary.notReached", { count: counts.notReached }));
+  if (counts.stopped) parts.push(t("snippetRun.summary.stopped", { count: counts.stopped }));
+  parts.push(t("snippetRun.summary.finishedAt", { time: clockTime(run.finishedAt) }));
+  return parts;
+}
+
+/** The results as text for the clipboard: a line about the snippet, a tab-separated table, the summary. */
+export function runReport(run: Run): string {
+  const columns = ["host", "result", "exit", "time", "lastLine"] as const;
+  const head = columns.map((column) => t(`snippetRun.columns.${column}`));
+  const lines = sortedRows(run).map((row) =>
+    [
+      row.host.label,
+      t(`snippetRun.state.${resultOf(row)}`),
+      exitOf(row),
+      row.ms === null ? "" : runTime(row.ms),
+      lineOf(row).text,
+    ]
+      .map((cell) => cell.replace(/[\t\n]/g, " "))
+      .join("\t"),
+  );
+  const command = run.snippet.script.trim();
+  return [`${run.snippet.name}: ${command.includes("\n") ? `\n${command}` : command}`, "", head.join("\t"), ...lines, "", summaryOf(run).join(" · "), ""].join("\n");
+}
+
+/** The rows by host name, as the table shows them. */
+export function sortedRows(run: Run): HostRun[] {
+  return [...run.hosts].sort((a, b) => a.host.label.localeCompare(b.host.label, locale()));
+}

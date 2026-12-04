@@ -91,7 +91,8 @@ export function SnippetsView() {
     if (!target) return;
     const plan = runPlan(target, hosts);
     if (plan.kind === "pick") setPicking(target);
-    else if (plan.kind === "hosts") startSnippet(target, { kind: "hosts", hosts: plan.hosts });
+    // Chosen hosts: the command runs on all of them at once, in a run tab.
+    else if (plan.kind === "hosts") startSnippet(target, { kind: "exec", hosts: plan.hosts });
     else setEditing(target);
   };
 
@@ -528,14 +529,23 @@ export function PendingSnippetRun() {
     const tab = tabs.find((x) => x.id === target.tabId);
     if (pending.sessionOn) hosts = [pending.sessionOn];
     if (tab?.kind !== "terminal" || focusedPane(tab).status !== "open") blocked = t("terminal.snippets.notOpen");
-  } else if (target.kind === "hosts") {
+  } else if (target.kind === "hosts" || target.kind === "exec") {
     const left = target.hosts.flatMap((host) => vault.hosts.find((h) => h.id === host.id) ?? []);
     hosts = (left.length > 0 ? left : target.hosts).map((host) => host.label);
     if (left.length === 0) blocked = t("snippets.ask.noHostsLeft");
   }
   if (!saved) blocked = t("snippets.ask.deleted");
 
-  return <RunQuestion snippet={snippet} hosts={hosts} blocked={blocked} onRun={confirmPendingRun} onClose={cancelPendingRun} />;
+  return (
+    <RunQuestion
+      snippet={snippet}
+      hosts={hosts}
+      blocked={blocked}
+      text={target.kind === "exec" ? t("snippets.ask.textOnHosts") : undefined}
+      onRun={confirmPendingRun}
+      onClose={cancelPendingRun}
+    />
+  );
 }
 
 /**
@@ -547,12 +557,15 @@ export function RunQuestion({
   snippet,
   hosts,
   blocked,
+  text,
   onRun,
   onClose,
 }: {
   snippet: Snippet;
   hosts: string[] | null;
   blocked?: string | null;
+  /** What the sheet says above the command; by default, that it will be typed into the shell. */
+  text?: string;
   onRun(): void;
   onClose(): void;
 }) {
@@ -572,7 +585,7 @@ export function RunQuestion({
   return (
     <Sheet label={title} width={560} onClose={onClose} onSubmit={run}>
       <SheetQuestion icon={<TriangleAlert size={30} className="text-warn" style={{ strokeWidth: 1.6 }} />} title={title}>
-        <Para>{t("snippets.ask.text")}</Para>
+        <Para>{text ?? t("snippets.ask.text")}</Para>
         {hosts && hosts.length > 1 && (
           <Para className="break-words">{new Intl.ListFormat(locale(), { type: "conjunction" }).format(hosts)}</Para>
         )}
