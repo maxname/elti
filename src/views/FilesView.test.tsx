@@ -71,19 +71,46 @@ interface Upload {
 }
 
 let uploads: Upload[];
+let downloads: { remotePath: string; localDir: string; onExisting: string }[];
 let space: number | null;
+let localFiles: FileEntry[];
+let remoteFiles: FileEntry[];
+/** How the local folder compares names, as the core would find out; `null`: the core cannot say. */
+let disk: { ignoresCase: boolean; ignoresNormalization: boolean } | null;
+
+/**
+ * A stand-in for the core's answer on a disk that folds names (APFS, NTFS):
+ * no file system on a Linux runner does, so the folding happens here.
+ */
+function foldingClashes(names: string[]): (FileEntry | null)[] {
+  if (!disk) throw { code: "atPath", args: {}, message: "cannot look" };
+  const rules = disk;
+  const key = (name: string) => {
+    const formed = rules.ignoresNormalization ? name.normalize("NFC") : name;
+    return rules.ignoresCase ? formed.toLowerCase() : formed;
+  };
+  return names.map(
+    (name) => localFiles.find((e) => e.name === name) ?? localFiles.find((e) => key(e.name) === key(name)) ?? null,
+  );
+}
 
 function serve() {
   uploads = [];
+  downloads = [];
   mockIPC((cmd, args) => {
     const a = args as Record<string, unknown>;
     switch (cmd) {
       case "sftp_open":
         return { id: "s1", home: REMOTE };
       case "local_list":
-        return a.path === LOCAL ? LOCAL_FILES : [];
+        return a.path === LOCAL ? localFiles : [];
+      case "local_clashes":
+        return foldingClashes(a.names as string[]);
+      case "sftp_download":
+        downloads.push({ remotePath: a.remotePath as string, localDir: a.localDir as string, onExisting: a.onExisting as string });
+        return new Promise(() => {});
       case "sftp_list":
-        return a.path === REMOTE ? REMOTE_FILES : [];
+        return a.path === REMOTE ? remoteFiles : [];
       case "sftp_space":
         return space;
       case "sftp_upload":
@@ -132,6 +159,9 @@ beforeEach(() => {
   document.body.append(overlay);
   applyLanguageSetting("en");
   space = 66 * GB;
+  localFiles = LOCAL_FILES;
+  remoteFiles = REMOTE_FILES;
+  disk = { ignoresCase: false, ignoresNormalization: false };
   useStore.setState({
     info: {
       version: "0",
@@ -347,5 +377,77 @@ describe("the order of the transfers", () => {
     const row = (id: string, batch?: string) => ({ id, batch }) as Transfer;
     const order = newestFirst([row("old"), row("a", "b1"), row("b", "b1"), row("retry"), row("c", "b2")]).map((t) => t.id);
     expect(order).toEqual(["c", "retry", "a", "b", "old"]);
+  });
+});
+
+describe("a download onto a name the disk takes as the same", () => {
+  const CAFE_NFC = "Caf\u00e9.md";
+  const CAFE_NFD = "Cafe\u0301.md";
+
+  beforeEach(() => {
+    localFiles = [...LOCAL_FILES, file(LOCAL, "Readme", 900, "2026-11-01T10:00:00Z"), file(LOCAL, CAFE_NFD, 10, "2026-11-01T10:00:00Z")];
+    remoteFiles = [...REMOTE_FILES, file(REMOTE, "README", 1200, "2026-11-28T14:21:00Z"), file(REMOTE, CAFE_NFC, 12, "2026-11-28T14:21:00Z")];
+  });
+
+  async function download(name: string) {
+    const { remote } = await open();
+    fireEvent.mouseDown(within(remote).getByText(name));
+    fireEvent.click(screen.getByRole("button", { name: /Download 1 Item/ }));
+  }
+
+  it("asks before README replaces Readme where the disk ignores case", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: true };
+    await download("README");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("README already exists in ~");
+    expect(sheet).toHaveTextContent(
+      "Downloading it replaces the copy on this Mac. Here it is called Readme: this Mac’s disk takes the two names as one.",
+    );
+    // The card on the left is the file that would go: Readme, 900 bytes.
+    expect(within(sheet).getByText("This Mac").closest("div")?.parentElement).toHaveTextContent("900 B");
+    expect(downloads).toEqual([]);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0]).toEqual({ remotePath: `${REMOTE}/README`, localDir: LOCAL, onExisting: "keepBoth" });
+  });
+
+  it("asks when the same name is written in another Unicode form", async () => {
+    disk = { ignoresCase: false, ignoresNormalization: true };
+    await download(CAFE_NFC);
+    const sheet = await screen.findByRole("dialog");
+    // The two look alike on screen: the sheet says what differs instead of showing it.
+    expect(sheet).toHaveTextContent(
+      "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes the two as one.",
+    );
+    expect(sheet).not.toHaveTextContent("Here it is called");
+  });
+
+  it("starts straight away where the disk tells the names apart", async () => {
+    await download("README");
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0].onExisting).toBe("replace");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("compares the names as written when the core cannot say", async () => {
+    disk = null;
+    localFiles = [...localFiles, file(LOCAL, "RELEASE", 41, "2026-11-01T10:00:00Z")];
+    const { remote } = await open();
+    fireEvent.mouseDown(within(remote).getByText("RELEASE"));
+    fireEvent.click(screen.getByRole("button", { name: /Download 1 Item/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("RELEASE already exists");
+    expect(sheet).not.toHaveTextContent("Here it is called");
+  });
+
+  it("says it in Russian", async () => {
+    applyLanguageSetting("ru");
+    disk = { ignoresCase: true, ignoresNormalization: false };
+    const { remote } = await open({ remote: "Файлы на db-primary", local: "Файлы на этом Mac" });
+    fireEvent.mouseDown(within(remote).getByText("README"));
+    fireEvent.click(screen.getByRole("button", { name: /Скачать 1 объект/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveTextContent("Здесь имя записано как Readme: диск этого Mac не различает эти имена.");
   });
 });

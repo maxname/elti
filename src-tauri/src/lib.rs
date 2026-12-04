@@ -213,6 +213,7 @@ pub fn run() {
             commands::terminal_resize,
             commands::terminal_close,
             commands::local_list,
+            commands::local_clashes,
             commands::sftp_open,
             commands::connect_cancel,
             commands::sftp_close,

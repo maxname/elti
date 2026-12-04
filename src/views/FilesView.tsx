@@ -52,7 +52,7 @@ import {
   api,
   asCoreError,
 } from "../lib/api";
-import { type Answer, type Clash, type Source, findClashes, restOfBatch, settle } from "../lib/conflicts";
+import { type Answer, type Clash, type Source, clashesFound, findClashes, restOfBatch, settle } from "../lib/conflicts";
 import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
 import {
   formatBytes,
@@ -233,7 +233,9 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       const target = panes.current[direction === "upload" ? "remote" : "local"];
       const to = target.path;
       const batch = crypto.randomUUID();
-      const { taken } = findClashes(sources, target.entries);
+      // Here the file system says what a name lands on; the server's rules are not known.
+      const taken =
+        direction === "download" ? await localClashes(sources, to, target.entries) : findClashes(sources, target.entries).taken;
       if (taken.length === 0) {
         for (const source of sources) transfer(direction, source, to, { batch });
         return;
@@ -1005,6 +1007,23 @@ function sizeOf(source: Source): number | undefined {
 /** How a transfer that could not start ends: stopped, to be tried again. */
 function stoppedBeforeStart(id: Id): TransferProgress {
   return { id, state: "failed", transferred: 0, total: 0, current: "", error: null, partial: null, resumed: 0, savedAs: null };
+}
+
+/**
+ * What downloads into the local folder `to` would land on, by that folder's
+ * own rules for names. If the core cannot say, the names are compared as
+ * they are written, against the list.
+ */
+async function localClashes(
+  sources: readonly Source[],
+  to: string,
+  entries: readonly FileEntry[],
+): Promise<{ source: Source; existing: FileEntry }[]> {
+  try {
+    return clashesFound(sources, await api.localClashes(to, sources.map((source) => source.name)));
+  } catch {
+    return findClashes(sources, entries).taken;
+  }
 }
 
 /** Reads what the lists of their folders say about local files, by path; those that cannot be read are left out. */

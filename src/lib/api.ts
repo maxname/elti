@@ -594,6 +594,11 @@ export const api = {
   terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
+  /**
+   * For each of `names`, what in the local folder `path` it would land on: the same name, or
+   * one its file system takes as the same ("Readme" for "README" on APFS or NTFS, NFC for NFD).
+   */
+  localClashes: (path: string, names: string[]) => invoke<(FileEntry | null)[]>("local_clashes", { path, names }),
   /** The steps of connecting arrive on `progress` as they go. */
   sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>(), attempt?: string) =>
     invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress, attempt: attempt ?? null }),
