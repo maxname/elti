@@ -1,0 +1,94 @@
+// @ts-check
+import starlight from "@astrojs/starlight";
+import { defineConfig } from "astro/config";
+import starlightLinksValidator from "starlight-links-validator";
+
+// elti.sh: a landing page (src/pages) and the documentation (Starlight,
+// src/content/docs), in English at the root and in Russian under /ru/.
+// Static files only: no server, no functions, no third-party scripts.
+export default defineConfig({
+  site: "https://elti.sh",
+  trailingSlash: "ignore",
+  build: { format: "directory" },
+  image: { responsiveStyles: false },
+  integrations: [
+    starlight({
+      title: "Elti",
+      description: "An SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault.",
+      logo: { src: "./src/assets/icon.webp", alt: "Elti" },
+      favicon: "/favicon.png",
+      defaultLocale: "root",
+      locales: {
+        root: { label: "English", lang: "en" },
+        ru: { label: "Русский", lang: "ru" },
+      },
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/maxname/elti" }],
+      editLink: { baseUrl: "https://github.com/maxname/elti/edit/main/site/" },
+      lastUpdated: false,
+      credits: false,
+      disable404Route: true,
+      customCss: ["./src/styles/fonts.css", "./src/styles/tokens.css", "./src/styles/docs.css"],
+      head: [
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
+        { tag: "meta", attrs: { name: "theme-color", content: "#121017" } },
+      ],
+      components: {
+        Head: "./src/components/starlight/Head.astro",
+        ThemeProvider: "./src/components/starlight/ThemeProvider.astro",
+        ThemeSelect: "./src/components/starlight/ThemeSelect.astro",
+        LanguageSelect: "./src/components/starlight/LanguageSelect.astro",
+        SiteTitle: "./src/components/starlight/SiteTitle.astro",
+      },
+      expressiveCode: {
+        themes: ["github-dark-default"],
+        styleOverrides: {
+          borderRadius: "8px",
+          borderColor: "rgba(255, 255, 255, 0.08)",
+          codeFontFamily: "var(--sl-font-mono)",
+          uiFontFamily: "var(--sl-font)",
+          codeBackground: "rgba(0, 0, 0, 0.36)",
+          frames: { editorTabBarBackground: "rgba(255, 255, 255, 0.05)", terminalTitlebarBackground: "rgba(255, 255, 255, 0.05)", frameBoxShadowCssValue: "none" },
+        },
+      },
+      sidebar: [
+        {
+          label: "Start",
+          translations: { ru: "Начало" },
+          items: [
+            { slug: "docs" },
+            { slug: "docs/install" },
+          ],
+        },
+        {
+          label: "Using Elti",
+          translations: { ru: "Работа с Elti" },
+          items: [
+            { slug: "docs/hosts" },
+            { slug: "docs/terminal" },
+            { slug: "docs/files" },
+            { slug: "docs/port-forwarding" },
+            { slug: "docs/snippets" },
+            { slug: "docs/keys" },
+            { slug: "docs/vault" },
+            { slug: "docs/settings" },
+          ],
+        },
+        {
+          label: "Agents",
+          translations: { ru: "Агенты" },
+          items: [{ slug: "docs/cli" }],
+        },
+        {
+          label: "Reference",
+          translations: { ru: "Справка" },
+          items: [
+            { slug: "docs/security" },
+            { slug: "docs/shortcuts" },
+            { slug: "docs/faq" },
+          ],
+        },
+      ],
+      plugins: [starlightLinksValidator({ errorOnLocalLinks: true })],
+    }),
+  ],
+});

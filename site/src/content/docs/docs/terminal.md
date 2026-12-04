@@ -1,0 +1,60 @@
+---
+title: "Terminal"
+description: "SSH sessions and local shells in tabs, split panes, typing sent to several panes, find, pasting, and what happens when a connection is lost."
+---
+
+Every session opens in a tab of the main window: an SSH session to a host, or a shell on this Mac. A tab can be split into panes, each with a session of its own.
+
+![One tab split into three panes: web-01 and web-02 receive the same typing, db-primary follows a log.](../../../assets/screens/en/split.webp)
+
+## Opening a session
+
+- **Connect** a host from the Hosts list (double-click it or press <kbd>Return</kbd>), or from the command palette, <kbd>⌘</kbd> <kbd>K</kbd>.
+- **New Local Terminal** (<kbd>⌘</kbd> <kbd>T</kbd>, or the **+** at the end of the tab strip) opens a shell on this Mac.
+
+While Elti connects, the tab shows each step: reaching the address, checking the host key, signing in, opening the shell. If a step fails, the tab says which one and why, and offers what can be done about it, such as **Try Again** or **Edit Host…**. The log of the attempt can be copied with **Copy Log**.
+
+Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd>; close one with <kbd>⌘</kbd> <kbd>W</kbd>.
+
+## Split panes
+
+**Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this computer.
+
+- Move between panes with <kbd>⌥</kbd> <kbd>⌘</kbd> and the arrow keys, or <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd>.
+- Drag the line between two panes to resize them; double-click it to share the room equally.
+- Each pane has its own header with the host, and its own trouble: a pane that lost its connection says so without stopping the others.
+- Closing the last pane closes the tab.
+
+### Typing into several panes
+
+**Send typing to several panes** (the broadcast button in the title bar) lets you choose which panes receive what you type. A pane that receives it says **Receives your typing** in its header, and the status bar shows where typing goes, with **Stop** beside it. A paste goes to each of those panes too.
+
+## Find in the output
+
+![A terminal on staging-api with the find bar searching for “orders” (1 of 5 matches) and the snippet panel open beside it.](../../../assets/screens/en/terminal.webp)
+
+<kbd>⌘</kbd> <kbd>F</kbd> opens the find bar over the terminal. It can match case and take a regular expression; <kbd>⌘</kbd> <kbd>G</kbd> steps to the next match and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd> to the previous one. Up to 1,000 matches are highlighted.
+
+<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>K</kbd> clears the terminal.
+
+## Pasting several lines
+
+A paste of two or more lines into a shell that would run each line as it arrives asks first, and shows the lines that are on the clipboard. A shell that takes a paste as text (bracketed paste) is never asked about. The question can be turned off in **Settings › Terminal › Ask before pasting several lines**.
+
+## Selecting, copying and links
+
+Select text with the mouse and copy it with <kbd>⌘</kbd> <kbd>C</kbd>, or turn on **Copy what I select** in Settings › Terminal. Links in the output open in the browser with <kbd>⌘</kbd> held while you click, so that selecting text never opens anything.
+
+## When the connection is lost
+
+A session whose server stops answering is marked as lost, with the time it was lost. Elti then reconnects in the same tab, up to the number of times set in **Settings › Connections** (five by default), and shows the next attempt as it waits; **Reconnect Now** does not wait.
+
+:::note
+A reconnected session is a new shell. Programs that ran outside `tmux` or `screen` have been stopped by the server.
+:::
+
+The output that was there stays above the new prompt, with a line saying when the connection was lost and when it came back.
+
+## Snippets in the terminal
+
+The **Show snippets** button opens a panel of your snippets beside the terminal; double-click one to run it in this session. See [Snippets](/docs/snippets/).

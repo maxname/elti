@@ -1,0 +1,32 @@
+---
+import { Image } from "astro:assets";
+import icon from "../../assets/icon.webp";
+import Icon from "../Icon.astro";
+import LangSwitch from "../LangSwitch.astro";
+import { REPO, copy, docHref, type Lang } from "../../i18n/landing";
+
+interface Props {
+  lang: Lang;
+  /** This page in each language; the landing page by default. */
+  en?: string;
+  ru?: string;
+}
+const { lang, en = "/", ru = "/ru/" } = Astro.props;
+const c = copy[lang];
+const home = lang === "ru" ? "/ru/" : "/";
+---
+
+<header class="top">
+  <div class="top-inner wrap">
+    <a class="brand" href={home}>
+      <Image src={icon} alt="" width={28} height={28} densities={[1, 2]} loading="eager" />
+      <span>Elti</span>
+    </a>
+    <nav class="top-nav" aria-label={c.nav.menu}>
+      <a class="hide-narrow" href={`${home}#features`}>{c.nav.features}</a>
+      <a href={docHref(lang)}>{c.nav.docs}</a>
+      <a href={REPO} class="top-github" aria-label={c.nav.github}><Icon name="github" size={18} /><span class="hide-narrow">{c.nav.github}</span></a>
+    </nav>
+    <LangSwitch current={lang} en={en} ru={ru} label={c.footer.language} />
+  </div>
+</header>

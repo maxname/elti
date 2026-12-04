@@ -1,0 +1,38 @@
+---
+title: "Документация Elti"
+description: "Как установить Elti и работать с хостами, терминалом, файлами, пробросом портов, сниппетами, ключами, хранилищем и командой elti для агентов."
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Elti — SSH-клиент для macOS: сохранённые хосты, вкладки терминала, файлы по SFTP и проброс портов, а всё секретное хранится в зашифрованном хранилище. Ядро написано на Rust и ничего не знает об интерфейсе; окно — Tauri 2 с React и xterm.js.
+
+Elti в версии 0.1, готовых сборок пока нет, поэтому сейчас его собирают из исходников. Работает на macOS. Windows и iOS в планах, но сегодня ни то ни другое не собирается и не проверяется.
+
+## С чего начать
+
+<CardGrid>
+  <LinkCard title="Установка и первый запуск" href="/ru/docs/install/" description="Соберите Elti из исходников, откройте и перенесите ~/.ssh/config." />
+  <LinkCard title="Хосты и группы" href="/ru/docs/hosts/" description="Адреса, пользователи, ключи, подключение через хосты, группы, теги и цвета." />
+</CardGrid>
+
+## Работа с Elti
+
+<CardGrid>
+  <LinkCard title="Терминал" href="/ru/docs/terminal/" description="Вкладки, панели, ввод в несколько панелей, поиск и вставка." />
+  <LinkCard title="Файлы" href="/ru/docs/files/" description="SFTP в двух панелях, занятые имена, передачи с докачкой." />
+  <LinkCard title="Проброс портов" href="/ru/docs/port-forwarding/" description="Локальные, удалённые и SOCKS5-правила и строка меню." />
+  <LinkCard title="Сниппеты" href="/ru/docs/snippets/" description="Сохранённые команды — в сессии или на нескольких хостах." />
+  <LinkCard title="Ключи и известные хосты" href="/ru/docs/keys/" description="Создание, импорт и установка ключей; доверие к ключам хостов." />
+  <LinkCard title="Хранилище" href="/ru/docs/vault/" description="Блокировка, Touch ID, экспорт и импорт, стирание." />
+  <LinkCard title="Настройки" href="/ru/docs/settings/" description="Язык, строка меню, терминал, подключения." />
+  <LinkCard title="Команда elti и MCP" href="/ru/docs/cli/" description="Команды и инструменты на открытых хостах для скриптов и агентов." />
+</CardGrid>
+
+## Справка
+
+<CardGrid>
+  <LinkCard title="Безопасность" href="/ru/docs/security/" description="Что и где хранится, как шифруется, и CSP окна." />
+  <LinkCard title="Сочетания клавиш" href="/ru/docs/shortcuts/" description="Все клавиши, на которые отвечает приложение." />
+  <LinkCard title="Вопросы и ответы" href="/ru/docs/faq/" description="Короткие ответы на частые вопросы." />
+</CardGrid>

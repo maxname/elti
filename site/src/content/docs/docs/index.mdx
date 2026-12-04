@@ -1,0 +1,38 @@
+---
+title: "Elti documentation"
+description: "How to install Elti and use its hosts, terminal, files, port forwarding, snippets, keys, vault, and the elti command for agents."
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Elti is an SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the interface; the window is Tauri 2 with React and xterm.js.
+
+Elti is at version 0.1 and there are no downloads yet, so for now it is built from source. It runs on macOS. Windows and iOS are planned, but neither is built or tested today.
+
+## Start here
+
+<CardGrid>
+  <LinkCard title="Installation and first launch" href="/docs/install/" description="Build Elti from source, open it, and bring over ~/.ssh/config." />
+  <LinkCard title="Hosts and groups" href="/docs/hosts/" description="Addresses, users, keys, jump hosts, groups, tags and colours." />
+</CardGrid>
+
+## Using Elti
+
+<CardGrid>
+  <LinkCard title="Terminal" href="/docs/terminal/" description="Tabs, split panes, typing into several panes, find and paste." />
+  <LinkCard title="Files" href="/docs/files/" description="SFTP in two panes, names that are taken, transfers that resume." />
+  <LinkCard title="Port forwarding" href="/docs/port-forwarding/" description="Local, remote and SOCKS5 rules, and the menu bar." />
+  <LinkCard title="Snippets" href="/docs/snippets/" description="Saved commands, run in a session or on several hosts." />
+  <LinkCard title="Keys and known hosts" href="/docs/keys/" description="Make, import and install keys; trust and check host keys." />
+  <LinkCard title="Vault" href="/docs/vault/" description="Locking, Touch ID, export and import, erasing." />
+  <LinkCard title="Settings" href="/docs/settings/" description="Language, menu bar, terminal, connections." />
+  <LinkCard title="The elti command and MCP" href="/docs/cli/" description="Run commands and tools on shared hosts from scripts and agents." />
+</CardGrid>
+
+## Reference
+
+<CardGrid>
+  <LinkCard title="Security" href="/docs/security/" description="What is stored where, how it is encrypted, and the window's CSP." />
+  <LinkCard title="Keyboard shortcuts" href="/docs/shortcuts/" description="Every key the app answers to." />
+  <LinkCard title="FAQ" href="/docs/faq/" description="Short answers to common questions." />
+</CardGrid>

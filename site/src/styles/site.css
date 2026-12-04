@@ -1,0 +1,755 @@
+/*
+  The landing page and the other pages outside the docs. Built from the
+  app's tokens (tokens.css): bars are white veils, wells are black ones,
+  bezels have a lit top edge and a hard dark line, orange is the one accent.
+*/
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+img,
+picture,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  /* Long Russian words on a phone: break them with a hyphen, never off the edge. */
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--float);
+  box-shadow: var(--float-bezel);
+  color: var(--ink);
+  transform: translateY(-200%);
+}
+.skip:focus {
+  transform: none;
+}
+
+/* ---- header: the app's title bar ---------------------------------------- */
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: linear-gradient(rgba(38, 36, 44, 0.86), rgba(30, 28, 35, 0.86));
+  box-shadow:
+    inset 0 1px 0 var(--hair),
+    inset 0 -1px 0 var(--edge),
+    0 1px 0 rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+}
+.top-inner {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 60px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  font-weight: 650;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.brand img {
+  width: 28px;
+  height: 28px;
+}
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.top-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--ink2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 120ms, background 120ms;
+}
+.top-nav a:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+}
+.top-nav .show-narrow {
+  display: none;
+}
+
+/* ---- buttons: the app's bezels ------------------------------------------ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 9px;
+  background: var(--raise);
+  box-shadow: var(--bezel);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 560;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: filter 120ms, transform 120ms;
+}
+.btn:hover {
+  filter: brightness(1.12);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn-accent {
+  background: var(--accent-fill);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 0 0 1px var(--edge),
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 8px 28px rgba(232, 112, 60, 0.28);
+  color: var(--on-accent);
+}
+.btn-lg {
+  height: 46px;
+  padding: 0 22px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--bezel), var(--ring);
+}
+
+/* ---- hero --------------------------------------------------------------- */
+
+.hero {
+  position: relative;
+  padding-top: 88px;
+  text-align: center;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: var(--sunk);
+  color: var(--ink2);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+.lamp {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 0 6px rgba(95, 208, 138, 0.7);
+}
+.hero h1 {
+  max-width: 17ch;
+  margin: 26px auto 0;
+  font-size: clamp(40px, 6.4vw, 76px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+.lead {
+  max-width: 640px;
+  margin: 24px auto 0;
+  color: var(--ink2);
+  font-size: clamp(17px, 1.6vw, 20px);
+  line-height: 1.55;
+}
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 36px;
+}
+.note {
+  max-width: 520px;
+  margin: 16px auto 0;
+  color: var(--ink3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.hero-shot {
+  position: relative;
+  margin-top: 64px;
+}
+/* The ember: a low orange light under the window, as the accent is in the app. */
+.hero-shot::before {
+  content: "";
+  position: absolute;
+  inset: 8% 4% -6%;
+  z-index: -1;
+  background: radial-gradient(60% 55% at 50% 60%, rgba(232, 112, 60, 0.32), rgba(232, 112, 60, 0.08) 55%, transparent 75%);
+  filter: blur(40px);
+}
+
+/* ---- a screenshot in a window frame ------------------------------------ */
+
+.shot {
+  --base: 1280;
+  position: relative;
+  display: block;
+  container-type: inline-size;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--base-bottom);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 30px 80px rgba(0, 0, 0, 0.6),
+    0 8px 24px rgba(0, 0, 0, 0.4);
+  transition: transform 300ms var(--ease-arrive);
+}
+.shot img {
+  width: 100%;
+  height: auto;
+}
+/* The window's own top light and edge, drawn over the picture. */
+.shot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+.shot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.shot-settings {
+  --base: 760;
+}
+/* macOS draws the window buttons; the app leaves room for them at 16, 22. */
+.lights {
+  position: absolute;
+  top: calc(14 / var(--base) * 100cqw);
+  left: calc(14 / var(--base) * 100cqw);
+  z-index: 1;
+  display: flex;
+  gap: calc(8 / var(--base) * 100cqw);
+}
+.lights i {
+  width: calc(12 / var(--base) * 100cqw);
+  height: calc(12 / var(--base) * 100cqw);
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+}
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+
+/* ---- facts: the app's status bar --------------------------------------- */
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0;
+  margin-top: 56px;
+  margin-bottom: 0;
+  list-style: none;
+}
+.facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 18px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+.facts li + li {
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+/* ---- features ----------------------------------------------------------- */
+
+.features {
+  margin-top: 72px;
+}
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 56px;
+  padding-block: 72px;
+}
+.feature-flip {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+}
+.feature-flip .feature-text {
+  order: 2;
+}
+.feature + .feature {
+  border-top: 1px solid transparent;
+  border-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08) 20%, rgba(255, 255, 255, 0.08) 80%, transparent) 1;
+}
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.feature h2,
+.agents h2 {
+  margin-top: 14px;
+  font-size: clamp(28px, 3.2vw, 38px);
+  font-weight: 680;
+  line-height: 1.12;
+}
+.feature-text > p:not(.label),
+.agents-text > p:not(.label):not(.tools-title) {
+  margin-top: 18px;
+  color: var(--ink2);
+}
+.points {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.points li {
+  display: flex;
+  gap: 10px;
+}
+.points .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--good);
+}
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 26px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.more-link .icon {
+  transition: transform 150ms var(--ease-arrive);
+}
+.more-link:hover .icon {
+  transform: translateX(3px);
+}
+.feature-shot .shot-settings {
+  max-width: 620px;
+  margin-inline: auto;
+}
+
+/* ---- agents ------------------------------------------------------------- */
+
+.agents {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 64px;
+  padding-block: 96px 72px;
+}
+.tools-title {
+  margin-top: 26px;
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tools code {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.term {
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--float);
+  box-shadow: var(--float-bezel);
+}
+.term-bar {
+  position: relative;
+  --base: 640;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  background: var(--bar);
+  box-shadow: inset 0 1px 0 var(--hair), inset 0 -1px 0 var(--edge);
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 600;
+}
+.term-bar .lights {
+  top: 12px;
+  left: 14px;
+  gap: 8px;
+}
+.term-bar .lights i {
+  width: 12px;
+  height: 12px;
+}
+.term-body {
+  margin: 0;
+  padding: 20px 22px 24px;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  tab-size: 4;
+}
+.term-body .p {
+  color: #6fc3df;
+}
+.cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.15em;
+  margin-left: 2px;
+  vertical-align: -0.2em;
+  background: var(--accent);
+}
+
+/* ---- the rest ------------------------------------------------------------ */
+
+.more {
+  padding-block: 72px;
+}
+.more > h2 {
+  font-size: clamp(26px, 2.8vw, 34px);
+  font-weight: 680;
+  text-align: center;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 22px;
+  border-radius: 14px;
+  background: linear-gradient(rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px var(--edge), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.card-shot {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.card-shot .shot {
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.card h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 20px 8px 0;
+  font-size: 19px;
+  font-weight: 650;
+}
+.card h3 .icon {
+  color: var(--accent);
+}
+.card p {
+  margin: 10px 8px 0;
+  color: var(--ink2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.card .more-link {
+  margin: auto 8px 0;
+  padding-top: 18px;
+}
+
+.build {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 88px 104px;
+  text-align: center;
+}
+.build-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.build h2 {
+  margin-top: 26px;
+  font-size: clamp(28px, 3.4vw, 42px);
+  font-weight: 700;
+}
+.build > p {
+  max-width: 640px;
+  margin-top: 16px;
+  color: var(--ink2);
+}
+.code {
+  width: 100%;
+  max-width: 560px;
+  margin: 30px 0 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: var(--sunk);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.75;
+  text-align: left;
+}
+.build .needs {
+  margin-top: 14px;
+  color: var(--ink3);
+  font-size: 14px;
+}
+.build .ctas {
+  margin-top: 30px;
+}
+
+/* ---- footer: the app's status bar --------------------------------------- */
+
+.foot {
+  background: var(--bar);
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 2px 0 var(--hair);
+}
+.foot-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 28px;
+  min-height: 64px;
+  padding-block: 14px;
+  font-size: 14px;
+}
+.foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font-weight: 600;
+}
+.foot-dim {
+  color: var(--ink3);
+  font-weight: 400;
+}
+.foot-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+.foot-nav a {
+  color: var(--ink2);
+  text-decoration: none;
+}
+.foot-nav a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* ---- narrow screens ------------------------------------------------------ */
+
+@media (max-width: 900px) {
+  .feature,
+  .agents {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+    padding-block: 56px;
+  }
+  .feature-flip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .feature-flip .feature-text {
+    order: 0;
+  }
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 16px;
+  }
+  .wrap {
+    padding-inline: 16px;
+  }
+  .top-inner {
+    gap: 8px;
+  }
+  .top-nav a {
+    padding: 0 9px;
+  }
+  .top-nav .hide-narrow {
+    display: none;
+  }
+  .hero {
+    padding-top: 52px;
+  }
+  .hero h1 {
+    margin-top: 20px;
+  }
+  .ctas .btn {
+    flex: 1 1 100%;
+  }
+  .hero-shot {
+    margin-top: 44px;
+    margin-inline: -4px;
+  }
+  .shot {
+    border-radius: 8px;
+  }
+  .facts {
+    flex-direction: column;
+    align-items: flex-start;
+    width: fit-content;
+    margin-top: 40px;
+  }
+  .facts li {
+    padding: 4px 0;
+  }
+  .facts li + li {
+    box-shadow: none;
+  }
+  .features {
+    margin-top: 24px;
+  }
+  .term-body {
+    font-size: 11.5px;
+    padding: 16px;
+  }
+  .foot-brand {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}

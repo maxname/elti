@@ -1,0 +1,130 @@
+---
+import Base from "../../layouts/Base.astro";
+import Icon from "../Icon.astro";
+import LangSwitch from "../LangSwitch.astro";
+import Shot from "../Shot.astro";
+import Header from "./Header.astro";
+import Footer from "./Footer.astro";
+import { MCP_TOOLS, RELEASES, REPO, copy, docHref, type Lang } from "../../i18n/landing";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const c = copy[lang];
+
+// What `elti hosts` prints for the hosts shared in the demo vault of the
+// screenshots, laid out the way crates/elti-cli/src/main.rs lays it out.
+const shared = [
+  ["web-01", "deploy@10.0.4.21", "Production", "nginx"],
+  ["web-02", "deploy@10.0.4.22", "Production", "nginx"],
+  ["staging-api", "deploy@staging.northwind.dev", "Staging", "api"],
+];
+const table = [["LABEL", "ADDRESS", "GROUP", "TAGS"], ...shared];
+const widths = [0, 1, 2, 3].map((i) => Math.max(...table.map((row) => row[i].length)));
+const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()).join("\n");
+---
+
+<Base lang={lang} title={c.meta.title} description={c.meta.description} en="/" ru="/ru/">
+  <a class="skip" href="#main">{c.nav.skip}</a>
+  <Header lang={lang} />
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <p class="eyebrow"><span class="lamp" aria-hidden="true"></span>{c.hero.eyebrow}</p>
+      <h1 id="hero-title">{c.hero.title}</h1>
+      <p class="lead">{c.hero.lead}</p>
+      <div class="ctas">
+        <a class="btn btn-accent btn-lg" href={REPO}><Icon name="github" size={18} />{c.hero.github}</a>
+        <a class="btn btn-lg" href={RELEASES}><Icon name="download" size={18} />{c.hero.download}</a>
+      </div>
+      <p class="note">{c.hero.note}</p>
+      <div class="hero-shot">
+        <Shot lang={lang} name="split" alt={c.hero.alt} openLabel={c.openFull} priority />
+      </div>
+    </section>
+
+    <ul class="facts wrap" aria-label={lang === "ru" ? "Коротко" : "In short"}>
+      {c.facts.map((fact) => (
+        <li><span class="lamp" aria-hidden="true"></span>{fact}</li>
+      ))}
+    </ul>
+
+    <div id="features" class="features">
+      {c.features.map((f, i) => (
+        <section class:list={["feature wrap", i % 2 === 1 && "feature-flip"]} id={f.id} aria-labelledby={`${f.id}-title`}>
+          <div class="feature-text">
+            <p class="label"><Icon name={f.icon as never} size={16} />{f.label}</p>
+            <h2 id={`${f.id}-title`}>{f.title}</h2>
+            <p>{f.text}</p>
+            <ul class="points">
+              {f.points.map((point) => (
+                <li><Icon name="check" size={16} />{point}</li>
+              ))}
+            </ul>
+            <a class="more-link" href={docHref(lang, f.doc)}>{c.readMore}<span class="sr-only">: {f.label}</span><Icon name="arrow-right" size={16} /></a>
+          </div>
+          <div class="feature-shot">
+            <Shot lang={lang} name={f.shot} alt={f.alt} openLabel={c.openFull} sizes="(min-width: 1200px) 760px, (min-width: 900px) 60vw, 100vw" widths={f.shot.startsWith("settings") ? [620, 1240] : [760, 1520]} class={f.shot.startsWith("settings") ? "shot-settings" : undefined} />
+          </div>
+        </section>
+      ))}
+    </div>
+
+    <section class="agents wrap" id="agents" aria-labelledby="agents-title">
+      <div class="agents-text">
+        <p class="label"><Icon name="bot" size={16} />{c.agents.label}</p>
+        <h2 id="agents-title">{c.agents.title}</h2>
+        <p>{c.agents.text}</p>
+        <p class="tools-title">{c.agents.tools}</p>
+        <ul class="tools">
+          {MCP_TOOLS.map((tool) => <li><code>{tool}</code></li>)}
+        </ul>
+        <a class="more-link" href={docHref(lang, c.agents.doc)}>{c.readMore}<span class="sr-only">: elti</span><Icon name="arrow-right" size={16} /></a>
+      </div>
+      <div class="term" role="group" aria-label={lang === "ru" ? "Пример: elti в терминале" : "Example: elti in a terminal"}>
+        <div class="term-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span>zsh</span></div>
+<pre class="term-body" tabindex="0"><code><span class="p">~ ❯</span> elti hosts
+{hostsOut}
+
+5 more in Elti are not shared.
+To share a host, open it in Elti's host editor and turn on agent access.
+<span class="p">~ ❯</span> elti exec web-01 systemctl is-active nginx
+active
+<span class="p">~ ❯</span> claude mcp add elti -- ~/.local/bin/elti mcp<span class="cursor" aria-hidden="true"></span></code></pre>
+      </div>
+    </section>
+
+    <section class="more wrap" aria-labelledby="more-title">
+      <h2 id="more-title">{c.more.title}</h2>
+      <ul class="cards">
+        {c.more.items.map((item) => (
+          <li class="card">
+            <div class="card-shot">
+              <Shot lang={lang} name={item.shot} alt={item.alt} openLabel={c.openFull} window={false} sizes="(min-width: 900px) 380px, 100vw" widths={[400, 800]} />
+            </div>
+            <h3><Icon name={item.icon as never} size={18} />{item.title}</h3>
+            <p>{item.text}</p>
+            <a class="more-link" href={docHref(lang, item.href)}>{c.readMore}<span class="sr-only">: {item.title}</span><Icon name="arrow-right" size={16} /></a>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="build wrap" aria-labelledby="build-title">
+      <img class="build-icon" src="/apple-touch-icon.png" alt="" width="72" height="72" loading="lazy" />
+      <h2 id="build-title">{c.build.title}</h2>
+      <p>{c.build.text}</p>
+<pre class="code" tabindex="0" role="region" aria-label={lang === "ru" ? "Команды сборки" : "Build commands"}><code>git clone https://github.com/maxname/elti.git && cd elti
+pnpm install
+pnpm tauri build</code></pre>
+      <p class="needs">{c.build.needs}</p>
+      <div class="ctas">
+        <a class="btn btn-accent" href={REPO}><Icon name="github" size={16} />{c.hero.github}</a>
+        <a class="btn" href={docHref(lang, "install")}><Icon name="book-open" size={16} />{c.build.docs}</a>
+      </div>
+    </section>
+  </main>
+
+  <Footer lang={lang} en="/" ru="/ru/" />
+</Base>

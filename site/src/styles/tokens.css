@@ -1,0 +1,64 @@
+/*
+  The app's design tokens (src/styles.css, docs/ui-rules.md), for the site.
+  One sanded ground lit from above; surfaces are veils laid on it; orange is
+  the only accent. The site is dark, like the app.
+*/
+:root {
+  color-scheme: dark;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  --base-top: #1e1c23;
+  --base-bottom: #121017;
+  --float: #26242c;
+  --raised: #35323b;
+  --raised-hi: #423f49;
+  --edge: #07060a;
+
+  --panel: rgba(255, 255, 255, 0.028);
+  --strip: rgba(0, 0, 0, 0.3);
+  --well: rgba(0, 0, 0, 0.36);
+  --term: rgba(0, 0, 0, 0.42);
+  --hair: rgba(255, 255, 255, 0.07);
+
+  --ink: #f1eff4;
+  --ink2: #bfbbc6;
+  --ink3: #9a96a3;
+
+  --accent: #e8703c;
+  --accent-hi: #ec7b47;
+  --accent-lo: #db5b30;
+  --on-accent: #16131a;
+  --good: #5fd08a;
+  --warn: #e9c063;
+  --bad: #f47086;
+
+  --bar: linear-gradient(rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.056));
+  --raise: linear-gradient(var(--raised-hi), var(--raised));
+  --accent-fill: linear-gradient(var(--accent-hi), var(--accent-lo));
+  --ember: linear-gradient(rgba(232, 112, 60, 0.26), rgba(232, 112, 60, 0.19));
+  --ember-line: rgba(232, 112, 60, 0.5);
+
+  --bezel: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --sunk: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--edge), 0 1px 0 1px rgba(255, 255, 255, 0.055);
+  --ring: 0 0 0 1px var(--accent), 0 0 0 3.5px rgba(232, 112, 60, 0.45);
+  --float-bezel: 0 0 0 1px var(--edge), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 28px 80px rgba(0, 0, 0, 0.7);
+
+  --ease-arrive: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The window's ground: the lit gradient with the sand over it. */
+html {
+  background: var(--base-bottom);
+}
+body {
+  background:
+    url("../assets/sand.webp") 0 0 / 256px 256px,
+    linear-gradient(var(--base-top), var(--base-bottom) 900px) var(--base-bottom);
+}
+
+::selection {
+  background: rgba(232, 112, 60, 0.4);
+}

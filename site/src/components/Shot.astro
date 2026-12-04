@@ -1,0 +1,37 @@
+---
+// A screenshot of the app in a window frame. The picture links to the full
+// size, so that it can be read on a phone.
+import { Picture } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  lang: "en" | "ru";
+  name: string;
+  alt: string;
+  openLabel: string;
+  widths?: number[];
+  sizes?: string;
+  priority?: boolean;
+  window?: boolean;
+  class?: string;
+}
+const { lang, name, alt, openLabel, widths = [640, 1100, 1600, 2200], sizes = "(min-width: 1200px) 1100px, 100vw", priority = false, window = true, class: className } = Astro.props;
+const all = import.meta.glob<{ default: ImageMetadata }>("../assets/screens/*/*.webp", { eager: true });
+const image = all[`../assets/screens/${lang}/${name}.webp`]?.default ?? all[`../assets/screens/en/${name}.webp`]?.default;
+if (!image) throw new Error(`No screenshot ${lang}/${name}`);
+---
+
+<a class:list={["shot", window && "shot-window", className]} href={image.src} aria-label={`${openLabel}: ${alt}`}>
+  {window && <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>}
+  <Picture
+    src={image}
+    alt={alt}
+    formats={priority ? ["avif", "webp"] : ["webp"]}
+    fallbackFormat="webp"
+    widths={widths.filter((w) => w <= image.width)}
+    sizes={sizes}
+    loading={priority ? "eager" : "lazy"}
+    fetchpriority={priority ? "high" : "auto"}
+    decoding="async"
+  />
+</a>

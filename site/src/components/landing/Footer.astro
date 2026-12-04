@@ -1,0 +1,29 @@
+---
+import Icon from "../Icon.astro";
+import LangSwitch from "../LangSwitch.astro";
+import { RELEASES, REPO, copy, docHref, type Lang } from "../../i18n/landing";
+
+interface Props {
+  lang: Lang;
+  en: string;
+  ru: string;
+}
+const { lang, en, ru } = Astro.props;
+const c = copy[lang];
+---
+
+<footer class="foot">
+  <div class="foot-inner wrap">
+    <div class="foot-brand">
+      <img src="/favicon.png" alt="" width="20" height="20" loading="lazy" />
+      <span>Elti</span>
+      <span class="foot-dim">{c.footer.licence}</span>
+    </div>
+    <nav class="foot-nav" aria-label={lang === "ru" ? "Ссылки внизу страницы" : "Footer links"}>
+      <a href={docHref(lang)}>{c.footer.docs}</a>
+      <a href={REPO}>{c.footer.source}</a>
+      <a href={RELEASES}>{c.footer.releases}</a>
+    </nav>
+    <LangSwitch current={lang} en={en} ru={ru} label={c.footer.language} landmark={false} />
+  </div>
+</footer>

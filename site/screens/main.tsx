@@ -1,0 +1,383 @@
+// The app's real interface, with the Tauri API stubbed and demo data in the
+// vault, for the screenshots on the site. Not part of the site build: run it
+// with `node site/screens/shoot.mjs` from the repository root.
+//
+// ?scene=hosts|split|files|forwards|snippets|keys|knownHosts|palette|settings-vault|settings-terminal
+// &lang=en|ru
+
+// Headless Chromium under a virtual time budget stops running animation frames: frames on a timer instead.
+window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16);
+window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+// Headless Chromium captures a WebGL canvas blank: no WebGL, so xterm.js draws
+// with its DOM renderer, which looks the same.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+  if (kind === "webgl" || kind === "webgl2") return null;
+  return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+} as typeof HTMLCanvasElement.prototype.getContext;
+
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { createRoot } from "react-dom/client";
+
+import "../../src/styles.css";
+import { App } from "../../src/App";
+import { DEFAULT_SETTINGS, type FileEntry, type Host, type Vault } from "../../src/lib/api";
+import { useStore } from "../../src/lib/store";
+import { SettingsWindow } from "../../src/views/SettingsWindow";
+import { beginRun } from "../../src/lib/runs";
+
+const params = new URLSearchParams(location.search);
+const scene = params.get("scene") ?? "hosts";
+const lang = params.get("lang") ?? "en";
+
+const NOW = Date.now();
+const MIN = 60_000;
+const DAY = 86_400_000;
+
+function host(id: string, label: string, address: string, extra: Partial<Host> = {}): Host {
+  return {
+    id,
+    label,
+    address,
+    port: 22,
+    username: "deploy",
+    hasPassword: false,
+    keyId: "k-work",
+    groupId: null,
+    jumpHostId: null,
+    tags: [],
+    color: null,
+    agentAccess: false,
+    lastConnectedAt: null,
+    updatedAt: 0,
+    ...extra,
+  };
+}
+
+const HOSTS: Host[] = [
+  host("bastion", "bastion", "bastion.northwind.dev", { groupId: "g-prod", tags: ["edge"], color: "purple", lastConnectedAt: NOW - 3 * MIN }),
+  host("web1", "web-01", "10.0.4.21", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, lastConnectedAt: NOW - 3 * MIN }),
+  host("web2", "web-02", "10.0.4.22", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, lastConnectedAt: NOW - 3 * MIN }),
+  host("db", "db-primary", "10.0.4.12", { groupId: "g-prod", jumpHostId: "bastion", port: 5022, username: "postgres", tags: ["postgres"], color: "blue", lastConnectedAt: NOW - 2 * DAY }),
+  host("stg", "staging-api", "staging.northwind.dev", { groupId: "g-stg", tags: ["api"], color: "teal", agentAccess: true, lastConnectedAt: NOW - 1 * DAY }),
+  host("ci", "ci-runner", "ci.northwind.dev", { groupId: "g-stg", username: "runner", tags: ["ci"], color: "yellow", lastConnectedAt: NOW - 5 * DAY }),
+  host("pi", "raspberry", "192.168.1.40", { groupId: "g-home", username: "pi", keyId: "k-home", hasPassword: true, color: "pink", lastConnectedAt: NOW - 9 * DAY }),
+  host("nas", "nas", "nas.local", { groupId: "g-home", username: "admin", keyId: "k-home", color: "grey" }),
+];
+
+const KEY_ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3q0Jt9sV8m4cRzQ1x7bE2wYp6uLhN0aGdF5kTjXyZ1";
+const VAULT: Vault = {
+  groups: [
+    { id: "g-prod", name: "Production", updatedAt: 0 },
+    { id: "g-stg", name: "Staging", updatedAt: 0 },
+    { id: "g-home", name: "Home", updatedAt: 0 },
+  ],
+  hosts: HOSTS,
+  keys: [
+    { id: "k-work", name: "work-2026", publicKey: `${KEY_ED} work-2026`, algorithm: "ssh-ed25519", fingerprint: "SHA256:7Yb3h0cQ2r9wVt6KpXnE4sLm1aZ8fUjD5gHkR0iCq2M", hasPassphrase: true, updatedAt: 0, addedAt: NOW - 120 * DAY, encrypted: true, bits: null, file: null },
+    { id: "k-home", name: "home-lab", publicKey: `${KEY_ED} home-lab`, algorithm: "ssh-ed25519", fingerprint: "SHA256:Qm4pX1vN8tB2cR7kL0sW9yE5hJ3dF6gA1zU8oI2nT4c", hasPassphrase: false, updatedAt: 0, addedAt: NOW - 300 * DAY, encrypted: false, bits: null, file: null },
+    { id: "k-legacy", name: "legacy-rsa", publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC9 legacy-rsa", algorithm: "ssh-rsa", fingerprint: "SHA256:Lk2Jd8sQ0wPz5vR3mN7tB1yX4cH6gF9eA2uK0oI8lT3", hasPassphrase: false, updatedAt: 0, addedAt: NOW - 700 * DAY, encrypted: false, bits: 4096, file: "~/.ssh/id_rsa" },
+  ],
+  snippets: [
+    { id: "s-disk", name: "Disk usage", script: "df -h / /var", runsOn: "currentTerminal", hostIds: [], askBeforeRunning: false, lastRunAt: NOW - 40 * MIN, lastRunHostIds: ["web1"], updatedAt: 0 },
+    { id: "s-reload", name: "Reload nginx", script: "sudo nginx -t\nsudo systemctl reload nginx", runsOn: "chosenHosts", hostIds: ["web1", "web2"], askBeforeRunning: true, lastRunAt: NOW - 3 * MIN, lastRunHostIds: ["web1", "web2"], updatedAt: 0 },
+    { id: "s-logs", name: "Follow app logs", script: "journalctl -u orders -f --since '10 min ago'", runsOn: "currentTerminal", hostIds: [], askBeforeRunning: false, lastRunAt: NOW - DAY, lastRunHostIds: ["stg"], updatedAt: 0 },
+    { id: "s-up", name: "Update packages", script: "sudo apt update\nsudo apt -y upgrade", runsOn: "chosenHosts", hostIds: ["web1", "web2", "stg", "ci"], askBeforeRunning: true, lastRunAt: NOW - 6 * DAY, lastRunHostIds: ["web1", "web2", "stg", "ci"], updatedAt: 0 },
+    { id: "s-check", name: "Check disk space", script: "df -h / | tail -n 1", runsOn: "chosenHosts", hostIds: ["web1", "web2", "db", "stg", "ci", "pi"], askBeforeRunning: false, lastRunAt: NOW - 2 * DAY, lastRunHostIds: ["web1", "web2", "db", "stg", "ci", "pi"], updatedAt: 0 },
+    { id: "s-free", name: "Memory", script: "free -h", runsOn: "currentTerminal", hostIds: [], askBeforeRunning: false, lastRunAt: null, lastRunHostIds: [], updatedAt: 0 },
+  ],
+  forwards: [
+    { id: "f-pg", label: "Postgres", hostId: "bastion", kind: "local", bindAddress: "127.0.0.1", bindPort: 15432, destHost: "10.0.4.12", destPort: 5432, startOnLaunch: true, updatedAt: 0 },
+    { id: "f-graf", label: "Grafana", hostId: "bastion", kind: "local", bindAddress: "127.0.0.1", bindPort: 3000, destHost: "grafana.internal", destPort: 3000, startOnLaunch: false, updatedAt: 0 },
+    { id: "f-socks", label: "SOCKS via staging", hostId: "stg", kind: "dynamic", bindAddress: "127.0.0.1", bindPort: 1080, destHost: "", destPort: 0, startOnLaunch: false, updatedAt: 0 },
+    { id: "f-demo", label: "Preview for the team", hostId: "stg", kind: "remote", bindAddress: "127.0.0.1", bindPort: 8080, destHost: "localhost", destPort: 5173, startOnLaunch: false, updatedAt: 0 },
+  ],
+  knownHosts: [
+    { id: "kh1", host: "bastion.northwind.dev", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:uN3x8QpR2vL5mT0kW7cY1bZ4hG9dJ6sA2eF8iK0oP3q", publicKey: KEY_ED, addedAt: NOW - 200 * DAY, lastCheckedAt: NOW - 3 * MIN, matched: 412 },
+    { id: "kh2", host: "10.0.4.21", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:aB5cD8eF1gH4iJ7kL0mN3oP6qR9sT2uV5wX8yZ1aB4c", publicKey: KEY_ED, addedAt: NOW - 190 * DAY, lastCheckedAt: NOW - 3 * MIN, matched: 233 },
+    { id: "kh3", host: "10.0.4.22", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0FeDcBa9Zy8Xw7", publicKey: KEY_ED, addedAt: NOW - 190 * DAY, lastCheckedAt: NOW - 3 * MIN, matched: 198 },
+    { id: "kh4", host: "10.0.4.12", port: 5022, algorithm: "ecdsa-sha2-nistp256", fingerprint: "SHA256:Mn4Bv7Cx0Za3Sd6Fg9Hj2Kl5Qw8Er1Ty4Ui7Op0As3D", publicKey: KEY_ED, addedAt: NOW - 150 * DAY, lastCheckedAt: NOW - 2 * DAY, matched: 57 },
+    { id: "kh5", host: "staging.northwind.dev", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:Pq2Wr5Et8Yu1Io4Pa7Sd0Fg3Hj6Kl9Zx2Cv5Bn8Mq1W", publicKey: KEY_ED, addedAt: NOW - 30 * DAY, lastCheckedAt: NOW - DAY, matched: 88, changedAt: NOW - 30 * DAY, replacedAt: NOW - 30 * DAY },
+    { id: "kh6", host: "192.168.1.40", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:Ty6Ui9Op2As5Df8Gh1Jk4Lz7Xc0Vb3Nm6Qw9Er2Ty5U", publicKey: KEY_ED, addedAt: NOW - 400 * DAY, lastCheckedAt: NOW - 9 * DAY, matched: 31 },
+  ],
+};
+
+// ---- terminal output --------------------------------------------------------
+
+const G = "\x1b[1;32m", B = "\x1b[1;34m", Z = "\x1b[0m", Y = "\x1b[33m", D = "\x1b[2m", C = "\x1b[36m";
+const prompt = (user: string, h: string) => `${G}${user}@${h}${Z}:${B}~${Z}$ `;
+const OUTPUT: Record<string, string> = {};
+for (const [id, h] of [["web1", "web-01"], ["web2", "web-02"]]) {
+  OUTPUT[id] =
+    `${prompt("deploy", h)}sudo nginx -t\r\nnginx: the configuration file /etc/nginx/nginx.conf syntax is ok\r\nnginx: configuration file /etc/nginx/nginx.conf test is successful\r\n` +
+    `${prompt("deploy", h)}sudo systemctl reload nginx\r\n${prompt("deploy", h)}curl -sI localhost | head -n 1\r\nHTTP/1.1 \x1b[32m200 OK${Z}\r\n${prompt("deploy", h)}`;
+}
+OUTPUT.db =
+  `${prompt("postgres", "db-primary")}tail -f /var/log/postgresql/postgresql-16-main.log\r\n` +
+  [
+    "2026-12-02 23:10:41.201 UTC [1184] LOG:  checkpoint starting: time",
+    "2026-12-02 23:10:52.874 UTC [1184] LOG:  checkpoint complete: wrote 1126 buffers (0.9%)",
+    "2026-12-02 23:12:03.418 UTC [48211] LOG:  connection received: host=10.0.4.21 port=51844",
+    "2026-12-02 23:12:03.431 UTC [48211] LOG:  connection authorized: user=orders database=orders",
+    "2026-12-02 23:12:04.007 UTC [48214] LOG:  connection received: host=10.0.4.22 port=40312",
+    "2026-12-02 23:12:04.019 UTC [48214] LOG:  connection authorized: user=orders database=orders",
+    `2026-12-02 23:14:27.090 UTC [48302] ${Y}LOG:  duration: 1284.332 ms${Z}  statement: SELECT count(*) FROM order_items`,
+    "2026-12-02 23:15:41.207 UTC [1184] LOG:  checkpoint starting: time",
+    "2026-12-02 23:15:49.660 UTC [1184] LOG:  checkpoint complete: wrote 804 buffers (0.6%)",
+  ].join("\r\n");
+OUTPUT.stg =
+  `${prompt("deploy", "staging-api")}uptime\r\n 23:16:02 up 41 days,  6:12,  1 user,  load average: 0.31, 0.27, 0.22\r\n` +
+  `${prompt("deploy", "staging-api")}df -h / /var\r\n` +
+  `Filesystem      Size  Used Avail Use% Mounted on\r\n/dev/nvme0n1p1   80G   31G   46G  41% /\r\n/dev/nvme1n1    200G  122G   69G  64% /var\r\n` +
+  `${prompt("deploy", "staging-api")}systemctl status orders --no-pager | head -n 4\r\n` +
+  `${G}●${Z} orders.service - Orders API\r\n     Loaded: loaded (/etc/systemd/system/orders.service; enabled)\r\n     Active: ${G}active (running)${Z} since Mon 2026-11-30 09:02:11 UTC; 2 days ago\r\n   Main PID: 1712 (orders)\r\n` +
+  `${prompt("deploy", "staging-api")}`;
+OUTPUT.bastion = `${D}Last login: Wed Dec  2 23:01:44 2026 from 203.0.113.7${Z}\r\n${prompt("deploy", "bastion")}`;
+OUTPUT.local = `${C}~${Z} ❯ `;
+
+// ---- files ------------------------------------------------------------------
+
+const file = (dir: string, name: string, size: number, ago: number, mode = 0o644): FileEntry => ({
+  name, path: `${dir}/${name}`, kind: "file", isLink: false, size, modified: Math.floor((NOW - ago) / 1000), permissions: mode,
+});
+const folder = (dir: string, name: string, ago: number): FileEntry => ({
+  name, path: `${dir}/${name}`, kind: "dir", isLink: false, size: 0, modified: Math.floor((NOW - ago) / 1000), permissions: 0o755,
+});
+const LOCAL_HOME = "/Users/alex";
+const LOCAL: FileEntry[] = [
+  folder(LOCAL_HOME, "Desktop", 2 * DAY),
+  folder(LOCAL_HOME, "Documents", 3 * DAY),
+  folder(LOCAL_HOME, "Downloads", 40 * MIN),
+  folder(LOCAL_HOME, "Projects", 5 * MIN),
+  file(LOCAL_HOME, "orders-2026-12.csv", 18_400_000, 50 * MIN),
+  file(LOCAL_HOME, "nginx.conf", 4_812, 2 * DAY),
+  file(LOCAL_HOME, "release-1.8.2.tar.gz", 248_000_000, 20 * MIN),
+];
+const REMOTE_HOME = "/home/deploy";
+const REMOTE: FileEntry[] = [
+  folder(REMOTE_HOME, "app", 3 * MIN),
+  folder(REMOTE_HOME, "backups", DAY),
+  folder(REMOTE_HOME, "logs", 2 * MIN),
+  folder(REMOTE_HOME, "releases", 3 * DAY),
+  file(REMOTE_HOME, ".bashrc", 3_771, 200 * DAY),
+  file(REMOTE_HOME, "deploy.sh", 2_140, 3 * DAY, 0o755),
+  file(REMOTE_HOME, "orders.env", 612, 9 * DAY, 0o600),
+  file(REMOTE_HOME, "dump-2026-12-01.sql.gz", 1_420_000_000, DAY),
+];
+
+// ---- the stubbed API --------------------------------------------------------
+
+let sessions = 0;
+const label = new URLSearchParams(location.search).get("window") ?? (scene.startsWith("settings") ? "settings" : "main");
+mockWindows(label);
+
+const forwardStatus = {
+  "f-pg": { state: "active", since: NOW - 47 * MIN },
+  "f-graf": { state: "active", since: NOW - 12 * MIN },
+  "f-socks": { state: "stopped" },
+  "f-demo": { state: "stopped" },
+};
+
+const lockStatus = { locked: false, since: NOW - 2 * 3600_000, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false };
+
+mockIPC(
+  (cmd, args) => {
+    const a = args as Record<string, unknown>;
+    switch (cmd) {
+      case "app_info":
+        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+      case "settings_get":
+        return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang } };
+      case "vault_lock_status":
+        return lockStatus;
+      case "vault_location":
+        return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
+      case "vault_snapshot":
+        return VAULT;
+      case "forward_statuses":
+        return forwardStatus;
+      case "ssh_config_preview":
+        return [];
+      case "terminal_open_ssh": {
+        const id = `s${++sessions}`;
+        const events = a.events as { onmessage(m: unknown): void };
+        const hostId = a.hostId as string;
+        setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT[hostId] ?? prompt("deploy", hostId))), 60);
+        return id;
+      }
+      case "terminal_open_local": {
+        const id = `l${++sessions}`;
+        const events = a.events as { onmessage(m: unknown): void };
+        setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT.local)), 60);
+        return id;
+      }
+      case "exec_run": {
+        // A run of "Check disk space": each host answers in its own time.
+        const events = a.events as { onmessage(m: unknown): void };
+        const plan: [string, number, string, unknown][] = [
+          ["web1", 640, "/dev/nvme0n1p1   40G   18G   20G  48% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["web2", 710, "/dev/nvme0n1p1   40G   19G   19G  50% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["db", 920, "/dev/nvme0n1p1  500G  455G   20G  96% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["stg", 480, "/dev/nvme0n1p1   80G   31G   46G  41% /\n", { kind: "exited", exitCode: 0, signal: null }],
+          ["ci", 1310, "df: /: Permission denied\n", { kind: "exited", exitCode: 1, signal: null }],
+          ["pi", 15000, "", { kind: "notReached", error: { code: "timeout", args: { target: "pi@192.168.1.40" }, message: "" } }],
+        ];
+        for (const [host] of plan) setTimeout(() => events.onmessage({ type: "running", host }), 30);
+        for (const [host, ms, text, outcome] of plan) {
+          if (text) setTimeout(() => events.onmessage({ type: "output", host, text, reset: false }), 60);
+          setTimeout(() => events.onmessage({ type: "finished", host, ms, outcome }), 120);
+        }
+        setTimeout(() => events.onmessage({ type: "done", ms: 15000 }), 200);
+        return null;
+      }
+      case "local_list":
+        return LOCAL;
+      case "sftp_open":
+        return { id: "sftp1", home: REMOTE_HOME };
+      case "sftp_list":
+        return REMOTE;
+      case "sftp_space":
+        return 46_200_000_000;
+      default:
+        return null;
+    }
+  },
+  { shouldMockEvents: true },
+);
+
+// ---- scenes -----------------------------------------------------------------
+
+function until(check: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const tick = () => (check() ? resolve() : setTimeout(tick, 20));
+    tick();
+  });
+}
+
+function pick(selector: string) {
+  const row = document.querySelector(selector) as HTMLElement | null;
+  row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+}
+
+function rowNamed(text: string) {
+  const rows = [...document.querySelectorAll<HTMLElement>("[data-row]")];
+  const row = rows.find((r) => r.textContent?.includes(text));
+  row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+}
+
+async function main() {
+  await document.fonts.load('13px "JetBrains Mono Variable"').catch(() => undefined);
+  await document.fonts.load('bold 13px "JetBrains Mono Variable"').catch(() => undefined);
+  const root = createRoot(document.getElementById("root")!);
+
+  if (label === "settings") {
+    localStorage.setItem("settings-pane", scene.replace("settings-", ""));
+    root.render(<SettingsWindow />);
+    return;
+  }
+
+  root.render(<App />);
+  await until(() => useStore.getState().vault.hosts.length > 0);
+  const store = useStore.getState();
+  for (const tab of store.tabs) store.closeTab(tab.id);
+  const go = (fn: () => void, after = 250) => setTimeout(fn, after);
+
+  switch (scene) {
+    case "hosts":
+      store.openTerminal(HOSTS[4]);
+      store.activate("home");
+      store.setSection("hosts");
+      go(() => rowNamed("web-01"));
+      break;
+    case "split": {
+      store.openTerminal(HOSTS[1]);
+      const tabId = useStore.getState().tabs[0].id;
+      store.openTerminal(HOSTS[4]);
+      store.activate(tabId);
+      store.splitPane(tabId, "right", HOSTS[3]);
+      store.focusPane(tabId);
+      store.splitPane(tabId, "down", HOSTS[2]);
+      store.focusPane(tabId);
+      const tab = useStore.getState().tabs[0];
+      if (tab.kind === "terminal") store.setBroadcast(tabId, tab.panes.filter((p) => p.hostId !== "db").map((p) => p.id));
+      break;
+    }
+    case "terminal":
+      store.openTerminal(HOSTS[1]);
+      store.openTerminal(HOSTS[4]);
+      go(() => {
+        document.querySelector<HTMLElement>('[aria-label="Show snippets"], [aria-label="Показать сниппеты"]')?.click();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", metaKey: true, bubbles: true }));
+        go(() => {
+          const input = document.querySelector<HTMLInputElement>('input[aria-label="Find in the output"], input[aria-label="Найти в выводе"]');
+          if (!input) return;
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+          set.call(input, "orders");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }, 300);
+      }, 700);
+      break;
+    case "files": {
+      store.openTerminal(HOSTS[1]);
+      store.openFiles(HOSTS[1]);
+      await until(() => useStore.getState().tabs.some((t) => t.kind === "files"));
+      const tab = useStore.getState().tabs.find((t) => t.kind === "files")!;
+      store.activate(tab.id);
+      go(() => {
+        const s = useStore.getState();
+        s.addTransfer({ id: "t1", tabId: tab.id, direction: "upload", name: "release-1.8.2.tar.gz", source: `${LOCAL_HOME}/release-1.8.2.tar.gz`, from: LOCAL_HOME, to: `${REMOTE_HOME}/releases`, progress: { id: "t1", state: "running", transferred: 151_000_000, total: 248_000_000, current: "release-1.8.2.tar.gz", error: null, partial: null }, rate: 11_400_000 });
+        s.addTransfer({ id: "t2", tabId: tab.id, direction: "download", name: "dump-2026-12-01.sql.gz", source: `${REMOTE_HOME}/dump-2026-12-01.sql.gz`, from: REMOTE_HOME, to: `${LOCAL_HOME}/Downloads`, progress: { id: "t2", state: "failed", transferred: 512_000_000, total: 1_420_000_000, current: "dump-2026-12-01.sql.gz", error: { code: "connectionLost", args: { target: "deploy@10.0.4.21" }, message: "" }, partial: `${LOCAL_HOME}/Downloads/dump-2026-12-01.sql.gz.part` } });
+        s.addTransfer({ id: "t3", tabId: tab.id, direction: "download", name: "orders.env", source: `${REMOTE_HOME}/orders.env`, from: REMOTE_HOME, to: LOCAL_HOME, progress: { id: "t3", state: "done", transferred: 612, total: 612, current: "orders.env", error: null, partial: null } });
+        rowNamed("deploy.sh");
+      }, 500);
+      break;
+    }
+    case "forwards":
+      store.openTerminal(HOSTS[0]);
+      store.activate("home");
+      store.setSection("forwards");
+      go(() => rowNamed("Postgres"));
+      break;
+    case "snippets":
+      store.openTerminal(HOSTS[1]);
+      store.activate("home");
+      store.setSection("snippets");
+      go(() => rowNamed("Reload nginx"));
+      break;
+    case "snippetRun": {
+      store.openTerminal(HOSTS[1]);
+      const snippet = VAULT.snippets.find((x) => x.id === "s-check")!;
+      beginRun(snippet, HOSTS.filter((h) => snippet.hostIds.includes(h.id)));
+      go(() => rowNamed("db-primary"), 600);
+      break;
+    }
+    case "keys":
+      store.activate("home");
+      store.setSection("keys");
+      go(() => rowNamed("work-2026"));
+      break;
+    case "knownHosts":
+      store.activate("home");
+      store.setSection("knownHosts");
+      go(() => rowNamed("staging.northwind.dev"));
+      break;
+    case "palette":
+      store.openTerminal(HOSTS[4]);
+      store.activate("home");
+      store.setSection("hosts");
+      go(() => {
+        useStore.getState().setPaletteOpen(true);
+        go(() => {
+          const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+          if (!input) return;
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+          set.call(input, "web");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }, 200);
+      }, 600);
+      break;
+  }
+  void pick;
+}
+
+void main();
