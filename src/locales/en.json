@@ -59,6 +59,7 @@
     }
   },
   "errors": {
+    "unknown": "something went wrong",
     "notFound": {
       "host": "host not found",
       "key": "key not found",
