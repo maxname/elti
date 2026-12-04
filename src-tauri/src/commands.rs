@@ -16,7 +16,8 @@ use sshterm_core::known_hosts_import::{self, KnownHostCandidate, KnownHostPick, 
 use sshterm_core::model::*;
 use sshterm_core::settings::Settings;
 use sshterm_core::sftp::{
-    OnExisting, ProgressSink, SftpId, SftpOpened, TransferId, TransferProgress,
+    BatchClash, Collision, OnExisting, ProgressSink, SftpId, SftpOpened, TransferId,
+    TransferProgress,
 };
 use sshterm_core::ssh::progress::Attempts;
 use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
@@ -826,18 +827,37 @@ pub async fn sftp_download(
     resume_from: Option<TransferId>,
     progress: Channel<TransferProgress>,
     on_existing: Option<OnExisting>,
+    collisions: Option<HashMap<String, Collision>>,
 ) -> Cmd<()> {
     core(&state)?
         .sftp
-        .download_with(
+        .download_settled(
             id,
             transfer_id,
             remote_path,
             PathBuf::from(local_dir),
             resume_from,
             on_existing.unwrap_or_default(),
+            collisions.unwrap_or_default(),
             progress_sink(progress),
         )
+        .await
+        .map_err(message)
+}
+
+/// Files of a download of `remote_paths` into `local_dir` that would land
+/// on the same name here as an earlier one of them (README and Readme on a
+/// disk that does not tell case apart).
+#[tauri::command]
+pub async fn sftp_download_clashes(
+    state: State<'_, AppState>,
+    id: SftpId,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> Cmd<Vec<BatchClash>> {
+    core(&state)?
+        .sftp
+        .download_clashes(id, &remote_paths, &PathBuf::from(local_dir))
         .await
         .map_err(message)
 }

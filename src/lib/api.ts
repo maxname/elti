@@ -357,6 +357,25 @@ export interface TransferProgress {
  */
 export type OnExisting = "replace" | "keepBoth";
 
+/**
+ * What a download does with a file that lands on the same name here as an
+ * earlier file of the same download (README and Readme on a disk that does
+ * not tell case apart): leave it out, number it, or copy it over the first.
+ */
+export type Collision = "skip" | "keepBoth" | "replace";
+
+/** A file of a download that lands on the same name here as an earlier one of it. */
+export interface BatchClash {
+  /** The later file, on the server. */
+  path: string;
+  /** The earlier file it lands on, on the server. */
+  landsOn: string;
+  /** Where the earlier file goes here. */
+  target: string;
+  entry: FileEntry;
+  other: FileEntry;
+}
+
 export interface HostKeyRequest {
   host: string;
   port: number;
@@ -632,7 +651,13 @@ export const api = {
     /** A stopped download of the same thing to carry on from. */
     resumeFrom: Id | null = null,
     onExisting: OnExisting = "replace",
-  ) => invoke<void>("sftp_download", { id, transferId, remotePath, localDir, resumeFrom, progress, onExisting }),
+    /** What to do with files that land on an earlier one's name, by their path on the server. */
+    collisions: Record<string, Collision> = {},
+  ) =>
+    invoke<void>("sftp_download", { id, transferId, remotePath, localDir, resumeFrom, progress, onExisting, collisions }),
+  /** Files of a download that land on the same name here as an earlier one of it, in the order they are copied. */
+  sftpDownloadClashes: (id: Id, remotePaths: string[], localDir: string) =>
+    invoke<BatchClash[]>("sftp_download_clashes", { id, remotePaths, localDir }),
   sftpCancel: (transferId: Id) => invoke<void>("sftp_cancel", { transferId }),
   /** Deletes the `.part` file a stopped transfer left behind. */
   sftpDiscard: (transferId: Id) => invoke<void>("sftp_discard", { transferId }),

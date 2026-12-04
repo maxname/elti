@@ -123,6 +123,10 @@ pub(crate) trait Names {
     fn names(&self) -> Vec<String>;
     /// Whether looking `name` up finds something (as `lstat` does).
     fn finds(&self, name: &str) -> bool;
+    /// Makes a file whose name has letters with case and an accented letter,
+    /// looks it up written the other ways, and removes it: for a folder whose
+    /// own names cannot show the rules. `None` if it cannot be done.
+    fn write_probe(&self) -> Option<NameRules>;
 }
 
 /// A folder on this machine.
@@ -139,6 +143,38 @@ impl Names for LocalFolder<'_> {
     fn finds(&self, name: &str) -> bool {
         std::fs::symlink_metadata(self.dir.join(name)).is_ok()
     }
+
+    fn write_probe(&self) -> Option<NameRules> {
+        let name = probe_name();
+        let path = self.dir.join(&name);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .ok()?;
+        let rules = rules_of_probe(&name, |other| self.finds(other));
+        if let Err(e) = std::fs::remove_file(&path) {
+            log::warn!("cannot remove {}: {e}", path.display());
+        }
+        Some(rules)
+    }
+}
+
+/// How the names of probe files start.
+const PROBE_PREFIX: &str = ".elti-names-";
+
+/// A name no one else uses, with letters that have case and an "é" in NFC.
+fn probe_name() -> String {
+    format!("{PROBE_PREFIX}{}-\u{e9}", uuid::Uuid::new_v4().simple())
+}
+
+/// The rules a folder shows for a name of its own: whether the name found in
+/// its other case, and in its other normal form.
+fn rules_of_probe(name: &str, finds: impl Fn(&str) -> bool) -> NameRules {
+    NameRules {
+        ignores_case: other_case(name).is_some_and(|other| finds(&other)),
+        ignores_normalization: other_form(name).is_some_and(|other| finds(&other)),
+    }
 }
 
 /// How many names of a folder are looked up for each rule, at most.
@@ -152,20 +188,75 @@ const PROBES: usize = 5;
 /// way, so a few names are tried. A rule that nothing in the folder can
 /// show is left off: no name there could clash by it.
 pub(crate) fn detect_rules(folder: &impl Names) -> NameRules {
+    let (case, form) = evidence(folder);
+    NameRules {
+        ignores_case: case.unwrap_or(false),
+        ignores_normalization: form.unwrap_or(false),
+    }
+}
+
+/// What the names of `folder` show of each rule (case, normal form):
+/// `None` for a rule none of them can show.
+fn evidence(folder: &impl Names) -> (Option<bool>, Option<bool>) {
     let names = folder.names();
     let listed = |name: &str| names.iter().any(|n| n == name);
     let shows = |variant: fn(&str) -> Option<String>| {
-        names
+        let probes: Vec<String> = names
             .iter()
             .filter_map(|name| variant(name))
             .filter(|other| !listed(other))
             .take(PROBES)
-            .any(|other| folder.finds(&other))
+            .collect();
+        (!probes.is_empty()).then(|| probes.iter().any(|other| folder.finds(other)))
+    };
+    (shows(other_case), shows(other_form))
+}
+
+/// The rules of `folder`, settled even where its names cannot show them:
+/// then a file of its own is made there and looked up for a moment. That
+/// is needed when what comes in could clash with itself (README and Readme
+/// in one download) and the folder is empty, say. A rule that still cannot
+/// be found out is left off.
+pub(crate) fn settle_rules(folder: &impl Names) -> NameRules {
+    let (case, form) = evidence(folder);
+    let probed = if case.is_some() && form.is_some() {
+        None
+    } else {
+        folder.write_probe()
     };
     NameRules {
-        ignores_case: shows(other_case),
-        ignores_normalization: shows(other_form),
+        ignores_case: case.or(probed.map(|p| p.ignores_case)).unwrap_or(false),
+        ignores_normalization: form
+            .or(probed.map(|p| p.ignores_normalization))
+            .unwrap_or(false),
     }
+}
+
+/// The rules the local folder `dir` compares names by, settled with a
+/// moment's file of its own where its names cannot show them.
+pub fn local_rules(dir: &Path) -> Result<NameRules> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    // A probe left by a run that stopped half way is cleared, and not taken
+    // as one of the folder's own names.
+    names.retain(|name| {
+        if !name.starts_with(PROBE_PREFIX) {
+            return true;
+        }
+        if let Err(e) = std::fs::remove_file(dir.join(name)) {
+            log::debug!("cannot remove an old probe {name}: {e}");
+        }
+        false
+    });
+    Ok(settle_rules(&LocalFolder { dir, names }))
+}
+
+/// A key two names share whenever any disk could take them as one: NFC and
+/// lower case. Never too few clashes, perhaps too many: for a first look.
+pub fn fold_fully(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
 }
 
 /// The name with its case turned: upper case, or lower if it is all upper.
@@ -266,6 +357,16 @@ mod tests {
             let key = self.rules.key(name);
             self.names.iter().any(|n| self.rules.key(n) == key)
         }
+
+        fn write_probe(&self) -> Option<NameRules> {
+            // As a file system would: the probe's name is there, then gone.
+            let name = probe_name();
+            let with = Folding {
+                names: [self.names.clone(), vec![name.clone()]].concat(),
+                rules: self.rules,
+            };
+            Some(rules_of_probe(&name, |other| with.finds(other)))
+        }
     }
 
     fn entry(name: &str) -> FileEntry {
@@ -302,6 +403,84 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_folder_is_settled_with_a_file_of_its_own() {
+        for case in [false, true] {
+            for form in [false, true] {
+                let empty = Folding::new(&[], case, form);
+                assert_eq!(
+                    detect_rules(&empty),
+                    NameRules::default(),
+                    "nothing shows before writing"
+                );
+                assert_eq!(
+                    settle_rules(&empty),
+                    NameRules {
+                        ignores_case: case,
+                        ignores_normalization: form,
+                    },
+                    "case {case}, form {form}"
+                );
+            }
+        }
+        // What the names show is not asked again: a folder that shows both is not written to.
+        struct NoWrites(Folding);
+        impl Names for NoWrites {
+            fn names(&self) -> Vec<String> {
+                self.0.names()
+            }
+            fn finds(&self, name: &str) -> bool {
+                self.0.finds(name)
+            }
+            fn write_probe(&self) -> Option<NameRules> {
+                panic!("wrote to a folder whose names said enough")
+            }
+        }
+        let shown = NoWrites(Folding::new(&["Readme", CAFE_NFC], true, false));
+        assert_eq!(
+            settle_rules(&shown),
+            NameRules {
+                ignores_case: true,
+                ignores_normalization: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_folder_here_settles_its_rules_and_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("elti-probe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rules = local_rules(&dir).unwrap();
+        assert_eq!(rules.ignores_case, {
+            std::fs::write(dir.join("Probe"), b"").unwrap();
+            let folds = dir.join("PROBE").exists();
+            std::fs::remove_file(dir.join("Probe")).unwrap();
+            folds
+        });
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "the probe is gone"
+        );
+
+        // One left by a run that stopped half way goes the next time.
+        std::fs::write(dir.join(probe_name()), b"").unwrap();
+        local_rules(&dir).unwrap();
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "the old probe is gone"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folding_fully_meets_every_rule() {
+        assert_eq!(fold_fully("README"), fold_fully("Readme"));
+        assert_eq!(fold_fully(CAFE_NFC), fold_fully(CAFE_NFD));
+        assert_ne!(fold_fully("a"), fold_fully("b"));
+    }
+
+    #[test]
     fn a_rule_nothing_in_the_folder_shows_is_left_off() {
         // No letters with case, nothing that decomposes: nothing could clash by either.
         let rules = detect_rules(&Folding::new(&["2026", "--"], true, true));
@@ -329,6 +508,9 @@ mod tests {
             fn names(&self) -> Vec<String> {
                 self.0.clone()
             }
+            fn write_probe(&self) -> Option<NameRules> {
+                None
+            }
             fn finds(&self, name: &str) -> bool {
                 // Simple case folding, one letter for one: no "ß" to "ss".
                 let fold = |n: &str| n.chars().flat_map(char::to_lowercase).collect::<String>();
@@ -351,6 +533,9 @@ mod tests {
             }
             fn finds(&self, name: &str) -> bool {
                 name == "README"
+            }
+            fn write_probe(&self) -> Option<NameRules> {
+                None
             }
         }
         let folder = Quirky(vec!["Alpha".into(), "Beta".into(), "Readme".into()]);

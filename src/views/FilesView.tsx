@@ -46,13 +46,26 @@ import {
   type ConnectEvent,
   type CoreError,
   type FileEntry,
+  type BatchClash,
+  type Collision,
   type Id,
   type OnExisting,
   type TransferProgress,
   api,
   asCoreError,
 } from "../lib/api";
-import { type Answer, type Clash, type Source, clashesFound, findClashes, restOfBatch, settle } from "../lib/conflicts";
+import {
+  type Answer,
+  type Clash,
+  type Source,
+  batchQuestions,
+  clashesFound,
+  decide,
+  findClashes,
+  readyToStart,
+  restOfBatch,
+  settle,
+} from "../lib/conflicts";
 import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
 import {
   formatBytes,
@@ -161,13 +174,20 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       direction: Transfer["direction"],
       source: Source,
       to: string,
-      options: { resumeFrom?: Id | null; onExisting?: OnExisting; queued?: Id; batch?: string } = {},
+      options: {
+        resumeFrom?: Id | null;
+        onExisting?: OnExisting;
+        queued?: Id;
+        batch?: string;
+        collisions?: Record<string, Collision>;
+      } = {},
     ) => {
       const { addTransfer, patchTransfer, updateTransfer } = useStore.getState();
       const onExisting = options.onExisting ?? "replace";
+      const collisions = options.collisions ?? {};
       const id = options.queued ?? crypto.randomUUID();
       if (options.queued) {
-        patchTransfer(id, { wait: undefined, onExisting });
+        patchTransfer(id, { wait: undefined, onExisting, collisions });
       } else {
         if (!sessionId) return;
         addTransfer({
@@ -182,6 +202,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onExisting,
           size: sizeOf(source),
           batch: options.batch,
+          collisions,
         });
       }
       if (!sessionId) {
@@ -196,7 +217,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       const running =
         direction === "upload"
           ? api.sftpUpload(sessionId, id, source.path, to, progress, resumeFrom, onExisting)
-          : api.sftpDownload(sessionId, id, source.path, to, progress, resumeFrom, onExisting);
+          : api.sftpDownload(sessionId, id, source.path, to, progress, resumeFrom, onExisting, collisions);
       const target = direction === "upload" ? "remote" : "local";
       running.then(
         () => panes.current[target].refresh(),
@@ -225,7 +246,9 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   /**
    * Starts transfers. Those whose name is taken where they go wait in the
-   * queue, and a sheet asks about them one at a time; the rest start at once.
+   * queue, and a sheet asks about them one at a time; so do files of a
+   * download that land on the same name here as an earlier file of it. The
+   * rest start at once, except one that has to wait for an earlier one.
    */
   const request = useCallback(
     async (direction: Transfer["direction"], sources: Source[]) => {
@@ -236,26 +259,62 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       // Here the file system says what a name lands on; the server's rules are not known.
       const taken =
         direction === "download" ? await localClashes(sources, to, target.entries) : findClashes(sources, target.entries).taken;
-      if (taken.length === 0) {
+      const inBatch =
+        direction === "download" && (sources.length > 1 || sources.some((source) => source.entry?.kind !== "file"))
+          ? await api.sftpDownloadClashes(
+              sessionId,
+              sources.map((source) => source.path),
+              to,
+            ).catch(() => [] as BatchClash[])
+          : [];
+      const askedHere = new Set(taken.map((clash) => clash.source));
+      const fromBatch = batchQuestions(sources, inBatch, askedHere);
+      if (taken.length === 0 && fromBatch.length === 0) {
         for (const source of sources) transfer(direction, source, to, { batch });
         return;
       }
 
       // Files dropped from Finder come without what the list knows of them.
       const described = direction === "upload" ? await describeLocal(taken.map((clash) => clash.source)) : null;
-      const asked = new Map(taken.map((clash, index) => [clash.source, { ...clash, index }]));
-      const queued: Clash[] = [];
+      const ids = new Map(sources.map((source) => [source, crypto.randomUUID()]));
+      const after = new Map<Source, Id[]>();
+      for (const { source, after: before } of fromBatch) {
+        after.set(source, [...new Set([...(after.get(source) ?? []), ...before.map((other) => ids.get(other)!)])]);
+      }
+      const known = (source: Source): Source => ({ ...source, entry: source.entry ?? described?.get(source.path) });
+      const questions = [
+        ...taken.map(({ source, existing }) => ({ source, existing, kind: "existing" as const, file: undefined, into: undefined })),
+        ...fromBatch
+          .filter(({ ask }) => ask)
+          .map(({ source, clash }) => ({
+          source,
+          existing: clash.other,
+          kind: "batch" as const,
+          file: clash.entry,
+          into: parentPath(clash.target),
+        })),
+      ];
+      // Asked in the order of the sources, a source's own name first.
+      const order = new Map(sources.map((source, index) => [source, index]));
+      questions.sort((a, b) => order.get(a.source)! - order.get(b.source)!);
+      const queued: Clash[] = questions.map((question, index) => ({
+        id: ids.get(question.source)!,
+        batch,
+        direction,
+        source: known(question.source),
+        to,
+        existing: question.existing,
+        kind: question.kind,
+        file: question.file,
+        into: question.into,
+        index,
+        of: questions.length,
+      }));
+
       const { addTransfer } = useStore.getState();
       for (const source of sources) {
-        const clash = asked.get(source);
-        if (!clash) {
-          transfer(direction, source, to, { batch });
-          continue;
-        }
-        const id = crypto.randomUUID();
-        const known = { ...source, entry: source.entry ?? described?.get(source.path) };
         addTransfer({
-          id,
+          id: ids.get(source)!,
           tabId: tab.id,
           direction,
           name: source.name,
@@ -264,10 +323,10 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           to,
           progress: null,
           wait: "waiting",
-          size: sizeOf(known),
+          size: sizeOf(known(source)),
           batch,
+          after: after.get(source),
         });
-        queued.push({ id, batch, direction, source: known, to, existing: clash.existing, index: clash.index, of: taken.length });
       }
       setClashes((queue) => [...queue, ...queued]);
     },
@@ -276,23 +335,51 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   /** Settles the clash the sheet asks about, and with the box ticked the rest of its batch. */
   const answer = (choice: Answer, sameForRest: boolean) => {
+    const batch = clashes[0]?.batch;
     const { queue, start, drop } = settle(clashes, choice, sameForRest);
-    setClashes(queue);
-    const { removeTransfer } = useStore.getState();
-    for (const clash of drop) removeTransfer(clash.id);
-    for (const { clash, onExisting } of start) {
-      transfer(clash.direction, clash.source, clash.to, { queued: clash.id, onExisting });
+    const decisions = decide([...start.map(({ clash }) => clash), ...drop], choice);
+    const { transfers, removeTransfer, patchTransfer } = useStore.getState();
+    for (const id of decisions.remove) removeTransfer(id);
+    for (const [id, onExisting] of decisions.onExisting) patchTransfer(id, { onExisting });
+    for (const [id, collisions] of decisions.collisions) {
+      const row = transfers.find((t) => t.id === id);
+      patchTransfer(id, { collisions: { ...row?.collisions, ...collisions } });
     }
+    // Stopping drops what of the download has not started, asked about or not.
+    if (choice === "stop") {
+      for (const row of transfers) if (row.batch === batch && row.wait) removeTransfer(row.id);
+    }
+    // Whatever else was asked about a dropped row goes with it.
+    const gone = new Set(decisions.remove);
+    setClashes(choice === "stop" ? queue.filter((clash) => clash.batch !== batch) : queue.filter((clash) => !gone.has(clash.id)));
   };
 
   // The row of the clash the sheet asks about says so; the others wait their turn.
   useEffect(() => {
     const { transfers, patchTransfer } = useStore.getState();
-    clashes.forEach((clash, index) => {
-      const wait = index === 0 ? "asking" : "waiting";
-      if (transfers.find((row) => row.id === clash.id)?.wait !== wait) patchTransfer(clash.id, { wait });
-    });
-  }, [clashes]);
+    // A folder can be asked about more than once; it is "asking" while any of it is.
+    const asking = clashes[0]?.id;
+    for (const id of new Set(clashes.map((clash) => clash.id))) {
+      const wait = id === asking ? "asking" : "waiting";
+      if (transfers.find((row) => row.id === id)?.wait !== wait) patchTransfer(id, { wait });
+    }
+    // One that was answered and still waits for another row is no longer asking.
+    const asked = new Set(clashes.map((clash) => clash.id));
+    for (const row of transfers) {
+      if (row.tabId === tab.id && row.wait === "asking" && !asked.has(row.id)) patchTransfer(row.id, { wait: "waiting" });
+    }
+  }, [clashes, tab.id]);
+
+  // A row starts once nothing about it is still asked and the row it comes after is done.
+  useEffect(() => {
+    for (const row of readyToStart(mine, clashes)) {
+      transfer(row.direction, { name: row.name, path: row.source }, row.to, {
+        queued: row.id,
+        onExisting: row.onExisting,
+        collisions: row.collisions,
+      });
+    }
+  }, [mine, clashes, transfer]);
 
   /** Tries a stopped transfer again, carrying on from what arrived the first time. */
   const retry = (failed: Transfer) => {
@@ -303,7 +390,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       failed.direction,
       { name: failed.name, path: failed.source },
       failed.to,
-      { resumeFrom: failed.id, onExisting: failed.onExisting },
+      { resumeFrom: failed.id, onExisting: failed.onExisting, collisions: failed.collisions },
     );
   };
 
@@ -551,7 +638,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
       {clashes.length > 0 && (
         <ConflictSheet
-          key={clashes[0].id}
+          key={`${clashes[0].id}:${clashes[0].file?.path ?? ""}`}
           clash={clashes[0]}
           rest={restOfBatch(clashes)}
           host={tab.title}

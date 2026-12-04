@@ -28,7 +28,9 @@ use sshterm_core::known_hosts_import::{self, KnownHostPick, KnownHostState};
 use sshterm_core::model::{
     ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyImport, KeyKind, SecretChange, now_ms,
 };
-use sshterm_core::sftp::{OnExisting, RemoteFiles, SftpManager, TransferProgress, TransferState};
+use sshterm_core::sftp::{
+    Collision, OnExisting, RemoteFiles, SftpManager, TransferProgress, TransferState,
+};
 use sshterm_core::ssh::progress::{Attempts, Outcome, ProgressEvent, Step, StepKind, StepState};
 use sshterm_core::ssh::{Progress, SshClient};
 use sshterm_core::terminal::{TerminalEvent, TerminalSink, TerminalSize};
@@ -1576,6 +1578,91 @@ async fn sftp_keeps_both_copies_and_reports_free_space() {
 
     sftp.close(session).await;
     assert!(sftp.available_space(session, &remote_dir).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_downloads_settle_files_that_land_on_one_name() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let sftp = &env.core.sftp;
+    let session = sftp.open(&env.core.ssh(), env.host).await.unwrap().id;
+
+    // A server that tells case apart holds README and Readme side by side.
+    let docs = env.dir.join("batch/remote/docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::write(docs.join("README"), b"upper").unwrap();
+    std::fs::write(docs.join("Readme"), b"mixed").unwrap();
+    std::fs::write(docs.join("notes"), b"notes").unwrap();
+    let remote = docs.to_string_lossy().into_owned();
+
+    // This disk tells them apart too: nothing to ask, and the folder is not written to.
+    let out = env.dir.join("batch/out");
+    std::fs::create_dir_all(&out).unwrap();
+    let found = sftp
+        .download_clashes(session, std::slice::from_ref(&remote), &out)
+        .await
+        .unwrap();
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+
+    let (progress, mut reports) = mpsc::unbounded_channel::<TransferProgress>();
+    let sink = Arc::new(move |p: TransferProgress| {
+        let _ = progress.send(p);
+    });
+    let settled = |path: &str, collision| {
+        std::collections::HashMap::from([(format!("{remote}/{path}"), collision)])
+    };
+
+    // What was decided reaches the copy: a file left out, a file kept under a new name.
+    let skip_dir = env.dir.join("batch/skip");
+    std::fs::create_dir_all(&skip_dir).unwrap();
+    sftp.download_settled(
+        session,
+        Id::new_v4(),
+        remote.clone(),
+        skip_dir.clone(),
+        None,
+        OnExisting::Replace,
+        settled("Readme", Collision::Skip),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    let last = last_report(&mut reports);
+    assert_eq!(
+        (last.transferred, last.total),
+        (10, 10),
+        "the skipped file is not counted"
+    );
+    assert!(skip_dir.join("docs/README").is_file());
+    assert!(!skip_dir.join("docs/Readme").exists());
+
+    let keep_dir = env.dir.join("batch/keep");
+    std::fs::create_dir_all(&keep_dir).unwrap();
+    sftp.download_settled(
+        session,
+        Id::new_v4(),
+        remote.clone(),
+        keep_dir.clone(),
+        None,
+        OnExisting::Replace,
+        settled("Readme", Collision::KeepBoth),
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(keep_dir.join("docs/README")).unwrap(),
+        b"upper"
+    );
+    assert_eq!(
+        std::fs::read(keep_dir.join("docs/Readme 2")).unwrap(),
+        b"mixed"
+    );
+    assert!(!keep_dir.join("docs/Readme").exists());
+
+    sftp.close(session).await;
 }
 
 /// A TCP relay in front of `sshd` that drops every connection through it
