@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TERMINAL_COLOURS, findDecorations, terminalColours, terminalGround } from "./terminalLook";
+import { MATCH_APPEARANCE, TERMINAL_COLOURS, findDecorations, terminalColours, terminalGround } from "./terminalLook";
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -19,7 +19,7 @@ const VEIL = { dark: "#0B090D", light: "#FAF9FB" };
 
 describe("terminal colours", () => {
   it("include Paper, for the light appearance", () => {
-    const paper = terminalColours("paper");
+    const paper = TERMINAL_COLOURS.paper;
     expect(paper.label).toBe("Paper");
     expect(paper.scheme).toBe("light");
     // As drawn in LightTerminal.dc.html and on the tile in SettingsTerminal.dc.html.
@@ -31,8 +31,8 @@ describe("terminal colours", () => {
   });
 
   it("show the window's terminal veil only in a window of their own scheme", () => {
-    const ember = terminalColours("ember");
-    const paper = terminalColours("paper");
+    const ember = TERMINAL_COLOURS.ember;
+    const paper = TERMINAL_COLOURS.paper;
     expect(terminalGround(ember, "dark")).toBeNull();
     expect(terminalGround(paper, "light")).toBeNull();
     // In the other scheme they bring their own ground, so the text stays readable.
@@ -40,8 +40,8 @@ describe("terminal colours", () => {
     expect(terminalGround(paper, "dark")).toBe(paper.ground);
     // Sets with their own colour always have it.
     for (const scheme of ["dark", "light"] as const) {
-      expect(terminalGround(terminalColours("slate"), scheme)).toBe("#1A1F29");
-      expect(terminalGround(terminalColours("moss"), scheme)).toBe("#141A14");
+      expect(terminalGround(TERMINAL_COLOURS.slate, scheme)).toBe("#1A1F29");
+      expect(terminalGround(TERMINAL_COLOURS.moss, scheme)).toBe("#141A14");
     }
   });
 
@@ -73,17 +73,32 @@ describe("terminal colours", () => {
   });
 
   it("mark found text in tints of their own scheme", () => {
-    expect(findDecorations(terminalColours("paper"))?.matchBackground).toBe("#F1E1B6");
-    expect(findDecorations(terminalColours("ember"))?.matchBackground).toBe("#55472D");
-    expect(findDecorations(terminalColours("slate"))).toBe(findDecorations(terminalColours("ember")));
+    expect(findDecorations(TERMINAL_COLOURS.paper)?.matchBackground).toBe("#F1E1B6");
+    expect(findDecorations(TERMINAL_COLOURS.ember)?.matchBackground).toBe("#55472D");
+    expect(findDecorations(TERMINAL_COLOURS.slate)).toBe(findDecorations(TERMINAL_COLOURS.ember));
     // The words under a match stay readable.
-    const paper = terminalColours("paper");
+    const paper = TERMINAL_COLOURS.paper;
     const marks = findDecorations(paper)!;
     expect(contrast(paper.theme.foreground!, marks.matchBackground!)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(paper.theme.foreground!, marks.activeMatchBackground!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("fall back to Ember for a key this version does not know", () => {
-    expect(terminalColours("sepia")).toBe(TERMINAL_COLOURS.ember);
+  it("follow the appearance by default: Ember on dark, Paper on light", () => {
+    expect(terminalColours(MATCH_APPEARANCE, "dark")).toBe(TERMINAL_COLOURS.ember);
+    expect(terminalColours(MATCH_APPEARANCE, "light")).toBe(TERMINAL_COLOURS.paper);
+    // Each drawn through the window's own terminal veil, as in Terminal and LightTerminal.
+    expect(terminalGround(terminalColours(MATCH_APPEARANCE, "dark"), "dark")).toBeNull();
+    expect(terminalGround(terminalColours(MATCH_APPEARANCE, "light"), "light")).toBeNull();
+    // A key this version does not know (from a later one) follows the appearance too.
+    expect(terminalColours("sepia", "light")).toBe(TERMINAL_COLOURS.paper);
+    expect(terminalColours("", "dark")).toBe(TERMINAL_COLOURS.ember);
+  });
+
+  it("keep a chosen set in both appearances", () => {
+    for (const key of Object.keys(TERMINAL_COLOURS)) {
+      expect(terminalColours(key, "dark")).toBe(TERMINAL_COLOURS[key]);
+      expect(terminalColours(key, "light")).toBe(TERMINAL_COLOURS[key]);
+    }
+    expect(MATCH_APPEARANCE in TERMINAL_COLOURS).toBe(false);
   });
 });

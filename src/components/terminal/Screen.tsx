@@ -16,6 +16,7 @@ import { locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { type TerminalPane, useStore } from "../../lib/store";
 import { findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
+import { type Scheme, useTheme } from "../../lib/theme";
 
 /** What the rest of the view can ask of a live screen. */
 export interface ScreenControl {
@@ -54,13 +55,13 @@ export interface FindResults {
 /** Matches beyond this many are found but not all highlighted. */
 export const FIND_LIMIT = 1000;
 
-/** The options of a screen that come from the settings. */
-function lookOf(settings: Settings): ITerminalOptions {
+/** The options of a screen that come from the settings, in a window that is `scheme`. */
+export function lookOf(settings: Settings, scheme: Scheme): ITerminalOptions {
   const look = settings.terminal;
   return {
     fontFamily: terminalFont(look.font).family,
     fontSize: look.fontSize,
-    theme: terminalColours(look.colours).theme,
+    theme: terminalColours(look.colours, scheme).theme,
     cursorStyle: look.cursor,
     cursorBlink: look.cursorBlink,
     scrollback: look.scrollback,
@@ -164,7 +165,7 @@ export function Screen({
     const mac = useStore.getState().info?.capabilities.os === "macos";
 
     const term = new Terminal({
-      ...lookOf(useStore.getState().settings),
+      ...lookOf(useStore.getState().settings, useTheme.getState().scheme),
       lineHeight: 1.12,
       cursorInactiveStyle: "outline",
       allowTransparency: true,
@@ -269,13 +270,23 @@ export function Screen({
       void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
     });
 
-    // Settings changed in their window apply to the screens already open.
+    // Settings changed in their window apply to the screens already open, and
+    // so does the appearance, which colours that follow it change with.
     let look = useStore.getState().settings.terminal;
+    let scheme = useTheme.getState().scheme;
+    const restyle = () => {
+      Object.assign(term.options, lookOf(useStore.getState().settings, scheme));
+      if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+    };
     const offSettings = useStore.subscribe((state) => {
       if (state.settings.terminal === look) return;
       look = state.settings.terminal;
-      Object.assign(term.options, lookOf(state.settings));
-      if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+      restyle();
+    });
+    const offTheme = useTheme.subscribe((state) => {
+      if (state.scheme === scheme) return;
+      scheme = state.scheme;
+      restyle();
     });
 
     // The screen fits the room it has, once per frame at most. While a pane
@@ -310,7 +321,7 @@ export function Screen({
           regex: options.regex,
           // As the query is typed the current match stays put while it still fits.
           incremental: step === "here",
-          decorations: findDecorations(terminalColours(useStore.getState().settings.terminal.colours)),
+          decorations: findDecorations(terminalColours(useStore.getState().settings.terminal.colours, useTheme.getState().scheme)),
         };
         try {
           // A pattern that does not compile is reported, before the addon trips over it.
@@ -355,6 +366,7 @@ export function Screen({
       clearTimeout(typingTimer);
       onSelection.dispose();
       offSettings();
+      offTheme();
       onResults.dispose();
       onData.dispose();
       onResize.dispose();

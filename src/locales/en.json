@@ -903,6 +903,7 @@
       "fontSize": "Font size",
       "points": "pt",
       "colours": "Colours",
+      "matchAppearance": "Match Appearance",
       "cursor": "Cursor",
       "cursorShape": "Cursor shape",
       "block": "Block",

@@ -16,7 +16,16 @@ import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { useStore } from "../lib/store";
-import { TERMINAL_COLOURS, type TerminalColours, fontsFor, terminalColours, terminalFont, terminalGround } from "../lib/terminalLook";
+import {
+  MATCHING,
+  MATCH_APPEARANCE,
+  TERMINAL_COLOURS,
+  type TerminalColours,
+  fontsFor,
+  terminalColours,
+  terminalFont,
+  terminalGround,
+} from "../lib/terminalLook";
 import { type AppearanceSetting, useTheme } from "../lib/theme";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
@@ -319,7 +328,7 @@ export function GeneralPane() {
 
 // ---- Terminal -------------------------------------------------------------------
 
-function TerminalPane() {
+export function TerminalPane() {
   const { settings, terminal } = useSettings();
   const os = useStore((s) => s.info?.capabilities.os);
   const look = settings.terminal;
@@ -341,9 +350,11 @@ function TerminalPane() {
         <Words quiet>{t("settings.terminal.points")}</Words>
       </Row>
       <Row label={t("settings.terminal.colours")}>
-        <div role="radiogroup" aria-label={t("settings.terminal.colours")} className="flex flex-wrap gap-3 pt-[3px] pl-[3px]">
+        <div role="radiogroup" aria-label={t("settings.terminal.colours")} className="flex flex-wrap gap-[10px] pt-[3px] pl-[3px]">
+          {/* Following the appearance is the default; a key this version does not know follows it too. */}
+          <MatchTile on={!(look.colours in TERMINAL_COLOURS)} onPick={() => terminal({ colours: MATCH_APPEARANCE })} />
           {Object.entries(TERMINAL_COLOURS).map(([key, colours]) => (
-            <ColoursTile key={key} colours={colours} on={terminalColours(look.colours) === colours} onPick={() => terminal({ colours: key })} />
+            <ColoursTile key={key} colours={colours} on={look.colours === key} onPick={() => terminal({ colours: key })} />
           ))}
         </div>
       </Row>
@@ -401,7 +412,7 @@ function ColoursTile({ colours, on, onPick }: { colours: TerminalColours; on: bo
   return (
     <button type="button" role="radio" aria-checked={on} className="group flex flex-none flex-col items-center gap-[5px]" onClick={onPick}>
       <span
-        className={cx("flex h-[50px] w-24 flex-col justify-between rounded-[6px] px-[9px] pt-[7px] pb-2", on ? "colours-tile-on" : "colours-tile")}
+        className={cx("flex h-[50px] w-20 flex-col justify-between rounded-[6px] px-[7px] pt-[7px] pb-2", on ? "colours-tile-on" : "colours-tile")}
         style={{ background: colours.swatch }}
       >
         <span className="text-left font-mono text-[12px] leading-[14px]" style={{ color: t.foreground }}>
@@ -409,20 +420,53 @@ function ColoursTile({ colours, on, onPick }: { colours: TerminalColours; on: bo
         </span>
         <span className="flex gap-1">
           {[t.green, t.yellow, t.blue, t.cyan, t.red].map((colour, index) => (
-            <span key={index} className="block h-1.5 w-3 rounded-[1.5px]" style={{ background: colour }} />
+            <span key={index} className="block h-1.5 w-2.5 rounded-[1.5px]" style={{ background: colour }} />
           ))}
         </span>
       </span>
-      <span className={cx("text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{colours.label}</span>
+      <TileLabel on={on}>{colours.label}</TileLabel>
     </button>
   );
+}
+
+/** Colours that follow the appearance: the dark set and the light one, side by side. */
+function MatchTile({ on, onPick }: { on: boolean; onPick(): void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" role="radio" aria-checked={on} className="group flex flex-none flex-col items-center gap-[5px]" onClick={onPick}>
+      <span className={cx("flex h-[50px] w-20 overflow-hidden rounded-[6px]", on ? "colours-tile-on" : "colours-tile")}>
+        {[TERMINAL_COLOURS[MATCHING.dark], TERMINAL_COLOURS[MATCHING.light]].map((colours) => (
+          <span
+            key={colours.label}
+            className="flex flex-1 flex-col justify-between pt-[7px] pb-2 pl-[7px]"
+            style={{ background: colours.swatch }}
+          >
+            <span className="text-left font-mono text-[12px] leading-[14px]" style={{ color: colours.theme.foreground }}>
+              $
+            </span>
+            <span className="flex gap-1">
+              {[colours.theme.green, colours.theme.blue].map((colour, index) => (
+                <span key={index} className="block h-1.5 w-2.5 rounded-[1.5px]" style={{ background: colour }} />
+              ))}
+            </span>
+          </span>
+        ))}
+      </span>
+      <TileLabel on={on}>{t("settings.terminal.matchAppearance")}</TileLabel>
+    </button>
+  );
+}
+
+function TileLabel({ on, children }: { on: boolean; children: ReactNode }) {
+  return <span className={cx("max-w-20 text-center text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{children}</span>;
 }
 
 /** A few lines of output in the chosen face, size, colours and cursor. */
 function Sample({ settings }: { settings: Settings }) {
   const look = settings.terminal;
-  const colours = terminalColours(look.colours);
-  const ground = terminalGround(colours, useTheme((s) => s.scheme));
+  const scheme = useTheme((s) => s.scheme);
+  const colours = terminalColours(look.colours, scheme);
+  const ground = terminalGround(colours, scheme);
   const t = colours.theme;
   const { t: say } = useTranslation();
   const prompt = (

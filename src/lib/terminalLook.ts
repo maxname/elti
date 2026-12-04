@@ -190,8 +190,23 @@ export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
   },
 };
 
-export function terminalColours(key: string): TerminalColours {
-  return TERMINAL_COLOURS[key] ?? TERMINAL_COLOURS.ember;
+/**
+ * The setting that follows the appearance: Ember on dark, Paper on light
+ * (LightTerminal.dc.html). The default; any other key is a set chosen, kept
+ * in both appearances.
+ */
+export const MATCH_APPEARANCE = "match";
+
+/** The set that follows the appearance, for each scheme. */
+export const MATCHING: Record<Scheme, string> = { dark: "ember", light: "paper" };
+
+/**
+ * The set a terminal is drawn in for the setting `key` in a window that is
+ * `scheme`. A key this version does not know follows the appearance, as the
+ * default does.
+ */
+export function terminalColours(key: string, scheme: Scheme): TerminalColours {
+  return TERMINAL_COLOURS[key] ?? TERMINAL_COLOURS[MATCHING[scheme]];
 }
 
 /**
