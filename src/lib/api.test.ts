@@ -175,6 +175,15 @@ describe("the words of a core error", () => {
       expect(errorMessage({ code: "cannotList", args: {}, message: "cannot list the folder" })).toBe("cannot list the folder");
     });
 
+    it("keep the sentence when a value given has braces of its own", () => {
+      expect(errorMessage({ code: "cannotReadFile", args: { path: "/tmp/{{x}}", reason: "gone" }, message: "x" })).toBe(
+        "cannot read /tmp/{{x}}: gone",
+      );
+      expect(
+        errorMessage({ code: "cannotReadFile", args: { path: "a" }, message: "x", cause: { code: "io", args: {}, message: "odd {{y}}" } }),
+      ).toBe("cannot read a: odd {{y}}");
+    });
+
     it("say something went wrong when the core sent no words either", () => {
       expect(errorMessage({ code: "io", args: {}, message: "" })).toBe("something went wrong");
       expect(errorMessage({ code: "somethingNew", args: {}, message: "   " })).toBe("something went wrong");

@@ -726,22 +726,29 @@ function isCoreError(error: unknown): error is CoreError {
   );
 }
 
-/** A value the catalogue's sentence asked for and was not given: its `{{name}}` left in the text. */
-const UNFILLED = /\{\{[^}]*\}\}/;
+/** The names a catalogue sentence asks for: `{{path}}`, `{{ size, number }}`. */
+function placeholders(template: string): string[] {
+  return [...template.matchAll(/\{\{\s*([^},\s]+)[^}]*\}\}/g)].map((match) => match[1]);
+}
 
 /**
  * The catalogue's sentence for the most specific part of `code` it has one
  * for: `io.timedOut`, else `io` when that is a sentence rather than a family
- * of them. A family, a key it does not know or a sentence left with a gap
- * never stands for an error: its key would show as text.
+ * of them. A family, a key it does not know or a sentence that asks for a
+ * value it was not given never stands for an error: its key, or a gap,
+ * would show as text.
  */
 function knownWords(code: string, values: Record<string, string>): string | null {
   const parts = code.split(".");
   for (let length = parts.length; length > 0; length -= 1) {
     const key = `errors.${parts.slice(0, length).join(".")}`;
     if (!i18n.exists(key)) continue;
-    const text: unknown = i18n.t(key as never, { ...values, returnObjects: true } as never);
-    if (typeof text === "string" && text !== key && !UNFILLED.test(text)) return text;
+    // The sentence as written, before anything is put in (a value may itself hold braces).
+    const template: unknown = i18n.t(key as never, { returnObjects: true } as never);
+    if (typeof template !== "string" || template === key) continue;
+    if (placeholders(template).some((name) => values[name] === undefined)) continue;
+    const text: unknown = i18n.t(key as never, values as never);
+    if (typeof text === "string") return text;
   }
   return null;
 }
