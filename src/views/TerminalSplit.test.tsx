@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WindowChrome, tabLabel } from "../components/chrome";
 import { type AppInfo, type Host, type TerminalMessage, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
+import { panesMoving } from "../lib/paneMotion";
 import { type TerminalTab, focusedPane, useStore } from "../lib/store";
 import { askTerminal } from "../lib/terminalRequests";
 import { TerminalView } from "./TerminalView";
@@ -514,6 +515,32 @@ describe("a split terminal: the lines between panes", () => {
     expect(fake.fits).toBe(before + 3);
     // The keyboard stayed in the terminal it was in.
     expect(screenIn("web-01").focused).toBe(true);
+  });
+
+  it("ends where it is let go, even off the line", async () => {
+    await renderMockup();
+    fireEvent.pointerDown(column(), { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(column(), { pointerId: 1, clientX: 600, clientY: 300 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 900, clientY: 300 });
+    expect(sizes()).toEqual([0.6, 0.4]);
+    expect(column()).not.toHaveAttribute("data-dragging");
+    expect(panesMoving()).toBe(false);
+  });
+
+  it("lets the screens go when the line being dragged goes with a pane", async () => {
+    await renderMockup();
+    await tick();
+    const before = fake.fits;
+    fireEvent.pointerDown(row(), { button: 0, pointerId: 1, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(row(), { pointerId: 1, clientX: 100, clientY: 400 });
+    expect(panesMoving()).toBe(true);
+    act(() => useStore.getState().closePane(idOf("web-02")));
+    await tick();
+    expect(panesMoving()).toBe(false);
+    expect(fake.fits).toBeGreaterThan(before);
+    // The tab keeps its layout; nothing of the drag is left over.
+    expect(sizes()).toEqual([0.45, 0.55]);
+    expect(boxOf("web-01").style.height).toBe("100%");
   });
 
   it("leaves every pane at least its least", async () => {

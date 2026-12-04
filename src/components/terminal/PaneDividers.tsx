@@ -43,12 +43,39 @@ export function PaneDividers({
   const resizeSplit = useStore((s) => s.resizeSplit);
   const { t } = useTranslation();
   const [dragging, setDragging] = useState<string | null>(null);
-  const drag = useRef<{ key: string; grab: number; sizes: number[] | null; release(): void } | null>(null);
+  const drag = useRef<{ key: string; path: number[]; grab: number; sizes: number[] | null; release(): void; unlisten(): void } | null>(null);
   const keys = useRef<{ release(): void; timer: number } | null>(null);
+  /** A line, by where it is and the panes on each side of it. */
+  const keyOf = (divider: Divider) => `${divider.path.join(".")}:${divider.index}:${divider.before.join(",")}|${divider.after.join(",")}`;
+
+  /**
+   * The drag is over: the tab keeps where the line got to (unless `keep` is
+   * false), and the terminals fit once, now that it has stopped.
+   */
+  const finishDrag = (keep: boolean) => {
+    const now = drag.current;
+    if (!now) return;
+    drag.current = null;
+    now.unlisten();
+    if (keep && now.sizes) resizeSplit(tabId, now.path, now.sizes);
+    onPreview(null);
+    setDragging(null);
+    now.release();
+  };
+  const finish = useRef(finishDrag);
+  finish.current = finishDrag;
+
+  // A line that goes while it is dragged (a pane beside it closed) ends the drag where the tab is.
+  const lines = layoutDividers(layout).map((divider) => keyOf(divider));
+  const linesKey = lines.join(" ");
+  useEffect(() => {
+    if (drag.current && !linesKey.split(" ").includes(drag.current.key)) finish.current(false);
+  }, [linesKey]);
 
   // Whatever holds the terminals still is let go with the tab.
   useEffect(
     () => () => {
+      drag.current?.unlisten();
       drag.current?.release();
       if (keys.current) {
         clearTimeout(keys.current.timer);
@@ -59,7 +86,6 @@ export function PaneDividers({
   );
 
   const names = (ids: string[]) => ids.map((id) => paneTitle(panes.find((pane) => pane.id === id) ?? ({ title: "" } as TerminalPane))).join(", ");
-  const keyOf = (divider: Divider) => `${divider.path.join(".")}:${divider.index}`;
 
   /** The divider's split, how long it is in px, and where a point of the window falls along it (0 to 1). */
   const measure = (divider: Divider, base: PaneLayout = layout) => {
@@ -106,8 +132,22 @@ export function PaneDividers({
     } catch {
       // A pointer the browser no longer knows: the drag still follows it while it is over the line.
     }
-    drag.current?.release();
-    drag.current = { key: keyOf(divider), grab: measured.along(event.clientX, event.clientY) - measured.here, sizes: null, release: holdPanes() };
+    finish.current(false);
+    // Let go anywhere, even where the line does not hear it (the pointer could not be captured), the drag ends.
+    const end = () => finish.current(true);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    drag.current = {
+      key: keyOf(divider),
+      path: divider.path,
+      grab: measured.along(event.clientX, event.clientY) - measured.here,
+      sizes: null,
+      release: holdPanes(),
+      unlisten: () => {
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+      },
+    };
     setDragging(keyOf(divider));
   };
 
@@ -116,18 +156,13 @@ export function PaneDividers({
     if (!now || now.key !== keyOf(divider)) return;
     const measured = measure(divider);
     if (!measured) return;
-    now.sizes = apply(divider, measured.along(event.clientX, event.clientY) - now.grab, false);
+    // Where it got to last is kept, should the room be gone for a moment.
+    const sizes = apply(divider, measured.along(event.clientX, event.clientY) - now.grab, false);
+    if (sizes) now.sizes = sizes;
   };
 
   const onPointerEnd = (divider: Divider) => {
-    const now = drag.current;
-    if (!now || now.key !== keyOf(divider)) return;
-    drag.current = null;
-    if (now.sizes) resizeSplit(tabId, divider.path, now.sizes);
-    onPreview(null);
-    setDragging(null);
-    // The terminals fit once, now that the line has stopped.
-    now.release();
+    if (drag.current?.key === keyOf(divider)) finish.current(true);
   };
 
   const onKeyDown = (divider: Divider, event: KeyboardEvent<HTMLDivElement>) => {
