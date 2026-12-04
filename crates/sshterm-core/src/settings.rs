@@ -87,6 +87,8 @@ pub struct GeneralSettings {
     pub ask_before_closing_tab: bool,
     /// Quitting while sessions are open asks first.
     pub ask_before_quitting: bool,
+    /// Elti looks for a newer version once a day, and when it starts.
+    pub check_updates: bool,
 }
 
 impl Default for GeneralSettings {
@@ -101,6 +103,7 @@ impl Default for GeneralSettings {
             local_shell: String::new(),
             ask_before_closing_tab: true,
             ask_before_quitting: true,
+            check_updates: true,
         }
     }
 }
@@ -1009,6 +1012,27 @@ mod tests {
 
         assert_eq!(reader.get(), changed);
         assert!(matches!(reader.set(changed), Err(Error::ReadOnly)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn updates_are_looked_for_until_turned_off() {
+        let dir = scratch();
+        // A file from before the setting existed.
+        std::fs::write(
+            dir.join(SETTINGS_FILE),
+            r#"{ "general": { "keepRunning": false } }"#,
+        )
+        .unwrap();
+        let store = SettingsStore::open(&dir);
+        assert!(store.get().general.check_updates);
+
+        let mut off = store.get();
+        off.general.check_updates = false;
+        store.set(off).unwrap();
+        let written = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        assert!(written.contains(r#""checkUpdates": false"#), "{written}");
+        assert!(!SettingsStore::open(&dir).get().general.check_updates);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

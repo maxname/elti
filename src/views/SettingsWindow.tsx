@@ -24,8 +24,8 @@ import {
 } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
-import { type LanguageSetting, punctuation } from "../lib/i18n";
-import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
+import { type LanguageSetting, punctuation, t as translate } from "../lib/i18n";
+import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, lockMoment, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
 import {
@@ -40,6 +40,7 @@ import {
   terminalGround,
 } from "../lib/terminalLook";
 import { type AppearanceSetting, useTheme } from "../lib/theme";
+import { type LastCheck, type UpdatePhase, checkForUpdate, installUpdate, useUpdates } from "../lib/updates";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
 type Pane = "general" | "terminal" | "connections" | "vault";
@@ -376,7 +377,11 @@ export function GeneralPane() {
           checked={g.askBeforeQuitting}
           onChange={(askBeforeQuitting) => general({ askBeforeQuitting })}
         />
+        {/* Without a menu bar item or a Dock there is nothing to bring a hidden window back: closing it quits, and the pane says so. */}
+        {!mac && <Note>{t("settings.general.closingQuitsNote")}</Note>}
       </Row>
+      <Rule />
+      <UpdatesRows checked={g.checkUpdates} onChange={(checkUpdates) => general({ checkUpdates })} />
     </>
   );
 }
@@ -424,6 +429,76 @@ function ProfilePopup() {
       ))}
     </Popup>
   );
+}
+
+/** Updates, as in the mockup: the setting, then what the last check found and what can be done now. */
+function UpdatesRows({ checked, onChange }: { checked: boolean; onChange(checked: boolean): void }) {
+  const { t } = useTranslation();
+  const current = useStore((s) => s.info?.version ?? "");
+  const { phase, version, downloaded, total, error, last } = useUpdates();
+  const busy = phase === "checking" || phase === "downloading" || phase === "installing";
+  // A newer version found here, or by a check in the other window or an earlier run.
+  const newer = phase === "available" || phase === "downloading" || phase === "installing" ? version : phase === "idle" ? (last?.newer ?? null) : null;
+  return (
+    <>
+      <Row label={t("settings.general.updates")}>
+        <Checkbox label={t("settings.general.checkUpdates")} checked={checked} onChange={onChange} />
+      </Row>
+      <Row>
+        <span role="status" className="text-[13px] text-ink2">
+          {updateLine({ phase, newer, current, downloaded, total, error, last })}
+        </span>
+        {newer && phase !== "downloading" && phase !== "installing" ? (
+          <Button size="sm" kind="primary" onClick={() => void installUpdate()}>
+            {t("settings.general.installRestart")}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy} onClick={() => void checkForUpdate()}>
+            {t("settings.general.checkNow")}
+          </Button>
+        )}
+      </Row>
+    </>
+  );
+}
+
+/** "Version 0.1.0 is the newest. Checked today at 09:12." and the other states of the line. */
+export function updateLine({
+  phase,
+  newer,
+  current,
+  downloaded,
+  total,
+  error,
+  last,
+  now = Date.now(),
+}: {
+  phase: UpdatePhase;
+  newer: string | null;
+  current: string;
+  downloaded: number;
+  total: number;
+  error: string | null;
+  last: LastCheck | null;
+  now?: number;
+}): string {
+  const checked = last ? ` ${translate("settings.general.checkedAt", { when: lockMoment(last.at, now) })}` : "";
+  switch (phase) {
+    case "checking":
+      return translate("settings.general.checking");
+    case "downloading":
+      return total > 0
+        ? translate("settings.general.downloadingPercent", { version: newer, percent: Math.min(100, Math.floor((downloaded / total) * 100)) })
+        : translate("settings.general.downloading", { version: newer });
+    case "installing":
+      return translate("settings.general.installing", { version: newer });
+    case "failed":
+      return translate("settings.general.checkFailed", { reason: error ?? "" });
+    default:
+      if (newer) return translate("settings.general.available", { version: newer, current }) + checked;
+      if (last) return translate("settings.general.newest", { version: current }) + checked;
+      return translate("settings.general.notChecked", { version: current });
+  }
 }
 
 // ---- Terminal -------------------------------------------------------------------

@@ -217,6 +217,7 @@
     "vaultNotAFile": "the vault file is not a vault, or its format is unknown",
     "vaultUnreadable": "the vault cannot be decrypted: its master key is wrong or the file is damaged",
     "keyStoreFailed": "the system key store did not answer: {{detail}}",
+    "keyStoreMissing": "no Secret Service answered: Elti keeps the vault's key in GNOME Keyring or KWallet. Make sure one of them is installed and running, then try again ({{detail}})",
     "partNotConnected": "cannot remove {{path}}: the host is not connected",
     "encryptFailed": "the data could not be encrypted",
     "keyDerivationFailed": "the key could not be made from the password",
@@ -943,7 +944,23 @@
       "newLocalTerminal": "New local terminal",
       "closing": "Closing",
       "askBeforeClosingTab": "Ask before closing a tab with a running session",
-      "askBeforeQuitting": "Ask before quitting while sessions are open"
+      "askBeforeQuitting": "Ask before quitting while sessions are open",
+      "closingQuitsNote": "Closing the main window quits Elti, and open sessions and tunnels stop with it. Keeping them running with the window closed needs an icon in the system tray to bring it back, which Elti has only on a Mac so far.",
+      "updates": "Updates",
+      "checkUpdates": "Check for updates automatically",
+      "checkNow": "Check Now",
+      "installRestart": "Install and Restart",
+      "checking": "Looking for a newer version…",
+      "newest": "Version {{version}} is the newest.",
+      "notChecked": "Version {{version}}. Not checked for updates yet.",
+      "available": "Version {{version}} is out; this is {{current}}.",
+      "checkedAt": "Checked {{when}}.",
+      "downloading": "Downloading version {{version}}…",
+      "downloadingPercent": "Downloading version {{version}}… {{percent}} %",
+      "installing": "Installing version {{version}}; Elti will start again…",
+      "checkFailed": "Could not check for updates: {{reason}}",
+      "updateNotice": "Elti {{version}} is out.",
+      "updateShow": "Show in Settings"
     },
     "terminal": {
       "font": "Font",
@@ -1030,6 +1047,7 @@
       "keyKept": {
         "keychain": "The key to the file is kept in Keychain.",
         "credentialManager": "The key to the file is kept in Windows Credential Manager.",
+        "secretService": "The key to the file is kept in the Secret Service (GNOME Keyring or KWallet).",
         "keyFile": "This is a development build: the key to the file is kept beside it, in master.key."
       },
       "now": "Now",

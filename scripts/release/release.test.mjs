@@ -1,0 +1,157 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
+import { releaseName } from "./collect.mjs";
+import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
+
+const texts = {
+  packageJson: '{\n  "name": "ssh-term",\n  "private": true,\n  "version": "0.1.0",\n  "dependencies": { "x": "1" }\n}\n',
+  tauriConf: '{\n  "productName": "Elti",\n  "version": "0.1.0",\n  "plugins": { "updater": { "windows": { "version": "keep" } } }\n}\n',
+  cargoToml: '[workspace]\nmembers = ["a"]\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n\n[workspace.dependencies]\ntokio = { version = "1" }\n',
+  cargoLock: [
+    '[[package]]\nname = "elti-cli"\nversion = "0.1.0"\ndependencies = [\n "sshterm-core",\n]\n',
+    '[[package]]\nname = "serde"\nversion = "0.1.0"\n',
+    '[[package]]\nname = "sshterm-app"\nversion = "0.1.0"\n',
+    '[[package]]\nname = "sshterm-core"\nversion = "0.1.0"\n',
+  ].join("\n"),
+};
+
+describe("the version", () => {
+  it("is read from a tag or as typed", () => {
+    expect(parseVersion("v0.2.0")).toBe("0.2.0");
+    expect(parseVersion("1.10.3")).toBe("1.10.3");
+    expect(parseVersion("0.2.0-1")).toBe("0.2.0-1");
+  });
+
+  it("is refused when it is not one, or a Windows installer could not carry it", () => {
+    for (const bad of ["", "0.2", "v0.2.0.1", "01.2.3", "0.2.0+build", "main", "0.2.0-beta.1", "256.0.0", "1.2.65536"]) {
+      expect(() => parseVersion(bad), bad).toThrow();
+    }
+  });
+
+  it("is read from all four files", () => {
+    expect(readVersions(texts)).toEqual({
+      "package.json": "0.1.0",
+      "src-tauri/tauri.conf.json": "0.1.0",
+      "Cargo.toml": "0.1.0",
+      "Cargo.lock (sshterm-core)": "0.1.0",
+      "Cargo.lock (elti-cli)": "0.1.0",
+      "Cargo.lock (sshterm-app)": "0.1.0",
+    });
+    expect(mismatches(texts)).toEqual([]);
+    expect(mismatches(texts, "0.1.0")).toEqual([]);
+  });
+
+  it("names each file that does not match the tag", () => {
+    expect(mismatches(texts, "0.2.0")).toHaveLength(6);
+    const one = { ...texts, tauriConf: texts.tauriConf.replace('"0.1.0"', '"0.1.1"') };
+    expect(mismatches(one)).toEqual(["src-tauri/tauri.conf.json has 0.1.1, not 0.1.0"]);
+  });
+
+  it("is set everywhere, and nothing else is changed", () => {
+    const set = setVersion(texts, "0.2.0");
+    expect(mismatches(set, "0.2.0")).toEqual([]);
+    expect(set.packageJson).toBe(texts.packageJson.replace('"version": "0.1.0"', '"version": "0.2.0"'));
+    expect(JSON.parse(set.tauriConf).plugins.updater.windows.version).toBe("keep");
+    expect(set.cargoToml).toContain('tokio = { version = "1" }');
+    expect(set.cargoLock).toContain('name = "serde"\nversion = "0.1.0"');
+    expect(setVersion(set, "0.2.0")).toEqual(set);
+  });
+
+  it("is not set where a file has no place for it", () => {
+    expect(() => setVersion({ ...texts, cargoLock: "" }, "0.2.0")).toThrow(/no package/);
+    expect(() => setVersion({ ...texts, cargoToml: "[package]\nversion = \"1\"\n" }, "0.2.0")).toThrow(/workspace/);
+  });
+});
+
+const FILES = [
+  "Elti_0.2.0_universal.dmg",
+  "Elti_0.2.0_universal.app.tar.gz",
+  "Elti_0.2.0_universal.app.tar.gz.sig",
+  "Elti_0.2.0_x64-setup.exe",
+  "Elti_0.2.0_x64-setup.exe.sig",
+  "Elti_0.2.0_x64_en-US.msi",
+  "Elti_0.2.0_x64_en-US.msi.sig",
+  "Elti_0.2.0_arm64-setup.exe",
+  "Elti_0.2.0_arm64-setup.exe.sig",
+  "Elti_0.2.0_amd64.AppImage",
+  "Elti_0.2.0_amd64.AppImage.sig",
+  "Elti_0.2.0_amd64.deb",
+  "Elti_0.2.0_amd64.deb.sig",
+  "Elti-0.2.0-1.x86_64.rpm",
+  "SHA256SUMS",
+  "latest.json",
+];
+
+describe("release files", () => {
+  it("are told apart by platform, architecture and installer", () => {
+    expect(classify("Elti_0.2.0_universal.dmg")).toEqual({ platform: "darwin", arches: ["aarch64", "x86_64"], installer: "dmg" });
+    expect(classify("Elti_0.2.0_aarch64.app.tar.gz")).toEqual({ platform: "darwin", arches: ["aarch64"], installer: "app" });
+    expect(classify("Elti_0.2.0_x64-setup.exe")).toEqual({ platform: "windows", arches: ["x86_64"], installer: "nsis" });
+    expect(classify("Elti_0.2.0_arm64_en-US.msi")).toEqual({ platform: "windows", arches: ["aarch64"], installer: "msi" });
+    expect(classify("Elti_0.2.0_amd64.AppImage")).toEqual({ platform: "linux", arches: ["x86_64"], installer: "appimage" });
+    expect(classify("Elti-0.2.0-1.x86_64.rpm")).toEqual({ platform: "linux", arches: ["x86_64"], installer: "rpm" });
+    for (const other of ["SHA256SUMS", "latest.json", "Elti_0.2.0_amd64.deb.sig", "Elti_0.2.0.dmg", "notes.txt"]) {
+      expect(classify(other), other).toBeNull();
+    }
+  });
+
+  it("make a latest.json for every installed Elti", () => {
+    const signatures = Object.fromEntries(FILES.filter((f) => f.endsWith(".sig")).map((f) => [f.slice(0, -4), `sig of ${f.slice(0, -4)}\n`]));
+    const manifest = latestJson({
+      version: "0.2.0",
+      notes: "notes",
+      pubDate: "2026-12-04T09:12:00.000Z",
+      files: FILES,
+      signatures,
+      baseUrl: "https://github.com/maxname/elti/releases/download/v0.2.0",
+    });
+    expect(manifest.version).toBe("0.2.0");
+    expect(manifest.pub_date).toBe("2026-12-04T09:12:00.000Z");
+    const url = (name) => `https://github.com/maxname/elti/releases/download/v0.2.0/${name}`;
+    const p = manifest.platforms;
+    for (const platform of REQUIRED_PLATFORMS) expect(p[platform], platform).toBeDefined();
+    // One universal bundle for both Macs.
+    expect(p["darwin-aarch64"]).toEqual({ signature: "sig of Elti_0.2.0_universal.app.tar.gz", url: url("Elti_0.2.0_universal.app.tar.gz") });
+    expect(p["darwin-x86_64-app"]).toEqual(p["darwin-aarch64"]);
+    // Windows: the NSIS installer unless the MSI was what installed it.
+    expect(p["windows-x86_64"].url).toBe(url("Elti_0.2.0_x64-setup.exe"));
+    expect(p["windows-x86_64-msi"].url).toBe(url("Elti_0.2.0_x64_en-US.msi"));
+    expect(p["windows-aarch64"].url).toBe(url("Elti_0.2.0_arm64-setup.exe"));
+    // Linux: the AppImage, and the .deb for a .deb install.
+    expect(p["linux-x86_64"].url).toBe(url("Elti_0.2.0_amd64.AppImage"));
+    expect(p["linux-x86_64-deb"].url).toBe(url("Elti_0.2.0_amd64.deb"));
+    // No signature, no update: the .rpm, the .dmg.
+    expect(p["linux-x86_64-rpm"]).toBeUndefined();
+    expect(Object.values(p).some((entry) => entry.url.endsWith(".dmg"))).toBe(false);
+    // The plain names come first, as the updater reads them.
+    expect(Object.keys(p).slice(0, 5)).toEqual(["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-aarch64", "windows-x86_64"]);
+  });
+
+  it("are summed, all but the signatures and the files made from them", () => {
+    expect(FILES.filter(summed)).toEqual(FILES.filter((f) => !f.endsWith(".sig") && f !== "SHA256SUMS" && f !== "latest.json"));
+    expect(
+      sha256sums([
+        { name: "b.deb", sha256: "22" },
+        { name: "a.dmg", sha256: "11" },
+      ]),
+    ).toBe("11  a.dmg\n22  b.deb\n");
+  });
+});
+
+describe("a build's files", () => {
+  it("keep Tauri's names, but the macOS archive gets the version and architecture", () => {
+    const bundle = "target/universal-apple-darwin/release/bundle";
+    expect(releaseName(`${bundle}/macos/Elti.app.tar.gz`, "0.2.0", "universal")).toBe("Elti_0.2.0_universal.app.tar.gz");
+    expect(releaseName(`${bundle}/macos/Elti.app.tar.gz.sig`, "0.2.0", "universal")).toBe("Elti_0.2.0_universal.app.tar.gz.sig");
+    expect(releaseName(`${bundle}/dmg/Elti_0.2.0_universal.dmg`, "0.2.0", "universal")).toBe("Elti_0.2.0_universal.dmg");
+    expect(releaseName("D:\\a\\bundle\\nsis\\Elti_0.2.0_x64-setup.exe", "0.2.0", "x64")).toBe("Elti_0.2.0_x64-setup.exe");
+    expect(classify(releaseName(`${bundle}/macos/Elti.app.tar.gz`, "0.2.0", "universal"))?.installer).toBe("app");
+  });
+
+  it("leave out the .app folder", () => {
+    expect(releaseName("target/release/bundle/macos/Elti.app", "0.2.0", "universal")).toBeNull();
+    expect(releaseName("target/release/bundle/macos/Elti.app/", "0.2.0", "universal")).toBeNull();
+  });
+});

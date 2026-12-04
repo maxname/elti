@@ -34,6 +34,12 @@ sys-locale = "0.3"
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-autostart = "2"
 
+# Updates (Settings › General › Updates): looked for in the latest GitHub
+# release, installed and restarted into. Desktop only.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
 # Touch ID and the account password (LocalAuthentication), and the sleep
 # and screen-lock notifications that lock the vault (mac_auth.rs).
 [target.'cfg(target_os = "macos")'.dependencies]

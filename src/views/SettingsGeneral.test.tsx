@@ -1,11 +1,16 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const updater = vi.hoisted(() => ({ check: vi.fn(), relaunch: vi.fn() }));
+vi.mock("@tauri-apps/plugin-updater", () => ({ check: updater.check }));
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: updater.relaunch }));
+
 import { type AppInfo, DEFAULT_SETTINGS, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { applyAppearanceSetting } from "../lib/theme";
-import { GeneralPane } from "./SettingsWindow";
+import { resetUpdates } from "../lib/updates";
+import { GeneralPane, updateLine } from "./SettingsWindow";
 
 const info: AppInfo = {
   version: "0.0.0",
@@ -58,5 +63,109 @@ describe("Settings › General › Appearance", () => {
     render(<GeneralPane />);
     const group = screen.getByRole("radiogroup", { name: "Оформление" });
     expect(within(group).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Как в системе", "Тёмное", "Светлое"]);
+  });
+});
+
+describe("Settings › General › Closing", () => {
+  it("says on Windows and Linux that closing the window quits, with no keep-running choice", () => {
+    useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "linux" } } });
+    render(<GeneralPane />);
+    expect(screen.getByText(/^Closing the main window quits Elti, and open sessions and tunnels stop with it\./)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Keep the tunnels running/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /menu bar/ })).toBeNull();
+  });
+
+  it("offers the menu bar and keep-running on a Mac", () => {
+    render(<GeneralPane />);
+    expect(screen.getByRole("checkbox", { name: "Keep the tunnels running after the window is closed" })).toBeChecked();
+    expect(screen.queryByText(/^Closing the main window quits Elti/)).toBeNull();
+  });
+});
+
+describe("Settings › General › Updates", () => {
+  const NOW = new Date(2026, 11, 4, 9, 12).getTime();
+
+  beforeEach(() => {
+    localStorage.clear();
+    updater.check.mockReset();
+    updater.relaunch.mockReset();
+    resetUpdates();
+    useStore.setState({ info: { ...info, version: "0.1.0" } });
+  });
+
+  it("comes last, as in the mockup, with the setting on", () => {
+    const { container } = render(<GeneralPane />);
+    const labels = [...container.querySelectorAll("span.text-right, label.text-right")].map((node) => node.textContent).filter(Boolean);
+    expect(labels.at(-1)).toBe("Updates");
+    expect(screen.getByRole("checkbox", { name: "Check for updates automatically" })).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent("Version 0.1.0. Not checked for updates yet.");
+  });
+
+  it("keeps the setting", async () => {
+    render(<GeneralPane />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Check for updates automatically" }));
+    await settle();
+    expect(vi.mocked(api.settingsSave).mock.calls.at(-1)?.[0].general.checkUpdates).toBe(false);
+  });
+
+  it("says the version is the newest and when it was checked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    updater.check.mockResolvedValue(null);
+    render(<GeneralPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Check Now" }));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Version 0.1.0 is the newest. Checked today at 09:12.");
+    vi.useRealTimers();
+  });
+
+  it("offers to install a newer version and start again", async () => {
+    const downloadAndInstall = vi.fn(async () => {});
+    updater.check.mockResolvedValue({ version: "0.2.0", downloadAndInstall });
+    render(<GeneralPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Check Now" }));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Version 0\.2\.0 is out; this is 0\.1\.0\. Checked today at/);
+    fireEvent.click(screen.getByRole("button", { name: "Install and Restart" }));
+    await settle();
+    expect(downloadAndInstall).toHaveBeenCalled();
+    expect(updater.relaunch).toHaveBeenCalled();
+  });
+
+  it("shows a newer version found by the main window", () => {
+    localStorage.setItem("updates-last-check", JSON.stringify({ at: Date.now(), newer: "0.3.0" }));
+    resetUpdates();
+    render(<GeneralPane />);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Version 0\.3\.0 is out/);
+    expect(screen.getByRole("button", { name: "Install and Restart" })).toBeInTheDocument();
+  });
+
+  it("says why it could not check, and can try again", async () => {
+    updater.check.mockRejectedValue(new Error("error sending request"));
+    render(<GeneralPane />);
+    fireEvent.click(screen.getByRole("button", { name: "Check Now" }));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Could not check for updates: error sending request");
+    expect(screen.getByRole("button", { name: "Check Now" })).toBeEnabled();
+  });
+
+  it("speaks Russian", async () => {
+    applyLanguageSetting("ru");
+    updater.check.mockResolvedValue(null);
+    render(<GeneralPane />);
+    expect(screen.getByRole("checkbox", { name: "Проверять обновления автоматически" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Проверить" }));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Версия 0\.1\.0 — самая новая\. Проверено сегодня в \d\d:\d\d\.$/);
+  });
+});
+
+describe("the line under Updates", () => {
+  const base = { newer: null, current: "0.1.0", downloaded: 0, total: 0, error: null, last: null };
+  it("tells the download and the install", () => {
+    expect(updateLine({ ...base, phase: "checking" })).toBe("Looking for a newer version…");
+    expect(updateLine({ ...base, phase: "downloading", newer: "0.2.0" })).toBe("Downloading version 0.2.0…");
+    expect(updateLine({ ...base, phase: "downloading", newer: "0.2.0", downloaded: 512, total: 1024 })).toBe("Downloading version 0.2.0… 50 %");
+    expect(updateLine({ ...base, phase: "installing", newer: "0.2.0" })).toBe("Installing version 0.2.0; Elti will start again…");
   });
 });

@@ -6,3 +6,4 @@
 /src-tauri/binaries
 .DS_Store
 *.log
+tauri.release.json

@@ -116,6 +116,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   profileNoCommand: [],
   "notFound.profile": [],
   keyStoreFailed: ["tryAgain"],
+  keyStoreMissing: ["tryAgain"],
   vault: ["tryAgain"],
   encryptFailed: ["tryAgain"],
   keyDerivationFailed: ["tryAgain"],

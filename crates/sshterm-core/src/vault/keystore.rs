@@ -2,7 +2,8 @@
 //!
 //! The vault file itself is portable; only this 32-byte key is tied to the
 //! device. On macOS and iOS it goes to the Keychain, on Windows to the
-//! Credential Manager (both through the `keyring` crate), so adding a platform
+//! Credential Manager, on Linux to the Secret Service (GNOME Keyring, KWallet;
+//! all three through the `keyring` crate), so adding a platform
 //! means adding a `KeyStore`, not touching the vault.
 
 use std::path::{Path, PathBuf};
@@ -61,11 +62,20 @@ fn to_key(bytes: &[u8]) -> Result<MasterKey> {
 }
 
 /// The system's credential store would not answer: its own words are all
-/// there is to say why.
+/// there is to say why. On Linux the store is a program of its own (GNOME
+/// Keyring, KWallet) that may not be running at all, which gets its own words.
 fn key_store_failed(error: keyring::Error) -> Error {
     let detail = error.to_string();
+    let code = match &error {
+        keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_)
+            if cfg!(target_os = "linux") =>
+        {
+            "keyStoreMissing"
+        }
+        _ => "keyStoreFailed",
+    };
     Error::coded(
-        "keyStoreFailed",
+        code,
         format!("vault: system key store: {detail}"),
         [("detail", detail)],
     )

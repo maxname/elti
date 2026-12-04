@@ -16,10 +16,12 @@ import { Button, Confirm, LayerProvider, Para, Refusal, TextField, ToolButton, c
 import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
 import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
+import { i18n } from "./lib/i18n";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, showOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
+import { watchForUpdates } from "./lib/updates";
 import { EnvironmentsView } from "./views/EnvironmentsView";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
@@ -156,6 +158,27 @@ export function App() {
     // The default profile chosen in Settings.
     keep(listen("environments-changed", () => void useStore.getState().refreshEnvironments()));
     stops.push(watchUse());
+    // Updates: looked for a little after start and once a day, while the setting is on.
+    stops.push(
+      watchForUpdates(
+        () => {
+          const { info, settings } = useStore.getState();
+          return Boolean(info && !info.vaultError && info.capabilities.localTerminal) && settings.general.checkUpdates;
+        },
+        (version) =>
+          useStore.getState().notify(i18n.t("settings.general.updateNotice", { version }), "info", {
+            label: i18n.t("settings.general.updateShow"),
+            run: () => {
+              try {
+                localStorage.setItem("settings-pane", "general");
+              } catch {
+                // The Settings window opens on its last section instead.
+              }
+              void api.settingsOpen();
+            },
+          }),
+      ),
+    );
     // Clicks in the menu bar item's menu that need this window.
     keep(
       listen<{ action: "tab" | "connect" | "forwards"; id?: string }>("tray", ({ payload }) => {
