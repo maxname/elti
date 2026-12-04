@@ -359,7 +359,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                           member: tab.broadcast.includes(pane.id),
                           toggle: () => {
                             const now = latest.current.tab.broadcast ?? [];
-                            setBroadcast(tab.id, now.includes(pane.id) ? now.filter((id) => id !== pane.id) : [...now, pane.id]);
+                            const next = now.includes(pane.id) ? now.filter((id) => id !== pane.id) : [...now, pane.id];
+                            // The last pane out of the group turns sending to several off.
+                            setBroadcast(tab.id, next.length > 0 ? next : null);
                           },
                         }
                       : null

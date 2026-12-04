@@ -331,6 +331,34 @@ describe("a split terminal: typing sent to several panes", () => {
     expect(writes).toEqual([["s-web1", "\x1b[12;1R"]]);
   });
 
+  it("keeps to the screen an answer parsed right after a key, before the key's mark lapses", async () => {
+    await renderMockup();
+    fireEvent.click(screen.getByRole("button", { name: "Send typing to several panes" }));
+    await tick();
+    const web1 = screenIn("web-01");
+    fireEvent.keyDown(web1.element!, { key: "Enter" });
+    web1.data!("\r");
+    web1.data!("\x1b[?1;2c");
+    // One request at a time per session: the answer follows the key into web-01.
+    await tick();
+    expect(writes).toEqual([
+      ["s-web1", "\r"],
+      ["s-web2", "\r"],
+      ["s-db", "\r"],
+      ["s-web1", "\x1b[?1;2c"],
+    ]);
+  });
+
+  it("turns off when the last pane leaves the group", async () => {
+    await renderMockup();
+    fireEvent.click(screen.getByRole("button", { name: "Send typing to several panes" }));
+    for (const name of ["web-01", "web-02", "db-primary"]) {
+      fireEvent.click(within(pane(name)).getByRole("button", { name: "Receives your typing" }));
+    }
+    expect(tab()!.broadcast).toBeNull();
+    expect(screen.getByRole("button", { name: "Send typing to several panes" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("stops from the status bar", async () => {
     const { container } = await renderMockup();
     fireEvent.click(screen.getByRole("button", { name: "Send typing to several panes" }));

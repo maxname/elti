@@ -233,7 +233,15 @@ export function Screen({
     let alone = false;
     const onData = term.onData((data) => {
       const route = callbacks.current.onTyped;
-      if (typing && !alone && route) route(data);
+      // A key, a paste or a composed text gives one piece of data: the first
+      // that comes of it takes the mark, so that an answer parsed a moment
+      // later, before the mark would have lapsed, still goes here alone.
+      const typed = typing && !alone;
+      if (typed) {
+        typing = false;
+        clearTimeout(typingTimer);
+      }
+      if (typed && route) route(data);
       else wire.current?.send(data);
     });
     const onFocusIn = () => callbacks.current.onFocus?.();
