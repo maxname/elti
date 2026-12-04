@@ -70,7 +70,7 @@
       "sftpSession": "SFTP session not found",
       "terminalSession": "terminal session not found"
     },
-    "vault": "vault: {{detail}}",
+    "vault": "the vault failed: {{detail}}",
     "readOnly": "the vault is open read-only here: make this change in Elti",
     "hostKeyChanged": "the host key of {{host}}:{{port}} has changed (known {{expected}}, offered {{actual}}). If this is expected, remove the old entry in Known Hosts and reconnect.",
     "hostKeyRejected": "the host key of {{host}}:{{port}} was not accepted",
@@ -81,25 +81,40 @@
       "aLocalTerminal": "a local terminal is not available on this platform"
     },
     "ssh": {
-      "disconnected": "{{detail}}",
-      "timeout": "{{detail}}",
-      "keepalive": "{{detail}}",
-      "noAuthMethod": "{{detail}}",
-      "kex": "{{detail}}",
-      "version": "{{detail}}",
-      "requestDenied": "{{detail}}"
+      "disconnected": "the server closed the connection",
+      "timeout": "the server did not answer in time",
+      "keepalive": "the server stopped answering",
+      "noAuthMethod": "the server offers no way of signing in that Elti can use",
+      "kex": "Elti and the server have no encryption method in common",
+      "version": "the server did not answer as an SSH server",
+      "requestDenied": "the server refused the request",
+      "channelRefused": "the jump host could not connect to the next host",
+      "channelProhibited": "the jump host does not allow connections through it",
+      "channelFailed": "the server could not open a channel",
+      "integrity": "the data from the server failed its check: the connection may be tampered with",
+      "other": "the SSH connection failed: {{detail}}"
     },
     "io": {
-      "connectionRefused": "{{detail}}",
-      "connectionReset": "{{detail}}",
-      "timedOut": "{{detail}}",
-      "hostUnreachable": "{{detail}}",
-      "networkUnreachable": "{{detail}}",
-      "addressInUse": "{{detail}}",
-      "addressNotAvailable": "{{detail}}",
-      "permissionDenied": "{{detail}}",
-      "notFound": "{{detail}}",
-      "alreadyExists": "{{detail}}"
+      "connectionRefused": "the connection was refused: nothing is listening on that port",
+      "connectionReset": "the connection was broken off",
+      "timedOut": "no answer came in time",
+      "hostUnreachable": "the host cannot be reached",
+      "networkUnreachable": "the network cannot be reached: check that this computer is online",
+      "addressInUse": "the address is already in use",
+      "addressNotAvailable": "the address is not available on this computer",
+      "permissionDenied": "permission denied",
+      "notFound": "no such file or folder",
+      "alreadyExists": "it already exists",
+      "diskFull": "the disk is full",
+      "quotaExceeded": "the disk quota is used up",
+      "readOnlyFilesystem": "the disk can only be read, not written to",
+      "isDirectory": "it is a folder",
+      "notDirectory": "it is not a folder",
+      "directoryNotEmpty": "the folder is not empty",
+      "fileTooLarge": "the file is too large",
+      "invalidFilename": "the name cannot be used for a file",
+      "unexpectedEof": "the data ended too early",
+      "other": "the system reported an error: {{detail}}"
     },
     "localTerminal": "local terminal: {{reason}}",
     "settingsNotWritten": "the settings could not be written: {{reason}}",
@@ -166,7 +181,41 @@
     "backupNewer": "This export was made by a newer Elti. Update Elti to import it.",
     "backupDamaged": "The export is damaged and cannot be read.",
     "backupWrongPassword": "The password is wrong, or the file is damaged.",
-    "backupPasswordShort": "The password needs at least {{min}} characters."
+    "backupPasswordShort": "The password needs at least {{min}} characters.",
+    "key": {
+      "encrypted": "the key is protected with a passphrase",
+      "unsupported": "Elti does not support this type of key",
+      "unreadable": "the key file is damaged or is not a key",
+      "agent": "the SSH agent did not answer",
+      "other": "the key cannot be used: {{detail}}"
+    },
+    "sftp": {
+      "noSuchFile": "no such file or folder on the server",
+      "permissionDenied": "the server denied permission",
+      "unsupported": "the server does not support this",
+      "connectionLost": "the connection for files was lost",
+      "endOfFile": "the file ended too early",
+      "failure": "the server could not do it: its disk may be full or the quota used up",
+      "timeout": "the server did not answer in time",
+      "limited": "the request is larger than the server allows",
+      "other": "the file connection failed: {{detail}}"
+    },
+    "json": "the data is damaged: {{detail}}",
+    "vaultKeyMissing": "{{path}} is there, but its master key is missing from the system key store",
+    "vaultMissing": "there is no vault at {{path}} yet. Open Elti once to create it",
+    "vaultKeyMissingHere": "the master key of {{path}} is missing from the system key store. Open Elti once to set it up",
+    "vaultNewer": "the vault was saved by a newer Elti. Update Elti to open it",
+    "vaultNotAFile": "the vault file is not a vault, or its format is unknown",
+    "vaultUnreadable": "the vault cannot be decrypted: its master key is wrong or the file is damaged",
+    "keyStoreFailed": "the system key store did not answer: {{detail}}",
+    "partNotConnected": "cannot remove {{path}}: the host is not connected"
+  },
+  "errorActions": {
+    "tryAgain": "Try Again",
+    "editHost": "Edit Host…",
+    "showInKnownHosts": "Show in Known Hosts",
+    "unlock": "Unlock…",
+    "editRule": "Edit Rule…"
   },
   "common": {
     "cancel": "Cancel",
@@ -562,7 +611,8 @@
     "hideSidebar": "Hide sidebar",
     "showSidebar": "Show sidebar",
     "vaultFailed": "The vault could not be opened",
-    "vaultFailedText": "Nothing was changed. Your hosts and keys are still in the vault file; fix the cause above and open Elti again."
+    "vaultFailedText": "Nothing was changed. Your hosts and keys are still in the vault file; fix the cause above and open Elti again.",
+    "quit": "Quit Elti"
   },
   "hosts": {
     "columns": {

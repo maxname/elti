@@ -39,13 +39,13 @@ import {
   type TerminalMessage,
   api,
   asCoreError,
-  errorMessage,
 } from "../lib/api";
 import { type Connecting, NOT_STARTED, applyConnectEvent, isConnectEvent, positionText } from "../lib/connectProgress";
 import { hostColor } from "../lib/colors";
 import { formatSeconds, hostTarget } from "../lib/format";
 import { locale, t } from "../lib/i18n";
-import { type TerminalTab, mutate, reconnectDelays, tabTitle, useStore } from "../lib/store";
+import { offeredActions, errorText } from "../lib/errors";
+import { type TerminalTab, mutate, reconnectDelays, showInKnownHosts, tabTitle, useStore } from "../lib/store";
 import { terminalColours, terminalFont } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { HostEditor } from "./HostEditor";
@@ -177,6 +177,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const retrying = lost && tab.status === "connecting";
   const ended = (tab.status === "closed" || tab.status === "failed") && !waiting && !stopped;
   const state = waiting || retrying ? RECONNECTING : STATE[tab.status];
+  // Besides trying again, what the reason it stopped asks for: the host's
+  // settings, its saved key.
+  const endedActions =
+    ended && tab.status === "failed" && current.error
+      ? offeredActions(current.error, {
+          editHost: host ? () => setEditing(true) : undefined,
+          showInKnownHosts,
+        })
+      : [];
 
   // A keep-alive that went unanswered before the connection came back says nothing now.
   useEffect(() => {
@@ -336,9 +345,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             </p>
             {tab.note && <p className="selectable text-[11px] leading-[14px] break-words text-ink2">{tab.note}</p>}
           </div>
+          {/* A connection that failed is tried again (ui-rules §11); one that ended is reconnected. */}
           <Button size="sm" onClick={() => reconnect(tab.id)}>
-            {remote ? t("terminal.ended.reconnect") : t("terminal.ended.restart")}
+            {!remote ? t("terminal.ended.restart") : tab.status === "failed" ? t("common.tryAgain") : t("terminal.ended.reconnect")}
           </Button>
+          {endedActions.map((offered) => (
+            <Button key={offered.action} size="sm" onClick={offered.run}>
+              {offered.label}
+            </Button>
+          ))}
           <Button size="sm" onClick={() => closeTab(tab.id)}>
             {t("terminal.ended.closeTab")}
           </Button>
@@ -394,6 +409,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 onCancel={() => closeTab(tab.id)}
                 onTryAgain={() => reconnect(tab.id)}
                 onEditHost={host ? () => setEditing(true) : undefined}
+                onShowKnownHosts={showInKnownHosts}
                 onClose={() => closeTab(tab.id)}
               />
             </div>
@@ -1119,11 +1135,13 @@ function Screen({
         } else if (message.error && remote && session) {
           // The connection went away underneath an open shell. The view tries again.
           term.write(`\r\n${notice(t("terminal.notice.lost", { time: clock(now) }))}\r\n`);
-          updateTerminal(tab.id, { status: "failed", note: errorMessage(message.error), lostAt: now, failedAt: now, retries: 0 });
+          updateTerminal(tab.id, { status: "failed", note: errorText(message.error), lostAt: now, failedAt: now, retries: 0 });
         } else {
+          // Why it ended decides what the banner offers besides trying again.
+          if (message.error) callbacks.current.onConnectFailed(number, message.error);
           updateTerminal(tab.id, {
             status: message.error ? "failed" : "closed",
-            note: message.error ? errorMessage(message.error) : t("terminal.notice.exited", { code: message.exitCode }),
+            note: message.error ? errorText(message.error) : t("terminal.notice.exited", { code: message.exitCode }),
             failedAt: now,
           });
         }
@@ -1163,7 +1181,7 @@ function Screen({
         if (disposed) return;
         over = true;
         callbacks.current.onConnectFailed(number, asCoreError(error));
-        updateTerminal(tab.id, { status: "failed", note: errorMessage(error), failedAt: Date.now() });
+        updateTerminal(tab.id, { status: "failed", note: errorText(error), failedAt: Date.now() });
       },
     );
 

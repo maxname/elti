@@ -18,11 +18,11 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { type ForwardStatus, type Host, type PortForward, api, errorMessage } from "../lib/api";
+import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
-import { type Section, type TerminalTab, useStore } from "../lib/store";
+import { type Section, type TerminalTab, notifyError, useStore } from "../lib/store";
 import { askTerminal } from "../lib/terminalRequests";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
 
@@ -219,10 +219,11 @@ function PalettePanel() {
         ),
         primary: {
           label: on ? t("forwards.stop") : status.state === "failed" ? t("common.tryAgain") : t("forwards.start"),
-          run: () =>
+          run: function turn() {
             void (on ? api.forwardStop(forward.id) : api.forwardStart(forward.id)).catch((error) =>
-              store.notify(errorMessage(error), "error"),
-            ),
+              notifyError(error, { tryAgain: turn }),
+            );
+          },
         },
         // Running ones first.
         rank: (on ? 0 : 1000) + index,
@@ -268,7 +269,9 @@ function PalettePanel() {
         t("palette.settings"),
         open,
         <Settings2 key="i" size={14} />,
-        () => void api.settingsOpen().catch((error) => store.notify(errorMessage(error), "error")),
+        function openSettings() {
+          void api.settingsOpen().catch((error) => notifyError(error, { tryAgain: openSettings }));
+        },
       ],
     ];
     commands.forEach(([id, title, label, icon, run, hidden], index) => {

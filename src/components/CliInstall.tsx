@@ -7,7 +7,8 @@ import { SquareTerminal, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type CliInstall as Result, api, errorMessage } from "../lib/api";
+import { type CliInstall as Result, api } from "../lib/api";
+import { errorText } from "../lib/errors";
 import { Button, Para, Refusal, Sheet, SheetFooter, SheetQuestion } from "./ui";
 
 type Installed = Extract<Result, { state: "installed" }>;
@@ -24,7 +25,7 @@ export function CliInstall() {
     try {
       setStage(await api.cliInstall(replace));
     } catch (error) {
-      setStage({ state: "failed", error: errorMessage(error) });
+      setStage({ state: "failed", error: errorText(error) });
     } finally {
       busy.current = false;
     }

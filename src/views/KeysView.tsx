@@ -48,7 +48,8 @@ import {
 import { type Host, type Id, type KeyKind, type SshKey, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
-import { mutate, useStore } from "../lib/store";
+import { actionLabel } from "../lib/errors";
+import { mutate, notifyError, useStore } from "../lib/store";
 import { installOnHosts, installSummary } from "./newKey";
 
 const COLUMNS = {
@@ -127,7 +128,11 @@ export function KeysView() {
             : t("keys.install.already", values),
       );
     } catch (error) {
-      notify(t("keys.install.failed", { name: key.name, host: host.label, reason: errorMessage(error) }), "error");
+      notifyError(
+        error,
+        { tryAgain: () => void install(key, host, signInWithIt) },
+        t("keys.install.failed", { name: key.name, host: host.label, reason: errorMessage(error) }),
+      );
     }
     // Signing in may have added a known host and stamped the host's last use.
     await useStore.getState().refreshVault();
@@ -143,7 +148,10 @@ export function KeysView() {
     // Signing in may have added known hosts and stamped the hosts' last use.
     if (hosts.length > 0) await useStore.getState().refreshVault();
     const summary = installSummary(key.name, outcomes);
-    notify(summary.text, summary.tone);
+    // Trying again goes to the hosts it did not get onto.
+    const missed = outcomes.filter((outcome) => !outcome.result.ok).map((outcome) => outcome.host);
+    const again = missed.length > 0 ? { label: actionLabel("tryAgain"), run: () => void installNew(key, missed) } : undefined;
+    notify(summary.text, summary.tone, again);
   };
 
   const exportKey = async (key: SshKey) => {
@@ -154,7 +162,7 @@ export function KeysView() {
       await api.keyExport(key.id, path);
       notify(t("keys.export.saved", { name: key.name, path: tildePath(path, home) }));
     } catch (error) {
-      notify(errorMessage(error), "error");
+      notifyError(error, { tryAgain: () => void exportKey(key) });
     }
   };
 

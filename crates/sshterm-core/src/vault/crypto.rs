@@ -49,8 +49,10 @@ pub fn seal(key: &MasterKey, plaintext: &[u8]) -> Result<Vec<u8>> {
 pub fn open(key: &MasterKey, blob: &[u8]) -> Result<Vec<u8>> {
     let header = MAGIC.len() + NONCE_LEN;
     if blob.len() < header || &blob[..MAGIC.len()] != MAGIC {
-        return Err(Error::Vault(
-            "not a vault file or unsupported version".into(),
+        return Err(Error::coded(
+            "vaultNotAFile",
+            "vault: not a vault file or unsupported version",
+            [],
         ));
     }
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
@@ -63,7 +65,13 @@ pub fn open(key: &MasterKey, blob: &[u8]) -> Result<Vec<u8>> {
                 aad: MAGIC,
             },
         )
-        .map_err(|_| Error::Vault("wrong master key or corrupted vault file".into()))
+        .map_err(|_| {
+            Error::coded(
+                "vaultUnreadable",
+                "vault: wrong master key or corrupted vault file",
+                [],
+            )
+        })
 }
 
 /// Bytes from the system's random source: salts.

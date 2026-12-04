@@ -646,9 +646,10 @@ async fn reports_the_step_a_connection_stopped_at() {
             (Shell, Pending),
         ]
     );
-    // The app reads the jump host's reason from these words ("refused").
+    // The jump host's reason has a code of its own ("refused"); the
+    // library's words stay beside it for the log.
     let error = steps[3].error.as_ref().unwrap();
-    assert_eq!(error.code, "ssh.other");
+    assert_eq!(error.code, "ssh.channelRefused");
     assert!(error.message.contains("ConnectFailed"), "{}", error.message);
     assert_eq!(log_codes(&mut events).last().unwrap(), "failed");
 
@@ -919,6 +920,80 @@ async fn cancel_withdraws_a_host_key_question_nobody_answers() {
         .unwrap();
     env.core.terminals.close(id);
     expect_closed(&mut output).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refusals_carry_codes_the_app_has_words_for() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+
+    // A key the server does not know: the sign-in is refused by name, so the
+    // app can say so and offer Edit Host….
+    let stranger = env.core.vault.generate_key("stranger".into()).unwrap();
+    let refused = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "stranger".into(),
+            address: "127.0.0.1".into(),
+            port: env.port,
+            username: std::env::var("USER").expect("USER is set"),
+            password: SecretChange::Keep,
+            key_id: Some(stranger.id),
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let (sink, _output) = collector();
+    let mut ctx = env.core.ssh();
+    ctx.settings.use_agent = false;
+    let error = env
+        .core
+        .terminals
+        .open_ssh(&ctx, refused, SIZE, sink)
+        .await
+        .unwrap_err()
+        .describe();
+    assert_eq!(error.code, "authFailed", "{error:?}");
+    assert_eq!(error.args["host"], "127.0.0.1");
+
+    // Files the server turns down: the reason is coded, not the server's words.
+    let opened = env.core.sftp.open(&env.core.ssh(), env.host).await.unwrap();
+    let missing = env.dir.join("not-there").to_string_lossy().into_owned();
+    let error = env
+        .core
+        .sftp
+        .list(opened.id, &missing)
+        .await
+        .unwrap_err()
+        .describe();
+    assert_eq!(error.code, "sftp.noSuchFile", "{error:?}");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shut = env.dir.join("shut");
+        std::fs::create_dir_all(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads any folder: then there is no refusal to see.
+        if std::fs::read_dir(&shut).is_err() {
+            let error = env
+                .core
+                .sftp
+                .list(opened.id, &shut.to_string_lossy())
+                .await
+                .unwrap_err()
+                .describe();
+            assert_eq!(error.code, "sftp.permissionDenied", "{error:?}");
+        }
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

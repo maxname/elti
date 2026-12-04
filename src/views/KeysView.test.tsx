@@ -214,7 +214,7 @@ describe("the New Key sheet", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => fail(coreError("keyGenerateFailed", { reason: "no entropy" }, "cannot create the key: no entropy")));
-    expect(await screen.findByRole("alert")).toHaveTextContent("cannot create the key: no entropy");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot create the key: no entropy.");
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /Create Key/ })).toBeEnabled();
 

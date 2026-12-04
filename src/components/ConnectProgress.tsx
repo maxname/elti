@@ -19,6 +19,7 @@ import {
   stepDetail,
   stepLabel,
 } from "../lib/connectProgress";
+import { actionLabel, remedies } from "../lib/errors";
 import { Button, HostMark, Spinner, cx } from "./ui";
 
 export function ConnectProgress({
@@ -31,6 +32,7 @@ export function ConnectProgress({
   onCancel,
   onTryAgain,
   onEditHost,
+  onShowKnownHosts,
   onClose,
 }: {
   /** The host's name, for the heading. */
@@ -48,6 +50,8 @@ export function ConnectProgress({
   onTryAgain(): void;
   /** Opens the host's sheet; without it there is no Edit Host…. */
   onEditHost?(): void;
+  /** Opens Known Hosts at the host, offered when its key is the reason; without it there is none. */
+  onShowKnownHosts?(error: CoreError): void;
   /** Closes the tab; without it there is no Close Tab. */
   onClose?(): void;
 }) {
@@ -106,6 +110,9 @@ export function ConnectProgress({
                 {t("common.tryAgain")}
               </Button>
               {onEditHost && <Button onClick={onEditHost}>{t("connect.editHost")}</Button>}
+              {onShowKnownHosts && error && remedies(error).includes("showInKnownHosts") && (
+                <Button onClick={() => onShowKnownHosts(error)}>{actionLabel("showInKnownHosts")}</Button>
+              )}
               {onClose && <Button onClick={onClose}>{t("terminal.ended.closeTab")}</Button>}
             </div>
             <ConnectLog connecting={connecting} />

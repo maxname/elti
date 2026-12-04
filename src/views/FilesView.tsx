@@ -50,12 +50,12 @@ import {
   type TransferProgress,
   api,
   asCoreError,
-  errorMessage,
 } from "../lib/api";
 import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectProgress";
 import { formatBytes, formatDateTime, formatMode, joinPath, parentPath, pathCrumbs, tildePath } from "../lib/format";
 import { t } from "../lib/i18n";
-import { type FilesTab, type Transfer, useStore } from "../lib/store";
+import { errorText } from "../lib/errors";
+import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
 import { PermissionsSheet } from "./PermissionsSheet";
 
 /** Something to transfer: an entry of a list, or a file dropped from Finder. */
@@ -84,7 +84,6 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
   const openTerminal = useStore((s) => s.openTerminal);
-  const notify = useStore((s) => s.notify);
   const { t } = useTranslation();
   const transfers = useStore((s) => s.transfers);
   const mine = useMemo(() => transfers.filter((t) => t.tabId === tab.id), [transfers, tab.id]);
@@ -269,12 +268,12 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const color = tab.color ?? "var(--color-ink3)";
 
   /** A change on the host. Its failure goes to the sheet that asked, or to the status bar. */
-  const remoteAction = async (action: () => Promise<void>, refuse?: (reason: string) => void) => {
+  const remoteAction = async (action: () => Promise<void>, refuse?: (reason: string) => void): Promise<void> => {
     try {
       await action();
     } catch (error) {
-      if (refuse) refuse(errorMessage(error));
-      else notify(errorMessage(error), "error");
+      if (refuse) refuse(errorText(error));
+      else notifyError(error, { tryAgain: () => void remoteAction(action) });
     }
     remote.refresh();
   };
@@ -365,6 +364,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
                 error={session.state === "failed" ? session.error : null}
                 active={active}
                 onTryAgain={() => setAttempt(attempt + 1)}
+                onShowKnownHosts={showInKnownHosts}
                 onClose={() => useStore.getState().closeTab(tab.id)}
               />
             )
@@ -563,10 +563,10 @@ function usePane(list: ((path: string) => Promise<FileEntry[]>) | null, start: s
           current.current = target;
           setPath(target);
           setEntries([]);
-          setError(errorMessage(failure));
+          setError(errorText(failure));
         } else {
           // Stay where we were and say why the other folder did not open.
-          useStore.getState().notify(errorMessage(failure), "error");
+          notifyError(failure, { tryAgain: () => void load(target, keepSelection) });
         }
       } finally {
         if (mine === ticket.current) setLoading(false);
@@ -844,9 +844,14 @@ function FilePane({
           </div>
           {pane.error ? (
             <div className="pointer-events-none absolute inset-x-0 top-[23px] bottom-0 flex items-center justify-center">
-              <p role="alert" className="selectable pointer-events-auto max-w-[360px] px-6 text-center text-[12px] leading-4 break-words text-bad">
-                {pane.error}
-              </p>
+              <div className="pointer-events-auto flex max-w-[360px] flex-col items-center gap-2.5 px-6">
+                <p role="alert" className="selectable text-center text-[12px] leading-4 break-words text-bad">
+                  {pane.error}
+                </p>
+                <Button size="sm" onClick={pane.refresh}>
+                  {t("common.tryAgain")}
+                </Button>
+              </div>
             </div>
           ) : (
             pane.entries.length === 0 &&
@@ -1083,7 +1088,7 @@ function stoppedMessage(progress: TransferProgress | null): string {
     progress?.state === "cancelled"
       ? t("files.transfers.cancelledText")
       : progress?.error
-        ? errorMessage(progress.error).trim()
+        ? errorText(progress.error)
         : t("files.transfers.stoppedText");
   const reason = /[.!?]$/.test(said) ? said : `${said}.`;
   if (!progress?.partial) return reason;

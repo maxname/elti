@@ -120,6 +120,13 @@ pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
     let _ = (app, sessions);
 }
 
+/// Quits Elti: what a window offers when the vault could not be opened, so
+/// that it can be opened again once the cause is fixed.
+#[tauri::command]
+pub fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Creating a window from a command that blocks the main thread can hang on
 /// Windows: this one is async.
 #[tauri::command]

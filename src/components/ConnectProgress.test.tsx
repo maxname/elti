@@ -128,7 +128,7 @@ describe("ConnectProgress", () => {
     expect(writeText).toHaveBeenCalledOnce();
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text.split("\n")).toHaveLength(2);
-    expect(text).toMatch(/^\d\d:\d\d:\d\d  connecting to 192\.0\.2\.61:2222\n\d\d:\d\d:\d\d  Connection refused$/);
+    expect(text).toMatch(/^\d\d:\d\d:\d\d  connecting to 192\.0\.2\.61:2222\n\d\d:\d\d:\d\d  the connection was refused: nothing is listening on that port$/);
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
@@ -140,6 +140,39 @@ describe("ConnectProgress", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy Log" }));
     });
     expect(screen.getByText("The log could not be copied.")).toBeInTheDocument();
+  });
+
+  it("offers Show in Known Hosts when the host's key is why it stopped", () => {
+    applyLanguageSetting("en");
+    const changed: CoreError = {
+      code: "hostKeyChanged",
+      args: { host: "192.0.2.61", port: "2222", expected: "SHA256:a", actual: "SHA256:b" },
+      message: "the host key of 192.0.2.61:2222 has changed",
+    };
+    const onShowKnownHosts = vi.fn();
+    const failed: Connecting = { steps: [step({ state: "done", ms: 3 }), step({ kind: "hostKey", state: "failed", error: changed })], log: [] };
+    render(
+      <ConnectProgress
+        host="backup"
+        color={null}
+        target="root@192.0.2.61:2222"
+        connecting={failed}
+        error={changed}
+        active
+        onTryAgain={vi.fn()}
+        onShowKnownHosts={onShowKnownHosts}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show in Known Hosts" }));
+    expect(onShowKnownHosts).toHaveBeenCalledWith(changed);
+  });
+
+  it("does not offer Known Hosts for a refused connection", () => {
+    applyLanguageSetting("en");
+    render(
+      <ConnectProgress host="backup" color={null} target="root@192.0.2.61:2222" connecting={stopped} error={refused} active onTryAgain={vi.fn()} onShowKnownHosts={vi.fn()} />,
+    );
+    expect(screen.queryByRole("button", { name: "Show in Known Hosts" })).not.toBeInTheDocument();
   });
 
   it("speaks Russian with the buttons as the rules name them", () => {

@@ -88,10 +88,14 @@ impl Vault {
         let key = match keystore.load()? {
             Some(key) => key,
             None if file.exists() => {
-                return Err(Error::Vault(format!(
-                    "{} exists but its master key is missing from the key store",
-                    file.display()
-                )));
+                let path = file.display().to_string();
+                return Err(Error::coded(
+                    "vaultKeyMissing",
+                    format!(
+                        "vault: {path} exists but its master key is missing from the key store"
+                    ),
+                    [("path", path)],
+                ));
             }
             None => {
                 let key = crypto::generate_key();
@@ -129,16 +133,22 @@ impl Vault {
     pub fn open_read_only(dir: impl AsRef<Path>, keystore: &dyn KeyStore) -> Result<Self> {
         let file = dir.as_ref().join(VAULT_FILE);
         if !file.exists() {
-            return Err(Error::Vault(format!(
-                "there is no vault at {} yet. Open Elti once to create it",
-                file.display()
-            )));
+            let path = file.display().to_string();
+            return Err(Error::coded(
+                "vaultMissing",
+                format!("vault: there is no vault at {path} yet. Open Elti once to create it"),
+                [("path", path)],
+            ));
         }
         let key = keystore.load()?.ok_or_else(|| {
-            Error::Vault(format!(
-                "the master key of {} is missing from the key store. Open Elti once to set it up",
-                file.display()
-            ))
+            let path = file.display().to_string();
+            Error::coded(
+                "vaultKeyMissingHere",
+                format!(
+                    "vault: the master key of {path} is missing from the key store. Open Elti once to set it up"
+                ),
+                [("path", path)],
+            )
         })?;
         // Stamped before reading: a save that lands in between is then
         // picked up by the next refresh instead of being missed.
@@ -808,10 +818,14 @@ fn read_data(file: &Path, key: &MasterKey) -> Result<VaultData> {
     let plain = crypto::open(key, &std::fs::read(file)?)?;
     let data: VaultData = serde_json::from_slice(&plain)?;
     if data.version > VAULT_VERSION {
-        return Err(Error::Vault(format!(
-            "vault version {} is newer than this app supports",
-            data.version
-        )));
+        return Err(Error::coded(
+            "vaultNewer",
+            format!(
+                "vault: vault version {} is newer than this app supports",
+                data.version
+            ),
+            [("version", data.version.to_string())],
+        ));
     }
     Ok(data)
 }

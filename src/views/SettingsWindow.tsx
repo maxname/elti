@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
 import { type Settings, type VaultLocation, type VaultLock, api, errorMessage, isCancelled } from "../lib/api";
+import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
@@ -142,7 +143,10 @@ export function SettingsWindow() {
       <main className="min-h-0 flex-1 overflow-y-auto px-6">
         <div className="mx-auto flex w-full max-w-[660px] flex-col gap-[9px] pt-[22px] pb-6">
           {failure ? (
-            <Refusal className="flex-none !basis-auto">{t("settings.notRead", { reason: failure })}</Refusal>
+            <div className="flex flex-col items-start gap-2.5">
+              <Refusal className="flex-none !basis-auto">{t("settings.notRead", { reason: failure })}</Refusal>
+              <Button onClick={() => window.location.reload()}>{t("common.tryAgain")}</Button>
+            </div>
           ) : (
             info && (
               <>
@@ -577,6 +581,8 @@ export function VaultPane() {
   const { settings, vault: change } = useSettings();
   const [location, setLocation] = useState<VaultLocation | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // What Try Again beside the failure does: the action that failed, once more.
+  const [retry, setRetry] = useState<{ run(): void } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [sheet, setSheet] = useState<VaultSheet | null>(null);
   const [busy, setBusy] = useState(false);
@@ -587,23 +593,27 @@ export function VaultPane() {
   const system = lock?.unlockWith === "system";
 
   useEffect(() => {
-    api.vaultLocation().then(setLocation, (error) => setFailure(errorMessage(error)));
+    void run(async () => setLocation(await api.vaultLocation()));
   }, []);
 
   const run = async (action: () => Promise<unknown>) => {
     setFailure(null);
+    setRetry(null);
     setDone(null);
     try {
       await action();
     } catch (error) {
       // Closing the system's dialog (asked before erasing) is not a failure.
-      if (!isCancelled(error)) setFailure(errorMessage(error));
+      if (isCancelled(error)) return;
+      setFailure(errorText(error));
+      setRetry({ run: () => void run(action) });
     }
   };
 
   const lockOrUnlock = async () => {
     if (busy) return;
     setFailure(null);
+    setRetry(null);
     setDone(null);
     if (!locked) return run(api.vaultLock);
     if (!system) return setSheet({ kind: "unlock" });
@@ -698,7 +708,7 @@ export function VaultPane() {
             <span className="selectable min-w-0 font-mono text-[12px] break-all" title={location.file}>
               {tildePath(location.file, home)}
             </span>
-            <Button size="sm" onClick={() => revealItemInDir(location.file).catch((error) => setFailure(errorMessage(error)))}>
+            <Button size="sm" onClick={() => void run(() => revealItemInDir(location.file))}>
               {mac ? t("settings.vault.showInFinder") : t("settings.vault.showInExplorer")}
             </Button>
             <Note>
@@ -738,6 +748,11 @@ export function VaultPane() {
       {failure && (
         <Row>
           <Refusal>{failure}</Refusal>
+          {retry && (
+            <Button size="sm" className="flex-none" onClick={retry.run}>
+              {t("common.tryAgain")}
+            </Button>
+          )}
         </Row>
       )}
 

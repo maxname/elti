@@ -435,6 +435,8 @@ export const api = {
   settings: () => invoke<Settings>("settings_get"),
   settingsSave: (settings: Settings) => invoke<Settings>("settings_set", { settings }),
   settingsOpen: () => invoke<void>("settings_open"),
+  /** Quits Elti, tunnels and all. */
+  appQuit: () => invoke<void>("app_quit"),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
   /** The terminal tabs the menu bar item lists; it reads the vault itself. */
   trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),

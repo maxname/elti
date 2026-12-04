@@ -45,11 +45,12 @@ import {
   ToolButton,
   cx,
 } from "../components/ui";
-import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api, errorMessage } from "../lib/api";
+import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatDateTime, hostTarget } from "../lib/format";
 import { locale, t } from "../lib/i18n";
-import { mutate, useStore } from "../lib/store";
+import { actionLabel, errorText, remedies } from "../lib/errors";
+import { mutate, notifyError, useStore } from "../lib/store";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
@@ -138,7 +139,6 @@ export function ForwardsView() {
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
   const inspector = useInspector();
   const setSection = useStore((s) => s.setSection);
-  const notify = useStore((s) => s.notify);
   const { t } = useTranslation();
   const drops = useDrops(statuses);
 
@@ -178,7 +178,7 @@ export function ForwardsView() {
       if (on) await api.forwardStart(forward.id);
       else await api.forwardStop(forward.id);
     } catch (error) {
-      notify(errorMessage(error), "error");
+      notifyError(error, { tryAgain: () => void turn(forward, on), editRule: () => setEditing(forward) });
     }
   };
 
@@ -296,11 +296,17 @@ export function ForwardsView() {
                     <div className={cx("flex min-h-[30px] flex-none items-center gap-2 pr-2.5 pb-1 pl-[62px] text-[12px] leading-4 text-bad", alt && "bg-alt")}>
                       <TriangleAlert size={13} style={{ strokeWidth: 2 }} />
                       <span role="alert" className="selectable min-w-0 flex-1 break-words">
-                        {errorMessage(status.error)}
+                        {errorText(status.error)}
                       </span>
                       <Button size="sm" disabled={!host} onClick={() => void turn(forward, true)}>
                         {t("common.tryAgain")}
                       </Button>
+                      {/* A port in use or an address not here is fixed in the rule. */}
+                      {remedies(status.error).includes("editRule") && (
+                        <Button size="sm" onClick={() => setEditing(forward)}>
+                          {actionLabel("editRule")}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -487,7 +493,7 @@ function RuleDetails({
         </Button>
       </InspectorHead>
       {/* Refusal is made for wrapping rows; in the inspector's column it keeps its own height. */}
-      {status.state === "failed" && <Refusal className="flex-none !basis-auto px-3.5 pb-3">{errorMessage(status.error)}</Refusal>}
+      {status.state === "failed" && <Refusal className="flex-none !basis-auto px-3.5 pb-3">{errorText(status.error)}</Refusal>}
 
       <InspectorSection title={t("forwards.route.title")}>
         <div className="flex flex-col px-3.5">

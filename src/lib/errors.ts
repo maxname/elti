@@ -1,0 +1,210 @@
+// What an error says and what can be done about it, by its code (ui-rules §10):
+// an error stands next to what broke and carries its action — `Try Again`
+// under a stopped tunnel, `Edit Host…` beside a refused sign-in.
+//
+// The words of every code are in `errors` of the catalogue; this file decides,
+// code by code, which actions go with them. Each screen offers those of them it
+// can carry out (a sheet's own button is its action, a note in the status bar
+// gets the first one), so a code says what helps and a screen says what it can.
+
+import { type CoreError, asCoreError, errorMessage } from "./api";
+import { t } from "./i18n";
+
+/** Something the person can do about an error, named the same on every screen (ui-rules §11). */
+export type ErrorAction = "tryAgain" | "editHost" | "showInKnownHosts" | "unlock" | "editRule";
+
+export const ERROR_ACTIONS: readonly ErrorAction[] = ["tryAgain", "editHost", "showInKnownHosts", "unlock", "editRule"];
+
+/**
+ * The actions of each code, the most useful first. An empty list means the
+ * place that shows the error carries the fix itself: a field in a sheet whose
+ * own button tries again, a note that only informs, a refusal of the person's
+ * own choosing. `family.*` stands for every code of a family without its own entry.
+ */
+export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
+  // Reaching the host. The address, the port or the jump host may be wrong.
+  timeout: ["tryAgain", "editHost"],
+  "io.connectionRefused": ["tryAgain", "editHost"],
+  "io.hostUnreachable": ["tryAgain", "editHost"],
+  "io.networkUnreachable": ["tryAgain"],
+  "io.timedOut": ["tryAgain", "editHost"],
+  "io.connectionReset": ["tryAgain"],
+  "io.addressNotAvailable": ["editHost", "editRule"],
+  "ssh.channelRefused": ["tryAgain", "editHost"],
+  "ssh.channelProhibited": ["editHost"],
+  "ssh.channelFailed": ["tryAgain"],
+  "ssh.timeout": ["tryAgain", "editHost"],
+  "ssh.disconnected": ["tryAgain"],
+  "ssh.keepalive": ["tryAgain"],
+  "ssh.kex": ["editHost"],
+  "ssh.version": ["editHost"],
+  "ssh.integrity": ["tryAgain"],
+  "ssh.requestDenied": ["tryAgain"],
+  "ssh.*": ["tryAgain"],
+  connectionLost: ["tryAgain"],
+  terminalConnectionLost: ["tryAgain"],
+  commandConnectionLost: ["tryAgain"],
+  // Signing in: the user name, the key or the password is not the one.
+  authFailed: ["editHost", "tryAgain"],
+  "ssh.noAuthMethod": ["editHost"],
+  "key.encrypted": ["editHost"],
+  "key.unsupported": ["editHost"],
+  "key.unreadable": ["editHost"],
+  "key.agent": ["tryAgain", "editHost"],
+  "key.other": ["editHost"],
+  "notFound.key": ["editHost"],
+  "notFound.jumpHost": ["editHost"],
+  jumpLoop: ["editHost"],
+  // The host's key.
+  hostKeyChanged: ["showInKnownHosts"],
+  hostKeyRejected: ["tryAgain"],
+  // The vault.
+  locked: ["unlock"],
+  // Tunnels.
+  portInUse: ["tryAgain", "editRule"],
+  portInUseMac: ["tryAgain", "editRule"],
+  cannotListen: ["tryAgain", "editRule"],
+  "io.addressInUse": ["tryAgain", "editRule"],
+  remoteListenRefused: ["tryAgain", "editRule"],
+  listenerFailed: ["tryAgain"],
+  "notFound.portForwardingRule": [],
+  // Files, here and on the server.
+  cannotList: ["tryAgain"],
+  cannotRead: ["tryAgain"],
+  cannotWrite: ["tryAgain"],
+  cannotReadFile: ["tryAgain"],
+  cannotWriteFile: ["tryAgain"],
+  atPath: ["tryAgain"],
+  transferBusy: ["tryAgain"],
+  partNotConnected: ["tryAgain"],
+  "io.permissionDenied": ["tryAgain"],
+  "io.diskFull": ["tryAgain"],
+  "io.quotaExceeded": ["tryAgain"],
+  "io.readOnlyFilesystem": ["tryAgain"],
+  "io.unexpectedEof": ["tryAgain"],
+  "io.other": ["tryAgain"],
+  "io.*": [],
+  "sftp.*": ["tryAgain"],
+  "sftp.unsupported": [],
+  "notFound.sftpSession": ["tryAgain"],
+  "notFound.terminalSession": ["tryAgain"],
+  // Keys put on a server, commands run there.
+  keyInstallTimeout: ["tryAgain"],
+  keyInstallFailed: ["tryAgain"],
+  keyInstallFailedWhy: ["tryAgain"],
+  commandRefused: ["tryAgain"],
+  authorizedKeysFolder: [],
+  keyGenerateFailed: ["tryAgain"],
+  // Settings and the vault file.
+  settingsNotWritten: ["tryAgain"],
+  localTerminal: ["tryAgain"],
+  keyStoreFailed: ["tryAgain"],
+  vault: ["tryAgain"],
+  json: [],
+  unlockFailed: ["tryAgain"],
+
+  // Shown under a field in a sheet: the sheet's own button tries again.
+  portRange: [],
+  listenPortRange: [],
+  ownJumpHost: [],
+  destinationRequired: [],
+  snippetEmpty: [],
+  "required.*": [],
+  notPublicKey: [],
+  keyEncrypted: [],
+  keyWrongPassphrase: [],
+  keyUnreadable: [],
+  isDirectory: [],
+  noFileName: [],
+  downloadRoot: [],
+  sshConfigMissing: [],
+  unlockPasswordNotSet: [],
+  unlockPasswordWrong: [],
+  unlockPasswordShort: [],
+  unlockNoAccountPassword: [],
+  backupNotElti: [],
+  backupNewer: [],
+  backupDamaged: [],
+  backupWrongPassword: [],
+  backupPasswordShort: [],
+  // The command-line tool's sheet has its own buttons.
+  "cli.*": [],
+  // Said once and done with: a note, a refusal the person chose, a thing gone.
+  cancelled: [],
+  readOnly: [],
+  importJumpNotSet: [],
+  "notFound.*": [],
+  "unsupported.*": [],
+  // Before the vault opens there is nothing to retry from: Elti is opened again.
+  vaultKeyMissing: [],
+  vaultMissing: [],
+  vaultKeyMissingHere: [],
+  vaultNewer: [],
+  vaultNotAFile: [],
+  vaultUnreadable: [],
+  // No code: the words are the message itself.
+  invalid: [],
+};
+
+/** The actions a code has, from its own entry or its family's; `undefined` for a code not decided on. */
+export function remedyOf(code: string): readonly ErrorAction[] | undefined {
+  if (code in REMEDIES) return REMEDIES[code];
+  const dot = code.indexOf(".");
+  return dot > 0 ? REMEDIES[`${code.slice(0, dot)}.*`] : undefined;
+}
+
+/**
+ * The actions for an error, the most useful first: its own, then its cause's
+ * (`cannotListen` because the address is in use offers `Edit Rule…` as well).
+ * An unknown error from a newer core is worth trying again.
+ */
+export function remedies(error: unknown): ErrorAction[] {
+  const found: ErrorAction[] = [];
+  for (let at: CoreError | undefined = asCoreError(error); at; at = at.cause) {
+    for (const action of remedyOf(at.code) ?? ["tryAgain"]) if (!found.includes(action)) found.push(action);
+  }
+  return found;
+}
+
+/** The name of an action's button, the same on every screen. */
+export function actionLabel(action: ErrorAction): string {
+  return t(`errorActions.${action}`);
+}
+
+/** What a screen can do, keyed by action; each gets the error that asked for it. */
+export type ErrorHandlers = Partial<Record<ErrorAction, (error: CoreError) => void>>;
+
+export interface OfferedAction {
+  action: ErrorAction;
+  label: string;
+  run(): void;
+}
+
+/** The actions of an error this screen can carry out, the most useful first. */
+export function offeredActions(error: unknown, handlers: ErrorHandlers): OfferedAction[] {
+  const core = asCoreError(error);
+  return remedies(core).flatMap((action) => {
+    const handler = handlers[action];
+    return handler ? [{ action, label: actionLabel(action), run: () => handler(core) }] : [];
+  });
+}
+
+/**
+ * An error said on its own, as a sentence: a capital first and a full stop
+ * at the end. Inside another sentence (`{{reason}}`) it stays as the catalogue has it.
+ */
+export function errorText(error: unknown): string {
+  const text = errorMessage(error).trim();
+  if (!text) return text;
+  const first = text.charAt(0).toLocaleUpperCase();
+  const ends = /[.!?…:]$/.test(text) ? "" : ".";
+  return `${first}${text.slice(1)}${ends}`;
+}
+
+/** The host an error is about, when it names one (`hostKeyChanged`: the address of the key). */
+export function errorHost(error: unknown): string | null {
+  for (let at: CoreError | undefined = asCoreError(error); at; at = at.cause) {
+    if (at.args.host) return at.args.host;
+  }
+  return null;
+}

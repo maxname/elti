@@ -259,7 +259,11 @@ impl SftpManager {
                     .find(|s| s.host == leftover.host && !s.client.is_closed())
                     .cloned()
                     .ok_or_else(|| {
-                        Error::invalid(format!("cannot remove {part}: the host is not connected"))
+                        Error::coded(
+                            "partNotConnected",
+                            format!("cannot remove {part}: the host is not connected"),
+                            [("path", part.clone())],
+                        )
                     })?;
                 match session.sftp.remove_file(part.as_str()).await {
                     Err(SftpError::Status(status))
