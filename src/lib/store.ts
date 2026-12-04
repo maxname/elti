@@ -162,8 +162,6 @@ export interface FilesTab extends TabBase {
  */
 export interface RunTab extends TabBase {
   kind: "run";
-  /** A run goes to several hosts; the tab belongs to none of them. */
-  hostId: null;
   snippetId: Id;
   /** How many hosts the last run went to. */
   hosts: number;
@@ -548,7 +546,6 @@ export const useStore = create<State>((set, get) => ({
     const tab: RunTab = {
       id,
       kind: "run",
-      hostId: null,
       snippetId: snippet.id,
       title: snippet.name,
       target: snippet.script.trim().split("\n", 1)[0],

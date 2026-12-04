@@ -245,8 +245,7 @@ describe("the Snippets screen", () => {
     fireEvent.mouseDown(row("Disk usage"));
     fireEvent.click(screen.getByRole("button", { name: /Run on 6 Hosts/ }));
 
-    expect(openedOn()).toEqual(SIX);
-    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.panes[0].initialInput === "df -h /")).toBe(true);
+    // No sessions open: one run tab, in front, with the command going to all six at once.
     expect(openedOn()).toEqual([null]);
     expect(runTabs()).toEqual(["Disk usage, 6"]);
     expect(useStore.getState().activeTab).toBe(useStore.getState().tabs[0].id);

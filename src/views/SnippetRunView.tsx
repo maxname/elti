@@ -35,7 +35,8 @@ import {
 } from "../lib/runs";
 import { savedSnippet, startSnippet } from "../lib/snippetRun";
 import { type RunTab, showInKnownHosts, useStore } from "../lib/store";
-import { TERMINAL_COLOURS } from "../lib/terminalLook";
+import { terminalColours, terminalGround } from "../lib/terminalLook";
+import { useTheme } from "../lib/theme";
 
 // Widths from SnippetRun.dc.html.
 const COLUMNS = {
@@ -249,8 +250,11 @@ function endOf(row: HostRun): string {
 function Output({ row, script, canOpen, onOpenTerminal }: { row: HostRun; script: string; canOpen: boolean; onOpenTerminal(): void }) {
   const colours = useStore((s) => s.settings.terminal.colours);
   const { t } = useTranslation();
-  const look = (TERMINAL_COLOURS[colours] ?? TERMINAL_COLOURS.ember).theme;
-  const ground = (TERMINAL_COLOURS[colours] ?? TERMINAL_COLOURS.ember).ground;
+  // The colours of a terminal, as the settings and the appearance have them.
+  const scheme = useTheme((s) => s.scheme);
+  const set = terminalColours(colours, scheme);
+  const look = set.theme;
+  const ground = terminalGround(set, scheme);
   const text = useMemo(() => plainText(row.output), [row.output]);
   const line = lineOf(row);
   const problem = row.outcome?.kind === "notReached" || row.outcome?.kind === "failed" ? row.outcome.error : null;

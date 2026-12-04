@@ -232,7 +232,8 @@ describe("the run tab", () => {
     const tabs = useStore.getState().tabs;
     expect(tabs.map((tab) => tab.kind)).toEqual(["run", "terminal"]);
     // A terminal of its own: nothing is typed into it.
-    expect(tabs[1]).toMatchObject({ hostId: "h-web-01", initialInput: null });
+    const terminal = tabs[1];
+    expect(terminal.kind === "terminal" && terminal.panes.map((pane) => [pane.hostId, pane.initialInput])).toEqual([["h-web-01", null]]);
     expect(useStore.getState().activeTab).toBe(tabs[1].id);
   });
 
