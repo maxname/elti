@@ -1,4 +1,4 @@
-// SSH keys kept in the vault: a table, and the selected key with its public half on the right.
+// SSH keys, kept in the vault or read from their files: a table, and the selected key with its public half on the right.
 
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileKey, KeyRound, PanelRight, Plus } from "lucide-react";
@@ -56,6 +56,7 @@ const COLUMNS = {
   name: { label: "keys.columns.name", flex: "1 1 180px", sorted: true },
   type: { label: "keys.columns.type", width: 110 },
   fingerprint: { label: "keys.columns.fingerprint", flex: "1.5 1 230px" },
+  keptIn: { label: "keys.columns.keptIn", flex: "0.8 1 120px" },
   used: { label: "keys.columns.used", width: 86, align: "right" },
 } satisfies Record<string, Column>;
 
@@ -81,7 +82,11 @@ export function KeysView() {
     const needle = query.trim().toLowerCase();
     return [...vault.keys]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .filter((key) => !needle || [key.name, key.algorithm, keyType(key), key.fingerprint].some((text) => text.toLowerCase().includes(needle)));
+      .filter(
+        (key) =>
+          !needle ||
+          [key.name, key.algorithm, keyType(key), key.fingerprint, key.file ?? ""].some((text) => text.toLowerCase().includes(needle)),
+      );
   }, [vault, query]);
 
   const ids = keys.map((key) => key.id);
@@ -240,6 +245,15 @@ export function KeysView() {
                   <Cell column={COLUMNS.fingerprint} className="r2 font-mono text-[12px]" title={key.fingerprint}>
                     {shortFingerprint(key.fingerprint)}
                   </Cell>
+                  {key.file ? (
+                    <Cell column={COLUMNS.keptIn} className="r2 font-mono text-[12px]" title={key.file}>
+                      {tildePath(key.file, home)}
+                    </Cell>
+                  ) : (
+                    <Cell column={COLUMNS.keptIn} className="r2">
+                      {t("keys.keptInVault")}
+                    </Cell>
+                  )}
                   <Cell column={COLUMNS.used} className="r3">
                     {users === 0 ? "–" : t("keys.hosts", { count: users })}
                   </Cell>
@@ -272,6 +286,7 @@ export function KeysView() {
             {current ? (
               <KeyDetails
                 keyItem={current}
+                home={home}
                 users={usersOf(current)}
                 copied={copied === current.id}
                 canInstall={vault.hosts.length > 0}
@@ -344,6 +359,7 @@ export function KeysView() {
 
 function KeyDetails({
   keyItem,
+  home,
   users,
   copied,
   canInstall,
@@ -354,6 +370,7 @@ function KeyDetails({
   onDelete,
 }: {
   keyItem: SshKey;
+  home: string | null;
   users: Host[];
   copied: boolean;
   canInstall: boolean;
@@ -393,7 +410,13 @@ function KeyDetails({
         <Fact label={t("keys.passphrase")} faint={!keyItem.encrypted}>
           {keyItem.hasPassphrase ? t("keys.passphraseSaved") : keyItem.encrypted ? t("keys.passphraseNotSaved") : t("common.none")}
         </Fact>
-        <Fact label={t("keys.keptIn")}>{t("keys.encryptedVault")}</Fact>
+        {keyItem.file ? (
+          <Fact label={t("keys.keptIn")} mono>
+            {tildePath(keyItem.file, home)}
+          </Fact>
+        ) : (
+          <Fact label={t("keys.keptIn")}>{t("keys.encryptedVault")}</Fact>
+        )}
       </InspectorSection>
 
       <InspectorSection title={users.length === 0 ? t("keys.unused") : t("keys.usedBy", { count: users.length })}>
@@ -445,11 +468,6 @@ function inputOf(host: Host) {
 export function keyType(key: Pick<SshKey, "algorithm" | "bits">): string {
   const type = formatAlgorithm(key.algorithm);
   return key.bits ? `${type} ${key.bits}` : type;
-}
-
-/** Whether Elti can sign in with the key: not while its passphrase is not saved. */
-function canSignIn(key: SshKey): boolean {
-  return !key.encrypted || key.hasPassphrase;
 }
 
 /** A key name as a file name, the way ssh-keygen would name the pair. */
@@ -621,12 +639,13 @@ function InstallSheet({
   const [signIn, setSignIn] = useState(true);
   const host = sorted.find((h) => h.id === hostId);
   const usesIt = host?.keyId === keyItem.id;
-  const locked = !canSignIn(keyItem);
+  // A key whose passphrase is not saved signs in all the same: Elti asks for it.
+  const asks = keyItem.encrypted && !keyItem.hasPassphrase;
 
   const submit = () => {
     if (!host) return;
     onClose();
-    onInstall(host, signIn && !usesIt && !locked);
+    onInstall(host, signIn && !usesIt);
   };
 
   return (
@@ -648,11 +667,11 @@ function InstallSheet({
         <div className="pl-[114px]">
           <Checkbox
             label={usesIt ? t("keys.install.usesIt", { host: host?.label ?? "" }) : t("keys.install.thenSignIn", { host: host?.label ?? "" })}
-            checked={usesIt || (signIn && !locked)}
-            disabled={usesIt || locked}
+            checked={usesIt || signIn}
+            disabled={usesIt}
             onChange={setSignIn}
           />
-          {locked && !usesIt && <Hint>{t("keys.new.unsavedHint")}</Hint>}
+          {asks && (usesIt || signIn) && <Hint>{t("keys.new.unsavedHint")}</Hint>}
         </div>
 
         <SheetRule />
@@ -675,10 +694,12 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
   const home = useStore((s) => s.info?.home);
   const { t } = useTranslation();
   const [source, setSource] = useState<"file" | "paste">("file");
+  const [keepIn, setKeepIn] = useState<"vault" | "file">("vault");
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
+  const [savePassphrase, setSavePassphrase] = useState(true);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -702,8 +723,8 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
     const saved = await mutate(
       () =>
         source === "file" && path
-          ? api.keyImportFile(path, secret)
-          : api.keyImport({ name: name.trim(), privateKey, passphrase: secret }),
+          ? api.keyImportFile(path, secret, { savePassphrase, keepInFile: keepIn === "file" })
+          : api.keyImport({ name: name.trim(), privateKey, passphrase: secret, savePassphrase }),
       setRefusal,
     );
     setSaving(false);
@@ -736,7 +757,6 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
             <span className="selectable min-w-0 flex-1 truncate font-mono text-[12px] text-ink2" title={path ?? undefined}>
               {path ? tildePath(path, home) : t("keys.import.example")}
             </span>
-            <Hint>{t("keys.import.fileHint")}</Hint>
           </FormRow>
         ) : (
           <>
@@ -761,16 +781,35 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
           </>
         )}
 
-        <FormRow label={t("keys.passphrase")} htmlFor="key-passphrase" top>
+        {source === "file" && (
+          <FormRow label={t("keys.import.keep")} top>
+            <Segmented<"vault" | "file">
+              label={t("keys.import.keep")}
+              value={keepIn}
+              onChange={setKeepIn}
+              options={[
+                { value: "vault", label: t("keys.import.inVault") },
+                { value: "file", label: t("keys.import.inFile") },
+              ]}
+            />
+            <Hint>{keepIn === "file" ? t("keys.import.fileLinkHint") : t("keys.import.fileHint")}</Hint>
+          </FormRow>
+        )}
+
+        <FormRow label={t("keys.passphrase")} htmlFor="key-passphrase">
           <TextField
             id="key-passphrase"
             type="password"
+            autoComplete="off"
             value={passphrase}
             placeholder={t("keys.import.passphrasePlaceholder")}
             onChange={(event) => setPassphrase(event.target.value)}
           />
-          <Hint>{t("keys.import.passphraseHint")}</Hint>
         </FormRow>
+        <div className="flex flex-col gap-1 pl-[114px]">
+          <Checkbox label={t("keys.import.savePassphrase")} checked={savePassphrase} onChange={setSavePassphrase} />
+          <Hint>{savePassphrase ? t("keys.import.passphraseHint") : t("keys.import.passphraseUnsavedHint")}</Hint>
+        </div>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>
       </SheetForm>

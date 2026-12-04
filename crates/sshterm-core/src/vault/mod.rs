@@ -19,12 +19,13 @@ pub mod crypto;
 pub mod keystore;
 pub mod lock;
 pub mod password;
+mod unlocked;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use russh::keys::ssh_key::LineEnding;
-use russh::keys::{Algorithm, HashAlg, PrivateKey, decode_secret_key};
+use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKey, decode_secret_key};
 
 use crate::error::{Error, Result};
 use crate::model::*;
@@ -32,6 +33,7 @@ use crypto::MasterKey;
 use keystore::KeyStore;
 use lock::{LOCK_MARKER, LockEvent, LockStatus};
 use password::PasswordCheck;
+use unlocked::UnlockedKeys;
 
 const VAULT_FILE: &str = "vault.bin";
 const VAULT_VERSION: u32 = 1;
@@ -48,6 +50,9 @@ pub struct Vault {
     marker: PathBuf,
     /// Told whenever the known hosts change ([`Self::watch_known_hosts`]).
     known_hosts_watch: Mutex<Option<KnownHostsWatch>>,
+    /// Keys unlocked with a passphrase typed at sign-in and kept until Elti
+    /// quits; forgotten when the vault locks.
+    unlocked: UnlockedKeys,
 }
 
 /// Called after the known hosts changed: a key was trusted, checked,
@@ -132,6 +137,7 @@ impl Vault {
             status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
             marker,
             known_hosts_watch: Mutex::new(None),
+            unlocked: UnlockedKeys::default(),
         })
     }
 
@@ -178,6 +184,7 @@ impl Vault {
             status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
             marker,
             known_hosts_watch: Mutex::new(None),
+            unlocked: UnlockedKeys::default(),
         })
     }
 
@@ -201,6 +208,7 @@ impl Vault {
         let mut status = self.status();
         if let Some(locked) = lock::read_marker(&self.marker) {
             if !status.locked {
+                self.unlocked.forget_all();
                 *data = forget(std::mem::take(&mut *data));
                 *status = locked;
             }
@@ -254,6 +262,7 @@ impl Vault {
         // was and says why, rather than look locked to the app alone.
         write_private(&self.marker, &serde_json::to_vec(&locked)?)?;
         *data = forget(std::mem::take(&mut *data));
+        self.unlocked.forget_all();
         *status = locked;
         Ok(locked)
     }
@@ -324,7 +333,9 @@ impl Vault {
         self.mutate(|data| {
             *data = forget(std::mem::take(data));
             Ok(())
-        })
+        })?;
+        self.unlocked.forget_all();
+        Ok(())
     }
 
     fn data(&self) -> MutexGuard<'_, VaultData> {
@@ -540,39 +551,92 @@ impl Vault {
 
     /// Imports a private key (OpenSSH, PEM/PKCS#8 or PuTTY). Importing the same
     /// key twice returns the existing entry.
+    ///
+    /// With [`KeyImport::file`] the vault keeps only where the key is, and
+    /// reads it from there each time. The passphrase is checked here and kept
+    /// unless [`KeyImport::save_passphrase`] says no; a key locked with one may
+    /// come without it, when its public half can be read without: from an
+    /// OpenSSH key itself, or from the `.pub` file beside it. Elti then asks
+    /// for the passphrase when it signs in with the key.
     pub fn import_key(&self, input: KeyImport) -> Result<KeyView> {
+        let text = &input.private_key;
         let passphrase = input.passphrase.filter(|p| !p.is_empty());
-        let private =
-            decode_secret_key(&input.private_key, passphrase.as_deref()).map_err(|e| {
-                match (&e, &passphrase) {
-                    (russh::keys::Error::KeyIsEncrypted, None) => Error::coded(
-                        "keyEncrypted",
-                        "this key is encrypted: enter its passphrase",
-                        [],
-                    ),
-                    (_, Some(_)) => Error::coded(
-                        "keyWrongPassphrase",
-                        format!("cannot read the key (wrong passphrase?): {e}"),
-                        [("reason", e.to_string())],
-                    ),
-                    _ => Error::coded(
-                        "keyUnreadable",
-                        format!("cannot read the key: {e}"),
-                        [("reason", e.to_string())],
-                    ),
+        let (public, encrypted) = match decode_secret_key(text, None) {
+            // A passphrase given for a key that has none is not kept.
+            Ok(private) => (private.public_key().clone(), false),
+            Err(e) if !needs_passphrase(text, &e) => {
+                return Err(Error::coded(
+                    "keyUnreadable",
+                    format!("cannot read the key: {e}"),
+                    [("reason", e.to_string())],
+                ));
+            }
+            Err(_) => match &passphrase {
+                Some(passphrase) => {
+                    let private = decode_secret_key(text, Some(passphrase)).map_err(|e| {
+                        Error::coded(
+                            "keyWrongPassphrase",
+                            format!("cannot read the key (wrong passphrase?): {e}"),
+                            [("reason", e.to_string())],
+                        )
+                    })?;
+                    (private.public_key().clone(), true)
                 }
-            })?;
-        // A passphrase given for a key that has none is not kept.
-        let passphrase =
-            passphrase.filter(|_| decode_secret_key(&input.private_key, None).is_err());
-        let encrypted = passphrase.is_some();
+                None => (locked_public_key(text, input.file.as_deref())?, true),
+            },
+        };
+        let passphrase = passphrase.filter(|_| encrypted && input.save_passphrase);
+        let (pem, file) = match input.file {
+            Some(file) => (String::new(), Some(file)),
+            None => (input.private_key, None),
+        };
         self.store_key(
             input.name,
-            input.private_key,
-            passphrase,
-            encrypted,
-            &private,
+            KeyMaterial {
+                pem,
+                file,
+                passphrase,
+                encrypted,
+            },
+            &public,
         )
+    }
+
+    /// Saves the passphrase of a key, or with `None` forgets it: Elti then
+    /// asks for it when it signs in with the key.
+    pub fn set_key_passphrase(&self, id: Id, passphrase: Option<String>) -> Result<()> {
+        let passphrase = passphrase.filter(|p| !p.is_empty());
+        self.mutate(|data| {
+            let key = data
+                .keys
+                .iter_mut()
+                .find(|k| k.id == id)
+                .ok_or(Error::NotFound("key"))?;
+            if passphrase.is_some() {
+                key.encrypted = true;
+            }
+            key.passphrase = passphrase;
+            key.updated_at = now_ms();
+            Ok(())
+        })
+    }
+
+    /// The key `id`, unlocked earlier with a passphrase the vault does not
+    /// keep, if the user asked to keep it so ([`Self::keep_unlocked`]).
+    pub fn unlocked_key(&self, id: Id) -> Option<Arc<PrivateKey>> {
+        if self.is_locked() {
+            return None;
+        }
+        self.unlocked.get(id)
+    }
+
+    /// Keeps the key `id`, unlocked, in memory until Elti quits, the vault
+    /// locks, or the key is deleted. Never written anywhere.
+    pub fn keep_unlocked(&self, id: Id, key: Arc<PrivateKey>) {
+        if self.is_locked() {
+            return;
+        }
+        self.unlocked.keep(id, key);
     }
 
     /// Generates a new Ed25519 key pair without a passphrase.
@@ -615,18 +679,24 @@ impl Vault {
             .to_string();
         let encrypted = passphrase.is_some();
         let saved = passphrase.filter(|_| input.save_passphrase);
-        self.store_key(name, pem, saved, encrypted, &private)
+        self.store_key(
+            name,
+            KeyMaterial {
+                pem,
+                file: None,
+                passphrase: saved,
+                encrypted,
+            },
+            private.public_key(),
+        )
     }
 
     fn store_key(
         &self,
         name: String,
-        pem: String,
-        passphrase: Option<String>,
-        encrypted: bool,
-        private: &PrivateKey,
+        material: KeyMaterial,
+        public: &PublicKey,
     ) -> Result<KeyView> {
-        let public = private.public_key();
         let fingerprint = public.fingerprint(HashAlg::Sha256).to_string();
         let algorithm = public.algorithm().as_str().to_string();
         let public_key = public
@@ -645,14 +715,15 @@ impl Vault {
             let key = SshKey {
                 id: Id::new_v4(),
                 name,
-                private_key: pem,
-                passphrase,
+                private_key: material.pem,
+                passphrase: material.passphrase,
                 public_key,
                 algorithm,
                 fingerprint,
                 updated_at: now,
                 added_at: Some(now),
-                encrypted,
+                encrypted: material.encrypted,
+                file: material.file,
             };
             let view = KeyView::from(&key);
             data.keys.push(key);
@@ -685,7 +756,9 @@ impl Vault {
             }
             data.tombstones.insert(id, now);
             Ok(())
-        })
+        })?;
+        self.unlocked.forget(id);
+        Ok(())
     }
 
     // ---- snippets ---------------------------------------------------------
@@ -1017,6 +1090,86 @@ impl Vault {
 
 /// What a locked (or erased) vault keeps of its data: the unlock password,
 /// which it needs to be unlocked.
+/// A private key as the vault is to keep it.
+struct KeyMaterial {
+    /// The key itself, as it was given; empty when it stays in `file`.
+    pem: String,
+    file: Option<String>,
+    /// Saved to sign in without asking.
+    passphrase: Option<String>,
+    /// Whether the key needs a passphrase, saved or not.
+    encrypted: bool,
+}
+
+impl SshKey {
+    /// The private key as text: kept in the vault, or read from its file now.
+    pub fn private_text(&self) -> Result<String> {
+        let Some(file) = &self.file else {
+            return Ok(self.private_key.clone());
+        };
+        std::fs::read_to_string(file).map_err(|e| {
+            let error = Error::from(e);
+            Error::coded(
+                "keyFileUnreadable",
+                format!("cannot read the key {} from {file}: {error}", self.name),
+                [("name", self.name.clone()), ("path", file.clone())],
+            )
+            .because(&error)
+        })
+    }
+
+    /// Checks that the key read from the file is the one the vault knows:
+    /// the file may have been replaced with another key since it was added.
+    pub fn check_private(&self, private: &PrivateKey) -> Result<()> {
+        let fingerprint = private
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string();
+        if fingerprint == self.fingerprint {
+            return Ok(());
+        }
+        let path = self.file.clone().unwrap_or_default();
+        Err(Error::coded(
+            "keyFileChanged",
+            format!(
+                "{path} holds another key than the one added as {}: import it again",
+                self.name
+            ),
+            [("name", self.name.clone()), ("path", path)],
+        ))
+    }
+}
+
+/// Whether a key failed to read because it is locked with a passphrase.
+/// PKCS#8 and PuTTY keys say so in their own ways.
+pub(crate) fn needs_passphrase(text: &str, error: &russh::keys::Error) -> bool {
+    matches!(error, russh::keys::Error::KeyIsEncrypted)
+        || text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----")
+        || (text.trim_start().starts_with("PuTTY-User-Key-File-")
+            && text.lines().any(|line| {
+                line.strip_prefix("Encryption:")
+                    .is_some_and(|how| how.trim() != "none")
+            }))
+}
+
+/// The public half of a key locked with a passphrase, read without it: an
+/// OpenSSH key carries it in the clear; for other formats, the `.pub` file
+/// beside the key file has it.
+fn locked_public_key(text: &str, file: Option<&str>) -> Result<PublicKey> {
+    if let Ok(private) = PrivateKey::from_openssh(text) {
+        return Ok(private.public_key().clone());
+    }
+    let beside = file.and_then(|file| std::fs::read_to_string(format!("{file}.pub")).ok());
+    if let Some(public) = beside.and_then(|text| PublicKey::from_openssh(text.trim()).ok()) {
+        return Ok(public);
+    }
+    Err(Error::coded(
+        "keyEncrypted",
+        "this key is encrypted: enter its passphrase",
+        [],
+    ))
+}
+
 fn forget(data: VaultData) -> VaultData {
     VaultData {
         unlock_password: data.unlock_password,
@@ -1527,6 +1680,8 @@ mod tests {
                 name: "plain".into(),
                 private_key: plain.to_openssh(LineEnding::LF).unwrap().to_string(),
                 passphrase: Some("not needed".into()),
+                save_passphrase: true,
+                file: None,
             })
             .unwrap();
         assert!(!view.encrypted && !view.has_passphrase);
@@ -1961,6 +2116,193 @@ mod tests {
         // With its last host gone it runs nowhere until one is chosen again.
         vault.delete_host(web).unwrap();
         assert!(vault.snapshot().snippets[0].host_ids.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // ---- keys locked with a passphrase, keys kept in files ----------------
+
+    /// An Ed25519 key locked with `passphrase`, in OpenSSH format.
+    fn locked_key(passphrase: &str) -> (String, PrivateKey) {
+        let mut rng = rand::rng();
+        let private = PrivateKey::random(&mut rng, Algorithm::Ed25519).unwrap();
+        let locked = private.encrypt(&mut rng, passphrase).unwrap();
+        (
+            locked.to_openssh(LineEnding::LF).unwrap().to_string(),
+            private,
+        )
+    }
+
+    fn import(text: &str, passphrase: Option<&str>, save: bool, file: Option<&Path>) -> KeyImport {
+        KeyImport {
+            name: "imported".into(),
+            private_key: text.into(),
+            passphrase: passphrase.map(String::from),
+            save_passphrase: save,
+            file: file.map(|f| f.display().to_string()),
+        }
+    }
+
+    #[test]
+    fn a_locked_key_comes_in_without_its_passphrase() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let (text, private) = locked_key("only in my head");
+        let view = vault.import_key(import(&text, None, true, None)).unwrap();
+        assert!(view.encrypted && !view.has_passphrase);
+        assert_eq!(
+            view.fingerprint,
+            private
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string()
+        );
+        assert_eq!(view.file, None);
+        assert_eq!(vault.key(view.id).unwrap().private_key, text);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_passphrase_is_checked_and_kept_only_when_asked() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let (text, _) = locked_key("correct horse");
+        let wrong = vault
+            .import_key(import(&text, Some("wrong"), false, None))
+            .unwrap_err();
+        assert_eq!(code_of(wrong), "keyWrongPassphrase");
+
+        let view = vault
+            .import_key(import(&text, Some("correct horse"), false, None))
+            .unwrap();
+        assert!(view.encrypted && !view.has_passphrase);
+        assert_eq!(vault.key(view.id).unwrap().passphrase, None);
+
+        vault
+            .set_key_passphrase(view.id, Some("correct horse".into()))
+            .unwrap();
+        let key = vault.key(view.id).unwrap();
+        assert_eq!(key.passphrase.as_deref(), Some("correct horse"));
+        assert!(KeyView::from(&key).has_passphrase);
+        vault
+            .set_key_passphrase(view.id, Some(String::new()))
+            .unwrap();
+        assert_eq!(vault.key(view.id).unwrap().passphrase, None);
+        assert!(vault.key(view.id).unwrap().encrypted);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_kept_in_its_file_is_read_from_there() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let (text, private) = locked_key("pass");
+        let file = dir.join("id_ed25519");
+        std::fs::write(&file, &text).unwrap();
+        let view = vault
+            .import_key(import(&text, None, true, Some(&file)))
+            .unwrap();
+        assert_eq!(view.file.as_deref(), Some(file.to_str().unwrap()));
+        let key = vault.key(view.id).unwrap();
+        // Only where it is: the vault file never holds the key itself.
+        assert_eq!(key.private_key, "");
+        assert_eq!(key.private_text().unwrap(), text);
+        let snapshot = serde_json::to_string(&vault.snapshot()).unwrap();
+        assert!(snapshot.contains("id_ed25519") && !snapshot.contains("PRIVATE KEY"));
+
+        // The file replaced with another key: refused by name, not used.
+        let other = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        assert!(key.check_private(&private).is_ok());
+        assert_eq!(
+            code_of(key.check_private(&other).unwrap_err()),
+            "keyFileChanged"
+        );
+
+        // The file gone: said with the key's name and where it was.
+        std::fs::remove_file(&file).unwrap();
+        let gone = key.private_text().unwrap_err().describe();
+        assert_eq!(gone.code, "keyFileUnreadable");
+        assert_eq!(gone.args["name"], "imported");
+        assert_eq!(gone.cause.unwrap().code, "io.notFound");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_old_pem_key_without_its_passphrase_needs_the_pub_file_beside_it() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let text = include_str!("testdata/pem-locked");
+        let public = include_str!("testdata/pem-locked.pub");
+        let file = dir.join("id_rsa");
+        std::fs::write(&file, text).unwrap();
+
+        let refused = vault
+            .import_key(import(text, None, true, Some(&file)))
+            .unwrap_err();
+        assert_eq!(code_of(refused), "keyEncrypted");
+
+        std::fs::write(dir.join("id_rsa.pub"), public).unwrap();
+        let view = vault
+            .import_key(import(text, None, true, Some(&file)))
+            .unwrap();
+        assert!(view.encrypted && !view.has_passphrase);
+        assert_eq!(view.bits, Some(1024));
+        let key = vault.key(view.id).unwrap();
+        let private = decode_secret_key(&key.private_text().unwrap(), Some("old secret")).unwrap();
+        assert!(key.check_private(&private).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn something_that_is_not_a_key_is_unreadable() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        for passphrase in [None, Some("x")] {
+            let refused = vault
+                .import_key(import("not a key", passphrase, true, None))
+                .unwrap_err();
+            assert_eq!(code_of(refused), "keyUnreadable");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keys_saved_before_files_were_kept_are_in_the_vault() {
+        let old: SshKey = serde_json::from_str(
+            r#"{"id":"6f1c2a54-9d7e-4a43-8a3b-2a1f0e9c7d11","name":"old","privateKey":"-",
+                "publicKey":"ssh-ed25519 AAAA","algorithm":"ssh-ed25519","fingerprint":"SHA256:x","updatedAt":5}"#,
+        )
+        .unwrap();
+        assert_eq!(old.file, None);
+        assert_eq!(old.private_text().unwrap(), "-");
+        let input: KeyImport = serde_json::from_str(r#"{"privateKey":"-"}"#).unwrap();
+        assert!(input.save_passphrase && input.file.is_none());
+    }
+
+    #[test]
+    fn unlocked_keys_are_forgotten_when_the_vault_locks_or_the_key_goes() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let (text, private) = locked_key("pass");
+        let view = vault.import_key(import(&text, None, true, None)).unwrap();
+        let private = Arc::new(private);
+
+        vault.keep_unlocked(view.id, private.clone());
+        assert!(vault.unlocked_key(view.id).is_some());
+        vault.lock(LockEvent::Manual).unwrap();
+        assert!(vault.unlocked_key(view.id).is_none());
+        // Nothing is kept while it is locked, either.
+        vault.keep_unlocked(view.id, private.clone());
+        vault.unlock(LockEvent::Password).unwrap();
+        assert!(vault.unlocked_key(view.id).is_none());
+
+        vault.keep_unlocked(view.id, private.clone());
+        vault.delete_key(view.id).unwrap();
+        assert!(vault.unlocked_key(view.id).is_none());
+
+        let again = vault.import_key(import(&text, None, true, None)).unwrap();
+        vault.keep_unlocked(again.id, private);
+        vault.erase().unwrap();
+        assert!(vault.unlocked_key(again.id).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

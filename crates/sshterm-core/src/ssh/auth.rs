@@ -1,18 +1,22 @@
 //! Authentication, in the order OpenSSH users expect: the key saved for the
 //! host, the saved password, the SSH agent, then whatever the server asks for
 //! interactively, then a password typed in.
+//!
+//! A key locked with a passphrase the vault does not keep is unlocked by
+//! asking for it, once the server says it takes keys at all.
 
 use std::sync::Arc;
 
 use russh::client::{AuthResult, Handle, KeyboardInteractiveAuthResponse};
-use russh::keys::{PrivateKeyWithHashAlg, decode_secret_key};
+use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, decode_secret_key};
 use russh::{MethodKind, MethodSet};
 
 use super::SshContext;
 use super::handler::ClientHandler;
 use crate::error::{Error, Result};
 use crate::interaction::{AuthPrompt, AuthPromptKind, Interaction, PromptField, PromptReply};
-use crate::model::{Host, Id};
+use crate::model::{Host, Id, SshKey};
+use crate::vault::{Vault, needs_passphrase};
 
 /// How many passwords the user may type before Elti gives up.
 pub(crate) const PASSWORD_ATTEMPTS: u32 = 3;
@@ -65,9 +69,9 @@ pub(super) async fn authenticate(
     if allows(&methods, MethodKind::PublicKey)
         && let Some(key) = host.key_id.and_then(|id| ctx.vault.key(id))
     {
-        let private = decode_secret_key(&key.private_key, key.passphrase.as_deref())?;
+        let private = unlock_key(&key, &ctx.vault, &who, &*ctx.interaction).await?;
         let hash = handle.best_supported_rsa_hash().await?.flatten();
-        let signer = PrivateKeyWithHashAlg::new(Arc::new(private), hash);
+        let signer = PrivateKeyWithHashAlg::new(private, hash);
         match handle.authenticate_publickey(user, signer).await? {
             AuthResult::Success => return Ok(SignedIn::Key { name: key.name }),
             AuthResult::Failure {
@@ -179,6 +183,8 @@ impl Who {
             instructions: String::new(),
             fields: Vec::new(),
             can_remember: false,
+            key_name: None,
+            key_file: None,
         }
     }
 }
@@ -284,6 +290,122 @@ fn tries(count: u32) -> String {
     match count {
         1 => "1 try".to_owned(),
         n => format!("{n} tries"),
+    }
+}
+
+/// The private half of the host's key, ready to sign: read from the vault or
+/// from its file, and unlocked with the saved passphrase, with the key kept
+/// unlocked since the user typed it, or with a passphrase asked for now. A
+/// saved passphrase that no longer opens the key is asked for again.
+async fn unlock_key(
+    key: &SshKey,
+    vault: &Vault,
+    who: &Who,
+    interaction: &dyn Interaction,
+) -> Result<Arc<PrivateKey>> {
+    if let Some(private) = vault.unlocked_key(key.id) {
+        return Ok(private);
+    }
+    let text = key.private_text()?;
+    match decode_secret_key(&text, None) {
+        Ok(private) => return checked(key, private),
+        Err(e) if !needs_passphrase(&text, &e) => return Err(e.into()),
+        Err(_) => {}
+    }
+    if let Some(saved) = key.passphrase.clone() {
+        match decode(&text, saved).await {
+            Ok(private) => return checked(key, private),
+            Err(e) => log::warn!("the saved passphrase of {} did not open it: {e}", key.name),
+        }
+    }
+
+    let mut question = PassphraseQuestion::new(interaction, who, key);
+    loop {
+        let reply = question.ask().await?;
+        let passphrase = reply.values.into_iter().next().unwrap_or_default();
+        let private = match decode(&text, passphrase.clone()).await {
+            Ok(private) => checked(key, private)?,
+            Err(_) => {
+                question.refused();
+                continue;
+            }
+        };
+        if reply.remember {
+            if let Err(e) = vault.set_key_passphrase(key.id, Some(passphrase)) {
+                log::warn!("could not save the passphrase: {e}");
+                vault.keep_unlocked(key.id, private.clone());
+            }
+        } else {
+            // A saved passphrase that no longer opens the key is forgotten,
+            // so that it is not tried in vain at every sign-in.
+            if key.passphrase.is_some()
+                && let Err(e) = vault.set_key_passphrase(key.id, None)
+            {
+                log::warn!("could not forget the old passphrase: {e}");
+            }
+            if reply.keep {
+                vault.keep_unlocked(key.id, private.clone());
+            }
+        }
+        return Ok(private);
+    }
+}
+
+/// Decrypting a key is slow on purpose (bcrypt for OpenSSH keys), so it runs
+/// off the connection's thread.
+async fn decode(text: &str, passphrase: String) -> Result<PrivateKey> {
+    let text = text.to_owned();
+    tokio::task::spawn_blocking(move || decode_secret_key(&text, Some(&passphrase)))
+        .await
+        .map_err(|e| Error::invalid(format!("could not unlock the key: {e}")))?
+        .map_err(Error::from)
+}
+
+fn checked(key: &SshKey, private: PrivateKey) -> Result<Arc<PrivateKey>> {
+    key.check_private(&private)?;
+    Ok(Arc::new(private))
+}
+
+/// The passphrase of a key, asked for as one question until it unlocks the
+/// key or the user gives up: a wrong one is checked here, not by the server,
+/// so there is no count of tries.
+struct PassphraseQuestion<'a> {
+    asking: Asking<'a>,
+    prompt: AuthPrompt,
+    refused: bool,
+}
+
+impl<'a> PassphraseQuestion<'a> {
+    fn new(interaction: &'a dyn Interaction, who: &Who, key: &SshKey) -> Self {
+        let asking = Asking::new(interaction);
+        let mut prompt = who.prompt(asking.id, AuthPromptKind::Passphrase);
+        prompt.fields = vec![PromptField {
+            label: "Passphrase".into(),
+            secret: true,
+        }];
+        prompt.can_remember = true;
+        prompt.key_name = Some(key.name.clone());
+        prompt.key_file = key.file.clone();
+        prompt.title = format!("Passphrase for the key {}", key.name);
+        Self {
+            asking,
+            prompt,
+            refused: false,
+        }
+    }
+
+    /// The next passphrase to try. [`Error::Cancelled`] when the user would rather not.
+    async fn ask(&mut self) -> Result<PromptReply> {
+        let mut prompt = self.prompt.clone();
+        if self.refused {
+            prompt.kind = AuthPromptKind::PassphraseAgain;
+            prompt.instructions = "That passphrase does not unlock the key.".into();
+        }
+        self.asking.ask(prompt).await.ok_or(Error::Cancelled)
+    }
+
+    fn refused(&mut self) {
+        self.refused = true;
     }
 }
 
@@ -457,6 +579,7 @@ mod tests {
                     Some(PromptReply {
                         values: vec![(*p).to_owned()],
                         remember: false,
+                        keep: false,
                     })
                 }));
             person
@@ -612,5 +735,222 @@ mod tests {
         assert_eq!(server_words(""), "");
         let long = "x".repeat(10_000);
         assert_eq!(server_words(&long), long);
+    }
+
+    // ---- the passphrase of a key -------------------------------------------
+
+    use russh::keys::ssh_key::LineEnding;
+    use russh::keys::{Algorithm, HashAlg};
+
+    use crate::model::KeyImport;
+    use crate::vault::keystore::MemoryKeyStore;
+    use crate::vault::lock::LockEvent;
+
+    fn reply(passphrase: &str, remember: bool, keep: bool) -> Option<PromptReply> {
+        Some(PromptReply {
+            values: vec![passphrase.to_owned()],
+            remember,
+            keep,
+        })
+    }
+
+    impl Person {
+        fn replying(replies: Vec<Option<PromptReply>>) -> Self {
+            let person = Self::default();
+            person.replies.lock().unwrap().extend(replies);
+            person
+        }
+
+        fn kinds(&self) -> Vec<AuthPromptKind> {
+            self.asked.lock().unwrap().iter().map(|p| p.kind).collect()
+        }
+    }
+
+    /// A vault in a folder of its own, with a key locked with "correct
+    /// horse" whose passphrase it does not keep; kept in a file with `file`.
+    struct Locked {
+        dir: std::path::PathBuf,
+        vault: Vault,
+        key: Id,
+        fingerprint: String,
+    }
+
+    impl Locked {
+        fn new(file: bool) -> Self {
+            let dir = std::env::temp_dir().join(format!("sshterm-auth-{}", Id::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+            let mut rng = rand::rng();
+            let private = PrivateKey::random(&mut rng, Algorithm::Ed25519).unwrap();
+            let text = private
+                .encrypt(&mut rng, "correct horse")
+                .unwrap()
+                .to_openssh(LineEnding::LF)
+                .unwrap()
+                .to_string();
+            let path = dir.join("id_ed25519");
+            std::fs::write(&path, &text).unwrap();
+            let view = vault
+                .import_key(KeyImport {
+                    name: "homelab".into(),
+                    private_key: text,
+                    passphrase: None,
+                    save_passphrase: true,
+                    file: file.then(|| path.display().to_string()),
+                })
+                .unwrap();
+            Self {
+                dir,
+                vault,
+                key: view.id,
+                fingerprint: view.fingerprint,
+            }
+        }
+
+        async fn unlock(&self, person: &Person) -> Result<Arc<PrivateKey>> {
+            let key = self.vault.key(self.key).unwrap();
+            unlock_key(&key, &self.vault, &who(), person).await
+        }
+
+        fn opens(&self, private: &PrivateKey) -> bool {
+            private
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string()
+                == self.fingerprint
+        }
+    }
+
+    impl Drop for Locked {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_locked_key_asks_until_the_passphrase_opens_it() {
+        let locked = Locked::new(true);
+        let person = Person::replying(vec![
+            reply("wrong", false, false),
+            reply("", false, false),
+            reply("correct horse", false, false),
+        ]);
+        let private = locked.unlock(&person).await.unwrap();
+        assert!(locked.opens(&private));
+        assert_eq!(
+            person.kinds(),
+            [
+                AuthPromptKind::Passphrase,
+                AuthPromptKind::PassphraseAgain,
+                AuthPromptKind::PassphraseAgain,
+            ]
+        );
+        let asked = person.asked.lock().unwrap().clone();
+        let question = asked[0].question;
+        assert!(asked.iter().all(|p| p.question == question));
+        assert_eq!(*person.closed.lock().unwrap(), [question]);
+        assert_eq!(asked[0].title, "Passphrase for the key homelab");
+        assert_eq!(asked[0].key_name.as_deref(), Some("homelab"));
+        assert!(
+            asked[0]
+                .key_file
+                .as_deref()
+                .unwrap()
+                .ends_with("id_ed25519")
+        );
+        assert_eq!(asked[0].tries_left, None);
+        assert_eq!(asked[0].instructions, "");
+        assert_eq!(
+            asked[1].instructions,
+            "That passphrase does not unlock the key."
+        );
+        assert!(asked.iter().all(|p| p.can_remember && p.fields[0].secret));
+
+        // Neither saved nor kept: the next sign-in asks again.
+        assert_eq!(locked.vault.key(locked.key).unwrap().passphrase, None);
+        let again = Person::replying(vec![reply("correct horse", false, false)]);
+        locked.unlock(&again).await.unwrap();
+        assert_eq!(again.kinds(), [AuthPromptKind::Passphrase]);
+    }
+
+    #[tokio::test]
+    async fn kept_unlocked_it_is_not_asked_for_again_until_the_vault_locks() {
+        let locked = Locked::new(true);
+        let person = Person::replying(vec![reply("correct horse", false, true)]);
+        locked.unlock(&person).await.unwrap();
+        let quiet = Person::default();
+        let private = locked.unlock(&quiet).await.unwrap();
+        assert!(locked.opens(&private));
+        assert!(quiet.asked.lock().unwrap().is_empty());
+        // Kept in memory only.
+        assert_eq!(locked.vault.key(locked.key).unwrap().passphrase, None);
+
+        locked.vault.lock(LockEvent::Manual).unwrap();
+        locked.vault.unlock(LockEvent::Password).unwrap();
+        let asked = Person::replying(vec![reply("correct horse", false, false)]);
+        locked.unlock(&asked).await.unwrap();
+        assert_eq!(asked.kinds(), [AuthPromptKind::Passphrase]);
+    }
+
+    #[tokio::test]
+    async fn a_saved_passphrase_is_not_asked_for_and_a_stale_one_is() {
+        let locked = Locked::new(false);
+        let person = Person::replying(vec![reply("correct horse", true, false)]);
+        locked.unlock(&person).await.unwrap();
+        let key = locked.vault.key(locked.key).unwrap();
+        assert_eq!(key.passphrase.as_deref(), Some("correct horse"));
+        assert_eq!(person.asked.lock().unwrap()[0].key_file, None);
+        let quiet = Person::default();
+        locked.unlock(&quiet).await.unwrap();
+        assert!(quiet.asked.lock().unwrap().is_empty());
+
+        // The key's passphrase changed since it was saved: asked, plainly.
+        locked
+            .vault
+            .set_key_passphrase(locked.key, Some("old".into()))
+            .unwrap();
+        let asked = Person::replying(vec![reply("correct horse", false, false)]);
+        locked.unlock(&asked).await.unwrap();
+        assert_eq!(asked.kinds(), [AuthPromptKind::Passphrase]);
+        // Not saved again: the stale one is gone rather than tried each time.
+        assert_eq!(locked.vault.key(locked.key).unwrap().passphrase, None);
+    }
+
+    #[tokio::test]
+    async fn cancelling_the_passphrase_ends_signing_in() {
+        let locked = Locked::new(true);
+        let person = Person::replying(vec![reply("wrong", false, true), None]);
+        let result = locked.unlock(&person).await;
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert_eq!(person.closed.lock().unwrap().len(), 1);
+        assert!(locked.vault.unlocked_key(locked.key).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_key_file_that_is_gone_or_another_key_is_said_so_without_asking() {
+        let locked = Locked::new(true);
+        let file = locked.dir.join("id_ed25519");
+        let other = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        std::fs::write(&file, other.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
+        let person = Person::default();
+        let error = locked.unlock(&person).await.unwrap_err();
+        assert_eq!(error.describe().code, "keyFileChanged");
+
+        std::fs::remove_file(&file).unwrap();
+        let error = locked.unlock(&person).await.unwrap_err();
+        assert_eq!(error.describe().code, "keyFileUnreadable");
+        assert!(person.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_key_without_a_passphrase_opens_at_once() {
+        let dir = std::env::temp_dir().join(format!("sshterm-auth-{}", Id::new_v4()));
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let view = vault.generate_key("plain".into()).unwrap();
+        let person = Person::default();
+        let key = vault.key(view.id).unwrap();
+        unlock_key(&key, &vault, &who(), &person).await.unwrap();
+        assert!(person.asked.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

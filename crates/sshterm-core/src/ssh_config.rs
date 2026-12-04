@@ -464,6 +464,8 @@ fn import_identity(vault: &Vault, path: &Path, report: &mut ImportReport) -> Opt
         name,
         private_key,
         passphrase: None,
+        save_passphrase: true,
+        file: None,
     }) {
         Ok(key) => Some(key.id),
         Err(e) => {

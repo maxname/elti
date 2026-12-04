@@ -192,12 +192,16 @@ pub fn key_import(state: State<'_, AppState>, input: KeyImport) -> Cmd<KeyView> 
 }
 
 /// Imports a private key file picked by the user. The file is read here, so
-/// the webview needs no file system access of its own.
+/// the webview needs no file system access of its own. With `keep_in_file`
+/// the vault keeps only where the key is, and reads it from there each time;
+/// with `save_passphrase` false the passphrase is checked and not kept.
 #[tauri::command(async)]
 pub fn key_import_file(
     state: State<'_, AppState>,
     path: String,
     passphrase: Option<String>,
+    save_passphrase: Option<bool>,
+    keep_in_file: Option<bool>,
 ) -> Cmd<KeyView> {
     let path = PathBuf::from(path);
     let private_key = std::fs::read_to_string(&path)
@@ -212,6 +216,10 @@ pub fn key_import_file(
             name,
             private_key,
             passphrase,
+            save_passphrase: save_passphrase.unwrap_or(true),
+            file: keep_in_file
+                .unwrap_or(false)
+                .then(|| path.display().to_string()),
         })
         .map_err(message)
 }
@@ -269,7 +277,8 @@ pub fn key_export(state: State<'_, AppState>, id: Id, path: String) -> Cmd<()> {
         .vault
         .key(id)
         .ok_or_else(|| message(Error::NotFound("key")))?;
-    export_pair(&key.private_key, &key.public_key, &path)
+    let private_key = key.private_text().map_err(message)?;
+    export_pair(&private_key, &key.public_key, &path)
 }
 
 /// The two files of a key pair: `path` and `path`.pub, each ending in a line break.

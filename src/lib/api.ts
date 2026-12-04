@@ -155,6 +155,8 @@ export interface SshKey {
   encrypted: boolean;
   /** The size of an RSA key; null for kinds with a fixed size. */
   bits: number | null;
+  /** The file the private key is read from each time; null when the vault keeps the key. */
+  file: string | null;
 }
 
 /** The kinds of key Elti makes. */
@@ -371,8 +373,8 @@ export interface AuthPrompt {
   /** The vault's name for the host. */
   host: string;
   user: string;
-  /** A password (again, after a wrong one), or the server's own questions. */
-  kind: "password" | "passwordAgain" | "server";
+  /** A password (again, after a wrong one), the server's own questions, or the passphrase of the host's key (again, after a wrong one). */
+  kind: "password" | "passwordAgain" | "server" | "passphrase" | "passphraseAgain";
   /** For a password: tries left, this one included. */
   triesLeft: number | null;
   /** For the server's questions: the key it accepted before asking, if it did. */
@@ -382,6 +384,21 @@ export interface AuthPrompt {
   instructions: string;
   fields: { label: string; secret: boolean }[];
   canRemember: boolean;
+  /** For a passphrase: the vault's name for the key it unlocks. */
+  keyName: string | null;
+  /** For a passphrase: the file the key is read from, when the vault does not keep it. */
+  keyFile: string | null;
+}
+
+/**
+ * What a sign-in question is answered with. `remember` saves the password or
+ * passphrase in the vault; `keep` keeps a key unlocked in memory until Elti
+ * quits or the vault locks.
+ */
+export interface AuthReply {
+  values: string[];
+  remember: boolean;
+  keep?: boolean;
 }
 
 /** A question from the core that blocks a connection attempt until answered. */
@@ -392,7 +409,7 @@ export type Question =
 
 export type Answer =
   | { kind: "hostKey"; accept: boolean; remember: boolean }
-  | { kind: "auth"; reply: { values: string[]; remember: boolean } | null }
+  | { kind: "auth"; reply: AuthReply | null }
   | { kind: "hostKeyChanged"; replace: boolean };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
@@ -526,10 +543,12 @@ export const api = {
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),
   groupDelete: (id: Id) => invoke<void>("group_delete", { id }),
-  keyImport: (input: { name: string; privateKey: string; passphrase: string | null }) =>
+  /** With `savePassphrase` false the passphrase is checked and not kept: Elti asks for it at sign-in. */
+  keyImport: (input: { name: string; privateKey: string; passphrase: string | null; savePassphrase?: boolean }) =>
     invoke<SshKey>("key_import", { input }),
-  keyImportFile: (path: string, passphrase: string | null) =>
-    invoke<SshKey>("key_import_file", { path, passphrase }),
+  /** With `keepInFile` the vault keeps only where the key is, and reads it from there each time. */
+  keyImportFile: (path: string, passphrase: string | null, options: { savePassphrase?: boolean; keepInFile?: boolean } = {}) =>
+    invoke<SshKey>("key_import_file", { path, passphrase, ...options }),
   /** Ed25519 by default; with a passphrase the key is encrypted, and the vault keeps the passphrase unless told not to. */
   keyGenerate: (name: string, options: KeyGenerateOptions = {}) =>
     invoke<SshKey>("key_generate", { name, ...options }),

@@ -126,6 +126,11 @@ pub struct SshKey {
     /// passphrase was not saved has it set and `passphrase` empty.
     #[serde(default)]
     pub encrypted: bool,
+    /// The file on this computer the private key is read from, each time it
+    /// is used, when the vault keeps only where the key is (`~/.ssh/id_rsa`,
+    /// as an absolute path). `private_key` is empty then.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +148,8 @@ pub struct KeyView {
     pub encrypted: bool,
     /// Size of an RSA key in bits; other kinds have a fixed size.
     pub bits: Option<u32>,
+    /// The file the private key is read from; `None` when the vault keeps it.
+    pub file: Option<String>,
 }
 
 impl From<&SshKey> for KeyView {
@@ -158,6 +165,7 @@ impl From<&SshKey> for KeyView {
             added_at: k.added_at,
             encrypted: k.encrypted || k.passphrase.is_some(),
             bits: rsa_bits(&k.public_key),
+            file: k.file.clone(),
         }
     }
 }
@@ -364,6 +372,14 @@ pub struct KeyImport {
     pub private_key: String,
     #[serde(default)]
     pub passphrase: Option<String>,
+    /// Whether the vault keeps the passphrase. Without it, Elti asks for it
+    /// when it signs in with the key.
+    #[serde(default = "yes")]
+    pub save_passphrase: bool,
+    /// Where `private_key` was read from, when the vault is to keep only
+    /// that: the key then stays in its file and is read from there.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// A key to generate.

@@ -2,7 +2,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { Answer, AuthPrompt, HostKeyChangedRequest, Question } from "../lib/api";
+import type { Answer, AppInfo, AuthPrompt, HostKeyChangedRequest, Question } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { Prompts } from "./Prompts";
@@ -21,7 +21,7 @@ beforeEach(() => {
   overlay = document.createElement("div");
   overlay.id = "overlay";
   document.body.append(overlay);
-  useStore.setState({ questions: [], declined: [], section: "hosts", query: "" });
+  useStore.setState({ questions: [], declined: [], section: "hosts", query: "", info: null });
 });
 
 afterEach(() => {
@@ -53,6 +53,8 @@ function password(patch: Partial<AuthPrompt> = {}): AuthPrompt {
     instructions: "",
     fields: [{ label: "Password", secret: true }],
     canRemember: true,
+    keyName: null,
+    keyFile: null,
     ...patch,
   };
 }
@@ -299,5 +301,130 @@ describe("the server's question", () => {
     const note = screen.getByRole("note");
     expect(note.textContent).toContain(long.trim());
     expect(note).toHaveClass("max-h-[180px]", "overflow-y-auto");
+  });
+});
+
+const INFO: AppInfo = {
+  version: "0.0.0",
+  capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+  home: "/Users/pi",
+  vaultError: null,
+  systemLanguages: ["en-GB"],
+};
+
+function passphrase(patch: Partial<AuthPrompt> = {}): AuthPrompt {
+  return password({
+    question: "q3",
+    target: "pi@192.0.2.53",
+    host: "pi-hole",
+    user: "pi",
+    kind: "passphrase",
+    triesLeft: null,
+    title: "Passphrase for the key homelab-rsa",
+    fields: [{ label: "Passphrase", secret: true }],
+    keyName: "homelab-rsa",
+    keyFile: "/Users/pi/.ssh/id_rsa",
+    ...patch,
+  });
+}
+
+describe("the passphrase of a key", () => {
+  it("says which key and where it is, and keeps the key unlocked until Elti quits unless told otherwise", async () => {
+    useStore.setState({ info: INFO });
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase() });
+    expect(screen.getByRole("dialog", { name: "Passphrase for the key homelab-rsa" })).toBeInTheDocument();
+    expect(
+      screen.getByText("The key in ~/.ssh/id_rsa is locked with a passphrase. It unlocks the key on this Mac and is never sent to pi-hole."),
+    ).toBeInTheDocument();
+    const field = screen.getByPlaceholderText("Passphrase");
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute("type", "password");
+    const unlock = screen.getByRole("button", { name: /^Unlock/ });
+    expect(unlock).toBeDisabled();
+    const keep = screen.getByLabelText("Keep the key unlocked");
+    expect(keep).toHaveValue("quit");
+    expect(screen.getByRole("checkbox", { name: "Save the passphrase in the vault" })).not.toBeChecked();
+
+    fireEvent.change(field, { target: { value: "correct horse" } });
+    fireEvent.submit(screen.getByRole("dialog"));
+    await settle();
+    expect(answers).toEqual([{ id: "q3", answer: { kind: "auth", reply: { values: ["correct horse"], remember: false, keep: true } } }]);
+    // Waits while the key is checked; the core closes the question once it opens.
+    expect(screen.getByRole("button", { name: /^Unlock/ })).toBeDisabled();
+    close("q3");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("can keep the key for this sign-in only, or save the passphrase instead", async () => {
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase({ keyFile: null }) });
+    expect(screen.getByText(/^The key is locked with a passphrase\. It unlocks the key on this computer/)).toBeInTheDocument();
+    const field = screen.getByPlaceholderText("Passphrase");
+    fireEvent.change(screen.getByLabelText("Keep the key unlocked"), { target: { value: "once" } });
+    fireEvent.change(field, { target: { value: "one" } });
+    fireEvent.submit(screen.getByRole("dialog"));
+    await settle();
+
+    ask({ kind: "auth", id: "q3", prompt: passphrase({ kind: "passphraseAgain", keyFile: null }) });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Save the passphrase in the vault" }));
+    // Saved, there is nothing to keep unlocked.
+    expect(screen.getByLabelText("Keep the key unlocked")).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText("Passphrase"), { target: { value: "two" } });
+    fireEvent.submit(screen.getByRole("dialog"));
+    await settle();
+    expect(answers.map((a) => a.answer)).toEqual([
+      { kind: "auth", reply: { values: ["one"], remember: false, keep: false } },
+      { kind: "auth", reply: { values: ["two"], remember: true, keep: false } },
+    ]);
+  });
+
+  it("a wrong one makes the sheet flinch every time and says why under the field", async () => {
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase() });
+    const sheet = screen.getByRole("dialog");
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const attempt of ["wrong", "wrong again"]) {
+      sheet.classList.remove("sheet-refused");
+      fireEvent.change(screen.getByPlaceholderText("Passphrase"), { target: { value: attempt } });
+      fireEvent.submit(sheet);
+      await settle();
+      ask({ kind: "auth", id: "q3", prompt: passphrase({ kind: "passphraseAgain" }) });
+      expect(screen.getByRole("dialog")).toBe(sheet);
+      expect(sheet).toHaveClass("sheet-refused");
+      const field = screen.getByPlaceholderText("Passphrase");
+      expect(field).toHaveValue("");
+      expect(field).toHaveFocus();
+      expect(field).toHaveAccessibleDescription("That passphrase does not unlock the key.");
+      expect(screen.getByRole("alert")).toHaveTextContent("That passphrase does not unlock the key.");
+    }
+  });
+
+  it("cancelled, answers nothing and closes", async () => {
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase() });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await settle();
+    expect(answers).toEqual([{ id: "q3", answer: { kind: "auth", reply: null } }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a very long path and name inside the sheet", () => {
+    const long = `/Users/pi/${"keys/".repeat(60)}id_rsa`;
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase({ keyFile: long, keyName: "k".repeat(300) }) });
+    expect(screen.getByText(new RegExp(`The key in ${long}`))).toHaveClass("[overflow-wrap:anywhere]");
+  });
+
+  it("speaks Russian", () => {
+    applyLanguageSetting("ru");
+    useStore.setState({ info: INFO });
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q3", prompt: passphrase({ kind: "passphraseAgain" }) });
+    expect(screen.getByRole("dialog", { name: "Фраза для ключа homelab-rsa" })).toBeInTheDocument();
+    expect(screen.getByText(/^Ключ из ~\/\.ssh\/id_rsa заперт парольной фразой\. Она отпирает ключ на этом Mac/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Эта фраза не отпирает ключ.");
+    expect(screen.getByRole("option", { name: "Пока Elti не закроется" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Отпереть/ })).toBeInTheDocument();
   });
 });

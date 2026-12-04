@@ -53,6 +53,9 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   "key.agent": ["tryAgain", "editHost"],
   "key.other": ["editHost"],
   "notFound.key": ["editHost"],
+  // A key kept in its file: the file moved, went, or holds another key now.
+  keyFileUnreadable: ["tryAgain", "editHost"],
+  keyFileChanged: ["editHost"],
   "notFound.jumpHost": ["editHost"],
   jumpLoop: ["editHost"],
   // The host's key.

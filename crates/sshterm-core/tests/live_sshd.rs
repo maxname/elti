@@ -21,12 +21,12 @@ use sshterm_core::authorized_keys::{self, Installed};
 use sshterm_core::exec::{self, Stream};
 use sshterm_core::forward::ForwardStatus;
 use sshterm_core::interaction::{
-    AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
-    Interaction, PromptReply,
+    AuthPrompt, AuthPromptKind, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision,
+    HostKeyRequest, Interaction, PromptReply,
 };
 use sshterm_core::known_hosts_import::{self, KnownHostPick, KnownHostState};
 use sshterm_core::model::{
-    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyKind, SecretChange, now_ms,
+    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyImport, KeyKind, SecretChange, now_ms,
 };
 use sshterm_core::sftp::{RemoteFiles, SftpManager, TransferProgress, TransferState};
 use sshterm_core::ssh::progress::{Attempts, Outcome, ProgressEvent, Step, StepKind, StepState};
@@ -87,6 +87,11 @@ struct Auto {
     replace: AtomicBool,
     /// The questions about a changed host key, as they were asked.
     changed: std::sync::Mutex<Vec<HostKeyChangedRequest>>,
+    /// What sign-in questions are answered with, in order; once none are
+    /// left, they are cancelled.
+    replies: std::sync::Mutex<std::collections::VecDeque<PromptReply>>,
+    /// The sign-in questions, as they were asked.
+    asked: std::sync::Mutex<Vec<AuthPrompt>>,
 }
 
 /// Counts a question as withdrawn when its wait is dropped unanswered.
@@ -125,8 +130,9 @@ impl Interaction for Auto {
         }
     }
 
-    async fn prompt(&self, _: AuthPrompt) -> Option<PromptReply> {
-        None
+    async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
+        self.asked.lock().unwrap().push(prompt);
+        self.replies.lock().unwrap().pop_front()
     }
 }
 
@@ -157,6 +163,8 @@ impl Env {
             withdrawn: Arc::default(),
             replace: AtomicBool::new(false),
             changed: std::sync::Mutex::default(),
+            replies: std::sync::Mutex::default(),
+            asked: std::sync::Mutex::default(),
         });
         let core = Core::new(CoreConfig {
             data_dir: dir.join("data"),
@@ -2049,6 +2057,8 @@ async fn local_shell_runs_in_a_pty() {
             withdrawn: Arc::default(),
             replace: AtomicBool::new(false),
             changed: std::sync::Mutex::default(),
+            replies: std::sync::Mutex::default(),
+            asked: std::sync::Mutex::default(),
         }),
         on_forward_status: Arc::new(|_, _| {}),
     })
@@ -2356,4 +2366,129 @@ async fn imported_known_hosts_key_connects_without_asking() {
     // The first connection is the first check of the imported key.
     assert_eq!(known[0].matched, 1);
     assert!(known[0].last_checked_at.is_some());
+}
+
+/// A key that stays in its file, locked with a passphrase the vault does not
+/// keep: signing in asks for it (again after a wrong one), uses it once, and
+/// asks again next time; kept unlocked "until Elti quits", the next sign-in
+/// does not ask, until the vault is locked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let file = env.dir.join("id_locked");
+    let status = Command::new("ssh-keygen")
+        .args([
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "correct horse",
+            "-C",
+            "locked",
+            "-f",
+        ])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(status.success(), "ssh-keygen failed");
+    let key = env
+        .core
+        .vault
+        .import_key(KeyImport {
+            name: "homelab".into(),
+            private_key: std::fs::read_to_string(&file).unwrap(),
+            passphrase: None,
+            save_passphrase: true,
+            file: Some(file.display().to_string()),
+        })
+        .unwrap();
+    assert!(key.encrypted && !key.has_passphrase);
+    let mut keys = std::fs::OpenOptions::new()
+        .append(true)
+        .open(env.dir.join("authorized_keys"))
+        .unwrap();
+    writeln!(keys, "{}", key.public_key).unwrap();
+
+    let host = env.core.vault.host(env.host).unwrap();
+    let host = env
+        .core
+        .vault
+        .save_host(HostInput {
+            id: None,
+            label: "pi-hole".into(),
+            address: host.address,
+            port: host.port,
+            username: host.username,
+            password: SecretChange::Keep,
+            key_id: Some(key.id),
+            group_id: None,
+            jump_host_id: None,
+            tags: vec![],
+            color: None,
+            agent_access: false,
+        })
+        .unwrap()
+        .id;
+    let answer = |passphrase: &str, keep: bool| PromptReply {
+        values: vec![passphrase.into()],
+        remember: false,
+        keep,
+    };
+    let sign_in = || async {
+        let client = SshClient::connect(&env.core.ssh(), host).await?;
+        let mut out = Vec::new();
+        exec::run(&client, "echo signed-in", Some(WAIT), |_, bytes| {
+            out.extend_from_slice(bytes)
+        })
+        .await?;
+        client.disconnect().await;
+        assert_eq!(String::from_utf8_lossy(&out), "signed-in\n");
+        Ok::<_, Error>(())
+    };
+    let kinds = || {
+        env.interaction
+            .asked
+            .lock()
+            .unwrap()
+            .drain(..)
+            .map(|p| p.kind)
+            .collect::<Vec<_>>()
+    };
+
+    env.interaction
+        .replies
+        .lock()
+        .unwrap()
+        .extend([answer("wrong", true), answer("correct horse", false)]);
+    sign_in().await.unwrap();
+    assert_eq!(
+        kinds(),
+        [AuthPromptKind::Passphrase, AuthPromptKind::PassphraseAgain]
+    );
+
+    // Neither saved nor kept: asked again, and cancelling ends the attempt.
+    let refused = sign_in().await.unwrap_err();
+    assert!(matches!(refused, Error::Cancelled), "{refused:?}");
+    assert_eq!(kinds(), [AuthPromptKind::Passphrase]);
+
+    env.interaction
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(answer("correct horse", true));
+    sign_in().await.unwrap();
+    assert_eq!(kinds(), [AuthPromptKind::Passphrase]);
+    sign_in().await.unwrap();
+    assert!(
+        kinds().is_empty(),
+        "kept unlocked, the key is not asked for"
+    );
+    assert!(!env.core.vault.key(key.id).unwrap().passphrase.is_some());
+
+    env.core.vault.lock(LockEvent::Manual).unwrap();
+    env.core.vault.unlock(LockEvent::Password).unwrap();
+    assert!(sign_in().await.is_err());
+    assert_eq!(kinds(), [AuthPromptKind::Passphrase]);
 }
