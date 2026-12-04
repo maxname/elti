@@ -1,6 +1,6 @@
 // The title bar on Windows (WinHosts.dc.html, WinTerminal.dc.html): the
-// window's own buttons at its right end, Snap Layouts from Maximize, and the
-// words that differ by system.
+// window's own buttons at its right end, Snap Layouts from Maximize, the
+// system menu, and the words that differ by system.
 
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -207,6 +207,65 @@ describe("Snap Layouts", () => {
     cleanup();
     act(() => vi.advanceTimersByTime(SNAP_LAYOUTS_AFTER_MS * 2));
     expect(snaps()).toBe(0);
+  });
+});
+
+describe("the system menu", () => {
+  const menus = () => sent.filter(({ cmd }) => cmd === "window_system_menu").map(({ args }) => args);
+
+  it("opens where the bar is right-clicked, on its own ground", async () => {
+    const bar = windowBar("windows");
+    const ground = within(bar).getByRole("heading", { name: "Hosts" }).parentElement!.nextElementSibling!;
+    // Not a menu of the page's: the system's, at the pointer.
+    expect(fireEvent.contextMenu(ground, { clientX: 400, clientY: 20 })).toBe(false);
+    expect(fireEvent.contextMenu(bar, { clientX: 8, clientY: 4 })).toBe(false);
+    await waitFor(() => expect(menus()).toEqual([{ x: 400, y: 20 }, { x: 8, y: 4 }]));
+  });
+
+  it("is not what a right click on a button or a field of the bar opens", async () => {
+    const bar = windowBar("windows");
+    fireEvent.contextMenu(within(bar).getByRole("button", { name: "Close" }));
+    fireEvent.contextMenu(within(bar).getByRole("button", { name: /Search or jump to/ }));
+    fireEvent.contextMenu(within(bar).getByPlaceholderText("Search hosts"));
+    await act(async () => {});
+    expect(menus()).toEqual([]);
+  });
+
+  it("opens under the bar's left end on Alt+Space, before the page hears the key", async () => {
+    const heard = vi.fn();
+    useStore.setState({ info: info("windows") });
+    render(
+      <WindowChrome os="windows">
+        <textarea aria-label="Terminal input" onKeyDown={heard} />
+      </WindowChrome>,
+    );
+    const input = screen.getByRole("textbox", { name: "Terminal input" });
+    expect(fireEvent.keyDown(input, { key: " ", code: "Space", altKey: true })).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    // jsdom lays nothing out: the bar ends at 0 here, at 40 in the window.
+    await waitFor(() => expect(menus()).toEqual([{ x: 0, y: 0 }]));
+    // Held down, the key asks once; with Ctrl or Shift it is someone else's.
+    fireEvent.keyDown(input, { key: " ", code: "Space", altKey: true, repeat: true });
+    fireEvent.keyDown(input, { key: " ", code: "Space", altKey: true, ctrlKey: true });
+    fireEvent.keyDown(input, { key: " ", code: "Space", altKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: " ", code: "Space" });
+    await act(async () => {});
+    expect(menus()).toHaveLength(1);
+    expect(heard).toHaveBeenCalledTimes(3);
+  });
+
+  it("is the system's own on a Mac and elsewhere, and gone with the bar", async () => {
+    for (const os of ["macos", "linux"]) {
+      const bar = windowBar(os);
+      expect(fireEvent.contextMenu(bar)).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: " ", code: "Space", altKey: true })).toBe(true);
+      cleanup();
+    }
+    windowBar("windows");
+    cleanup();
+    expect(fireEvent.keyDown(document.body, { key: " ", code: "Space", altKey: true })).toBe(true);
+    await act(async () => {});
+    expect(menus()).toEqual([]);
   });
 });
 
