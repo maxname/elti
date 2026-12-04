@@ -3878,3 +3878,140 @@ async fn a_new_host_key_is_asked_about_trusted_or_refused_as_set() {
     assert_eq!(env.interaction.changed.lock().unwrap().len(), 1);
     assert_eq!(env.prompts(), before);
 }
+
+/// What Elti does before it goes, however it was told to (a quit, the
+/// computer logging out or shutting down): every shell, file session and
+/// tunnel closes, saying goodbye to its server, within the time allowed.
+#[tokio::test(flavor = "multi_thread")]
+async fn ending_every_session_says_goodbye_to_each_server_in_time() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = &env.core.terminals;
+
+    let mut shells = Vec::new();
+    for _ in 0..2 {
+        let (sink, events) = collector();
+        terminals
+            .open_ssh(&ctx, env.host, SIZE, sink)
+            .await
+            .unwrap();
+        shells.push(events);
+    }
+    let (sink, local_events) = collector();
+    terminals
+        .open_local(SIZE, Some(std::env::temp_dir()), sink)
+        .unwrap();
+    shells.push(local_events);
+    let files = env.core.sftp.open(&ctx, env.host).await.unwrap();
+    let tunnel_port = free_port();
+    let rule = env
+        .core
+        .vault
+        .save_forward(ForwardInput {
+            id: None,
+            label: String::new(),
+            host_id: env.host,
+            kind: ForwardKind::Local,
+            bind_address: "127.0.0.1".into(),
+            bind_port: tunnel_port,
+            dest_host: "127.0.0.1".into(),
+            dest_port: 9,
+            start_on_launch: false,
+        })
+        .unwrap()
+        .id;
+    env.core.forwards.start(&ctx, rule).await.unwrap();
+    assert_eq!(terminals.count(), 3);
+
+    let started = Instant::now();
+    assert!(env.core.end_sessions(Duration::from_secs(5)).await);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(terminals.count(), 0);
+    for events in &mut shells {
+        // Closed by us: no error, as when the user closes a tab.
+        assert_eq!(expect_closed(events).await.1, None);
+    }
+    assert!(env.core.sftp.list(files.id, "/").await.is_err());
+    wait_for_status(&env.core, rule, ForwardStatus::Stopped).await;
+    assert!(
+        TcpStream::connect(("127.0.0.1", tunnel_port))
+            .await
+            .is_err()
+    );
+
+    // The connections with a session said goodbye: the server logs a
+    // disconnect for each (two shells and the files), not a dropped
+    // connection. (One without a session, the tunnel's, is logged by sshd
+    // without the words.)
+    let goodbyes = || {
+        std::fs::read_to_string(env.dir.join("sshd.log"))
+            .unwrap_or_default()
+            .matches("Received disconnect")
+            .count()
+    };
+    for _ in 0..100 {
+        if goodbyes() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        goodbyes() >= 3,
+        "{}",
+        std::fs::read_to_string(env.dir.join("sshd.log")).unwrap_or_default()
+    );
+
+    // Nothing open: it returns at once.
+    let started = Instant::now();
+    assert!(env.core.end_sessions(Duration::from_secs(5)).await);
+    assert!(started.elapsed() < Duration::from_millis(500));
+
+    // A server that stops answering does not hold Elti up: closing only
+    // says goodbye, it does not wait for one. The connection goes through a
+    // relay that, once told to, passes nothing back.
+    let silent = Arc::new(AtomicBool::new(false));
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
+    let (sshd_port, quiet) = (env.port, silent.clone());
+    tokio::spawn(async move {
+        while let Ok((client, _)) = relay.accept().await {
+            let server = TcpStream::connect(("127.0.0.1", sshd_port)).await.unwrap();
+            let (mut client_read, mut client_write) = client.into_split();
+            let (mut server_read, mut server_write) = server.into_split();
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
+            });
+            let quiet = quiet.clone();
+            tokio::spawn(async move {
+                let mut buffer = vec![0u8; 16 * 1024];
+                while let Ok(n) = server_read.read(&mut buffer).await {
+                    if n == 0 || quiet.load(Ordering::SeqCst) {
+                        // Silent: hold the connection, pass nothing on.
+                        if n > 0 {
+                            std::future::pending::<()>().await;
+                        }
+                        return;
+                    }
+                    if client_write.write_all(&buffer[..n]).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let mut through = forwarding(&env.core, env.host, false);
+    through.id = None;
+    through.label = "through".into();
+    through.port = relay_port;
+    let through = env.core.vault.save_host(through).unwrap().id;
+    env.core.sftp.open(&ctx, through).await.unwrap();
+    silent.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    let ended = env.core.end_sessions(Duration::from_millis(500)).await;
+    let took = started.elapsed();
+    let _ = ended;
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert_eq!(terminals.count(), 0);
+}

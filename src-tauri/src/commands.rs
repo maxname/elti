@@ -150,10 +150,12 @@ pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
     let _ = (app, sessions);
 }
 
-/// Quits Elti: what a window offers when the vault could not be opened, so
-/// that it can be opened again once the cause is fixed.
+/// Quits Elti: the yes to Quit Elti? in the main window, and what a window
+/// offers when the vault could not be opened, so that it can be opened again
+/// once the cause is fixed. Sessions close on the way out.
 #[tauri::command]
 pub fn app_quit(app: AppHandle) {
+    crate::quit::handle(&app, crate::quit::Path::Confirmed);
     app.exit(0);
 }
 

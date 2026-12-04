@@ -190,6 +190,8 @@ mockIPC(
         return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang } };
       case "vault_lock_status":
         return lockStatus;
+      case "local_shells":
+        return { login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] };
       case "vault_location":
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
       case "vault_snapshot":

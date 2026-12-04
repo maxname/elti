@@ -126,6 +126,32 @@ impl TerminalManager {
         let _ = self.send(id, Command::Close);
     }
 
+    /// How many sessions are open: shells on hosts and on this machine.
+    pub fn count(&self) -> usize {
+        self.lock().len()
+    }
+
+    /// Asks every session to end, as Close does one by one: a remote shell
+    /// says goodbye to its server, a local one is ended.
+    pub fn close_all(&self) {
+        let senders: Vec<_> = self.lock().values().cloned().collect();
+        for sender in senders {
+            let _ = sender.send(Command::Close);
+        }
+    }
+
+    /// Waits until no session is left, for at most `within`. True when none is.
+    pub async fn wait_closed(&self, within: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + within;
+        while self.count() > 0 {
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        true
+    }
+
     fn send(&self, id: TerminalId, command: Command) -> Result<()> {
         self.lock()
             .get(&id)
@@ -149,5 +175,35 @@ impl TerminalManager {
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<TerminalId, mpsc::UnboundedSender<Command>>> {
         self.sessions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn waiting_for_sessions_to_close_ends_at_its_deadline() {
+        let manager = TerminalManager::default();
+        assert!(
+            manager.wait_closed(Duration::from_secs(5)).await,
+            "none open"
+        );
+
+        // A session that never ends, as one whose server does not answer.
+        let (id, mut commands) = manager.register();
+        assert_eq!(manager.count(), 1);
+        manager.close_all();
+        assert!(matches!(commands.recv().await, Some(Command::Close)));
+        let started = Instant::now();
+        assert!(!manager.wait_closed(Duration::from_millis(100)).await);
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        // Once it is gone, the wait ends.
+        manager.forget(id);
+        assert!(manager.wait_closed(Duration::from_secs(5)).await);
+        assert_eq!(manager.count(), 0);
     }
 }

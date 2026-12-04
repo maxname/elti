@@ -65,6 +65,25 @@ pub struct Core {
 }
 
 impl Core {
+    /// Ends every session before Elti goes: tunnels stop, file sessions and
+    /// shells close, each saying goodbye to its server, all at once. Waits
+    /// at most `within`, so that a server that does not answer cannot hold
+    /// up a computer shutting down. True when everything closed in time.
+    pub async fn end_sessions(&self, within: std::time::Duration) -> bool {
+        self.forwards.stop_all();
+        self.terminals.close_all();
+        // One deadline for all three, waited on side by side.
+        let all = async {
+            let ((), shells, tunnels) = tokio::join!(
+                self.sftp.close_all(),
+                self.terminals.wait_closed(within),
+                self.forwards.wait_stopped(within),
+            );
+            shells && tunnels
+        };
+        tokio::time::timeout(within, all).await.unwrap_or(false)
+    }
+
     pub fn new(config: CoreConfig) -> Result<Self> {
         let vault = Vault::open(&config.data_dir, config.keystore.as_ref())?;
         let settings = SettingsStore::open(&config.data_dir);

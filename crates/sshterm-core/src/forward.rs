@@ -124,6 +124,37 @@ impl ForwardManager {
         }
     }
 
+    /// Stops every rule that runs or is starting.
+    pub fn stop_all(&self) {
+        let stops: Vec<_> = self
+            .lock()
+            .values_mut()
+            .filter_map(|rule| rule.stop.take())
+            .collect();
+        for stop in stops {
+            let _ = stop.send(());
+        }
+    }
+
+    /// Waits until no rule is forwarding any more, for at most `within`.
+    /// True when none is.
+    pub async fn wait_stopped(&self, within: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let active = self
+                .lock()
+                .values()
+                .any(|rule| matches!(rule.status, ForwardStatus::Active { .. }));
+            if !active {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<Id, Running>> {
         self.rules.lock().unwrap_or_else(|e| e.into_inner())
     }
