@@ -107,6 +107,26 @@ describe("the tabs of last time", () => {
     }
   });
 
+  it("bring a local tab back with the profile it ran, named as it was before the profiles are listed", () => {
+    const local = newPane("pl", null, null, { id: "p-fish", name: "fish" });
+    const plain = newPane("pp", null, null);
+    const tabs: TerminalTab[] = [local, plain].map((pane) => ({
+      id: pane.id,
+      kind: "terminal",
+      panes: [pane],
+      layout: { pane: pane.id },
+      focus: pane.id,
+      broadcast: null,
+    }));
+    const saved = snapshotTabs(tabs, "pl");
+    // One opened with the default keeps nothing more than before.
+    expect(saved.tabs[1]).toMatchObject({ panes: [{ id: "pp", hostId: null }] });
+    expect(JSON.stringify(saved.tabs[1])).not.toContain("profileId");
+    const back = restoreTabs(JSON.parse(JSON.stringify(saved)), VAULT, { localTerminal: true }).tabs;
+    expect(terminal(back, 0).panes[0]).toMatchObject({ hostId: null, profileId: "p-fish", title: "fish" });
+    expect(terminal(back, 1).panes[0]).toMatchObject({ hostId: null, profileId: null });
+  });
+
   it("leave out hosts deleted since, and a local shell where there is none; the rest take the room", () => {
     const saved = snapshotTabs([splitTab(), filesTab(db)], "pa");
     const without: Vault = { ...VAULT, hosts: [web, fresh] };

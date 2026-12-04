@@ -4966,6 +4966,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "uuid",
+ "winreg 0.56.0",
  "zeroize",
 ]
 

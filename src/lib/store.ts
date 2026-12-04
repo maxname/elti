@@ -10,6 +10,9 @@ import {
   type ForwardStatus,
   type Host,
   type Collision,
+  type EnvironmentGroup,
+  type EnvironmentList,
+  type EnvironmentProfile,
   type Id,
   type OnExisting,
   type Question,
@@ -26,7 +29,10 @@ import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
 import { applyAppearanceSetting } from "./theme";
 import { type RateSample, addSample, rateOf } from "./transferRate";
 
-export type Section = "hosts" | "forwards" | "snippets" | "keys" | "knownHosts";
+export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys" | "knownHosts";
+
+/** What the Environments list is narrowed to from the source list: one group, or all of them. */
+export type EnvironmentFilter = EnvironmentGroup | "all";
 
 /** What the host list is narrowed to from the source list. */
 export type HostFilter = { kind: "all" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };
@@ -52,6 +58,13 @@ export interface TerminalPane {
   id: string;
   /** `null` for a shell on this machine. */
   hostId: Id | null;
+  /**
+   * For a shell on this machine, the environment profile it runs; `null`
+   * for the one new local tabs open (as it was when the pane opened).
+   */
+  profileId?: Id | null;
+  /** The folder the shell says it is in (OSC 7), for a shell on this machine. */
+  cwd?: string | null;
   /** The host's label; empty for the local shell, which `paneTitle` names. */
   title: string;
   /** `user@host`; empty for the local shell. */
@@ -273,12 +286,21 @@ export function removeFromLayout(layout: PaneLayout, gone: string): PaneLayout |
   return even ? { split: layout.split, parts } : { split: layout.split, parts, sizes: sizes.map((size) => size / total) };
 }
 
-/** A new session on `host` (`null`: this computer), not yet connected. */
-export function newPane(id: string, host: Host | null, initialInput: string | null): TerminalPane {
+/**
+ * A new session on `host` (`null`: this computer, with `profile`, or with
+ * the default profile when there is none), not yet connected.
+ */
+export function newPane(
+  id: string,
+  host: Host | null,
+  initialInput: string | null,
+  profile?: Pick<EnvironmentProfile, "id" | "name"> | null,
+): TerminalPane {
   return {
     id,
     hostId: host?.id ?? null,
-    title: host?.label ?? "",
+    ...(host ? {} : { profileId: profile?.id ?? null, cwd: null }),
+    title: host?.label ?? profile?.name ?? "",
     target: host ? hostTarget(host) : "",
     color: host ? hostColor(host) : null,
     status: "connecting",
@@ -374,6 +396,11 @@ interface State {
   vault: Vault;
   section: Section;
   hostFilter: HostFilter;
+  environmentFilter: EnvironmentFilter;
+  /** The environment profiles as last listed by the core; `null` until they are. */
+  environments: EnvironmentList | null;
+  /** Looking for environments anew (Refresh) is under way. */
+  lookingForEnvironments: boolean;
   /** What the search field narrows the current list to. */
   query: string;
   sidebarOpen: boolean;
@@ -403,6 +430,15 @@ interface State {
   refreshVault(): Promise<void>;
   setSection(section: Section): void;
   setHostFilter(filter: HostFilter): void;
+  setEnvironmentFilter(filter: EnvironmentFilter): void;
+  /** Lists the environment profiles again; with `again` the computer is looked at anew. */
+  refreshEnvironments(again?: boolean): Promise<void>;
+  /**
+   * Opens a local shell with a profile (`null`: the one new tabs open): in a
+   * new tab, or split to the right of the pane with the keyboard when the tab
+   * in front is a terminal (otherwise in a new tab).
+   */
+  openEnvironment(profileId: Id | null, where?: "tab" | "split"): void;
   setQuery(query: string): void;
   toggleSidebar(): void;
   toggleInspector(): void;
@@ -413,7 +449,7 @@ interface State {
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
   closeTab(id: string): void;
   /** Opens a new session on `host` (`null`: this computer) in a pane beside pane `paneId`, and gives it the keyboard. */
-  splitPane(paneId: string, direction: SplitDirection, host: Host | null): void;
+  splitPane(paneId: string, direction: SplitDirection, host: Host | null, profile?: Pick<EnvironmentProfile, "id" | "name"> | null): void;
   /** Closes a pane and its session; the last pane takes its tab with it. */
   closePane(paneId: string): void;
   /** Gives the keyboard to a pane. */
@@ -485,6 +521,9 @@ export const useStore = create<State>((set, get) => ({
   vault: EMPTY_VAULT,
   section: "hosts",
   hostFilter: { kind: "all" },
+  environmentFilter: "all",
+  environments: null,
+  lookingForEnvironments: false,
   query: "",
   sidebarOpen: remembered("elti.sidebar"),
   inspectorOpen: remembered("elti.inspector"),
@@ -547,8 +586,34 @@ export const useStore = create<State>((set, get) => ({
       section,
       activeTab: HOME,
       hostFilter: { kind: "all" },
-      query: state.section === section && state.hostFilter.kind === "all" ? state.query : "",
+      environmentFilter: "all",
+      query: state.section === section && state.hostFilter.kind === "all" && state.environmentFilter === "all" ? state.query : "",
     })),
+  setEnvironmentFilter: (environmentFilter) => set({ section: "environments", environmentFilter, activeTab: HOME, query: "" }),
+  refreshEnvironments: async (again = false) => {
+    if (!get().info?.capabilities.environments) return;
+    if (again) set({ lookingForEnvironments: true });
+    try {
+      set({ environments: await api.environments(again) });
+    } catch (error) {
+      notifyError(error, { tryAgain: () => void get().refreshEnvironments(again) });
+    } finally {
+      if (again) set({ lookingForEnvironments: false });
+    }
+  },
+  openEnvironment: (profileId, where = "tab") => {
+    const state = get();
+    if (!state.info?.capabilities.localTerminal) return;
+    // Not listed yet (the list comes after the first tabs): the core knows it by its id.
+    const profile = profileOf(state.environments, profileId) ?? (profileId ? { id: profileId, name: "" } : null);
+    const front = state.tabs.find((tab) => tab.id === state.activeTab);
+    if (where === "split" && front?.kind === "terminal") {
+      state.splitPane(front.focus, "right", null, profile);
+      return;
+    }
+    const tab = singlePaneTab(newPane(crypto.randomUUID(), null, null, profile));
+    set((now) => ({ tabs: [...now.tabs, tab], activeTab: tab.id }));
+  },
   setHostFilter: (hostFilter) => set({ section: "hosts", hostFilter, activeTab: HOME, query: "" }),
   setQuery: (query) => set({ query }),
   toggleSidebar: () =>
@@ -564,7 +629,8 @@ export const useStore = create<State>((set, get) => ({
   activate: (activeTab) => set({ activeTab }),
 
   openTerminal: (host, initialInput) => {
-    const tab = singlePaneTab(newPane(crypto.randomUUID(), host, initialInput ?? null));
+    const profile = host ? null : profileOf(get().environments, null);
+    const tab = singlePaneTab(newPane(crypto.randomUUID(), host, initialInput ?? null, profile));
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },
 
@@ -613,11 +679,15 @@ export const useStore = create<State>((set, get) => ({
       return { tabs, activeTab, transfers: state.transfers.filter((t) => t.tabId !== id) };
     }),
 
-  splitPane: (paneId, direction, host) =>
+  splitPane: (paneId, direction, host, profile) =>
     set((state) => ({
       tabs: state.tabs.map((tab) => {
         if (tab.kind !== "terminal" || !tab.panes.some((pane) => pane.id === paneId)) return tab;
-        const pane = newPane(crypto.randomUUID(), host, null);
+        // A shell here without a profile named is the one the pane split from runs.
+        const from = tab.panes.find((pane) => pane.id === paneId);
+        const inherited = from?.hostId === null && from.profileId ? { id: from.profileId, name: from.title } : null;
+        const mine = host ? null : (profile ?? inherited ?? profileOf(state.environments, null));
+        const pane = newPane(crypto.randomUUID(), host, null, mine);
         return { ...tab, panes: [...tab.panes, pane], layout: splitLayout(tab.layout, paneId, direction, pane.id), focus: pane.id };
       }),
     })),
@@ -783,6 +853,16 @@ export const useStore = create<State>((set, get) => ({
   requestVaultSheet: (vaultRequest) =>
     set(vaultRequest ? { vaultRequest, section: "hosts", hostFilter: { kind: "all" }, activeTab: HOME } : { vaultRequest }),
 }));
+
+/**
+ * Profile `id` among those listed, or with `null` the one new local tabs
+ * open; `null` when the list is not there yet (the core then opens its default).
+ */
+export function profileOf(list: EnvironmentList | null, id: Id | null): EnvironmentProfile | null {
+  if (!list) return null;
+  const wanted = id ?? list.defaultProfile;
+  return list.profiles.find((profile) => profile.id === wanted) ?? null;
+}
 
 /** The tabs with pane `paneId` changed by `change`; the same list when there is no such pane. */
 function withPane(tabs: Tab[], paneId: string, change: (pane: TerminalPane) => TerminalPane): Tab[] {

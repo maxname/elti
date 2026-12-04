@@ -195,6 +195,29 @@ describe("a split terminal tab", () => {
     expect(useStore.getState().activeTab).toBe(next.id);
   });
 
+  it("splits a local pane with the profile it runs, before the profiles are listed and after", () => {
+    useStore.setState({
+      tabs: [],
+      environments: null,
+      info: {
+        version: "0",
+        capabilities: { os: "linux", localTerminal: true, sshAgent: true, sshConfigImport: true },
+        home: "/home/dev",
+        vaultError: null,
+        systemLanguages: [],
+      },
+    });
+    useStore.getState().openEnvironment("p-fish");
+    const tab = terminal();
+    expect(tab.panes[0]).toMatchObject({ profileId: "p-fish", cwd: null });
+    useStore.getState().splitPane(tab.id, "right", null);
+    expect(terminal().panes.map((pane) => pane.profileId)).toEqual(["p-fish", "p-fish"]);
+    // On a host there is no profile.
+    useStore.getState().splitPane(tab.id, "down", DB);
+    expect(terminal().panes.at(-1)).not.toHaveProperty("profileId");
+    useStore.setState({ tabs: [], info: null });
+  });
+
   it("names itself after the pane with the keyboard", () => {
     const tab = mockupTab();
     expect([tabTitle(tab), tabTarget(tab), tabColor(tab)]).toEqual(["web-01", "deploy@web-01.example.net", "#5CC17E"]);

@@ -11,6 +11,8 @@ export type Id = string;
 export interface Capabilities {
   os: string;
   localTerminal: boolean;
+  /** Environments to list: shells on this device (not on iOS). Left out by cores from before them. */
+  environments?: boolean;
   sshAgent: boolean;
   sshConfigImport: boolean;
 }
@@ -108,12 +110,68 @@ export type BellSetting = "flash" | "off";
 export type AgentForwardingSetting = "perHost" | "never";
 export type NewHostKeySetting = "ask" | "trust" | "refuse";
 
-/** The shells a new local terminal can run. */
-export interface LocalShells {
-  /** The user's login shell, run when no other is chosen. */
-  login: string;
-  /** The others this computer has, as paths. */
-  others: string[];
+/** A variable a profile adds to the environment of what it starts. */
+export interface EnvVar {
+  name: string;
+  /** May name others: `$HOME`, `${PATH}`, on Windows `%PATH%`. */
+  value: string;
+}
+
+/** The groups of the Environments list (`sshterm_core::environments::Group`). */
+export type EnvironmentGroup = "local" | "wsl" | "visualStudio" | "unixTools" | "custom";
+
+/** A profile as listed: something found on this computer with what the user changed about it, or one of the user's own. */
+export interface EnvironmentProfile {
+  id: Id;
+  name: string;
+  /** The name it was found under, when the user gave it another. */
+  foundName: string | null;
+  /** `null` for a profile of the user's own. */
+  foundKey: string | null;
+  group: EnvironmentGroup;
+  /** Names a group the group alone does not: "Visual Studio 2022". */
+  groupLabel: string | null;
+  program: string;
+  args: string;
+  /** Empty for the home folder. */
+  cwd: string;
+  env: EnvVar[];
+  version: string | null;
+  /** `$SHELL`, `/etc/shells`, `registry`, `wsl.exe --list`, `vswhere`. */
+  foundBy: string | null;
+  hidden: boolean;
+  /** Why it is hidden from the start: `dockerDesktop`. */
+  hiddenWhy: string | null;
+  inMenu: boolean;
+  /** Found before and changed, but not found on the last look: removed since. */
+  missing: boolean;
+  firstChoice: boolean;
+  wsl: { version: number | null; default: boolean } | null;
+  lastOpenedAt: number | null;
+}
+
+export interface EnvironmentList {
+  profiles: EnvironmentProfile[];
+  /** What a new local tab opens; `null` when there is nothing to open. */
+  defaultProfile: Id | null;
+  checkedAt: number;
+  /** `$SHELL` names something that is not there. */
+  loginMissing: string | null;
+}
+
+/** What a profile starts (`sshterm_core::model::ProfileSource`). */
+export type ProfileSource =
+  | { kind: "found"; key: string }
+  | { kind: "command"; program: string; args: string; cwd: string; env: EnvVar[] };
+
+export interface ProfileInput {
+  id?: Id;
+  name: string;
+  source: ProfileSource;
+  /** `null` leaves it as found. */
+  hidden: boolean | null;
+  inMenu: boolean;
+  makeDefault: boolean;
 }
 
 /** What the core starts with when there is no settings file. */
@@ -641,8 +699,15 @@ export const api = {
   settingsOpen: () => invoke<void>("settings_open"),
   /** Quits Elti, tunnels and all. */
   appQuit: () => invoke<void>("app_quit"),
-  /** The shells a new local terminal can run. */
-  localShells: () => invoke<LocalShells>("local_shells"),
+  /** Every environment profile; with `again` the computer is looked at anew (Refresh). */
+  environments: (again = false) => invoke<EnvironmentList>("environments_list", { again }),
+  profileSave: (input: ProfileInput) => invoke<Id>("profile_save", { input }),
+  /** `foundKey` names a found profile that has no record yet. */
+  profileHide: (id: Id, foundKey: string | null, hidden: boolean) => invoke<void>("profile_hide", { id, foundKey, hidden }),
+  /** Deletes a profile of the user's own; for a found one, forgets what was changed about it. */
+  profileDelete: (id: Id) => invoke<void>("profile_delete", { id }),
+  /** `null` goes back to the profile found first. */
+  profileSetDefault: (id: Id | null) => invoke<void>("profile_set_default", { id }),
   /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
   windowSnapLayouts: () => invoke<void>("window_snap_layouts"),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
@@ -688,8 +753,9 @@ export const api = {
     invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null }),
   /** Gives up on a connection still being made: its command fails with `cancelled`, its questions close. */
   connectCancel: (attempt: string) => invoke<void>("connect_cancel", { attempt }),
-  terminalOpenLocal: (cols: number, rows: number, events: Channel<TerminalMessage>) =>
-    invoke<Id>("terminal_open_local", { cols, rows, events }),
+  /** `profile` `null`: the one new local tabs open. */
+  terminalOpenLocal: (profile: Id | null, cols: number, rows: number, events: Channel<TerminalMessage>) =>
+    invoke<Id>("terminal_open_local", { profile, cols, rows, events }),
   terminalWrite: (id: Id, data: string) => invoke<void>("terminal_write", { id, data }),
   terminalResize: (id: Id, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),

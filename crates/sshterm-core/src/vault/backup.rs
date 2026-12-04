@@ -48,6 +48,11 @@ struct Contents {
     snippets: Vec<Snippet>,
     forwards: Vec<PortForward>,
     known_hosts: Vec<KnownHost>,
+    /// The user's own environment profiles. Exports made before there were
+    /// any have none. What was changed about found ones stays with the
+    /// computer they were found on.
+    #[serde(default)]
+    profiles: Vec<Profile>,
 }
 
 /// What an import added to the vault, or brought up to date there.
@@ -151,6 +156,12 @@ impl Vault {
                 snippets: data.snippets.clone(),
                 forwards: data.forwards.clone(),
                 known_hosts: data.known_hosts.clone(),
+                profiles: data
+                    .profiles
+                    .iter()
+                    .filter(|p| matches!(p.source, ProfileSource::Command { .. }))
+                    .cloned()
+                    .collect(),
             };
             zeroize::Zeroizing::new(serde_json::to_vec(&contents)?)
         };
@@ -252,6 +263,15 @@ fn merge(data: &mut VaultData, contents: Contents) -> ImportSummary {
         if !count(changed, &mut summary.forwards) {
             unchanged += 1;
         }
+    }
+
+    // Profiles come in quietly: the summary counts what the window names.
+    for profile in contents.profiles {
+        if !matches!(profile.source, ProfileSource::Command { .. }) {
+            continue;
+        }
+        imported.push(profile.id);
+        take_newer(&mut data.profiles, profile, |p| p.id, |p| p.updated_at);
     }
 
     // Conflicts are with what the vault knew before: a file may bring

@@ -20,6 +20,7 @@ import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watch
 import { currentOs, showOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
+import { EnvironmentsView } from "./views/EnvironmentsView";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
@@ -29,9 +30,15 @@ import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
 import { SnippetRunView } from "./views/SnippetRunView";
 import { TerminalView } from "./views/TerminalView";
 
+/** A new local tab, with the profile new tabs open. */
 function newLocalTerminal() {
-  const { info, openTerminal } = useStore.getState();
-  if (info?.capabilities.localTerminal) openTerminal(null);
+  useStore.getState().openEnvironment(null);
+}
+
+/** Environments, in the vault's tab. */
+function showEnvironments() {
+  const store = useStore.getState();
+  if (store.info?.capabilities.environments) store.setSection("environments");
 }
 
 /** Closes the tab in front; on the vault, which cannot be closed, the window. */
@@ -120,6 +127,8 @@ export function App() {
     keep(
       listen<VaultLock>("vault-lock", (event) => {
         const unlocked = applyLock(event.payload, "main");
+        // The + menu and the palette list the profiles kept in the vault.
+        if (unlocked) void useStore.getState().refreshEnvironments();
         if (unlocked && tabsWaiting) {
           tabsWaiting = false;
           void useStore
@@ -173,6 +182,7 @@ export function App() {
           return;
         }
         if (event.payload === "new-local-terminal") newLocalTerminal();
+        if (event.payload === "show-environments") showEnvironments();
 
         // The Settings window may be the one in front: then it is the one that closes.
         if (event.payload === "close-tab" && document.hasFocus()) closeFront();
@@ -192,7 +202,10 @@ export function App() {
         await store.refreshVault();
         if (cancelled) return;
         if (lock.locked) tabsWaiting = true;
-        else reopen();
+        else {
+          void store.refreshEnvironments();
+          reopen();
+        }
         if (lock.locked) {
           launchRulesWaiting = true;
           store.setForwardStatuses(await api.forwardStatuses());
@@ -268,6 +281,13 @@ export function App() {
         event.preventDefault();
         event.stopPropagation();
         void api.settingsOpen();
+        return;
+      }
+      // Environments: ⇧⌘E comes from the menu bar on a Mac, Ctrl+Shift+M elsewhere.
+      if (!mac && isShortcut(event, "showEnvironments", mac)) {
+        event.preventDefault();
+        event.stopPropagation();
+        showEnvironments();
         return;
       }
 
@@ -398,6 +418,8 @@ function SectionView({ section }: { section: Section }) {
       return <KeysView />;
     case "knownHosts":
       return <KnownHostsView />;
+    case "environments":
+      return <EnvironmentsView />;
   }
 }
 

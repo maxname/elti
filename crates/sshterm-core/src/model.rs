@@ -294,6 +294,65 @@ pub struct KnownHost {
     pub replaced_at: Option<i64>,
 }
 
+/// A variable a profile adds to the environment of what it starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvVar {
+    pub name: String,
+    /// May name other variables (`$HOME`, `${PATH}`, on Windows `%PATH%`):
+    /// they are put in when the program starts.
+    pub value: String,
+}
+
+/// What a profile starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ProfileSource {
+    /// Something Elti found on this computer: a shell, a WSL distribution, a
+    /// Visual Studio prompt. `key` names it the same way every time it is
+    /// found (`crate::environments::Found::key`); the profile keeps only
+    /// what the user changed about it.
+    #[serde(rename_all = "camelCase")]
+    Found { key: String },
+    /// A program the user set up: run as it is, not through another shell.
+    #[serde(rename_all = "camelCase")]
+    Command {
+        program: String,
+        /// As typed, split the way a shell would when it starts.
+        #[serde(default)]
+        args: String,
+        /// Where it starts; empty for the home folder. `~` is the home folder.
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        env: Vec<EnvVar>,
+    },
+    // Containers (Docker, Podman) come next, as another kind beside these.
+}
+
+/// Something a terminal tab can be opened with (Environments): a shell found
+/// on this computer or a command of the user's own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: Id,
+    /// The name the user gave it; empty for a found one that keeps the name
+    /// it was found under.
+    #[serde(default)]
+    pub name: String,
+    pub source: ProfileSource,
+    /// Hidden from the list, the + menu and the palette. `None` leaves it as
+    /// found: shown, except what is hidden from the start (the
+    /// `docker-desktop` distribution of WSL).
+    #[serde(default)]
+    pub hidden: Option<bool>,
+    /// Offered in the + menu of the tab bar and in the palette.
+    #[serde(default = "yes")]
+    pub in_menu: bool,
+    #[serde(default)]
+    pub last_opened_at: Option<i64>,
+    pub updated_at: i64,
+}
+
 /// Everything that is persisted, in the shape it is encrypted in.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -305,6 +364,15 @@ pub(crate) struct VaultData {
     pub snippets: Vec<Snippet>,
     pub forwards: Vec<PortForward>,
     pub known_hosts: Vec<KnownHost>,
+    /// Environment profiles: those of the user's own, and what the user
+    /// changed about the ones found on this computer.
+    pub profiles: Vec<Profile>,
+    /// The profile a new local tab opens (⌘T, Ctrl+Shift+T); `None` for the
+    /// one found first (the login shell; PowerShell 7 on Windows).
+    pub default_profile: Option<Id>,
+    /// The shell chosen in Settings › General before there were profiles has
+    /// been made the default profile, or there was none to carry over.
+    pub local_shell_migrated: bool,
     /// Deleted record id -> deletion time.
     pub tombstones: HashMap<Id, i64>,
     /// What the unlock password is checked against, where the vault unlocks
@@ -447,4 +515,26 @@ pub struct ForwardInput {
     pub dest_port: u16,
     #[serde(default)]
     pub start_on_launch: bool,
+}
+
+/// A profile to save from the sheet. For a found one only the name, whether
+/// it is hidden and whether it is offered in the menus change; `source` is
+/// left out then.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileInput {
+    #[serde(default)]
+    pub id: Option<Id>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub source: Option<ProfileSource>,
+    #[serde(default)]
+    pub hidden: Option<bool>,
+    #[serde(default = "yes")]
+    pub in_menu: bool,
+    /// Makes it the profile of new local tabs; `false` leaves the default as
+    /// it is unless it was this one.
+    #[serde(default)]
+    pub make_default: bool,
 }

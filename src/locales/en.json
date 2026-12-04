@@ -15,7 +15,8 @@
       "shell": {
         "title": "Shell",
         "newLocalTerminal": "New Local Terminal",
-        "closeTab": "Close Tab"
+        "closeTab": "Close Tab",
+        "showEnvironments": "Show Environments"
       },
       "edit": {
         "title": "Edit",
@@ -69,7 +70,8 @@
       "portForwardingRule": "port forwarding rule not found",
       "knownHost": "known host not found",
       "sftpSession": "SFTP session not found",
-      "terminalSession": "terminal session not found"
+      "terminalSession": "terminal session not found",
+      "profile": "profile not found"
     },
     "vault": "the vault failed: {{detail}}",
     "readOnly": "the vault is open read-only here: make this change in Elti",
@@ -158,7 +160,9 @@
       "address": "address is required",
       "username": "username is required",
       "keyName": "key name is required",
-      "snippetName": "snippet name is required"
+      "snippetName": "snippet name is required",
+      "profileName": "profile name is required",
+      "command": "command is required"
     },
     "cannotReadFile": "cannot read {{path}}: {{reason}}",
     "cannotWriteFile": "cannot write {{path}}: {{reason}}",
@@ -222,7 +226,17 @@
     "noFreeName": "there is no free name for another copy of {{name}} there. Rename or remove some of the copies, then try again",
     "hostKeyNewRefused": "{{host}}:{{port}} is not in Known Hosts, and Elti is set to connect only to hosts whose key it already has. Import its key in Known Hosts, or change this in Settings, Connections.",
     "loginItemNotAdded": "the system would not open Elti at login: {{reason}}",
-    "loginItemNotRemoved": "the system would not stop opening Elti at login: {{reason}}"
+    "loginItemNotRemoved": "the system would not stop opening Elti at login: {{reason}}",
+    "argsUnclosedQuote": "the arguments open a quote ({{quote}}) and do not close it",
+    "envNameEmpty": "a variable has no name",
+    "envNameInvalid": "{{name}} cannot be the name of a variable: no “=” in a name",
+    "folderMissing": "the folder {{path}} is not there",
+    "profileNoCommand": "{{name}} has no command to run",
+    "commandNotFound": "{{program}} is not there, so {{name}} cannot start",
+    "environmentGone": "{{program}} is not there any more: look for shells again",
+    "cannotStart": "{{name}} could not be started: {{reason}}",
+    "exitedAtOnce": "{{name}} ended as soon as it started, with code {{code}}",
+    "noEnvironment": "there is no shell on this computer to open"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -427,7 +441,9 @@
     "rulesRunning_other": "{{count}} rules running",
     "vault": "Vault",
     "groups": "Groups",
-    "tags": "Tags"
+    "tags": "Tags",
+    "environments": "Environments",
+    "sources": "Sources"
   },
   "status": {
     "vaultEncryptedMac": "Vault encrypted on this Mac",
@@ -643,11 +659,15 @@
       "hosts": "Hosts",
       "snippets": "Snippets",
       "forwards": "Port Forwarding",
-      "commands": "Commands"
+      "commands": "Commands",
+      "environments": "Environments"
     },
     "move": "Move",
     "resultCount_one": "{{count}} result",
-    "resultCount_other": "{{count}} results"
+    "resultCount_other": "{{count}} results",
+    "goEnvironments": "Go to Environments",
+    "splitRight": "Split Right",
+    "commandIn": "{{command}} in {{folder}}"
   },
   "cli": {
     "alreadyInstalled": "The elti command is already installed",
@@ -919,10 +939,6 @@
       "showHosts": "Show the hosts",
       "openAtLogin": "Open Elti when I log in",
       "newLocalTerminal": "New local terminal",
-      "loginShell": "Login shell, {{path}}",
-      "defaultShell": "Default, {{path}}",
-      "loginShellPlain": "Login shell",
-      "shellMissing": "{{path}} — not found",
       "closing": "Closing",
       "askBeforeClosingTab": "Ask before closing a tab with a running session",
       "askBeforeQuitting": "Ask before quitting while sessions are open"
@@ -1511,7 +1527,10 @@
       "closePaneButton": "Close Pane",
       "divider": "Between {{before}} and {{after}}",
       "dividerHint": "Drag to resize the panes; double-click to share the room equally"
-    }
+    },
+    "onMac": "this Mac",
+    "onComputer": "this computer",
+    "onPhone": "this phone"
   },
   "connect": {
     "title": "Connecting to {{host}}",
@@ -1770,6 +1789,7 @@
     "quit": "Quit Elti, asking first while sessions are open",
     "lockVault": "Lock the vault",
     "newLocalTerminal": "New local terminal",
+    "showEnvironments": "Show Environments",
     "closeTab": "Close the tab, asking first while its session runs",
     "goToTab": "Go to tab 1 to 9",
     "nextTab": "Next tab",
@@ -1801,5 +1821,140 @@
     "paletteSecond": "The second action: open a host's files, paste a snippet without running it",
     "paletteClose": "Close the palette",
     "snippetSave": "Save the snippet, from its command field"
+  },
+  "environments": {
+    "title": "Environments",
+    "newProfile": "New Profile",
+    "refresh": "Look for Shells Again",
+    "columns": {
+      "name": "Name",
+      "command": "Command",
+      "cwd": "Starts in",
+      "status": "Status",
+      "last": "Last opened"
+    },
+    "groups": {
+      "local": {
+        "macos": "This Mac",
+        "windows": "Windows",
+        "linux": "This computer",
+        "android": "This phone"
+      },
+      "wsl": "WSL",
+      "visualStudio": "Visual Studio",
+      "unixTools": "Git, MSYS2, Cygwin",
+      "custom": "Custom"
+    },
+    "foundFrom": "from {{sources}}",
+    "tabsOpen_one": "{{count}} tab open",
+    "tabsOpen_other": "{{count}} tabs open",
+    "defaultDistro": "default",
+    "notFound": "not found",
+    "hiddenCount_one": "{{count}} hidden",
+    "hiddenCount_other": "{{count}} hidden",
+    "showHidden": "Show Hidden",
+    "hideHidden": "Hide Hidden",
+    "count_one": "{{count}} environment",
+    "count_other": "{{count}} environments",
+    "none": "No environments",
+    "localTabs_one": "{{count}} local tab open",
+    "localTabs_other": "{{count}} local tabs open",
+    "looking": "Looking for shells…",
+    "checked": {
+      "justNow": "Looked for shells just now",
+      "minutesAgo": "Looked for shells {{count}} min ago",
+      "today": "Looked for shells today, {{time}}",
+      "yesterday": "Looked for shells yesterday, {{time}}",
+      "date": "Looked for shells on {{date}}"
+    },
+    "loginMissing": "$SHELL names {{path}}, which is not there",
+    "addLabel": "Add Profile",
+    "removeLabel": "Hide or Delete Profile",
+    "noneSelected": "Select a profile to see it here.",
+    "noMatch": "No profile matches “{{query}}”.",
+    "noneHere": "Nothing here yet.",
+    "empty": {
+      "title": "No shells here",
+      "text": "Elti found no shell on this computer. Add a program of your own with New Profile."
+    },
+    "details": {
+      "open": "Open",
+      "splitRight": "Open in a Split on the Right",
+      "shell": "Shell",
+      "distribution": "Distribution",
+      "command": "Command",
+      "program": "Program",
+      "version": "Version",
+      "arguments": "Arguments",
+      "startsIn": "Starts in",
+      "environment": "Environment",
+      "asElti": "As Elti has it",
+      "variables_one": "{{count}} variable added",
+      "variables_other": "{{count}} variables added",
+      "homeFolder": "~, the home folder",
+      "none": "None",
+      "wslVersion": "WSL",
+      "wslDefault": "Default",
+      "wslDefaultYes": "Opens with wsl.exe alone",
+      "newTabs": "New tabs",
+      "newTabsThis": "{{keys}} and the + in the tab bar open {{name}}.",
+      "newTabsLogin": "{{keys}} and the + in the tab bar open {{name}}. It is your login shell, so it was picked first.",
+      "newTabsOther": "{{keys}} opens {{name}}.",
+      "useFor": "Use for {{keys}}",
+      "found": "Found",
+      "source": "Source",
+      "checked": "Checked",
+      "foundAs": "Found as",
+      "hiddenDocker": "{{name}} is hidden: it belongs to Docker Desktop and has no shell for you.",
+      "missing": "Not found on the last look: removed or moved since.",
+      "forget": "Forget",
+      "activity": "Activity",
+      "openNow": "Open now",
+      "lastOpened": "Last opened",
+      "show": "Show",
+      "hide": "Hide",
+      "welcomeTitle": "Welcome to Environments",
+      "welcome_one": "Elti found {{count}} shell on this computer and keeps it as a profile. Rename it, hide it, or add your own with New Profile.",
+      "welcome_other": "Elti found {{count}} shells on this computer and keeps each one as a profile. Rename one, hide the ones you never use, or add your own with New Profile.",
+      "welcomeKeys": "{{keys}} opens {{name}}. To open another one with {{keys}}, select it and choose Use for {{keys}}."
+    },
+    "sheet": {
+      "newTitle": "New Profile",
+      "editTitle": "Edit {{name}}",
+      "name": "Name",
+      "command": "Command",
+      "choose": "Choose…",
+      "commandHint": "A program on this computer. Elti runs it as it is, not through another shell.",
+      "commandHintMac": "A program on this Mac. Elti runs it as it is, not through another shell.",
+      "arguments": "Arguments",
+      "argumentsHint": "Split as a shell would: quotes keep spaces in one argument.",
+      "startsIn": "Starts in",
+      "startsInHint": "Empty for the home folder; ~ is the home folder too.",
+      "environment": "Environment",
+      "envName": "Name",
+      "envValue": "Value",
+      "addVar": "Add Variable",
+      "removeVar": "Remove Variable",
+      "envHint": "Added to what Elti has. A value can use $HOME and other variables.",
+      "envHintWindows": "Added to what Elti has. A value can use %USERPROFILE% and other variables.",
+      "useForNew": "Open with {{keys}} and the + in the tab bar",
+      "inMenu": "Show in the + menu and the palette",
+      "hidden": "Hidden from the list",
+      "foundNote": "Found by Elti. The command stays as found; the name and where it shows can change.",
+      "chooseFolder": "Choose a folder to start in",
+      "chooseProgram": "Choose a program"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "text": "The profile goes; tabs open with it stay open.",
+      "confirm": "Delete"
+    },
+    "menu": {
+      "label": "New tab with",
+      "showEnvironments": "Show Environments",
+      "opensInSplitMac": "⌥ opens in a split",
+      "opensInSplit": "Alt opens in a split",
+      "newTab": "New Tab"
+    }
   }
 }

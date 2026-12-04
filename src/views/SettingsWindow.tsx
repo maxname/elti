@@ -13,7 +13,7 @@ import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, 
 import {
   type AgentForwardingSetting,
   type BellSetting,
-  type LocalShells,
+  type EnvironmentList,
   type NewHostKeySetting,
   type Settings,
   type VaultLocation,
@@ -341,7 +341,7 @@ export function GeneralPane() {
       )}
       {localTerminal && (
         <Row label={t("settings.general.newLocalTerminal")} htmlFor="set-shell">
-          <ShellPopup value={g.localShell} windows={os === "windows"} onChange={(localShell) => general({ localShell })} />
+          <ProfilePopup />
         </Row>
       )}
       {/* The menu bar and the Dock are a Mac's. */}
@@ -381,43 +381,42 @@ export function GeneralPane() {
 }
 
 /**
- * The shell of a new local terminal: the login shell, or another this
- * computer has. One chosen before that is not there any more stays in the
- * list, marked, until another is chosen; a terminal starts the login shell
- * meanwhile.
+ * The profile new local tabs open: the one Environments has for them, picked
+ * here as well. Before the list comes, the popup waits; one that cannot be
+ * listed (a locked vault) leaves it empty.
  */
-function ShellPopup({ value, windows, onChange }: { value: string; windows: boolean; onChange(shell: string): void }) {
-  const [shells, setShells] = useState<LocalShells | null>(null);
+function ProfilePopup() {
+  const [list, setList] = useState<EnvironmentList | null>(null);
   const { t } = useTranslation();
   useEffect(() => {
     let cancelled = false;
-    api.localShells().then(
-      (found) => cancelled || setShells(found),
-      () => cancelled || setShells({ login: "", others: [] }),
+    api.environments().then(
+      (found) => cancelled || setList(found),
+      () => cancelled || setList({ profiles: [], defaultProfile: null, checkedAt: 0, loginMissing: null }),
     );
     return () => {
       cancelled = true;
     };
   }, []);
-  const login = shells?.login ?? "";
-  const missing = shells !== null && value !== "" && value !== login && !shells.others.includes(value);
+  const choose = (id: string) => {
+    setList((previous) => previous && { ...previous, defaultProfile: id });
+    api.profileSetDefault(id).catch(() => undefined);
+  };
+  const profiles = (list?.profiles ?? []).filter((p) => !p.missing && (!p.hidden || p.id === list?.defaultProfile));
   return (
     <Popup
       id="set-shell"
-      className="!w-[270px] flex-none font-mono"
-      value={value === login ? "" : value}
-      disabled={shells === null}
-      onChange={(e) => onChange(e.target.value)}
+      className="!w-[270px] flex-none"
+      value={list?.defaultProfile ?? ""}
+      disabled={list === null || profiles.length === 0}
+      onChange={(e) => choose(e.target.value)}
     >
-      <option value="">
-        {login ? t(windows ? "settings.general.defaultShell" : "settings.general.loginShell", { path: login }) : t("settings.general.loginShellPlain")}
-      </option>
-      {shells?.others.map((shell) => (
-        <option key={shell} value={shell}>
-          {shell}
+      {profiles.length === 0 && <option value="">{t("environments.none")}</option>}
+      {profiles.map((profile) => (
+        <option key={profile.id} value={profile.id}>
+          {profile.name}
         </option>
       ))}
-      {missing && <option value={value}>{t("settings.general.shellMissing", { path: value })}</option>}
     </Popup>
   );
 }

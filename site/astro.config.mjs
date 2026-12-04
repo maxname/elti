@@ -65,6 +65,7 @@ export default defineConfig({
           items: [
             { slug: "docs/hosts" },
             { slug: "docs/terminal" },
+            { slug: "docs/environments" },
             { slug: "docs/files" },
             { slug: "docs/port-forwarding" },
             { slug: "docs/snippets" },

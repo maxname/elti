@@ -26,6 +26,9 @@ interface SavedPane {
   id: string;
   /** `null` for a shell on this computer. */
   hostId: Id | null;
+  /** The profile a local pane ran, and its name then (the list may come after the tabs). */
+  profileId?: Id;
+  title?: string;
 }
 
 type SavedTab = { kind: "terminal"; layout: PaneLayout; panes: SavedPane[]; focus: string } | { kind: "files"; hostId: Id };
@@ -37,13 +40,18 @@ export interface SavedTabs {
   active: number;
 }
 
+function savePane(pane: TerminalPane): SavedPane {
+  if (pane.hostId === null && pane.profileId) return { id: pane.id, hostId: null, profileId: pane.profileId, title: pane.title };
+  return { id: pane.id, hostId: pane.hostId };
+}
+
 /** What is kept of the tabs open now. */
 export function snapshotTabs(tabs: readonly Tab[], activeTab: string): SavedTabs {
   const kept: SavedTab[] = [];
   let active = -1;
   for (const tab of tabs) {
     if (tab.kind === "terminal") {
-      kept.push({ kind: "terminal", layout: tab.layout, panes: tab.panes.map((pane) => ({ id: pane.id, hostId: pane.hostId })), focus: tab.focus });
+      kept.push({ kind: "terminal", layout: tab.layout, panes: tab.panes.map(savePane), focus: tab.focus });
     } else if (tab.kind === "files") {
       kept.push({ kind: "files", hostId: tab.hostId });
     } else {
@@ -167,7 +175,11 @@ export function restoreTabs(
         if (typeof savedPane?.id !== "string" || ids.has(savedPane.id)) continue;
         const host = savedPane.hostId === null ? null : vault.hosts.find((h) => h.id === savedPane.hostId);
         if (host === undefined || (host === null && !options.localTerminal)) continue;
-        const pane = newPane(crypto.randomUUID(), host, null);
+        const profile =
+          host === null && typeof savedPane.profileId === "string"
+            ? { id: savedPane.profileId, name: typeof savedPane.title === "string" ? savedPane.title : "" }
+            : null;
+        const pane = newPane(crypto.randomUUID(), host, null, profile);
         if (host && wouldAsk(host, vault)) pane.held = true;
         ids.set(savedPane.id, pane.id);
         panes.push(pane);

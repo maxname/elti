@@ -57,6 +57,13 @@ export const SHORTCUTS = {
     other: [{ keys: ["KeyT"], ctrl: true, shift: true }],
     menu: "CmdOrCtrl+T",
   },
+  // Ctrl+Shift+E splits a terminal there, so Environments takes M.
+  showEnvironments: {
+    group: "everywhere",
+    mac: [{ keys: ["KeyE"], meta: true, shift: true }],
+    other: [{ keys: ["KeyM"], ctrl: true, shift: true }],
+    menu: "CmdOrCtrl+Shift+E",
+  },
   closeTab: { group: "everywhere", mac: [{ keys: ["KeyW"], meta: true }], other: [{ keys: ["KeyW"], ctrl: true, shift: true }], menu: "CmdOrCtrl+W" },
   goToTab: { group: "everywhere", mac: [{ keys: DIGITS, meta: true }], other: [{ keys: DIGITS, ctrl: true, shift: true }] },
   nextTab: { group: "everywhere", mac: [{ keys: ["BracketRight"], meta: true, shift: true }], other: [{ keys: ["BracketRight"], ctrl: true, shift: true }] },

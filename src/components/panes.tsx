@@ -219,12 +219,18 @@ export function GroupRow({
   count,
   open,
   onToggle,
+  mark,
+  note,
   children,
 }: {
   name: string;
   count: number;
   open: boolean;
   onToggle(): void;
+  /** A small icon before the name. */
+  mark?: ReactNode;
+  /** Where the group comes from, at the far end, faint: "from $SHELL and /etc/shells". */
+  note?: ReactNode;
   children?: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
@@ -270,10 +276,12 @@ export function GroupRow({
             <path d="M1 2.5h8L5 8.5Z" />
           </svg>
         </span>
+        {mark}
         <span className="truncate">{name}</span>
         <span className="tnum font-normal text-ink3">{count}</span>
       </button>
       <span className="flex-1" />
+      {note && <span className="truncate font-normal text-ink3 group-focus-within/gr:hidden group-hover/gr:hidden">{note}</span>}
       <span className="hidden items-center gap-1 group-focus-within/gr:flex group-hover/gr:flex">{children}</span>
     </div>
   );

@@ -81,6 +81,22 @@ function clock(time: number): string {
 }
 
 /** The lines a paste would type, without the empty one after a final line break. */
+/**
+ * The folder in an OSC 7 report (`file://host/Users/dev/x%20y`), decoded;
+ * `null` for what is not one. On Windows a path comes as `/C:/Users/dev`.
+ */
+export function cwdOfOsc7(data: string): string | null {
+  const match = /^file:\/\/[^/]*(\/.*)$/.exec(data.trim());
+  if (!match) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
+}
+
 export function pastedLines(text: string): string[] {
   const lines = text.split(/\r\n|\r|\n/);
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
@@ -332,6 +348,12 @@ export function Screen({
     });
     // The bell flashes the tab, as the settings say.
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
+    // A shell here that says where it is (OSC 7) has its folder in the title and status bars.
+    const onCwd = term.parser.registerOscHandler(7, (data) => {
+      const cwd = cwdOfOsc7(data);
+      if (cwd !== null && pane.hostId === null) useStore.getState().updateTerminal(pane.id, { cwd });
+      return true;
+    });
     const offTheme = useTheme.subscribe((state) => {
       if (state.scheme === scheme) return;
       scheme = state.scheme;
@@ -408,6 +430,7 @@ export function Screen({
     return () => {
       disposed = true;
       onBell.dispose();
+      onCwd.dispose();
       observer.disconnect();
       offSettled();
       cancelAnimationFrame(frame);
@@ -531,7 +554,7 @@ export function Screen({
     const attemptId = crypto.randomUUID();
     const opening = pane.hostId
       ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId)
-      : api.terminalOpenLocal(requested.cols, requested.rows, events);
+      : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
     opening.then(
       (id) => {
         if (disposed) {

@@ -41,7 +41,11 @@ describe("the shortcuts", () => {
 
   it("have a Mac chord that is the menu's accelerator", () => {
     const asAccelerator = (chord: Chord) =>
-      [chord.meta && chord.ctrl ? "Cmd+Ctrl" : chord.meta ? "CmdOrCtrl" : "", chord.keys[0] === "Comma" ? "," : chord.keys[0].replace(/^Key/, "")].join("+");
+      [
+        chord.meta && chord.ctrl ? "Cmd+Ctrl" : chord.meta ? "CmdOrCtrl" : "",
+        ...(chord.shift ? ["Shift"] : []),
+        chord.keys[0] === "Comma" ? "," : chord.keys[0].replace(/^Key/, ""),
+      ].join("+");
     for (const id of ids) {
       const menu: string | undefined = (SHORTCUTS[id] as { menu?: string }).menu;
       if (menu) expect({ id, menu: asAccelerator(chordsOf(id, true)[0]) }).toEqual({ id, menu });

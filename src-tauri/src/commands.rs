@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 use sshterm_core::Error;
 use sshterm_core::authorized_keys::Installed;
+use sshterm_core::environments::EnvironmentList;
 use sshterm_core::error::Described;
 use sshterm_core::files::{self, FileEntry};
 use sshterm_core::forward::ForwardStatus;
@@ -128,10 +129,44 @@ pub fn settings_set(
     }
 }
 
-/// The shells a new local terminal can run (Settings › General).
-#[tauri::command(async)]
-pub fn local_shells() -> sshterm_core::terminal::LocalShells {
-    sshterm_core::terminal::local_shells()
+// ---- environments -------------------------------------------------------
+
+/// Every environment profile: what was found on this computer, looked for
+/// again when `again` (Refresh), and the user's own.
+#[tauri::command]
+pub async fn environments_list(state: State<'_, AppState>, again: bool) -> Cmd<EnvironmentList> {
+    core(&state)?.environments(again).await.map_err(message)
+}
+
+#[tauri::command]
+pub fn profile_save(state: State<'_, AppState>, input: ProfileInput) -> Cmd<Id> {
+    core(&state)?.vault.save_profile(input).map_err(message)
+}
+
+/// Hides or shows a profile; `found_key` names a found one that has no
+/// record yet.
+#[tauri::command]
+pub fn profile_hide(
+    state: State<'_, AppState>,
+    id: Id,
+    found_key: Option<String>,
+    hidden: bool,
+) -> Cmd<()> {
+    core(&state)?
+        .vault
+        .hide_profile(id, found_key, hidden)
+        .map_err(message)
+}
+
+#[tauri::command]
+pub fn profile_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
+    core(&state)?.vault.delete_profile(id).map_err(message)
+}
+
+/// The profile new local tabs open; `None` for the one found first.
+#[tauri::command]
+pub fn profile_set_default(state: State<'_, AppState>, id: Option<Id>) -> Cmd<()> {
+    core(&state)?.vault.set_default_profile(id).map_err(message)
 }
 
 /// The main window's open sessions changed, or the vault did: the menu bar
@@ -646,24 +681,24 @@ pub async fn terminal_open_ssh(
         .map_err(message)
 }
 
-#[tauri::command(async)]
-pub fn terminal_open_local(
+/// Opens a local terminal with a profile (`None`: the one new tabs open).
+#[tauri::command]
+pub async fn terminal_open_local(
     state: State<'_, AppState>,
+    profile: Option<Id>,
     cols: u16,
     rows: u16,
     events: Channel<InvokeResponseBody>,
 ) -> Cmd<TerminalId> {
     let core = core(&state)?;
-    // The shell chosen in Settings › General, or the login shell.
-    let shell = core.settings.get().general.local_shell;
-    core.terminals
-        .open_local_shell(
-            TerminalSize { cols, rows },
-            Some(state.home.clone()),
-            &shell,
-            terminal_sink(events),
-        )
-        .map_err(message)
+    core.open_environment(
+        profile,
+        &state.home,
+        TerminalSize { cols, rows },
+        terminal_sink(events),
+    )
+    .await
+    .map_err(message)
 }
 
 #[tauri::command]
