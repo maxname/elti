@@ -287,7 +287,7 @@ export function ForwardsView() {
                         {destinationOf(forward)}
                       </Cell>
                     )}
-                    <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink, drops.has(forward.id) && "lamp-pulse")}>
+                    <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink, drops.has(forward.id) && "lamp-drop")}>
                       <Lamp tone={state.tone} hollow={state.hollow} />
                       <span>{t(`forwards.state.${status.state}`)}</span>
                     </Cell>
@@ -467,7 +467,7 @@ function RuleDetails({
       <InspectorHead
         title={forward.label}
         detail={
-          <span className={cx("flex min-w-0 items-center gap-1.5", state.ink, dropped && "lamp-pulse")}>
+          <span className={cx("flex min-w-0 items-center gap-1.5", state.ink, dropped && "lamp-drop")}>
             <Lamp tone={state.tone} hollow={state.hollow} />
             <span>{t(`forwards.state.${status.state}`)}</span>
             {status.state === "active" && (

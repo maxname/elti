@@ -1032,13 +1032,13 @@
 }
 
 /*
- * Trouble nobody asked for: a lamp inside .lamp-pulse sends out one ring of
+ * Trouble nobody asked for: a lamp inside .lamp-drop sends out one ring of
  * its colour, then holds still (Motion › Status lamp: 600 ms, once).
  */
-.lamp-pulse .lamp {
+.lamp-drop .lamp {
   position: relative;
 }
-.lamp-pulse .lamp::after {
+.lamp-drop .lamp::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1078,7 +1078,7 @@
     transition: none;
   }
   /* The pulse is dropped; the lamp's colour and the reason stay. */
-  .lamp-pulse .lamp::after {
+  .lamp-drop .lamp::after {
     animation: none;
   }
   .scrim,

@@ -92,7 +92,7 @@ function rowAlert(): HTMLElement {
 
 /** The places a lamp of the rule is drawn that pulse: its row and the inspector. */
 function pulsing(): number {
-  return document.querySelectorAll(".lamp-pulse .lamp").length;
+  return document.querySelectorAll(".lamp-drop .lamp").length;
 }
 
 beforeEach(() => {
