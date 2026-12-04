@@ -3,7 +3,7 @@
 //   CHROME=/path/to/chromium node screens/site-shots.mjs <out dir> [/path …]
 import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { launch } from "./cdp.mjs";
@@ -17,6 +17,11 @@ mkdirSync(out, { recursive: true });
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".webp": "image/webp", ".avif": "image/avif", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain" };
 const server = createServer((req, res) => {
   let file = join(dist, decodeURIComponent(new URL(req.url, "http://x").pathname));
+  // Only what is in dist/, whatever the path says.
+  if (file !== dist && !file.startsWith(dist + sep)) {
+    res.writeHead(403).end();
+    return;
+  }
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
   if (!existsSync(file)) {
     res.writeHead(404, { "content-type": TYPES[".html"] });
@@ -26,7 +31,7 @@ const server = createServer((req, res) => {
   res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
   createReadStream(file).pipe(res);
 });
-await new Promise((resolve) => server.listen(0, resolve));
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://localhost:${server.address().port}`;
 console.log(base);
 
