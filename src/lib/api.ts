@@ -167,11 +167,31 @@ export interface KeyGenerateOptions {
   savePassphrase?: boolean;
 }
 
+/** Where a snippet runs: the session in front (or a host picked each time), or its chosen hosts all at once. */
+export type SnippetTarget = "currentTerminal" | "chosenHosts";
+
 export interface Snippet {
   id: Id;
   name: string;
   script: string;
+  runsOn: SnippetTarget;
+  /** The hosts for "chosenHosts", in the order they were ticked. */
+  hostIds: Id[];
+  askBeforeRunning: boolean;
+  /** When it was last started, in milliseconds. */
+  lastRunAt: number | null;
+  /** Where it was last started; empty for a local terminal. */
+  lastRunHostIds: Id[];
   updatedAt: number;
+}
+
+export interface SnippetInput {
+  id?: Id;
+  name: string;
+  script: string;
+  runsOn: SnippetTarget;
+  hostIds: Id[];
+  askBeforeRunning: boolean;
 }
 
 export type ForwardKind = "local" | "remote" | "dynamic";
@@ -519,7 +539,9 @@ export const api = {
   keyInstall: (keyId: Id, hostId: Id) => invoke<"added" | "alreadyThere">("key_install", { keyId, hostId }),
   /** Writes the private key to `path` and the public key to `path`.pub. */
   keyExport: (id: Id, path: string) => invoke<void>("key_export", { id, path }),
-  snippetSave: (input: { id?: Id; name: string; script: string }) => invoke<Snippet>("snippet_save", { input }),
+  snippetSave: (input: SnippetInput) => invoke<Snippet>("snippet_save", { input }),
+  /** Notes that a snippet was just started on these hosts; none for a local terminal. */
+  snippetRan: (id: Id, hostIds: Id[]) => invoke<Snippet>("snippet_ran", { id, hostIds }),
   snippetDelete: (id: Id) => invoke<void>("snippet_delete", { id }),
   forwardSave: (input: ForwardInput) => invoke<PortForward>("forward_save", { input }),
   forwardDelete: (id: Id) => invoke<void>("forward_delete", { id }),

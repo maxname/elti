@@ -193,6 +193,7 @@ pub fn run() {
             commands::key_export,
             commands::snippet_save,
             commands::snippet_delete,
+            commands::snippet_ran,
             commands::forward_save,
             commands::forward_delete,
             commands::known_host_delete,

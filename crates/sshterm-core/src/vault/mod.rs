@@ -479,6 +479,15 @@ impl Vault {
             for forward in gone {
                 data.tombstones.insert(forward.id, now);
             }
+            // Snippets stop running there; their last run still counts it.
+            for snippet in data
+                .snippets
+                .iter_mut()
+                .filter(|s| s.host_ids.contains(&id))
+            {
+                snippet.host_ids.retain(|h| *h != id);
+                snippet.updated_at = now;
+            }
             data.tombstones.insert(id, now);
             Ok(())
         })
@@ -672,20 +681,59 @@ impl Vault {
 
     // ---- snippets ---------------------------------------------------------
 
+    /// Saves a snippet. Hosts that are not in the vault (any more) are
+    /// dropped from its list, and a snippet for chosen hosts needs one left.
+    /// Its last run is history, not part of the edit: it stays as it was.
     pub fn save_snippet(&self, input: SnippetInput) -> Result<Snippet> {
         let name = required(&input.name, "snippet name", "required.snippetName")?;
         if input.script.trim().is_empty() {
             return Err(Error::coded("snippetEmpty", "the snippet is empty", []));
         }
         self.mutate(|data| {
+            let host_ids = known_hosts(&data.hosts, input.host_ids);
+            if input.runs_on == SnippetTarget::ChosenHosts && host_ids.is_empty() {
+                return Err(Error::coded(
+                    "snippetNoHosts",
+                    "choose at least one host for the snippet to run on",
+                    [],
+                ));
+            }
+            let id = input.id.unwrap_or_else(Id::new_v4);
+            let (last_run_at, last_run_host_ids) = data
+                .snippets
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| (s.last_run_at, s.last_run_host_ids.clone()))
+                .unwrap_or_default();
             let snippet = Snippet {
-                id: input.id.unwrap_or_else(Id::new_v4),
+                id,
                 name,
                 script: input.script,
+                runs_on: input.runs_on,
+                host_ids,
+                ask_before_running: input.ask_before_running,
+                last_run_at,
+                last_run_host_ids,
                 updated_at: now_ms(),
             };
             upsert(&mut data.snippets, snippet.clone(), |s| s.id);
             Ok(snippet)
+        })
+    }
+
+    /// Notes that a snippet was just started on these hosts (none for a
+    /// local terminal). A run is not an edit, so `updated_at` stays.
+    pub fn record_snippet_run(&self, id: Id, host_ids: Vec<Id>) -> Result<Snippet> {
+        self.mutate(|data| {
+            let host_ids = known_hosts(&data.hosts, host_ids);
+            let snippet = data
+                .snippets
+                .iter_mut()
+                .find(|s| s.id == id)
+                .ok_or(Error::NotFound("snippet"))?;
+            snippet.last_run_at = Some(now_ms());
+            snippet.last_run_host_ids = host_ids;
+            Ok(snippet.clone())
         })
     }
 
@@ -969,6 +1017,17 @@ fn remove<T>(items: &mut Vec<T>, matches: impl Fn(&T) -> bool, what: &'static st
         return Err(Error::NotFound(what));
     }
     Ok(())
+}
+
+/// The ids of hosts that are in the vault, each once, in the order given.
+fn known_hosts(hosts: &[Host], ids: Vec<Id>) -> Vec<Id> {
+    let mut kept: Vec<Id> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !kept.contains(&id) && hosts.iter().any(|h| h.id == id) {
+            kept.push(id);
+        }
+    }
+    kept
 }
 
 fn check_ref<T>(
@@ -1636,6 +1695,167 @@ mod tests {
         assert!(vault.data().tombstones.is_empty());
         // The vault still works after.
         vault.save_host(host_input("new")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn snippet_input(name: &str) -> SnippetInput {
+        SnippetInput {
+            id: None,
+            name: name.into(),
+            script: "df -h /".into(),
+            runs_on: SnippetTarget::CurrentTerminal,
+            host_ids: vec![],
+            ask_before_running: false,
+        }
+    }
+
+    #[test]
+    fn reads_snippets_saved_before_runs_on_and_last_run() {
+        let old = r#"{"id":"6f1c2a4e-8a51-4d6b-9a0e-3a1f0b7c9d21","name":"Disk usage","script":"df -h /","updatedAt":17}"#;
+        let snippet: Snippet = serde_json::from_str(old).unwrap();
+        assert_eq!(snippet.runs_on, SnippetTarget::CurrentTerminal);
+        assert!(snippet.host_ids.is_empty());
+        assert!(!snippet.ask_before_running);
+        assert_eq!(snippet.last_run_at, None);
+        assert!(snippet.last_run_host_ids.is_empty());
+        assert_eq!(snippet.updated_at, 17);
+
+        // And the same through a whole vault file of that time.
+        let data: VaultData =
+            serde_json::from_str(&format!(r#"{{"version":1,"snippets":[{old}]}}"#)).unwrap();
+        assert_eq!(data.snippets.len(), 1);
+        assert_eq!(data.snippets[0].name, "Disk usage");
+
+        // The new fields go out in the UI's spelling.
+        let json = serde_json::to_value(&snippet).unwrap();
+        assert_eq!(json["runsOn"], "currentTerminal");
+        assert_eq!(json["askBeforeRunning"], false);
+        assert_eq!(json["lastRunAt"], serde_json::Value::Null);
+        let input: SnippetInput = serde_json::from_str(
+            r#"{"name":"w","script":"w","runsOn":"chosenHosts","hostIds":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(input.runs_on, SnippetTarget::ChosenHosts);
+    }
+
+    #[test]
+    fn keeps_a_snippets_chosen_hosts_and_refuses_none() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let web = vault.save_host(host_input("web")).unwrap().id;
+        let db = vault.save_host(host_input("db")).unwrap().id;
+
+        let refused = vault
+            .save_snippet(SnippetInput {
+                runs_on: SnippetTarget::ChosenHosts,
+                host_ids: vec![Id::new_v4()],
+                ..snippet_input("Disk usage")
+            })
+            .unwrap_err();
+        assert_eq!(code_of(refused), "snippetNoHosts");
+        assert!(vault.snapshot().snippets.is_empty());
+
+        // Unknown hosts drop out, repeats count once, the order stays.
+        let saved = vault
+            .save_snippet(SnippetInput {
+                runs_on: SnippetTarget::ChosenHosts,
+                host_ids: vec![db, Id::new_v4(), web, db],
+                ask_before_running: true,
+                ..snippet_input("Disk usage")
+            })
+            .unwrap();
+        assert_eq!(saved.host_ids, [db, web]);
+        assert!(saved.ask_before_running);
+
+        // The current terminal needs no hosts, and keeps the ones it has.
+        let back = vault
+            .save_snippet(SnippetInput {
+                id: Some(saved.id),
+                host_ids: vec![db, web],
+                ..snippet_input("Disk usage")
+            })
+            .unwrap();
+        assert_eq!(back.runs_on, SnippetTarget::CurrentTerminal);
+        assert_eq!(back.host_ids, [db, web]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn records_a_snippets_last_run_and_keeps_it_through_edits() {
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let id = {
+            let vault = Vault::open(&dir, &keystore).unwrap();
+            let web = vault.save_host(host_input("web")).unwrap().id;
+            let db = vault.save_host(host_input("db")).unwrap().id;
+            let saved = vault.save_snippet(snippet_input("Disk usage")).unwrap();
+            assert_eq!(saved.last_run_at, None);
+
+            let before = now_ms();
+            let ran = vault
+                .record_snippet_run(saved.id, vec![web, Id::new_v4(), db, web])
+                .unwrap();
+            assert!(ran.last_run_at.unwrap() >= before);
+            assert_eq!(ran.last_run_host_ids, [web, db]);
+            assert_eq!(ran.updated_at, saved.updated_at, "a run is not an edit");
+
+            // A local terminal has no host.
+            let local = vault.record_snippet_run(saved.id, vec![]).unwrap();
+            assert!(local.last_run_host_ids.is_empty());
+            let last = vault.record_snippet_run(saved.id, vec![db]).unwrap();
+
+            let edited = vault
+                .save_snippet(SnippetInput {
+                    id: Some(saved.id),
+                    script: "df -h".into(),
+                    ..snippet_input("Disk")
+                })
+                .unwrap();
+            assert_eq!(edited.last_run_at, last.last_run_at);
+            assert_eq!(edited.last_run_host_ids, [db]);
+
+            let gone = vault.record_snippet_run(Id::new_v4(), vec![]).unwrap_err();
+            assert_eq!(code_of(gone), "notFound.snippet");
+            saved.id
+        };
+        // It is written to disk like the rest.
+        let vault = Vault::open(&dir, &keystore).unwrap();
+        let snippet = vault
+            .snapshot()
+            .snippets
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap();
+        assert!(snippet.last_run_at.is_some());
+        assert_eq!(snippet.last_run_host_ids.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_a_host_takes_it_off_the_snippets_that_run_there() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let web = vault.save_host(host_input("web")).unwrap().id;
+        let db = vault.save_host(host_input("db")).unwrap().id;
+        let snippet = vault
+            .save_snippet(SnippetInput {
+                runs_on: SnippetTarget::ChosenHosts,
+                host_ids: vec![web, db],
+                ..snippet_input("Disk usage")
+            })
+            .unwrap();
+        vault.record_snippet_run(snippet.id, vec![web, db]).unwrap();
+
+        vault.delete_host(db).unwrap();
+        let after = &vault.snapshot().snippets[0];
+        assert_eq!(after.host_ids, [web]);
+        assert_eq!(after.runs_on, SnippetTarget::ChosenHosts);
+        // The last run happened on both, and still says so.
+        assert_eq!(after.last_run_host_ids, [web, db]);
+
+        // With its last host gone it runs nowhere until one is chosen again.
+        vault.delete_host(web).unwrap();
+        assert!(vault.snapshot().snippets[0].host_ids.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

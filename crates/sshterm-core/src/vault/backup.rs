@@ -359,6 +359,10 @@ mod tests {
                 id: None,
                 name: "Disk".into(),
                 script: "df -h\n".into(),
+                // Where it runs and its question travel with the backup.
+                runs_on: SnippetTarget::ChosenHosts,
+                host_ids: vec![db.id],
+                ask_before_running: true,
             })
             .unwrap();
         vault
@@ -721,6 +725,9 @@ mod tests {
                 id: None,
                 name: "Uptime".into(),
                 script: "uptime\n".into(),
+                runs_on: SnippetTarget::CurrentTerminal,
+                host_ids: vec![],
+                ask_before_running: false,
             })
             .unwrap();
         vault

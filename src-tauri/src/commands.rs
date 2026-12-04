@@ -330,6 +330,16 @@ pub fn snippet_save(state: State<'_, AppState>, input: SnippetInput) -> Cmd<Snip
     core(&state)?.vault.save_snippet(input).map_err(message)
 }
 
+/// Notes that a snippet was just started, on these hosts or (with none) in a
+/// local terminal.
+#[tauri::command(async)]
+pub fn snippet_ran(state: State<'_, AppState>, id: Id, host_ids: Vec<Id>) -> Cmd<Snippet> {
+    core(&state)?
+        .vault
+        .record_snippet_run(id, host_ids)
+        .map_err(message)
+}
+
 #[tauri::command(async)]
 pub fn snippet_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
     core(&state)?.vault.delete_snippet(id).map_err(message)

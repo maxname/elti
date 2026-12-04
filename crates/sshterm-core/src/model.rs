@@ -188,7 +188,36 @@ pub struct Snippet {
     pub id: Id,
     pub name: String,
     pub script: String,
+    /// Where the snippet runs. Snippets saved before this existed run in the
+    /// current terminal, the way they always did.
+    #[serde(default)]
+    pub runs_on: SnippetTarget,
+    /// The hosts it runs on with [`SnippetTarget::ChosenHosts`], in the
+    /// order they were ticked. Kept with the other target too, so that
+    /// switching back and forth in the editor loses nothing.
+    #[serde(default)]
+    pub host_ids: Vec<Id>,
+    /// Whether the UI asks before running it.
+    #[serde(default)]
+    pub ask_before_running: bool,
+    /// When it was last started, in milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub last_run_at: Option<i64>,
+    /// The hosts it was last started on; empty for a local terminal.
+    #[serde(default)]
+    pub last_run_host_ids: Vec<Id>,
     pub updated_at: i64,
+}
+
+/// Where a snippet runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SnippetTarget {
+    /// The session in front, or a host picked each time.
+    #[default]
+    CurrentTerminal,
+    /// The hosts in [`Snippet::host_ids`], all at once.
+    ChosenHosts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,6 +393,12 @@ pub struct SnippetInput {
     pub id: Option<Id>,
     pub name: String,
     pub script: String,
+    #[serde(default)]
+    pub runs_on: SnippetTarget,
+    #[serde(default)]
+    pub host_ids: Vec<Id>,
+    #[serde(default)]
+    pub ask_before_running: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
