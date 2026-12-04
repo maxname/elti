@@ -439,6 +439,18 @@ impl SftpManager {
             None => Leftover::new(session.host, direction),
         };
         let name = claim.target.name();
+        if leftover
+            .name
+            .as_ref()
+            .is_some_and(|earlier| *earlier != name)
+        {
+            // Another attempt that had to pick a new name: what the first
+            // left belongs to the old one, and nothing carries on with it.
+            if let Some(partial) = leftover.partial.take() {
+                remove_part(&session.sftp, &partial.part).await;
+            }
+            leftover.copied.clear();
+        }
         leftover.name = Some(name.clone());
         let mut tracker = Tracker::new(transfer, sink, self.begin(transfer), leftover);
         if dest.wanted().is_ok_and(|wanted| wanted != name) {
@@ -1209,9 +1221,9 @@ async fn upload_tree(
     on_existing: OnExisting,
     tracker: &mut Tracker,
 ) -> Result<()> {
-    let remote = remote.to_string();
+    let top = remote.to_string();
     let source = local.to_path_buf();
-    let plan = tokio::task::spawn_blocking(move || plan_upload(&source, remote))
+    let plan = tokio::task::spawn_blocking(move || plan_upload(&source, top))
         .await
         .map_err(|e| Error::invalid(format!("upload: {e}")))??;
     tracker.total = plan.total;
@@ -1223,7 +1235,8 @@ async fn upload_tree(
         }
     }
     for (source, target, stamp) in &plan.files {
-        upload_file(sftp, source, target, *stamp, on_existing, tracker).await?;
+        let mode = within_copy(on_existing, *target == remote);
+        upload_file(sftp, source, target, *stamp, mode, tracker).await?;
     }
     Ok(())
 }
@@ -1305,6 +1318,18 @@ async fn upload_file(
     Ok(())
 }
 
+/// How a file of a transfer is put in place: the top name of a copy that
+/// keeps both is never written over, but what is inside a folder it made
+/// is its own, so a file there that an earlier attempt copied may be copied
+/// again over itself.
+fn within_copy(on_existing: OnExisting, top: bool) -> OnExisting {
+    if top {
+        on_existing
+    } else {
+        OnExisting::Replace
+    }
+}
+
 /// The refusal of a copy that keeps both when a file of its name turned up
 /// while it was being copied.
 fn name_taken(target: &str) -> Error {
@@ -1384,7 +1409,8 @@ async fn download_tree(
         tokio::fs::create_dir_all(dir).await?;
     }
     for (source, target, stamp) in &plan.files {
-        download_file(sftp, source, target, *stamp, on_existing, tracker).await?;
+        let mode = within_copy(on_existing, target == local);
+        download_file(sftp, source, target, *stamp, mode, tracker).await?;
     }
     Ok(())
 }
@@ -1462,6 +1488,23 @@ async fn download_file(
     Ok(())
 }
 
+/// Deletes a `.part` nothing will carry on with; one that is gone already,
+/// or cannot be deleted, is only logged.
+async fn remove_part(sftp: &SftpSession, part: &PartFile) {
+    let removed = match part {
+        PartFile::Remote(path) => sftp
+            .remove_file(path.as_str())
+            .await
+            .map_err(|e| e.to_string()),
+        PartFile::Local(path) => tokio::fs::remove_file(path)
+            .await
+            .map_err(|e| e.to_string()),
+    };
+    if let Err(e) = removed {
+        log::debug!("cannot remove {part:?}: {e}");
+    }
+}
+
 /// Renames `part` to `target` unless something is there already. A hard
 /// link makes the new name in one step that fails if it is taken; a file
 /// system without hard links gets a look first.
@@ -1469,7 +1512,10 @@ async fn place_local(part: &Path, target: &Path) -> Result<()> {
     let taken = || name_taken(&target.to_string_lossy());
     match tokio::fs::hard_link(part, target).await {
         Ok(()) => {
-            tokio::fs::remove_file(part).await?;
+            // The copy is in place already; a `.part` left beside it is only untidy.
+            if let Err(e) = tokio::fs::remove_file(part).await {
+                log::warn!("cannot remove {}: {e}", part.display());
+            }
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken()),
@@ -1704,6 +1750,20 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert!(!part.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_top_name_of_a_kept_copy_is_never_written_over() {
+        assert_eq!(
+            within_copy(OnExisting::KeepBoth, true),
+            OnExisting::KeepBoth
+        );
+        assert_eq!(
+            within_copy(OnExisting::KeepBoth, false),
+            OnExisting::Replace
+        );
+        assert_eq!(within_copy(OnExisting::Replace, true), OnExisting::Replace);
+        assert_eq!(within_copy(OnExisting::Replace, false), OnExisting::Replace);
     }
 
     #[test]

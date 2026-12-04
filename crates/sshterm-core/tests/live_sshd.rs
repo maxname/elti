@@ -11,8 +11,8 @@ use std::io::Write;
 use std::net::TcpListener as StdListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -1380,6 +1380,114 @@ async fn sftp_keeps_both_copies_and_reports_free_space() {
     );
     assert!(!remote.join("big 2.bin.part").exists());
     assert!(!remote.join("big 3.bin").exists());
+
+    // When a file takes the name the first attempt picked, the next one
+    // picks another, and the `.part` of the old name goes.
+    let stopped = Id::new_v4();
+    std::fs::write(local.join("data.bin"), &big).unwrap();
+    std::fs::write(remote.join("data.bin"), b"there first").unwrap();
+    let flagging = sftp.clone();
+    let cancel_sink = Arc::new(move |p: TransferProgress| {
+        if p.state == TransferState::Running {
+            flagging.cancel(p.id);
+        }
+    });
+    let result = sftp
+        .upload_with(
+            session,
+            stopped,
+            local.join("data.bin"),
+            remote_dir.clone(),
+            None,
+            OnExisting::KeepBoth,
+            cancel_sink,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    assert!(remote.join("data 2.bin.part").exists());
+    std::fs::write(remote.join("data 2.bin"), b"someone else").unwrap();
+    sftp.upload_with(
+        session,
+        Id::new_v4(),
+        local.join("data.bin"),
+        remote_dir.clone(),
+        Some(stopped),
+        OnExisting::KeepBoth,
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        last_report(&mut reports).saved_as.as_deref(),
+        Some("data 3.bin")
+    );
+    assert_eq!(std::fs::read(remote.join("data 3.bin")).unwrap(), big);
+    assert_eq!(
+        std::fs::read(remote.join("data 2.bin")).unwrap(),
+        b"someone else"
+    );
+    assert!(
+        !remote.join("data 2.bin.part").exists(),
+        "the old .part stays"
+    );
+
+    // A folder kept as a copy is its own: another attempt copies a file in it
+    // again when its source changed, over what the first attempt put there.
+    let site = local.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::create_dir_all(remote.join("site")).unwrap();
+    std::fs::write(site.join("a.txt"), b"a1").unwrap();
+    std::fs::write(site.join("b.txt"), b"b1").unwrap();
+    let stopped = Id::new_v4();
+    let flagging = sftp.clone();
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let names = seen.clone();
+    let second_file_sink = Arc::new(move |p: TransferProgress| {
+        let mut names = names.lock().unwrap();
+        if p.state == TransferState::Running && names.last() != Some(&p.current) {
+            names.push(p.current.clone());
+            if names.len() == 2 {
+                flagging.cancel(p.id);
+            }
+        }
+    });
+    let result = sftp
+        .upload_with(
+            session,
+            stopped,
+            site.clone(),
+            remote_dir.clone(),
+            None,
+            OnExisting::KeepBoth,
+            second_file_sink,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    let first = seen.lock().unwrap()[0].clone();
+    assert!(remote.join("site 2").join(&first).is_file());
+    std::thread::sleep(Duration::from_millis(1100));
+    std::fs::write(site.join("a.txt"), b"a2, longer").unwrap();
+    std::fs::write(site.join("b.txt"), b"b2, longer").unwrap();
+    sftp.upload_with(
+        session,
+        Id::new_v4(),
+        site.clone(),
+        remote_dir.clone(),
+        Some(stopped),
+        OnExisting::KeepBoth,
+        sink.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(remote.join("site 2/a.txt")).unwrap(),
+        b"a2, longer"
+    );
+    assert_eq!(
+        std::fs::read(remote.join("site 2/b.txt")).unwrap(),
+        b"b2, longer"
+    );
+    assert!(!remote.join("site 3").exists());
 
     // OpenSSH answers statvfs@openssh.com; a path it cannot look at has no answer.
     let free = sftp.available_space(session, &remote_dir).await.unwrap();
