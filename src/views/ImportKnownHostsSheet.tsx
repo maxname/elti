@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Button, Refusal, Sheet, SheetFooter, SheetTitle, Spinner, Tag, cx } from "../components/ui";
 import { type KnownHostCandidate, type KnownHostPick, type KnownHostsReport, api, errorMessage } from "../lib/api";
 import { formatAlgorithm, shortFingerprint } from "../lib/format";
+import { clauses, sentence } from "../lib/i18n";
 
 /** Why a row cannot be ticked. */
 const NOTE = {
@@ -39,7 +40,7 @@ export function pickOf(candidate: KnownHostCandidate): KnownHostPick {
 export function importedText(t: TFunction, report: KnownHostsReport): string {
   const parts = [t("importKnownHosts.done.imported", { count: report.imported })];
   if (report.skipped) parts.push(t("importKnownHosts.done.skipped", { count: report.skipped }));
-  return `${parts.join(", ")}.`;
+  return sentence(clauses(parts));
 }
 
 function tickKey(candidate: KnownHostCandidate): string {

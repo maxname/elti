@@ -105,7 +105,7 @@ impl Default for GeneralSettings {
     }
 }
 
-/// The language setting. Written as "system", "en" or "ru"; a value this
+/// The language setting. Written as "system", "en", "ru" or "zh-Hans"; a value this
 /// version does not know (from a later one) reads as "system" rather than
 /// spoiling the rest of the file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,17 +115,25 @@ pub enum Language {
     System,
     English,
     Russian,
+    /// Simplified Chinese. Traditional Chinese is not written yet: a system
+    /// that prefers it gets the next language it names, or English.
+    ChineseSimplified,
 }
 
 impl Language {
     /// The languages the interface is written in, as the setting names them.
-    pub const AVAILABLE: [Language; 2] = [Language::English, Language::Russian];
+    pub const AVAILABLE: [Language; 3] = [
+        Language::English,
+        Language::Russian,
+        Language::ChineseSimplified,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
             Language::System => "system",
             Language::English => "en",
             Language::Russian => "ru",
+            Language::ChineseSimplified => "zh-Hans",
         }
     }
 
@@ -138,16 +146,29 @@ impl Language {
         }
         preferred
             .iter()
-            .find_map(|tag| {
-                let primary = tag
-                    .as_ref()
-                    .split(['-', '_'])
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                Self::AVAILABLE.into_iter().find(|l| l.code() == primary)
-            })
+            .find_map(|tag| Self::spoken(tag.as_ref()))
             .unwrap_or(Language::English)
+    }
+
+    /// The language the app speaks for one BCP 47 tag ("ru-RU", "zh_CN",
+    /// "zh-Hans-HK"), if any. Chinese is Simplified for "zh" alone, the
+    /// "Hans" script and the mainland, Singapore and Malaysia; "Hant",
+    /// Taiwan, Hong Kong and Macau write Traditional, which the app does not.
+    fn spoken(tag: &str) -> Option<Language> {
+        let lower = tag.to_ascii_lowercase();
+        let mut parts = lower.split(['-', '_', '.', '@']);
+        let primary = parts.next().unwrap_or_default();
+        if primary == "zh" {
+            for part in parts {
+                match part {
+                    "hans" | "cn" | "sg" | "my" => return Some(Language::ChineseSimplified),
+                    "hant" | "tw" | "hk" | "mo" => return None,
+                    _ => {}
+                }
+            }
+            return Some(Language::ChineseSimplified);
+        }
+        Self::AVAILABLE.into_iter().find(|l| l.code() == primary)
     }
 }
 
@@ -156,6 +177,7 @@ impl From<String> for Language {
         match code.as_str() {
             "en" => Language::English,
             "ru" => Language::Russian,
+            "zh-Hans" => Language::ChineseSimplified,
             _ => Language::System,
         }
     }
@@ -839,6 +861,46 @@ mod tests {
         assert_eq!(System.resolve::<&str>(&[]), English);
         assert_eq!(English.resolve(&["ru-RU"]), English);
         assert_eq!(Russian.resolve(&["en-US"]), Russian);
+        assert_eq!(ChineseSimplified.resolve(&["en-US"]), ChineseSimplified);
+    }
+
+    #[test]
+    fn simplified_chinese_is_chosen_and_traditional_passed_over() {
+        use Language::*;
+        for tag in [
+            "zh",
+            "zh-CN",
+            "zh_CN",
+            "zh-SG",
+            "zh-MY",
+            "zh-Hans",
+            "zh-Hans-CN",
+            "zh-Hans-HK",
+            "zh_CN.UTF-8",
+            "ZH-hans",
+        ] {
+            assert_eq!(System.resolve(&[tag, "ru-RU"]), ChineseSimplified, "{tag}");
+        }
+        for tag in [
+            "zh-TW",
+            "zh-HK",
+            "zh-MO",
+            "zh-Hant",
+            "zh-Hant-TW",
+            "zh_TW",
+            "zh-Hant-CN",
+        ] {
+            assert_eq!(System.resolve(&[tag]), English, "{tag}");
+            assert_eq!(
+                System.resolve(&[tag, "ru-RU"]),
+                Russian,
+                "{tag}, then Russian"
+            );
+        }
+        // The setting is read back as it is written.
+        assert_eq!(Language::from("zh-Hans".to_owned()), ChineseSimplified);
+        assert_eq!(String::from(ChineseSimplified), "zh-Hans");
+        assert_eq!(Language::from("zh-Hant".to_owned()), System);
     }
 
     #[test]

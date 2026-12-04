@@ -1,25 +1,35 @@
 ---
-// English or Russian: two links drawn as the app's segmented control. Works
-// without scripts; the current language is the raised segment.
+// English, Russian or Chinese: links drawn as the app's segmented control.
+// Works without scripts; the current language is the raised segment.
+import { LANGS, TAG, type Lang } from "../i18n/landing";
+
 interface Props {
-  current: "en" | "ru";
-  en: string;
-  ru: string;
+  current: Lang;
+  /** This page in each language. */
+  hrefs: Record<Lang, string>;
   label: string;
   /** A navigation landmark (the header's); the footer's copy is a plain group, so the page has one. */
   landmark?: boolean;
 }
-const { current, en, ru, label, landmark = true } = Astro.props;
+const { current, hrefs, label, landmark = true } = Astro.props;
 const Tag = landmark ? "nav" : "div";
+/** What the segment shows, and the language's name in itself for a screen reader. */
+const NAMES: Record<Lang, { short: string; full: string }> = {
+  en: { short: "EN", full: "English" },
+  ru: { short: "RU", full: "Русский" },
+  zh: { short: "中文", full: "简体中文" },
+};
 ---
 
 <Tag class="lang-switch" aria-label={label} role={landmark ? undefined : "group"}>
-  <a href={en} hreflang="en" lang="en" aria-current={current === "en" ? "true" : undefined}>
-    <span aria-hidden="true">EN</span><span class="sr-only">English</span>
-  </a>
-  <a href={ru} hreflang="ru" lang="ru" aria-current={current === "ru" ? "true" : undefined}>
-    <span aria-hidden="true">RU</span><span class="sr-only">Русский</span>
-  </a>
+  {
+    LANGS.map((lang) => (
+      <a href={hrefs[lang]} hreflang={TAG[lang]} lang={TAG[lang]} aria-current={current === lang ? "true" : undefined}>
+        <span aria-hidden="true">{NAMES[lang].short}</span>
+        <span class="sr-only">{NAMES[lang].full}</span>
+      </a>
+    ))
+  }
 </Tag>
 
 <style>

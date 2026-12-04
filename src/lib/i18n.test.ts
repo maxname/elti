@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { errorMessage } from "./api";
 import { formatBytes, formatDate, formatDateTime, formatNumber, formatSeconds, formatWhen } from "./format";
-import { applyLanguageSetting, i18n, language, locale, resolveLanguage, setSystemLanguages, t } from "./i18n";
+import { applyLanguageSetting, clauses, enumerate, i18n, language, locale, resolveLanguage, sentence, sentences, setSystemLanguages, t } from "./i18n";
 
 // Intl puts a no-break space (or a narrow one) where a Russian number or date has a space.
 const spaced = (text: string) => text.replace(/[  ]/g, " ");
@@ -21,6 +21,29 @@ describe("the language", () => {
     expect(resolveLanguage("system", ["en-GB", "ru-RU"])).toBe("en");
     expect(resolveLanguage("system", ["fr-FR"])).toBe("en");
     expect(resolveLanguage("system", [])).toBe("en");
+    expect(resolveLanguage("zh-Hans", ["en-US"])).toBe("zh-Hans");
+  });
+
+  it("is Simplified Chinese for zh, the mainland, Singapore and the Hans script, and passes over Traditional", () => {
+    for (const tag of ["zh", "zh-CN", "zh_CN", "zh-SG", "zh-MY", "zh-Hans", "zh-Hans-CN", "zh-Hans-HK", "ZH-hans"]) {
+      expect({ tag, language: resolveLanguage("system", [tag, "ru-RU"]) }).toEqual({ tag, language: "zh-Hans" });
+    }
+    for (const tag of ["zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-TW", "zh-Hant-CN"]) {
+      // Traditional is not written yet: the next language the system names, or English.
+      expect({ tag, language: resolveLanguage("system", [tag]) }).toEqual({ tag, language: "en" });
+      expect({ tag, language: resolveLanguage("system", [tag, "ru-RU"]) }).toEqual({ tag, language: "ru" });
+    }
+  });
+
+  it("speaks Chinese when the system does", () => {
+    setSystemLanguages(["zh-Hans-CN", "en-US"]);
+    expect(language()).toBe("zh-Hans");
+    expect(locale()).toBe("zh-CN");
+    expect(document.documentElement.lang).toBe("zh-Hans");
+    expect(t("sidebar.knownHosts")).toBe("已知主机");
+    expect(t("sidebar.forwards")).toBe("端口转发");
+    setSystemLanguages(["zh-TW", "en-US"]);
+    expect(language()).toBe("en");
   });
 
   it("follows the setting, and the system's languages for System", () => {
@@ -74,6 +97,34 @@ describe("plurals", () => {
   });
 });
 
+describe("punctuation", () => {
+  it("joins parts and sentences the English way", () => {
+    expect(clauses(["1 running", "", "2 failed"])).toBe("1 running, 2 failed");
+    expect(enumerate(["web-01", "web-02"])).toBe("web-01, web-02");
+    expect(sentence("the disk is full")).toBe("the disk is full.");
+    expect(sentence("Stopped.")).toBe("Stopped.");
+    expect(sentences("Stopped.", null, "Kept as a.part.")).toBe("Stopped. Kept as a.part.");
+  });
+
+  it("joins them the Chinese way, with full-width marks and no space", () => {
+    applyLanguageSetting("zh-Hans");
+    expect(clauses(["1 条运行中", "2 条失败"])).toBe("1 条运行中，2 条失败");
+    expect(enumerate(["web-01", "web-02"])).toBe("web-01、web-02");
+    expect(sentence("磁盘已满")).toBe("磁盘已满。");
+    expect(sentence("已停止。")).toBe("已停止。");
+    expect(sentences("传输已停止。", "已接收的部分保存为 a.part。")).toBe("传输已停止。已接收的部分保存为 a.part。");
+  });
+});
+
+describe("plurals in Chinese", () => {
+  it("take the one form there is, whatever the number", () => {
+    applyLanguageSetting("zh-Hans");
+    expect([0, 1, 2, 5, 21].map((count) => t("hosts.count", { count }))).toEqual(["0 台主机", "1 台主机", "2 台主机", "5 台主机", "21 台主机"]);
+    expect(t("status.tunnelsRunning", { count: 1 })).toBe("1 个隧道正在运行");
+    expect(t("keys.new.createAndInstall", { count: 3 })).toBe("创建并安装到 3 台主机");
+  });
+});
+
 describe("formatting", () => {
   const now = new Date(2026, 10, 28, 14, 30).getTime();
 
@@ -107,6 +158,28 @@ describe("formatting", () => {
     expect(spaced(formatDateTime(new Date(2026, 11, 2, 22, 48).getTime()))).toBe("2 дек. 2026 г., 22:48");
   });
 
+  it("writes sizes, counts and times in Chinese", () => {
+    applyLanguageSetting("zh-Hans");
+    expect(formatBytes(1023)).toBe("1023 B");
+    expect(formatBytes(18.2 * 1024 * 1024)).toBe("18.2 MB");
+    expect(formatBytes(150 * 1024)).toBe("150 KB");
+    expect(formatNumber(10_000)).toBe("10,000");
+    expect(formatSeconds(4_000)).toBe("4 秒");
+    expect(formatSeconds(125_000)).toBe("2 分钟");
+  });
+
+  it("writes dates in Chinese, year, month, day and a 24-hour clock", () => {
+    applyLanguageSetting("zh-Hans");
+    const minutes = (n: number) => n * 60_000;
+    expect(formatWhen(now - 30_000, now)).toBe("刚刚");
+    expect(formatWhen(now - minutes(12), now)).toBe("12 分钟前");
+    expect(formatWhen(new Date(2026, 10, 28, 9, 15).getTime(), now)).toBe("今天 09:15");
+    expect(formatWhen(new Date(2026, 10, 27, 18, 42).getTime(), now)).toBe("昨天 18:42");
+    expect(formatWhen(new Date(2026, 10, 20, 12, 0).getTime(), now)).toBe("11月20日");
+    expect(formatDate(new Date(2026, 8, 14, 12, 0).getTime())).toBe("2026年9月14日");
+    expect(formatDateTime(new Date(2026, 11, 2, 22, 48).getTime())).toBe("2026年12月2日 22:48");
+  });
+
   it("writes English counts with a comma", () => {
     expect(formatNumber(10_000)).toBe("10,000");
   });
@@ -123,6 +196,12 @@ describe("errors from the core", () => {
     expect(errorMessage(authFailed)).toBe("authentication failed for deploy@web-01");
     applyLanguageSetting("ru");
     expect(errorMessage(authFailed)).toBe("не удалось войти как deploy@web-01");
+  });
+
+  it("are said in Chinese too", () => {
+    applyLanguageSetting("zh-Hans");
+    expect(errorMessage(authFailed)).toBe("deploy@web-01 身份验证失败");
+    expect(errorMessage({ code: "ssh.other", args: { detail: "Wrong packet" }, message: "Wrong packet" })).toBe("SSH 连接失败：Wrong packet");
   });
 
   it("say the reason underneath in the same language", () => {

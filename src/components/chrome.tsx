@@ -23,7 +23,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { type Host, api } from "../lib/api";
 import { GROUP_ORDER, groupLabel } from "../lib/environments";
-import { t } from "../lib/i18n";
+import { enumerate, t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
 import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
@@ -318,7 +318,7 @@ export function tabLabel(tab: Tab): string {
   if (tab.kind === "files") return t("tabs.files", { title: tabTitle(tab) });
   if (tab.kind === "terminal" && tab.panes.length > 1) {
     // A split tab is named after every host in it, once each: "web-01, web-02, db-primary".
-    return [...new Set(panesInOrder(tab).map(paneTitle))].join(", ");
+    return enumerate([...new Set(panesInOrder(tab).map(paneTitle))]);
   }
   return tabTitle(tab);
 }

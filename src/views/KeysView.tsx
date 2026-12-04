@@ -49,6 +49,7 @@ import { type Host, type Id, type KeyKind, type SshKey, api, errorMessage } from
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
 import { actionLabel } from "../lib/errors";
+import { sentences } from "../lib/i18n";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { installOnHosts, installSummary } from "./newKey";
 
@@ -349,8 +350,7 @@ export function KeysView() {
           onConfirm={() => mutate(() => api.keyDelete(removing.id))}
           onClose={() => setRemoving(null)}
         >
-          {usersOf(removing).length > 0 ? `${t("keys.delete.users", { count: usersOf(removing).length })} ` : ""}
-          {t("keys.delete.text")}
+          {sentences(usersOf(removing).length > 0 ? t("keys.delete.users", { count: usersOf(removing).length }) : "", t("keys.delete.text"))}
         </Confirm>
       )}
     </>

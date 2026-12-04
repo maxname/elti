@@ -11,6 +11,8 @@
 //
 // Chromium: $CHROME, else the first of google-chrome, chromium, chromium-browser
 // on the PATH, else Playwright's download in ~/.cache/ms-playwright.
+//   LANGS=zh pnpm --dir site screenshots   (only some languages: en, ru, zh)
+//
 //
 // Needs the app's dependencies (`pnpm install` at the root); the site build
 // does not run this.
@@ -85,13 +87,16 @@ await new Promise((resolve, reject) => {
   vite.on("exit", (code) => reject(new Error(`vite exited with ${code}`)));
 });
 
+// The folder each language's pictures go in, and the language the app is set to.
+const LANGS = { en: "en", ru: "ru", zh: "zh-Hans" };
+
 const report = [];
 const browser = await launch(findChrome());
 
 /** One scene, shot and encoded as it would be kept (WebP). */
 async function shoot(scene, lang) {
   const page = await browser.page({ ...SCENES[scene], scale: 2 });
-  await page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${lang}`, 2500);
+  await page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${LANGS[lang]}`, 2500);
   const png = join(out, lang, `${scene}.png`);
   await page.shot(png);
   if (page.errors.length) console.warn(`${lang}/${scene}:`, page.errors.join("\n"));
@@ -102,7 +107,8 @@ async function shoot(scene, lang) {
 }
 
 try {
-  for (const lang of ["en", "ru"]) {
+  const langs = process.env.LANGS ? process.env.LANGS.split(",") : Object.keys(LANGS);
+  for (const lang of langs) {
     mkdirSync(join(out, lang), { recursive: true });
     for (const scene of wanted) {
       const webp = join(out, lang, `${scene}.webp`);

@@ -7,6 +7,7 @@ import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useRe
 import { useTranslation } from "react-i18next";
 
 import { holdPanes } from "../../lib/paneMotion";
+import { enumerate } from "../../lib/i18n";
 import { type PaneLayout, type TerminalPane, paneTitle, resizeLayout, sharesOf, splitAt, useStore } from "../../lib/store";
 import { cx } from "../ui";
 import { type Divider, layoutDividers, minExtent, moveDivider } from "./layout";
@@ -85,7 +86,7 @@ export function PaneDividers({
     [],
   );
 
-  const names = (ids: string[]) => ids.map((id) => paneTitle(panes.find((pane) => pane.id === id) ?? ({ title: "" } as TerminalPane))).join(", ");
+  const names = (ids: string[]) => enumerate(ids.map((id) => paneTitle(panes.find((pane) => pane.id === id) ?? ({ title: "" } as TerminalPane))));
 
   /** The divider's split, how long it is in px, and where a point of the window falls along it (0 to 1). */
   const measure = (divider: Divider, base: PaneLayout = layout) => {

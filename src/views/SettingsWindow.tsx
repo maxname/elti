@@ -24,7 +24,7 @@ import {
 } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
-import type { LanguageSetting } from "../lib/i18n";
+import { type LanguageSetting, punctuation } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
@@ -318,6 +318,7 @@ export function GeneralPane() {
             // Each language is named in itself, so that it can be found whatever is shown now.
             { value: "en", label: "English" },
             { value: "ru", label: "Русский" },
+            { value: "zh-Hans", label: "简体中文" },
           ]}
         />
         <Note>{t("settings.general.languageNote")}</Note>
@@ -913,7 +914,8 @@ export function VaultPane() {
                     hosts: t("settings.vault.hosts", { count: vault.hosts.length }),
                     keys: t("settings.vault.keys", { count: vault.keys.length }),
                     snippets: t("settings.vault.snippets", { count: vault.snippets.length }),
-                  })}{" "}
+                  })}
+              {punctuation().gap}
               {t(`settings.vault.keyKept.${location.keyKept}`)}
             </Note>
           </>

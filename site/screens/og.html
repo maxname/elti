@@ -10,14 +10,14 @@
     position: relative;
     background: url("../src/assets/sand.webp") 0 0 / 256px 256px, linear-gradient(#1e1c23, #121017);
     color: #f1eff4;
-    font-family: -apple-system, "SF Pro Display", Inter, "Segoe UI", system-ui, sans-serif;
+    font-family: -apple-system, "SF Pro Display", Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   .glow { position: absolute; right: -80px; bottom: -120px; width: 820px; height: 560px; background: radial-gradient(closest-side, rgba(232,112,60,.34), rgba(232,112,60,.08) 60%, transparent); filter: blur(30px); }
   .text { position: absolute; left: 72px; top: 76px; width: 520px; }
   .brand { display: flex; align-items: center; gap: 18px; font-size: 40px; font-weight: 700; letter-spacing: -0.02em; }
   .brand img { width: 72px; height: 72px; }
-  h1 { margin: 44px 0 0; font-size: 52px; line-height: 1.06; letter-spacing: -0.035em; font-weight: 700; }
+  h1 { white-space: pre-line; margin: 44px 0 0; font-size: 52px; line-height: 1.06; letter-spacing: -0.035em; font-weight: 700; }
   p { margin: 26px 0 0; color: #bfbbc6; font-size: 23px; line-height: 1.45; }
   .url { position: absolute; left: 72px; bottom: 62px; display: flex; align-items: center; gap: 12px; font-family: "JetBrains Mono Variable", monospace; font-size: 22px; color: #e8703c; }
   .lamp { width: 10px; height: 10px; border-radius: 50%; background: #5fd08a; box-shadow: 0 0 8px rgba(95,208,138,.8); }
@@ -37,15 +37,17 @@
   <div class="url"><span class="lamp"></span>elti.sh</div>
   <div class="shot"><span class="lights"><i></i><i></i><i></i></span><img id="shot" alt=""></div>
   <script>
-    const lang = new URLSearchParams(location.search).get("lang") === "ru" ? "ru" : "en";
+    const asked = new URLSearchParams(location.search).get("lang");
+    const lang = asked === "ru" || asked === "zh" ? asked : "en";
     const words = {
       en: ["SSH for the Mac, with every secret in a vault.", "Hosts, tabs and split panes, SFTP with resume, tunnels in the menu bar, Touch ID."],
       ru: ["SSH на Mac, и все секреты — в хранилище.", "Хосты, вкладки и панели, SFTP с докачкой, туннели в строке меню, Touch ID."],
+      zh: ["Mac 上的 SSH，\n机密尽在保管库。", "主机、标签页与分屏、断点续传的 SFTP、菜单栏中的隧道、触控 ID。"],
     }[lang];
     document.getElementById("title").textContent = words[0];
     document.getElementById("lead").textContent = words[1];
     document.getElementById("shot").src = `../src/assets/screens/${lang}/split.webp`;
-    document.documentElement.lang = lang;
+    document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
   </script>
 </body>
 </html>

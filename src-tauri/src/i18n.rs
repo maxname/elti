@@ -4,7 +4,7 @@
 //! and one test that the languages agree; the shell reads the `native` and
 //! `errors` parts of them. The syntax is i18next's, as far as it is used
 //! here: `{{name}}` for a value and `_one`/`_few`/`_many`/`_other` after a key
-//! for the forms of a number.
+//! for the forms of a number (Chinese has one form, `_other`).
 
 use std::sync::{OnceLock, RwLock};
 
@@ -14,14 +14,17 @@ use sshterm_core::settings::Language;
 
 const EN: &str = include_str!("../../src/locales/en.json");
 const RU: &str = include_str!("../../src/locales/ru.json");
+const ZH_HANS: &str = include_str!("../../src/locales/zh-Hans.json");
 
 static CURRENT: RwLock<Language> = RwLock::new(Language::English);
 
 fn catalogue(language: Language) -> &'static Value {
     static EN_PARSED: OnceLock<Value> = OnceLock::new();
     static RU_PARSED: OnceLock<Value> = OnceLock::new();
+    static ZH_HANS_PARSED: OnceLock<Value> = OnceLock::new();
     let (cell, text) = match language {
         Language::Russian => (&RU_PARSED, RU),
+        Language::ChineseSimplified => (&ZH_HANS_PARSED, ZH_HANS),
         _ => (&EN_PARSED, EN),
     };
     cell.get_or_init(|| serde_json::from_str(text).expect("a locale file is not valid JSON"))
@@ -39,7 +42,8 @@ pub fn apply(setting: Language) -> Language {
     language
 }
 
-/// The language the shell speaks now: English or Russian, never "system".
+/// The language the shell speaks now: English, Russian or Simplified
+/// Chinese, never "system".
 pub fn current() -> Language {
     *CURRENT.read().unwrap_or_else(|e| e.into_inner())
 }
@@ -148,6 +152,8 @@ pub fn plural_form(language: Language, n: usize) -> &'static str {
                 "many"
             }
         }
+        // Chinese does not change a word for a number.
+        Language::ChineseSimplified => "other",
         _ => {
             if n == 1 {
                 "one"
@@ -184,7 +190,14 @@ fn fill(template: &str, args: &[(&str, &str)]) -> String {
 mod tests {
     use super::*;
 
-    use Language::{English, Russian};
+    use Language::{ChineseSimplified, English, Russian};
+
+    #[test]
+    fn chinese_numbers_take_one_form() {
+        for n in [0, 1, 2, 5, 11, 21, 1000] {
+            assert_eq!(plural_form(ChineseSimplified, n), "other");
+        }
+    }
 
     #[test]
     fn russian_numbers_take_their_three_forms() {
@@ -218,6 +231,10 @@ mod tests {
         assert_eq!(text(Russian, "no.such.key", &[]), "no.such.key");
         assert_eq!(text(English, "native.window.settings", &[]), "Settings");
         assert_eq!(text(Russian, "native.window.settings", &[]), "Настройки");
+        assert_eq!(
+            text(ChineseSimplified, "native.window.settings", &[]),
+            "设置"
+        );
     }
 
     #[test]
@@ -260,6 +277,11 @@ mod tests {
         assert_eq!(
             error_text(Russian, &bare),
             "не удалось записать /tmp/key: отказано в доступе"
+        );
+
+        assert_eq!(
+            error_text(ChineseSimplified, &error),
+            "无法写入 /tmp/key：权限不足"
         );
 
         let plain = Described::plain("something only English knows");
@@ -356,6 +378,10 @@ mod tests {
             error_text(Russian, &coded("io", &[], "")),
             "что-то пошло не так"
         );
+        assert_eq!(
+            error_text(ChineseSimplified, &coded("io", &[], "")),
+            "出了点问题"
+        );
     }
 
     #[test]
@@ -385,7 +411,7 @@ mod tests {
             "cannotList",
         ] {
             for message in ["", "words"] {
-                for language in [English, Russian] {
+                for language in [English, Russian, ChineseSimplified] {
                     let said = error_text(language, &coded(code, &[], message));
                     assert!(!said.is_empty(), "{code:?} said nothing");
                     assert!(
@@ -409,7 +435,7 @@ mod tests {
     #[test]
     fn every_native_key_is_translated() {
         for key in crate::menu_text::KEYS {
-            for language in [English, Russian] {
+            for language in [English, Russian, ChineseSimplified] {
                 assert!(
                     lookup(catalogue(language), key).is_some(),
                     "{key} is missing in {}",
@@ -421,6 +447,7 @@ mod tests {
             for (language, forms) in [
                 (English, &["one", "other"][..]),
                 (Russian, &["one", "few", "many"][..]),
+                (ChineseSimplified, &["other"][..]),
             ] {
                 for form in forms {
                     assert!(

@@ -3,9 +3,10 @@
 // size, so that it can be read on a phone.
 import { Picture } from "astro:assets";
 import type { ImageMetadata } from "astro";
+import type { Lang } from "../i18n/landing";
 
 interface Props {
-  lang: "en" | "ru";
+  lang: Lang;
   name: string;
   alt: string;
   openLabel: string;

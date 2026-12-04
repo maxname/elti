@@ -3,7 +3,7 @@
 // with `node site/screens/shoot.mjs` from the repository root.
 //
 // ?scene=hosts|split|files|forwards|snippets|keys|knownHosts|palette|settings-vault|settings-terminal
-// &lang=en|ru
+// &lang=en|ru|zh-Hans
 
 // Headless Chromium under a virtual time budget stops running animation frames: frames on a timer instead.
 window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16);

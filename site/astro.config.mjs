@@ -4,7 +4,8 @@ import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
 // elti.sh: a landing page (src/pages) and the documentation (Starlight,
-// src/content/docs), in English at the root and in Russian under /ru/.
+// src/content/docs), in English at the root, in Russian under /ru/ and in
+// Simplified Chinese under /zh/.
 // Static files only: no server, no functions, no third-party scripts.
 export default defineConfig({
   site: "https://elti.sh",
@@ -21,6 +22,8 @@ export default defineConfig({
       locales: {
         root: { label: "English", lang: "en" },
         ru: { label: "Русский", lang: "ru" },
+        // Starlight's own words for it are in src/content/i18n/zh-Hans.json.
+        zh: { label: "简体中文", lang: "zh-Hans" },
       },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/maxname/elti" }],
       editLink: { baseUrl: "https://github.com/maxname/elti/edit/main/site/" },
@@ -53,7 +56,7 @@ export default defineConfig({
       sidebar: [
         {
           label: "Start",
-          translations: { ru: "Начало" },
+          translations: { ru: "Начало", "zh-Hans": "开始" },
           items: [
             { slug: "docs" },
             { slug: "docs/install" },
@@ -61,7 +64,7 @@ export default defineConfig({
         },
         {
           label: "Using Elti",
-          translations: { ru: "Работа с Elti" },
+          translations: { ru: "Работа с Elti", "zh-Hans": "使用 Elti" },
           items: [
             { slug: "docs/hosts" },
             { slug: "docs/terminal" },
@@ -76,12 +79,12 @@ export default defineConfig({
         },
         {
           label: "Agents",
-          translations: { ru: "Агенты" },
+          translations: { ru: "Агенты", "zh-Hans": "智能体" },
           items: [{ slug: "docs/cli" }],
         },
         {
           label: "Reference",
-          translations: { ru: "Справка" },
+          translations: { ru: "Справка", "zh-Hans": "参考" },
           items: [
             { slug: "docs/security" },
             { slug: "docs/shortcuts" },

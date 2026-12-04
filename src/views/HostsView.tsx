@@ -31,7 +31,7 @@ import { type Group, type Host, type Id, type ImportCandidate, type ImportReport
 import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
-import { t } from "../lib/i18n";
+import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { type Os, onThisMachine } from "../lib/platform";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
@@ -134,7 +134,7 @@ export function HostsView() {
     const parts = [t("hosts.imported.hosts", { count: report.imported })];
     if (report.keys) parts.push(t("hosts.imported.keys", { count: report.keys }));
     if (report.skipped) parts.push(t("hosts.imported.skipped", { count: report.skipped }));
-    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${errorText(report.notes[0])}` : ""}`);
+    notify(sentences(sentence(clauses(parts)), report.notes.length > 0 ? errorText(report.notes[0]) : ""));
   };
 
   const toggle = (key: string) =>
