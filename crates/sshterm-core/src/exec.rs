@@ -484,14 +484,24 @@ pub fn wanted_input(output: &str) -> Option<WantedInput> {
         "requires a terminal",
         "needs a terminal",
         "the input device is not a tty",
-        "inappropriate ioctl for device",
         "stdin is not a tty",
         "standard input is not a terminal",
         "unable to allocate a tty",
     ];
+    // What a login profile or gpg says on its own (`stty`, `mesg n`) when there
+    // is no terminal; it counts only as the very last words, not as a warning
+    // somewhere above the real error.
+    let last_words = {
+        let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
+        lines[lines.len().saturating_sub(2)..]
+            .join("\n")
+            .to_lowercase()
+    };
     if PASSWORD.iter().any(|words| end.contains(words)) {
         Some(WantedInput::Password)
-    } else if TERMINAL.iter().any(|words| end.contains(words)) {
+    } else if TERMINAL.iter().any(|words| end.contains(words))
+        || last_words.contains("inappropriate ioctl for device")
+    {
         Some(WantedInput::Terminal)
     } else {
         None
@@ -500,13 +510,14 @@ pub fn wanted_input(output: &str) -> Option<WantedInput> {
 
 /// Whether the last, unfinished line of output reads like a question waiting
 /// for an answer: `Password: `, `Continue? [y/N] `, `Overwrite (yes/no)? `.
+/// A progress bar (`[=====>`, `Processing (1/3)`) is not one.
 pub fn looks_like_a_question(line: &str) -> bool {
     let line = line.trim_end();
     if line.is_empty() || line.chars().count() > 200 {
         return false;
     }
     let lower = line.to_lowercase();
-    line.ends_with([':', '?', ']', ')', '>'])
+    line.ends_with([':', '?'])
         || lower.contains("password")
         || lower.contains("passphrase")
         || lower.contains("[y/n]")
@@ -765,11 +776,19 @@ mod tests {
             "the input device is not a TTY\n",
             "Error: stdin is not a tty\n",
             "top: failed tty get\nInappropriate ioctl for device\n",
+            "stty: 'standard input': Inappropriate ioctl for device\n",
             "vim: Warning: Output is not to a terminal\nVim: Error reading input, exiting...\nNot a terminal\n",
         ] {
             assert_eq!(wanted_input(said), Some(WantedInput::Terminal), "{said}");
         }
         assert_eq!(wanted_input("df: /nope: No such file or directory\n"), None);
+        // A profile's `stty` warning above the real error is not the reason.
+        assert_eq!(
+            wanted_input(
+                "stty: 'standard input': Inappropriate ioctl for device\nmake: *** No rule to make target 'all'.\nmake: stopped\nexit\n"
+            ),
+            None
+        );
         assert_eq!(wanted_input(""), None);
         // Only the end counts: old words far up the output do not.
         let long = format!("not a tty\n{}", "fine\n".repeat(40));
@@ -785,11 +804,19 @@ mod tests {
             "Overwrite (yes/no)? ",
             "Enter passphrase for key '/root/.ssh/id_ed25519': ",
             "Do you want to continue? [Y/n]",
-            "> ",
+            "Proceed [y/N]",
         ] {
             assert!(looks_like_a_question(question), "{question}");
         }
-        for not in ["", "   ", "Downloading 45%", "building"] {
+        for not in [
+            "",
+            "   ",
+            "Downloading 45%",
+            "building",
+            "[=====>",
+            "Processing (1/3)",
+            "[####------]",
+        ] {
             assert!(!looks_like_a_question(not), "{not}");
         }
         let mut tail = OutputTail::new(64);
