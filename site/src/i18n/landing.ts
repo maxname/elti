@@ -47,14 +47,16 @@ export interface Feature {
 
 interface Copy {
   meta: { title: string; description: string };
-  nav: { features: string; docs: string; github: string; skip: string; menu: string };
+  nav: { features: string; download: string; docs: string; github: string; skip: string; menu: string };
   hero: {
-    eyebrow: string;
+    eyebrow: (version: string) => string;
     title: string;
     lead: string;
     github: string;
     download: string;
     note: string;
+    /** Under the buttons once there is a release. */
+    released: (version: string) => string;
     alt: string;
   };
   facts: string[];
@@ -83,15 +85,16 @@ const en: Copy = {
     description:
       "Saved hosts, terminal tabs and split panes, files over SFTP with resume, port forwarding in the menu bar, snippets on several hosts, and every secret in an encrypted vault that unlocks with Touch ID.",
   },
-  nav: { features: "Features", docs: "Docs", github: "GitHub", skip: "Skip to content", menu: "Main" },
+  nav: { features: "Features", download: "Download", docs: "Docs", github: "GitHub", skip: "Skip to content", menu: "Main" },
   hero: {
-    eyebrow: "Version 0.1 · macOS · MIT",
+    eyebrow: (version) => `Version ${version} · macOS · Windows · Linux`,
     title: "SSH for the Mac, with every secret in a vault.",
     lead:
       "Saved hosts, terminal tabs and split panes, files over SFTP and port forwarding in one window. Passwords and private keys stay in an encrypted vault that unlocks with Touch ID.",
     github: "View on GitHub",
     download: "Download",
-    note: "No release yet: Download opens GitHub Releases. For now Elti is built from source.",
+    note: "No release yet: the download page will have it. For now Elti is built from source.",
+    released: (version) => `Version ${version} for macOS, Windows and Linux, with checksums and system requirements.`,
     alt: "Elti with one tab split into three panes: web-01 and web-02 receive the same typing, db-primary follows a Postgres log.",
   },
   facts: ["Vault sealed with XChaCha20-Poly1305", "Its key kept in the Keychain", "Unlocks with Touch ID", "Rust core, Tauri 2 window"],
@@ -214,9 +217,9 @@ const en: Copy = {
     ],
   },
   build: {
-    title: "Open source. Built from source, for now.",
-    text: "Elti is at version 0.1 and there are no downloads yet. Windows and iOS are planned and the core is written with them in mind, but today it is built and tested on macOS.",
-    needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the Xcode command line tools.",
+    title: "Open source. Build it yourself.",
+    text: "Elti is built for macOS, Windows and Linux from the same code, and is used and tested most on the Mac. iOS is planned, and the core is written with it in mind.",
+    needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the system’s build tools: the Xcode command line tools on a Mac, WebKitGTK on Linux.",
     docs: "Installation guide",
   },
   footer: { licence: "MIT licence", docs: "Documentation", source: "Source", releases: "Releases", language: "Language", links: "Footer links" },
@@ -232,15 +235,16 @@ const ru: Copy = {
     description:
       "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP с докачкой, проброс портов в строке меню, сниппеты на нескольких хостах и всё секретное — в зашифрованном хранилище, которое разблокируется по Touch ID.",
   },
-  nav: { features: "Возможности", docs: "Документация", github: "GitHub", skip: "К содержимому", menu: "Главное" },
+  nav: { features: "Возможности", download: "Скачать", docs: "Документация", github: "GitHub", skip: "К содержимому", menu: "Главное" },
   hero: {
-    eyebrow: "Версия 0.1 · macOS · MIT",
+    eyebrow: (version) => `Версия ${version} · macOS · Windows · Linux`,
     title: "SSH на Mac, и все секреты — в хранилище.",
     lead:
       "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP и проброс портов — в одном окне. Пароли и закрытые ключи лежат в зашифрованном хранилище, которое разблокируется по Touch ID.",
     github: "Открыть на GitHub",
     download: "Скачать",
-    note: "Релизов пока нет: «Скачать» ведёт на GitHub Releases. Сейчас Elti собирается из исходников.",
+    note: "Релиза пока нет: он появится на странице загрузки. Сейчас Elti собирается из исходников.",
+    released: (version) => `Версия ${version} для macOS, Windows и Linux, с контрольными суммами и системными требованиями.`,
     alt: "Elti: вкладка разделена на три панели; web-01 и web-02 получают один и тот же ввод, в db-primary идёт журнал Postgres.",
   },
   facts: ["Хранилище под XChaCha20-Poly1305", "Его ключ — в Связке ключей", "Разблокируется по Touch ID", "Ядро на Rust, окно на Tauri 2"],
@@ -363,9 +367,9 @@ const ru: Copy = {
     ],
   },
   build: {
-    title: "Открытый код. Пока — сборка из исходников.",
-    text: "Elti в версии 0.1, готовых сборок для скачивания пока нет. Windows и iOS в планах, и ядро написано с расчётом на них, но собирается и проверяется Elti сейчас на macOS.",
-    needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и Xcode Command Line Tools.",
+    title: "Открытый код. Можно собрать самому.",
+    text: "Elti собирается для macOS, Windows и Linux из одного кода, а больше всего проверяется на Mac. iOS в планах, и ядро написано с расчётом на неё.",
+    needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и средства сборки системы: Xcode Command Line Tools на Mac, WebKitGTK в Linux.",
     docs: "Как установить",
   },
   footer: { licence: "Лицензия MIT", docs: "Документация", source: "Исходный код", releases: "Релизы", language: "Язык", links: "Ссылки внизу страницы" },

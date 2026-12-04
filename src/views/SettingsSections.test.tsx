@@ -41,7 +41,7 @@ describe("Settings › General", () => {
   it("has the rows of the mockup, in its order", async () => {
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "Menu bar", "Closing"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "Menu bar", "Closing", "Updates"]);
     expect(screen.getByRole("combobox", { name: "When Elti starts" })).toHaveValue("tabs");
     expect(screen.getByRole("checkbox", { name: "Open Elti when I log in" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Ask before closing a tab with a running session" })).toBeChecked();
@@ -90,7 +90,7 @@ describe("Settings › General", () => {
     useStore.setState({ info: infoFor("ios", false) });
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "Closing"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "Closing", "Updates"]);
     expect(screen.queryByRole("checkbox", { name: "Open Elti when I log in" })).toBeNull();
   });
 

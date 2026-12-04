@@ -127,6 +127,10 @@ jobs:
               echo
               echo "The Windows installer is not signed yet, so SmartScreen may stop it: click **More info**, then **Run anyway**."
             fi
+            # For elti.sh/download (site/src/lib/releases.ts): which systems get the words above.
+            unsigned="$([ "$MAC_SIGNED" != true ] && printf 'macos ')$([ "$WINDOWS_SIGNED" != true ] && printf 'windows')"
+            echo
+            echo "<!-- unsigned: ${unsigned:-none} -->"
           } > notes.md
           if [ "$state" = true ]; then
             gh release edit "$TAG" --title "Elti $VERSION" --notes-file notes.md

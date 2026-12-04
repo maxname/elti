@@ -1,18 +1,36 @@
 ---
 title: "Installation and first launch"
-description: "Build Elti from source on a Mac, open it for the first time, and bring over the hosts in ~/.ssh/config."
+description: "Download Elti for macOS, Windows or Linux, or build it from source; open it for the first time and bring over the hosts in ~/.ssh/config."
 ---
 
-Elti is at version 0.1 and has no release yet, so for now it is built from source. The [Releases page](https://github.com/maxname/elti/releases) on GitHub is where downloads will appear.
+## Download
 
-## What you need
+The [download page](/download/) has the latest release for each system, with its checksums and system requirements; every release is also on [GitHub](https://github.com/maxname/elti/releases).
 
-- A Mac. Elti runs on macOS; Windows and iOS are planned but are not built or tested today.
+| System | File | Requirements |
+| --- | --- | --- |
+| macOS | `Elti_<version>_universal.dmg`: open it and drag Elti to Applications | macOS 11 or later, Apple silicon or Intel |
+| Windows | `Elti_<version>_x64-setup.exe` (or `_arm64-setup.exe`, or the `.msi`) | Windows 10 or 11 with WebView2 (the installer adds it) |
+| Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, a Secret Service |
+
+Until the builds are signed, macOS and Windows ask before the first start: on a Mac, open Elti once, then **System Settings › Privacy & Security › Open Anyway**; on Windows, **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
+
+Once installed, Elti updates itself: see [Settings › General › Updates](/docs/settings/#general).
+
+### Linux
+
+- The AppImage runs anywhere: `chmod +x Elti_*.AppImage`, then start it. It updates itself in place.
+- The `.deb` (`sudo apt install ./Elti_*_amd64.deb`) and `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) also put the `elti` command in `/usr/bin`.
+- Elti keeps the vault's key in the Secret Service, which GNOME (GNOME Keyring) and KDE (KWallet) provide. On a desktop without one, install `gnome-keyring`; without it Elti says that no Secret Service answered and does not open the vault.
+- There is no tray icon on Linux (or Windows) yet: closing the main window quits Elti, and its sessions and tunnels stop.
+
+## Build from source
+
+You need:
+
 - Rust 1.94 or newer.
 - Node.js with pnpm.
-- The Xcode command line tools (`xcode-select --install`).
-
-## Build it
+- On a Mac, the Xcode command line tools (`xcode-select --install`). On Linux, WebKitGTK and the other libraries Tauri builds against; on Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev`. On Windows, the Visual Studio C++ build tools.
 
 ```bash
 git clone https://github.com/maxname/elti.git
@@ -21,7 +39,7 @@ pnpm install
 pnpm tauri build    # Elti.app and a disk image
 ```
 
-Tauri puts `Elti.app` and the disk image under `target/release/bundle/`. The build makes the `elti` command first and places it inside the app.
+Tauri puts `Elti.app` and the disk image (on Linux the AppImage, `.deb` and `.rpm`; on Windows the installers) under `target/release/bundle/`. The build makes the `elti` command first and places it inside the app.
 
 To work on Elti itself, run it with live reload instead:
 
@@ -35,7 +53,7 @@ A development build (`pnpm tauri dev`) keeps a separate vault, with its key in a
 
 ## First launch
 
-On first launch Elti creates its vault, an encrypted file for your hosts, keys and secrets, and keeps the key to it in the macOS Keychain. See [Vault](/docs/vault/).
+On first launch Elti creates its vault, an encrypted file for your hosts, keys and secrets, and keeps the key to it in the macOS Keychain (on Windows in the Credential Manager, on Linux in the Secret Service). See [Vault](/docs/vault/).
 
 The Hosts list starts empty. If Elti finds hosts in `~/.ssh/config`, it says how many and offers to import them; otherwise add a host with **New Host**.
 
