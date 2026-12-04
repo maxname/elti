@@ -1,0 +1,295 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WindowChrome } from "../components/chrome";
+import { type AppInfo, type Host, api } from "../lib/api";
+import { i18n } from "../lib/i18n";
+import { panesMoving } from "../lib/paneMotion";
+import { type TerminalTab, useStore } from "../lib/store";
+import { TerminalView } from "./TerminalView";
+
+// The screen is xterm.js, which jsdom cannot draw: a stand-in records what
+// the view asks of it. The core is not there either: opening a session
+// never finishes, so the tab shows what it was given.
+
+const fits = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(() => new Promise(() => {})),
+  Channel: class {
+    onmessage: (message: unknown) => void = () => {};
+  },
+}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    options = {};
+    modes = { bracketedPasteMode: false };
+    loadAddon() {}
+    open() {}
+    focus() {}
+    write() {}
+    clear() {}
+    paste() {}
+    dispose() {}
+    clearSelection() {}
+    hasSelection() {
+      return false;
+    }
+    attachCustomKeyEventHandler() {}
+    onData() {
+      return { dispose() {} };
+    }
+    onResize() {
+      return { dispose() {} };
+    }
+    onSelectionChange() {
+      return { dispose() {} };
+    }
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {
+      fits.count += 1;
+    }
+  },
+}));
+vi.mock("@xterm/addon-search", () => ({
+  SearchAddon: class {
+    onDidChangeResults() {
+      return { dispose() {} };
+    }
+    findNext() {}
+    findPrevious() {}
+    clearDecorations() {}
+  },
+}));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-webgl", () => ({
+  WebglAddon: class {
+    onContextLoss() {}
+  },
+}));
+
+const INFO: AppInfo = {
+  version: "0.0.0",
+  capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+  home: "/Users/test",
+  vaultError: null,
+  systemLanguages: ["en-GB"],
+};
+
+function host(label: string, address: string, port: number, jumpHostId: string | null = null): Host {
+  return {
+    id: `h-${label}`,
+    label,
+    address,
+    port,
+    username: "deploy",
+    hasPassword: false,
+    keyId: null,
+    groupId: null,
+    jumpHostId,
+    tags: [],
+    color: "blue",
+    agentAccess: false,
+    lastConnectedAt: null,
+    updatedAt: 0,
+  } as Host;
+}
+
+function tab(patch: Partial<TerminalTab> = {}): TerminalTab {
+  return {
+    kind: "terminal",
+    id: "t1",
+    title: "db-primary",
+    target: "deploy@10.0.4.12:5022",
+    color: "#5B9DF5",
+    hostId: "h-db-primary",
+    status: "open",
+    note: null,
+    attempt: 1,
+    initialInput: null,
+    opened: true,
+    lostAt: null,
+    failedAt: null,
+    retries: 0,
+    ...patch,
+  };
+}
+
+// ---- a pretend animation engine and layout ----------------------------------------
+
+interface FakeAnimation {
+  element: HTMLElement;
+  frames: Keyframe[];
+  finish(): void;
+}
+let animations: FakeAnimation[] = [];
+const prototype = HTMLElement.prototype as unknown as Record<string, unknown>;
+/** The resize observers the screens set up; `resize()` tells them their box changed. */
+let observers: (() => void)[] = [];
+
+function resize() {
+  for (const callback of observers) callback();
+}
+
+/** Lets animation frames, microtasks and settled promises run. */
+const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
+  fits.count = 0;
+  animations = [];
+  observers = [];
+  prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    let finish = () => {};
+    const finished = new Promise((resolve) => {
+      finish = () => resolve(undefined);
+    });
+    const animation = { element: this, frames, finish, finished, cancel: vi.fn() };
+    animations.push(animation);
+    return animation;
+  };
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+  window.ResizeObserver = class {
+    constructor(callback: () => void) {
+      observers.push(callback);
+    }
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof ResizeObserver;
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(282);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(api, "terminalOpenSsh").mockReturnValue(new Promise(() => {}));
+  vi.spyOn(api, "connectCancel").mockResolvedValue(undefined);
+
+  const vault = useStore.getState().vault;
+  useStore.setState({
+    info: INFO,
+    vault: {
+      ...vault,
+      hosts: [host("db-primary", "10.0.4.12", 5022, "h-bastion"), host("bastion", "bastion.example.net", 22), host("web-01", "fe80::1", 2222)],
+      snippets: [],
+    },
+  });
+});
+
+afterEach(async () => {
+  for (const animation of animations) animation.finish();
+  await tick();
+  delete prototype.animate;
+  delete (window as Partial<Window>).matchMedia;
+});
+
+function renderTerminal(at: TerminalTab = tab()) {
+  return render(
+    <WindowChrome mac>
+      <TerminalView tab={at} active />
+    </WindowChrome>,
+  );
+}
+
+describe("TerminalView: title bar", () => {
+  it("puts Files and Snippets first and the search field last, as in the mockup", () => {
+    const { container } = renderTerminal();
+    const tools = container.querySelector("header")!.lastElementChild!;
+    const names = [...tools.children].map((element) => element.getAttribute("aria-label") ?? element.textContent);
+    expect(names).toEqual(["Browse files", "Show snippets", expect.stringContaining("Search or jump to…")]);
+  });
+});
+
+describe("TerminalView: status bar", () => {
+  it("says who is signed in where, and the address with the jump host apart", () => {
+    const { container } = renderTerminal();
+    const bar = container.querySelector("footer")!;
+    expect(bar).toHaveTextContent("Connected");
+    expect(screen.getByText("deploy@db-primary").parentElement).toHaveClass("font-mono");
+    expect(screen.getByText("10.0.4.12:5022 via bastion").parentElement).toHaveClass("font-mono", "text-ink3");
+  });
+
+  it("leaves the jump host out when there is none, and puts an IPv6 address in brackets", () => {
+    renderTerminal(tab({ title: "web-01", target: "deploy@fe80::1:2222", hostId: "h-web-01" }));
+    expect(screen.getByText("deploy@web-01")).toBeInTheDocument();
+    expect(screen.getByText("[fe80::1]:2222")).toBeInTheDocument();
+  });
+
+  it("falls back to the target the tab was opened with once the host is deleted", () => {
+    const { container } = renderTerminal(tab({ hostId: "h-gone" }));
+    expect(within(container.querySelector("footer")!).getByText("deploy@10.0.4.12:5022")).toBeInTheDocument();
+  });
+
+  it("says it in Russian too", async () => {
+    await i18n.changeLanguage("ru");
+    renderTerminal();
+    expect(screen.getByText("10.0.4.12:5022 через bastion")).toBeInTheDocument();
+  });
+});
+
+describe("TerminalView: the snippets pane", () => {
+  it("does not move when the session opens", async () => {
+    renderTerminal();
+    await tick();
+    expect(animations).toHaveLength(0);
+  });
+
+  it("slides in and out, and the screen fits once, when it has stopped", async () => {
+    const { container } = renderTerminal();
+    await tick();
+    const before = fits.count;
+
+    fireEvent.click(screen.getByRole("button", { name: "Show snippets" }));
+    const pane = screen.getByRole("complementary", { name: "Snippets" });
+    expect(animations.map((a) => [a.element, a.frames])).toEqual([[pane, [{ marginRight: "-282px" }, { marginRight: "0px" }]]]);
+    expect(panesMoving()).toBe(true);
+
+    // Every frame of the way the box beside it changes size; the screen waits.
+    resize();
+    resize();
+    await tick();
+    expect(fits.count).toBe(before);
+
+    animations[0].finish();
+    await tick();
+    expect(panesMoving()).toBe(false);
+    expect(fits.count).toBe(before + 1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide snippets" }));
+    expect(screen.queryByRole("complementary", { name: "Snippets" })).toBeNull();
+    await tick();
+    const copy = container.querySelector<HTMLElement>("aside.leaving");
+    expect(copy).not.toBeNull();
+    expect(animations[1].element).toBe(copy);
+    expect(animations[1].frames).toEqual([{ marginRight: "0px" }, { marginRight: "-282px" }]);
+    resize();
+    await tick();
+    expect(fits.count).toBe(before + 1);
+
+    animations[1].finish();
+    await tick();
+    expect(container.querySelector("aside.leaving")).toBeNull();
+    expect(fits.count).toBe(before + 2);
+  });
+});
+
+describe("TerminalView: find", () => {
+  it("leaves a copy of the bar to go up and fade when closed, with the keyboard already back", async () => {
+    const { container } = renderTerminal();
+    await tick();
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const field = screen.getByRole("textbox", { name: "Find in the output" });
+    expect(field).toHaveFocus();
+
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("search")).toBeNull();
+    await tick();
+    const copy = container.querySelector(".findbar.leaving");
+    expect(copy).not.toBeNull();
+    expect(copy).toHaveAttribute("inert");
+  });
+});

@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,6 +17,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
+import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
 import { useStore } from "../lib/store";
 import { AppMark, Button, cx } from "./ui";
 
@@ -314,6 +316,39 @@ export function AddRemove({
   );
 }
 
+// ---- panes that come and go ----------------------------------------------------
+
+/**
+ * Says, while its owner renders, whether pane `name` is shown. When that has
+ * changed since the last render, the pane coming or going in this commit
+ * travels (see usePaneSlide); a pane that arrives or leaves with its whole
+ * screen does not. `name` is unique among the panes on screen at once.
+ */
+export function usePaneToggle(name: string, open: boolean): void {
+  const last = useRef<boolean | null>(null);
+  // Marked while rendering: the pane's own layout effect, which runs before
+  // the owner's below, reads it.
+  if (last.current !== null && last.current !== open) markToggled(name);
+  last.current = open;
+  useLayoutEffect(() => clearToggled(name));
+}
+
+/**
+ * Pane `name` (the element `ref` points at) comes in from its side of the
+ * window when it is shown and goes out that way when it is hidden, while what
+ * is beside it takes the room (docs/ui-rules.md, section 15, "Панель"). Its
+ * owner calls usePaneToggle with the same name.
+ */
+export function usePaneSlide(ref: RefObject<HTMLElement | null>, name: string, side: PaneSide): void {
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (node && isToggled(name)) slideIn(node, name, side);
+    return () => {
+      if (node && isToggled(name)) slideOut(node, name, side);
+    };
+  }, [ref, name, side]);
+}
+
 // ---- inspector ---------------------------------------------------------------
 
 /** The fixed widths beside a list (docs/ui-rules.md, "Ширины"; App.tsx lays out the sidebar). */
@@ -343,6 +378,7 @@ export function useInspector(): { open: boolean; toggle(): void } {
   const width = useSyncExternalStore(onResize, () => window.innerWidth);
   const fits = width - (sidebarOpen ? SIDEBAR_WIDTH : 0) - INSPECTOR_WIDTH >= LIST_MIN_WIDTH;
   const open = wanted && fits;
+  usePaneToggle("inspector", open);
 
   const toggle = () => {
     const { toggleInspector, toggleSidebar } = useStore.getState();
@@ -355,8 +391,10 @@ export function useInspector(): { open: boolean; toggle(): void } {
 
 /** Facts about what is selected and its most frequent actions. Editing happens in a sheet. */
 export function Inspector({ label, children }: { label: string; children: ReactNode }) {
+  const pane = useRef<HTMLElement>(null);
+  usePaneSlide(pane, "inspector", "right");
   return (
-    <aside aria-label={label} className="flex w-[300px] flex-none flex-col overflow-y-auto border-l border-edge bg-panel">
+    <aside ref={pane} aria-label={label} className="flex w-[300px] flex-none flex-col overflow-y-auto border-l border-edge bg-panel">
       {children}
     </aside>
   );

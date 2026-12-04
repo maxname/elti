@@ -980,7 +980,12 @@
       0 0 0 1px var(--color-edge),
       inset 0 1px 0 rgba(255, 255, 255, 0.1),
       0 10px 30px rgba(0, 0, 0, 0.6);
-    animation: fade-in var(--t-arrive) var(--ease-arrive);
+    /* It comes down 8 px from the corner it lives in as it appears; the text under it stays put. */
+    animation: findbar-in var(--t-change) var(--ease-arrive);
+  }
+  /* Closed, it goes back up faster than it came (a leaving copy, see leaveAsGhost). */
+  .leaving.findbar {
+    animation: findbar-out var(--t-leave) var(--ease-leave) forwards !important;
   }
 
   /* ---- sheets ---------------------------------------------------------- */
@@ -1012,7 +1017,8 @@
   /* Under Reduce Motion both only fade. (Here, not below: an important rule in a layer beats one outside it.) */
   @media (prefers-reduced-motion: reduce) {
     .leaving.sheet-layer,
-    .leaving .palette {
+    .leaving .palette,
+    .leaving.findbar {
       animation: fade-out 100ms linear forwards !important;
     }
     .leaving .sheet-pos {
@@ -1153,6 +1159,20 @@
   }
 }
 
+@keyframes findbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes findbar-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
 @keyframes refuse {
   20% {
     transform: translateX(-7px);
@@ -1232,7 +1252,8 @@
 */
 @media (prefers-reduced-motion: reduce) {
   .sheet-pos,
-  .palette {
+  .palette,
+  .findbar {
     animation: fade-in 100ms linear;
   }
   .sheet-refused,

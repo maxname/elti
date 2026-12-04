@@ -102,6 +102,16 @@ export function hostTarget(host: { username: string; address: string; port: numb
   return `${host.username}@${host.address}${port}`;
 }
 
+/**
+ * Where a host is reached, "10.0.4.12:5022" or "[fe80::1]:2222". Port 22 is
+ * left out, as in hostTarget.
+ */
+export function hostAddress(host: { address: string; port: number }): string {
+  if (host.port === 22) return host.address;
+  const bracketed = host.address.includes(":") && !host.address.startsWith("[") ? `[${host.address}]` : host.address;
+  return `${bracketed}:${host.port}`;
+}
+
 /** Unix permission bits the way `ls -l` writes them: "drwxr-xr-x". */
 export function formatMode(permissions: number, kind: "dir" | "file" | "symlink" | "other"): string {
   const type = kind === "dir" ? "d" : kind === "symlink" ? "l" : "-";
