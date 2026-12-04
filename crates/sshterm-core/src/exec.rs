@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use russh::{ChannelMsg, Sig};
 use serde::Serialize;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior, interval, timeout_at};
 use uuid::Uuid;
@@ -409,6 +409,13 @@ impl Drop for RunGuard {
     }
 }
 
+/// How many connections of a run are made at the same time. Many at once
+/// through one jump host, or to one server, run into sshd's `MaxStartups`
+/// (10 by default), which drops some of them at random: those hosts would
+/// read as out of reach when they are not. Commands, once sent, all run at
+/// the same time.
+pub const CONNECTING_AT_ONCE: usize = 8;
+
 /// Refuses a command that is only blanks before anything is sent.
 pub fn check_command(command: &str) -> Result<()> {
     if command.trim().is_empty() {
@@ -417,7 +424,8 @@ pub fn check_command(command: &str) -> Result<()> {
     Ok(())
 }
 
-/// Runs `command` on every host at once, each over a connection of its own
+/// Runs `command` on every host at once (connecting to at most
+/// [`CONNECTING_AT_ONCE`] of them at a time), each over a connection of its own
 /// that is closed when it is done, and reports to `sink` as it goes: when a
 /// host is reached, its output, how it ended. The last event is
 /// [`RunEvent::Done`]. A host that appears twice runs once. The questions of
@@ -433,6 +441,7 @@ pub async fn run_on_hosts(
     let started = Instant::now();
     let command: Arc<str> = Arc::from(command);
     let mut seen = std::collections::HashSet::new();
+    let connecting = Arc::new(Semaphore::new(CONNECTING_AT_ONCE));
     let mut tasks = JoinSet::new();
     for &host in hosts.iter().filter(|host| seen.insert(**host)) {
         tasks.spawn(run_on_host(
@@ -441,6 +450,7 @@ pub async fn run_on_hosts(
             command.clone(),
             stop.clone(),
             sink.clone(),
+            connecting.clone(),
             started,
         ));
     }
@@ -456,6 +466,7 @@ async fn run_on_host(
     command: Arc<str>,
     stop: Arc<RunStop>,
     sink: RunSink,
+    connecting: Arc<Semaphore>,
     started: Instant,
 ) {
     let finish = |outcome| {
@@ -466,12 +477,24 @@ async fn run_on_host(
         })
     };
 
+    // A turn to connect; a stop while waiting for one ends the wait.
+    let turn = tokio::select! {
+        turn = connecting.acquire_owned() => turn.ok(),
+        () = stop.stopped() => None,
+    };
+    let Some(turn) = turn else {
+        return finish(HostOutcome::Stopped { sent: false });
+    };
+
     // Nobody watches the steps; the progress is there so that a stop can
     // cancel the attempt and withdraw its questions.
     let progress = Progress::new(StepKind::Command, Arc::new(|_| {}));
     stop.connecting(&progress);
     let ctx = ctx.with_progress(progress.clone());
-    let client = match progress.watch(SshClient::connect(&ctx, host)).await {
+    let connected = progress.watch(SshClient::connect(&ctx, host)).await;
+    // Connected or not, the next host may connect now.
+    drop(turn);
+    let client = match connected {
         Ok(client) => client,
         Err(Error::Cancelled) if stop.is_stopped() => {
             return finish(HostOutcome::Stopped { sent: false });
@@ -818,6 +841,72 @@ mod tests {
             outcomes(&events),
             vec![(host, "Stopped { sent: false }".to_owned())]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn connects_to_a_few_hosts_at_a_time_and_a_stop_ends_the_wait() {
+        let (ctx, dir) = context();
+        // Hosts that take the connection and never answer: each holds its turn.
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let hosts: Vec<Id> = (0..CONNECTING_AT_ONCE + 3)
+            .map(|n| {
+                ctx.vault
+                    .save_host(crate::model::HostInput {
+                        id: None,
+                        label: format!("silent-{n}"),
+                        address: "127.0.0.1".into(),
+                        port,
+                        username: "deploy".into(),
+                        password: crate::model::SecretChange::Keep,
+                        key_id: None,
+                        group_id: None,
+                        jump_host_id: None,
+                        tags: vec![],
+                        color: None,
+                        agent_access: false,
+                    })
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        let (sink, events) = recorder();
+        let stop = Arc::new(RunStop::default());
+        let run = tokio::spawn({
+            let (ctx, stop, hosts) = (ctx.clone(), stop.clone(), hosts.clone());
+            async move { run_on_hosts(&ctx, &hosts, "uptime", &stop, sink).await }
+        });
+        let mut accepted = Vec::new();
+        for _ in 0..CONNECTING_AT_ONCE {
+            let (socket, _) = tokio::time::timeout(Duration::from_secs(5), silent.accept())
+                .await
+                .expect("fewer connections than the limit were made")
+                .unwrap();
+            accepted.push(socket);
+        }
+        // The rest wait their turn.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), silent.accept())
+                .await
+                .is_err(),
+            "more than {CONNECTING_AT_ONCE} connections were made at once"
+        );
+        stop.stop();
+        tokio::time::timeout(Duration::from_secs(2), run)
+            .await
+            .expect("the run did not end after Stop")
+            .unwrap();
+        let events = events.lock().unwrap().clone();
+        let found = outcomes(&events);
+        assert_eq!(found.len(), hosts.len());
+        assert!(
+            found
+                .iter()
+                .all(|(_, outcome)| outcome == "Stopped { sent: false }"),
+            "{found:?}"
+        );
+        assert!(matches!(events.last(), Some(RunEvent::Done { .. })));
         let _ = std::fs::remove_dir_all(dir);
     }
 

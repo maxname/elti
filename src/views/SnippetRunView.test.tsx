@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type Channel, type CoreError, type Host, type RunEvent, type Snippet, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
-import { OUTPUT_KEPT, applyRunEvent, lastLine, plainText, runTime, useRuns } from "../lib/runs";
+import { OUTPUT_BATCH_MS, OUTPUT_KEPT, applyRunEvent, lastLine, plainText, runEventSink, runTime, useRuns } from "../lib/runs";
 import { confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
 import { type RunTab, useStore } from "../lib/store";
 import { PendingSnippetRun } from "./SnippetsView";
@@ -426,6 +426,40 @@ describe("the output", () => {
     expect(output().length).toBeGreaterThanOrEqual(OUTPUT_KEPT);
     act(() => applyRunEvent(tabId, runId, { type: "output", host: "h-web-01", text: "tail\n", reset: true }));
     expect(output()).toBe("tail\n");
+  });
+
+  it("takes output in a batch at a time, and anything else at once in order", () => {
+    vi.useFakeTimers();
+    try {
+      startSnippet(DISK, { kind: "exec", hosts: [byLabel("web-01"), byLabel("web-02")] });
+      const tabId = runTab().id;
+      const sink = runEventSink(tabId, started[0].run);
+      let changes = 0;
+      const stop = useRuns.subscribe(() => {
+        changes += 1;
+      });
+      const row = (label: string) => useRuns.getState().runs[tabId].hosts.find((h) => h.host.label === label);
+      for (let i = 0; i < 20; i += 1) {
+        sink({ type: "output", host: "h-web-01", text: `a${i}\n`, reset: false });
+        sink({ type: "output", host: "h-web-02", text: `b${i}\n`, reset: false });
+      }
+      expect(changes).toBe(0);
+      vi.advanceTimersByTime(OUTPUT_BATCH_MS);
+      expect(changes).toBe(1);
+      expect(row("web-01")?.output).toBe(Array.from({ length: 20 }, (_, i) => `a${i}\n`).join(""));
+
+      // Output still waiting goes in before the host is said to be done.
+      sink({ type: "output", host: "h-web-02", text: "last\n", reset: false });
+      sink({ type: "finished", host: "h-web-02", ms: 5, outcome: { kind: "exited", exitCode: 0, signal: null } });
+      expect(changes).toBe(2);
+      expect(row("web-02")?.output.endsWith("b19\nlast\n")).toBe(true);
+      expect(row("web-02")?.state).toBe("finished");
+      vi.advanceTimersByTime(OUTPUT_BATCH_MS);
+      expect(changes).toBe(2);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads times the way the mockup does", () => {

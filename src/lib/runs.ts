@@ -62,10 +62,11 @@ function update(tabId: string, runId: string, change: (run: Run) => Partial<Run>
   });
 }
 
-function updateHost(tabId: string, runId: string, host: Id, change: (row: HostRun) => Partial<HostRun>) {
-  update(tabId, runId, (run) => ({
+function withHost(run: Run, host: Id, change: (row: HostRun) => Partial<HostRun>): Run {
+  return {
+    ...run,
     hosts: run.hosts.map((row) => (row.host.id === host && row.state !== "skipped" ? { ...row, ...change(row) } : row)),
-  }));
+  };
 }
 
 /** The end of `text`, at most `OUTPUT_KEPT` characters, cut only when it has grown well past that. */
@@ -73,20 +74,18 @@ function kept(text: string): string {
   return text.length > OUTPUT_KEPT * 1.25 ? text.slice(-OUTPUT_KEPT) : text;
 }
 
-/** Takes in what the core says about a run. */
-export function applyRunEvent(tabId: string, runId: string, event: RunEvent) {
+/** A run with one more thing the core said about it taken in. */
+function withEvent(run: Run, event: RunEvent): Run {
   switch (event.type) {
     case "running":
-      updateHost(tabId, runId, event.host, () => ({ state: "running" }));
-      break;
+      return withHost(run, event.host, () => ({ state: "running" }));
     case "output":
-      updateHost(tabId, runId, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text) }));
-      break;
+      return withHost(run, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text) }));
     case "finished":
-      updateHost(tabId, runId, event.host, () => ({ state: "finished", ms: event.ms, outcome: event.outcome }));
-      break;
+      return withHost(run, event.host, () => ({ state: "finished", ms: event.ms, outcome: event.outcome }));
     case "done":
-      update(tabId, runId, (run) => ({
+      return {
+        ...run,
         finishedAt: Date.now(),
         ms: event.ms,
         stopping: false,
@@ -96,9 +95,45 @@ export function applyRunEvent(tabId: string, runId: string, event: RunEvent) {
             ? { ...row, state: "finished", outcome: { kind: "stopped", sent: row.state === "running" } }
             : row,
         ),
-      }));
-      break;
+      };
   }
+}
+
+/** Takes in what the core said about a run, all of it in one change of the state. */
+export function applyRunEvents(tabId: string, runId: string, events: readonly RunEvent[]) {
+  if (events.length === 0) return;
+  update(tabId, runId, (run) => events.reduce(withEvent, run));
+}
+
+/** Takes in one thing the core says about a run. */
+export function applyRunEvent(tabId: string, runId: string, event: RunEvent) {
+  applyRunEvents(tabId, runId, [event]);
+}
+
+/** How long new output waits to be taken in with whatever else comes meanwhile. */
+export const OUTPUT_BATCH_MS = 50;
+
+/**
+ * What to do with the core's events for one run: output is gathered for a
+ * moment and taken in at once (every host sends some ten times a second, and
+ * each change draws the table again); anything else is taken in at once,
+ * with the output gathered before it, so the order holds.
+ */
+export function runEventSink(tabId: string, runId: string): (event: RunEvent) => void {
+  let waiting: RunEvent[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const batch = waiting;
+    waiting = [];
+    applyRunEvents(tabId, runId, batch);
+  };
+  return (event) => {
+    waiting.push(event);
+    if (event.type !== "output") flush();
+    else if (timer === null) timer = setTimeout(flush, OUTPUT_BATCH_MS);
+  };
 }
 
 /** The run could not start or broke off: every host still waiting is said to be out of reach, with why. */
@@ -158,7 +193,7 @@ export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string): strin
   store.openRun(id, snippet, hosts.length);
 
   const events = new Channel<RunEvent>();
-  events.onmessage = (event) => applyRunEvent(id, run.id, event);
+  events.onmessage = runEventSink(id, run.id);
   api
     .execRun(
       run.id,
