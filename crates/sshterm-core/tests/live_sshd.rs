@@ -1522,7 +1522,7 @@ async fn sftp_keeps_both_copies_and_reports_free_space() {
 /// in the middle of a transfer would. It also counts what crosses it.
 ///
 /// It can also let an exact number of bytes through one way and then hold
-/// the connections ([`Relay::stall_up_at`]) until told to drop them
+/// the connections ([`Relay::stall_after`]) until told to drop them
 /// ([`Relay::drop_stalled`]): what reaches the other side before the drop
 /// is then exactly what crossed, however fast either side runs.
 struct Relay {
@@ -1530,9 +1530,8 @@ struct Relay {
     /// Bytes relayed so far: client to server, and back.
     up: Arc<AtomicU64>,
     down: Arc<AtomicU64>,
-    /// Totals of `up` and `down` at which connections are dropped.
+    /// The total of `up` at which connections are dropped.
     cut_up: Arc<AtomicU64>,
-    cut_down: Arc<AtomicU64>,
     /// Totals of `up` and `down` past which nothing is passed on.
     stall_up: Arc<AtomicU64>,
     stall_down: Arc<AtomicU64>,
@@ -1559,7 +1558,6 @@ impl Relay {
             up: Arc::default(),
             down: Arc::default(),
             cut_up: Arc::new(AtomicU64::new(u64::MAX)),
-            cut_down: Arc::new(AtomicU64::new(u64::MAX)),
             stall_up: Arc::new(AtomicU64::new(u64::MAX)),
             stall_down: Arc::new(AtomicU64::new(u64::MAX)),
             drops: Arc::new(tokio::sync::watch::channel(0).0),
@@ -1574,7 +1572,7 @@ impl Relay {
         };
         let down = Limits {
             count: relay.down.clone(),
-            cut: relay.cut_down.clone(),
+            cut: Arc::new(AtomicU64::new(u64::MAX)),
             stall: relay.stall_down.clone(),
             drops: relay.drops.subscribe(),
             armed: relay.armed.clone(),
@@ -1629,12 +1627,7 @@ impl Relay {
 
     /// Lets new connections through again.
     fn heal(&self) {
-        for limit in [
-            &self.cut_up,
-            &self.cut_down,
-            &self.stall_up,
-            &self.stall_down,
-        ] {
+        for limit in [&self.cut_up, &self.stall_up, &self.stall_down] {
             limit.store(u64::MAX, Ordering::SeqCst);
         }
     }
@@ -1671,7 +1664,8 @@ impl Relay {
             });
             self.drop_stalled();
         };
-        let (result, ()) = tokio::join!(timeout(WAIT, transfer), drop_once_written);
+        // Longer than the wait for the .part, which says more when it fails.
+        let (result, ()) = tokio::join!(timeout(2 * WAIT, transfer), drop_once_written);
         result.expect("the transfer hung when the connection dropped")
     }
 }
