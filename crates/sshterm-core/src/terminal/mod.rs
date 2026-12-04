@@ -15,7 +15,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::error::{Described, Error, Result};
 use crate::model::Id;
 use crate::ssh::SshContext;
 
@@ -29,7 +29,7 @@ pub enum TerminalEvent {
     /// exiting or the user closing it.
     Closed {
         exit_code: Option<u32>,
-        error: Option<String>,
+        error: Option<Described>,
     },
 }
 

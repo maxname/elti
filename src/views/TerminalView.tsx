@@ -9,6 +9,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { StatusBar, StatusItem } from "../components/panes";
@@ -28,7 +29,8 @@ import {
 } from "../components/ui";
 import { Channel, type Id, type Settings, type Snippet, type TerminalMessage, api, errorMessage } from "../lib/api";
 import { formatSeconds } from "../lib/format";
-import { type TerminalTab, reconnectDelays, useStore } from "../lib/store";
+import { locale, t } from "../lib/i18n";
+import { type TerminalTab, reconnectDelays, tabTitle, useStore } from "../lib/store";
 import { terminalColours, terminalFont } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { SnippetSheet } from "./SnippetsView";
@@ -83,12 +85,12 @@ const PASTE_ASK_LINES = 2;
 const PASTE_PREVIEW_LINES = 100;
 
 const STATE = {
-  connecting: { tone: "warn", hollow: true, word: "Connecting" },
-  open: { tone: "good", hollow: false, word: "Connected" },
-  closed: { tone: "off", hollow: true, word: "Ended" },
-  failed: { tone: "bad", hollow: false, word: "Disconnected" },
+  connecting: { tone: "warn", hollow: true, word: "connecting" },
+  open: { tone: "good", hollow: false, word: "connected" },
+  closed: { tone: "off", hollow: true, word: "ended" },
+  failed: { tone: "bad", hollow: false, word: "disconnected" },
 } as const;
-const RECONNECTING = { tone: "warn", hollow: true, word: "Reconnecting" } as const;
+const RECONNECTING = { tone: "warn", hollow: true, word: "reconnecting" } as const;
 
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
@@ -110,6 +112,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const findField = useRef<HTMLInputElement>(null);
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
 
+  const { t } = useTranslation();
+  const title = tabTitle(tab);
   const remote = tab.hostId !== null;
   const ground = terminalColours(useStore((s) => s.settings.terminal.colours)).ground;
   // Until a shell has been open there is no output to show, only the connection being made.
@@ -213,17 +217,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         mark={tab.color ? <HostMark color={tab.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
         detail={remote ? tab.target : undefined}
       >
-        {tab.title}
+        {title}
       </Title>
       <TitleTools>
         <PaletteButton />
         {host && (
-          <ToolButton label="Browse files" onClick={() => openFiles(host)}>
+          <ToolButton label={t("terminal.browseFiles")} onClick={() => openFiles(host)}>
             <Folder size={16} />
           </ToolButton>
         )}
         <ToolButton
-          label={snippetsOpen ? "Hide snippets" : "Show snippets"}
+          label={snippetsOpen ? t("terminal.hideSnippets") : t("terminal.showSnippets")}
           pressed={snippetsOpen}
           onClick={() => setSnippetsOpen(!snippetsOpen)}
         >
@@ -237,24 +241,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           <div className="min-w-0 flex-1">
             <p className="text-[13px] leading-[18px]">
               <strong className="font-semibold">
-                Connection to {tab.title} lost {formatSeconds(now - tab.lostAt)} ago.
+                {t("terminal.lost.title", { host: title, ago: formatSeconds(now - tab.lostAt) })}
               </strong>{" "}
               {waiting && due !== null
-                ? `Trying again in ${formatSeconds(Math.max(1000, due - now))}, attempt ${tab.retries + 1} of ${delays.length}.`
+                ? t("terminal.lost.tryingIn", {
+                    after: formatSeconds(Math.max(1000, due - now)),
+                    attempt: tab.retries + 1,
+                    count: delays.length,
+                  })
                 : delays.length > 0
-                  ? `Reconnecting, attempt ${tab.retries} of ${delays.length}…`
-                  : "Reconnecting…"}
+                  ? t("terminal.lost.reconnectingAttempt", { attempt: tab.retries, count: delays.length })
+                  : t("terminal.lost.reconnecting")}
             </p>
-            <p className="text-[11px] leading-[15px] text-ink2">
-              A new shell starts when the connection is back. Programs that ran outside tmux or screen have been stopped
-              by the server.
-            </p>
+            <p className="text-[11px] leading-[15px] text-ink2">{t("terminal.lost.note")}</p>
           </div>
           <Button size="sm" disabled={retrying} onClick={() => reconnect(tab.id)}>
-            Reconnect Now
+            {t("terminal.reconnectNow")}
           </Button>
           <Button size="sm" onClick={() => closeTab(tab.id)}>
-            Close Session
+            {t("terminal.closeSession")}
           </Button>
         </div>
       )}
@@ -266,19 +271,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <p className="text-[13px] leading-[18px] font-semibold">
               {tab.status === "failed"
                 ? remote
-                  ? `Not connected to ${tab.title}.`
-                  : "The shell could not be started."
+                  ? t("terminal.ended.notConnected", { host: title })
+                  : t("terminal.ended.notStarted")
                 : remote
-                  ? `The session on ${tab.title} has ended.`
-                  : "The shell has ended."}
+                  ? t("terminal.ended.sessionEnded", { host: title })
+                  : t("terminal.ended.shellEnded")}
             </p>
             {tab.note && <p className="selectable text-[11px] leading-[14px] break-words text-ink2">{tab.note}</p>}
           </div>
           <Button size="sm" onClick={() => reconnect(tab.id)}>
-            {remote ? "Reconnect" : "Restart Shell"}
+            {remote ? t("terminal.ended.reconnect") : t("terminal.ended.restart")}
           </Button>
           <Button size="sm" onClick={() => closeTab(tab.id)}>
-            Close Tab
+            {t("terminal.ended.closeTab")}
           </Button>
         </div>
       )}
@@ -322,15 +327,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <div className="absolute inset-0 flex flex-col items-start gap-1 p-6">
               <div className="flex items-center gap-2">
                 {tab.color && <HostMark color={tab.color} size={11} />}
-                <h2 className="text-[15px] leading-5 font-semibold">Connecting to {tab.title}</h2>
+                <h2 className="text-[15px] leading-5 font-semibold">{t("files.connecting", { host: title })}</h2>
               </div>
               <p className="selectable font-mono text-[12px] leading-4 text-ink3">{tab.target}</p>
               <p className="after-wait mt-3 flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
                 <Spinner />
-                Waiting for the server
+                {t("files.waiting")}
               </p>
               <Button className="mt-3" onClick={() => closeTab(tab.id)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           )}
@@ -350,7 +355,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {pasting && (
         <PasteSheet
           lines={pasting.lines}
-          target={remote ? tab.title : "this shell"}
+          target={remote ? title : t("terminal.paste.thisShell")}
           onPaste={() => control.current?.paste(pasting.text)}
           onClose={() => {
             setPasting(null);
@@ -363,10 +368,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         left={[
           <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
             <Lamp tone={state.tone} hollow={state.hollow} />
-            <span>{remote ? state.word : tab.status === "open" ? "Running" : state.word}</span>
+            <span>{t(`terminal.state.${remote ? state.word : tab.status === "open" ? "running" : state.word}`)}</span>
           </StatusItem>,
-          <StatusItem className="selectable font-mono">{remote ? tab.target : `Shell on this ${mac ? "Mac" : "computer"}`}</StatusItem>,
-          jump && <StatusItem>via {jump.label}</StatusItem>,
+          <StatusItem className="selectable font-mono">{remote ? tab.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}</StatusItem>,
+          jump && <StatusItem>{t("terminal.via", { host: jump.label })}</StatusItem>,
         ]}
         right={[
           size && (
@@ -388,6 +393,7 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Id | null>(null);
   const [adding, setAdding] = useState(false);
+  const { t } = useTranslation();
 
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -401,33 +407,36 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
   const paste = (target: Snippet) => enabled && onSend(asTyped(target.script, false));
 
   return (
-    <aside aria-label="Snippets" className="flex w-[282px] flex-none flex-col border-l border-edge bg-panel">
+    <aside aria-label={t("snippets.title")} className="flex w-[282px] flex-none flex-col border-l border-edge bg-panel">
       <div className="bar flex h-7 flex-none items-center gap-2 pr-0.5 pl-2.5 text-[12px]">
-        <h2 className="font-semibold">Snippets</h2>
+        <h2 className="font-semibold">{t("snippets.title")}</h2>
         <span className="tnum text-[11px] text-ink3">{snippets.length}</span>
         <span className="flex-1" />
-        <ToolButton label="New snippet" onClick={() => setAdding(true)}>
+        <ToolButton label={t("snippets.addLabel")} onClick={() => setAdding(true)}>
           <Plus size={14} style={{ strokeWidth: 1.9 }} />
         </ToolButton>
       </div>
 
       {snippets.length === 0 ? (
         <div className="flex flex-1 flex-col items-start gap-3 p-3.5">
-          <p className="text-[12px] leading-4 text-ink2">
-            Commands you save as snippets show up here, ready to run in this session.
-          </p>
+          <p className="text-[12px] leading-4 text-ink2">{t("terminal.snippets.empty")}</p>
           <Button size="sm" onClick={() => setAdding(true)}>
-            New Snippet
+            {t("snippets.newSnippet")}
           </Button>
         </div>
       ) : (
         <>
           <div className="flex-none p-1.5">
-            <TextField value={filter} placeholder="Filter" aria-label="Filter snippets" onChange={(event) => setFilter(event.target.value)} />
+            <TextField
+              value={filter}
+              placeholder={t("terminal.snippets.filter")}
+              aria-label={t("terminal.snippets.filterLabel")}
+              onChange={(event) => setFilter(event.target.value)}
+            />
           </div>
           <div
             role="listbox"
-            aria-label="Snippets"
+            aria-label={t("snippets.title")}
             tabIndex={0}
             className="list min-h-0 flex-1 overflow-y-auto border-t border-edge outline-none"
             onKeyDown={(event) => {
@@ -448,7 +457,7 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
                 key={s.id}
                 role="option"
                 aria-selected={s.id === selected}
-                title="Double-click to run in this session"
+                title={t("terminal.snippets.doubleClick")}
                 className="tr !h-[42px] flex-col !items-stretch justify-center gap-px border-b border-edge"
                 onMouseDown={() => setSelected(s.id)}
                 onDoubleClick={() => run(s)}
@@ -457,17 +466,17 @@ function SnippetPanel({ enabled, onSend }: { enabled: boolean; onSend(text: stri
                 <span className="r3 font-mono text-[11px] leading-[14px]">{firstLine(s.script)}</span>
               </div>
             ))}
-            {shown.length === 0 && <p className="p-3.5 text-[12px] leading-4 text-ink3">No snippet matches “{filter.trim()}”.</p>}
+            {shown.length === 0 && <p className="p-3.5 text-[12px] leading-4 text-ink3">{t("snippets.noMatch", { query: filter.trim() })}</p>}
           </div>
           <div className="bar-foot flex h-9 flex-none items-center gap-2 pr-2 pl-2.5">
             <span className="min-w-0 flex-1 truncate text-[11px] text-ink2">
-              {snippet ? snippet.name : enabled ? "Select a snippet" : "The session is not open"}
+              {snippet ? snippet.name : enabled ? t("terminal.snippets.select") : t("terminal.snippets.notOpen")}
             </span>
             <Button size="sm" disabled={!snippet || !enabled} onClick={() => snippet && paste(snippet)}>
-              Paste
+              {t("palette.paste")}
             </Button>
             <Button size="sm" kind="primary" disabled={!snippet || !enabled} onClick={() => snippet && run(snippet)}>
-              Run
+              {t("snippets.run.run")}
             </Button>
           </div>
         </>
@@ -500,6 +509,7 @@ function FindBar({
   onStep(step: FindStep): void;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   // The keyboard moves into the field before the next keystroke can reach the shell.
   useLayoutEffect(() => {
     field.current?.focus();
@@ -510,12 +520,14 @@ function FindBar({
   const count = !query
     ? ""
     : invalid
-      ? "Invalid pattern"
+      ? t("terminal.find.invalid")
       : !results || results.count === 0
-        ? "No matches"
+        ? t("terminal.find.none")
         : results.index < 0
-          ? `${results.count >= FIND_LIMIT ? `${FIND_LIMIT}+` : results.count} matches`
-          : `${results.index + 1} of ${results.count}`;
+          ? results.count >= FIND_LIMIT
+            ? t("terminal.find.atLeast", { count: FIND_LIMIT })
+            : t("terminal.find.matches", { count: results.count })
+          : t("terminal.find.indexOf", { index: results.index + 1, count: results.count });
 
   return (
     <div
@@ -533,7 +545,7 @@ function FindBar({
         ref={field}
         mono
         value={query}
-        aria-label="Find in the output"
+        aria-label={t("terminal.find.label")}
         aria-invalid={invalid || undefined}
         className="!w-[180px]"
         onChange={(event) => onQuery(event.target.value)}
@@ -550,7 +562,7 @@ function FindBar({
         {count}
       </span>
       <ToolButton
-        label="Match case"
+        label={t("terminal.find.matchCase")}
         pressed={options.caseSensitive}
         className="!w-[26px] font-mono text-[12px]"
         onClick={() => onOptions({ ...options, caseSensitive: !options.caseSensitive })}
@@ -558,7 +570,7 @@ function FindBar({
         Aa
       </ToolButton>
       <ToolButton
-        label="Regular expression"
+        label={t("terminal.find.regex")}
         pressed={options.regex}
         className="!w-[26px] font-mono text-[12px]"
         onClick={() => onOptions({ ...options, regex: !options.regex })}
@@ -566,13 +578,13 @@ function FindBar({
         .*
       </ToolButton>
       <span aria-hidden="true" className="h-4 w-px flex-none bg-white/12" />
-      <ToolButton label="Previous match" className="!w-[26px]" disabled={!found} onClick={() => onStep("previous")}>
+      <ToolButton label={t("terminal.find.previous")} className="!w-[26px]" disabled={!found} onClick={() => onStep("previous")}>
         <ArrowUp size={14} />
       </ToolButton>
-      <ToolButton label="Next match" className="!w-[26px]" disabled={!found} onClick={() => onStep("next")}>
+      <ToolButton label={t("terminal.find.next")} className="!w-[26px]" disabled={!found} onClick={() => onStep("next")}>
         <ArrowDown size={14} />
       </ToolButton>
-      <ToolButton label="Close the search" className="!w-[26px]" onClick={onClose}>
+      <ToolButton label={t("terminal.find.close")} className="!w-[26px]" onClick={onClose}>
         <X size={14} />
       </ToolButton>
     </div>
@@ -595,6 +607,7 @@ function PasteSheet({
   onPaste(): void;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   const shown = lines.slice(0, PASTE_PREVIEW_LINES);
   const more = lines.length - shown.length;
   const digits = String(shown.length).length;
@@ -611,16 +624,16 @@ function PasteSheet({
   };
 
   return (
-    <Sheet label={`Paste ${lines.length} lines`} width={620} onClose={onClose} onSubmit={paste}>
+    <Sheet label={t("terminal.paste.label", { count: lines.length })} width={620} onClose={onClose} onSubmit={paste}>
       <SheetQuestion
         icon={<TriangleAlert size={30} className="text-warn" style={{ strokeWidth: 1.6 }} />}
-        title={`Paste ${lines.length} lines into ${target}?`}
+        title={t("terminal.paste.title", { count: lines.length, target })}
       >
-        <Para>Each line runs as soon as it arrives, as if you had pressed Return after it.</Para>
+        <Para>{t("terminal.paste.text")}</Para>
       </SheetQuestion>
       <div className="min-h-0 overflow-y-auto pr-6 pb-5 pl-[68px]">
         <ol
-          aria-label="The lines on the clipboard"
+          aria-label={t("terminal.paste.lines")}
           className="selectable rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[19px] shadow-[var(--sunk)]"
         >
           {shown.map((line, index) => (
@@ -634,16 +647,16 @@ function PasteSheet({
         </ol>
         {more > 0 && (
           <p className="mt-1.5 text-[12px] leading-4 text-ink3">
-            and {more} more {more === 1 ? "line" : "lines"}
+            {t("terminal.paste.more", { count: more })}
           </p>
         )}
       </div>
-      <SheetFooter danger={<Checkbox label="Ask before pasting several lines" checked={ask} onChange={setAsk} />}>
+      <SheetFooter danger={<Checkbox label={t("settings.terminal.askBeforePaste")} checked={ask} onChange={setAsk} />}>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
-          Paste {lines.length} Lines
+          {t("terminal.paste.confirm", { count: lines.length })}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -671,7 +684,7 @@ function notice(text: string): string {
 
 /** A time of day to the second, "23:14:02". */
 function clock(time: number): string {
-  return new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(time).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
 /** The lines a paste would type, without the empty one after a final line break. */
@@ -968,12 +981,12 @@ function Screen({
           closeTab(tab.id);
         } else if (message.error && remote && session) {
           // The connection went away underneath an open shell. The view tries again.
-          term.write(`\r\n${notice(`Connection lost at ${clock(now)}.`)}\r\n`);
-          updateTerminal(tab.id, { status: "failed", note: message.error, lostAt: now, failedAt: now, retries: 0 });
+          term.write(`\r\n${notice(t("terminal.notice.lost", { time: clock(now) }))}\r\n`);
+          updateTerminal(tab.id, { status: "failed", note: errorMessage(message.error), lostAt: now, failedAt: now, retries: 0 });
         } else {
           updateTerminal(tab.id, {
             status: message.error ? "failed" : "closed",
-            note: message.error ?? `The shell exited with code ${message.exitCode}.`,
+            note: message.error ? errorMessage(message.error) : t("terminal.notice.exited", { code: message.exitCode }),
             failedAt: now,
           });
         }
@@ -992,7 +1005,10 @@ function Screen({
         }
         session = id;
         if (over) return;
-        if (again) term.write(`${notice(`${remote ? "Reconnected" : "Restarted"} at ${clock(Date.now())}.`)}\r\n`);
+        if (again) {
+          const time = clock(Date.now());
+          term.write(`${notice(remote ? t("terminal.notice.reconnected", { time }) : t("terminal.notice.restarted", { time }))}\r\n`);
+        }
         updateTerminal(tab.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0 });
         // Connecting may have added a known host and stamped the host's last use.
         if (tab.hostId) void useStore.getState().refreshVault();

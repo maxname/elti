@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
-use crate::error::{Error, Result};
+use crate::error::{Described, Error, Result};
 use crate::model::{ForwardKind, Id, PortForward};
 use crate::ssh::{SshClient, SshContext};
 
@@ -25,7 +25,10 @@ pub enum ForwardStatus {
     Stopped,
     Starting,
     Active,
-    Failed { error: String },
+    /// Why, in English and with the code the app translates it by.
+    Failed {
+        error: Described,
+    },
 }
 
 /// Called whenever a rule changes state.
@@ -92,7 +95,7 @@ impl ForwardManager {
                 self.set(
                     rule_id,
                     ForwardStatus::Failed {
-                        error: e.to_string(),
+                        error: e.describe(),
                     },
                     None,
                 );
@@ -144,10 +147,20 @@ impl ForwardManager {
                         Ok(listener) => listener,
                         Err(e) => {
                             client.disconnect().await;
-                            return Err(Error::invalid(format!(
-                                "cannot listen on {}:{}: {e}",
-                                rule.bind_address, rule.bind_port
-                            )));
+                            let address = format!("{}:{}", rule.bind_address, rule.bind_port);
+                            let code = if e.kind() == std::io::ErrorKind::AddrInUse {
+                                "portInUse"
+                            } else {
+                                "cannotListen"
+                            };
+                            let reason = e.to_string();
+                            let e = Error::Io(e);
+                            return Err(Error::coded(
+                                code,
+                                format!("cannot listen on {address}: {reason}"),
+                                [("address", address), ("reason", reason)],
+                            )
+                            .because(&e));
                         }
                     };
                 let destination = (rule.kind == ForwardKind::Local)
@@ -163,10 +176,19 @@ impl ForwardManager {
                 let port = u32::from(rule.bind_port);
                 if let Err(e) = client.handle.tcpip_forward(address.clone(), port).await {
                     client.disconnect().await;
-                    return Err(Error::invalid(format!(
-                        "{} refused to listen on {address}:{port}: {e}",
-                        client.target
-                    )));
+                    return Err(Error::coded(
+                        "remoteListenRefused",
+                        format!(
+                            "{} refused to listen on {address}:{port}: {e}",
+                            client.target
+                        ),
+                        [
+                            ("target", client.target.clone()),
+                            ("address", format!("{address}:{port}")),
+                            ("reason", e.to_string()),
+                        ],
+                    )
+                    .because(&Error::Ssh(e)));
                 }
                 client
                     .remote_forwards
@@ -184,9 +206,11 @@ impl ForwardManager {
         Ok(stop_tx)
     }
 
-    fn finished(&self, rule_id: Id, failure: Option<String>) {
+    fn finished(&self, rule_id: Id, failure: Option<Error>) {
         let status = match failure {
-            Some(error) => ForwardStatus::Failed { error },
+            Some(error) => ForwardStatus::Failed {
+                error: error.describe(),
+            },
             None => ForwardStatus::Stopped,
         };
         self.set(rule_id, status, None);
@@ -200,14 +224,14 @@ async fn serve(
     client: &Arc<SshClient>,
     destination: Option<(String, u16)>,
     mut stop: oneshot::Receiver<()>,
-) -> Option<String> {
+) -> Option<Error> {
     let mut health = tokio::time::interval(HEALTH_CHECK);
     loop {
         tokio::select! {
             _ = &mut stop => return None,
             _ = health.tick() => {
                 if client.is_closed() {
-                    return Some(format!("the connection to {} was lost", client.target));
+                    return Some(connection_lost(client));
                 }
             }
             accepted = listener.accept() => match accepted {
@@ -220,21 +244,36 @@ async fn serve(
                         }
                     });
                 }
-                Err(e) => return Some(format!("the listener failed: {e}")),
+                Err(e) => {
+                    return Some(Error::coded(
+                        "listenerFailed",
+                        format!("the listener failed: {e}"),
+                        [("reason", e.to_string())],
+                    )
+                    .because(&Error::Io(e)));
+                }
             },
         }
     }
 }
 
+fn connection_lost(client: &SshClient) -> Error {
+    Error::coded(
+        "connectionLost",
+        format!("the connection to {} was lost", client.target),
+        [("target", client.target.clone())],
+    )
+}
+
 /// Keeps a remote forward alive until stopped or the connection drops.
-async fn hold(client: &SshClient, mut stop: oneshot::Receiver<()>) -> Option<String> {
+async fn hold(client: &SshClient, mut stop: oneshot::Receiver<()>) -> Option<Error> {
     let mut health = tokio::time::interval(HEALTH_CHECK);
     loop {
         tokio::select! {
             _ = &mut stop => return None,
             _ = health.tick() => {
                 if client.is_closed() {
-                    return Some(format!("the connection to {} was lost", client.target));
+                    return Some(connection_lost(client));
                 }
             }
         }

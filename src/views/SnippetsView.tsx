@@ -2,6 +2,7 @@
 
 import { PanelRight, Plus, SquareTerminal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote, sessionsItem, useActivity } from "../components/chrome";
 import {
@@ -43,9 +44,9 @@ import { hostTarget } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
 
 const COLUMNS = {
-  name: { label: "Name", flex: "1 1 200px", sorted: true },
-  command: { label: "Command", flex: "2.2 1 280px" },
-  lines: { label: "Lines", width: 70, align: "right" },
+  name: { label: "snippets.columns.name", flex: "1 1 200px", sorted: true },
+  command: { label: "snippets.columns.command", flex: "2.2 1 280px" },
+  lines: { label: "snippets.columns.lines", width: 70, align: "right" },
 } satisfies Record<string, Column>;
 
 function lineCount(script: string): number {
@@ -57,6 +58,7 @@ export function SnippetsView() {
   const query = useStore((s) => s.query);
   const inspector = useInspector();
   const activity = useActivity();
+  const { t } = useTranslation();
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [editing, setEditing] = useState<Snippet | "new" | null>(null);
@@ -80,21 +82,21 @@ export function SnippetsView() {
 
   return (
     <>
-      <Title>Snippets</Title>
+      <Title>{t("snippets.title")}</Title>
       <TitleTools>
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-          New Snippet
+          {t("snippets.newSnippet")}
         </Button>
-        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
-        <SearchField placeholder="Search snippets" />
+        <SearchField placeholder={t("snippets.search")} />
       </TitleTools>
 
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label="Snippets"
+            label={t("snippets.title")}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -106,18 +108,17 @@ export function SnippetsView() {
             empty={
               snippets.length === 0 ? (
                 <EmptyState
-                  title="No snippets yet"
+                  title={t("snippets.empty.title")}
                   actions={
                     <Button kind="primary" size="lg" icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-                      New Snippet
+                      {t("snippets.newSnippet")}
                     </Button>
                   }
                 >
-                  Save the commands you keep retyping. A snippet runs in a new session on any host, or in the session
-                  you already have open.
+                  {t("snippets.empty.text")}
                 </EmptyState>
               ) : shown.length === 0 ? (
-                <ListNote>No snippet matches “{query.trim()}”.</ListNote>
+                <ListNote>{t("snippets.noMatch", { query: query.trim() })}</ListNote>
               ) : undefined
             }
           >
@@ -144,47 +145,47 @@ export function SnippetsView() {
           </List>
           <PaneFooter>
             <AddRemove
-              addLabel="New snippet"
-              removeLabel="Delete snippet"
+              addLabel={t("snippets.addLabel")}
+              removeLabel={t("snippets.removeLabel")}
               onAdd={() => setEditing("new")}
               onRemove={snippet ? () => setDeleting(snippet) : undefined}
             />
             <span className="flex-1" />
             <span>
               {snippet
-                ? `1 of ${shown.length} selected`
+                ? t("common.oneOfSelected", { count: shown.length })
                 : shown.length === snippets.length
                   ? snippets.length === 0
-                    ? "No snippets"
-                    : `${snippets.length} ${snippets.length === 1 ? "snippet" : "snippets"}`
-                  : `${shown.length} of ${snippets.length} snippets`}
+                    ? t("snippets.none")
+                    : t("snippets.count", { count: snippets.length })
+                  : t("snippets.shownOf", { shown: shown.length, count: snippets.length })}
             </span>
           </PaneFooter>
         </main>
 
         {inspector.open && (
-          <Inspector label={snippet ? `Details of ${snippet.name}` : "Details"}>
+          <Inspector label={snippet ? t("common.detailsOf", { name: snippet.name }) : t("common.details")}>
             {snippet ? (
               <>
                 <InspectorHead
                   title={snippet.name}
-                  detail={lineCount(snippet.script) === 1 ? "1 line, typed into the shell" : `${lineCount(snippet.script)} lines, typed into the shell one by one`}
+                  detail={t("snippets.linesTyped", { count: lineCount(snippet.script) })}
                 >
                   <Button kind="primary" size="lg" className="flex-1" keys="↵" onClick={() => setRunning(snippet)}>
-                    Run…
+                    {t("snippets.runEllipsis")}
                   </Button>
                   <Button size="lg" onClick={() => setEditing(snippet)}>
-                    Edit…
+                    {t("common.editEllipsis")}
                   </Button>
                 </InspectorHead>
-                <InspectorSection title="Command">
+                <InspectorSection title={t("snippets.command")}>
                   <pre className="field field-mono selectable mx-3.5 mt-0.5 h-auto max-h-[320px] w-auto overflow-auto px-2.5 py-2 leading-[18px] whitespace-pre-wrap">
                     {snippet.script.trim()}
                   </pre>
                 </InspectorSection>
               </>
             ) : (
-              <InspectorEmpty>{snippets.length === 0 ? "The selected snippet appears here in full." : "No snippet selected"}</InspectorEmpty>
+              <InspectorEmpty>{snippets.length === 0 ? t("snippets.appearsHere") : t("snippets.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -194,7 +195,7 @@ export function SnippetsView() {
         <StatusBar
           left={[
             <StatusItem>
-              {snippets.length === 0 ? "No snippets" : `${snippets.length} ${snippets.length === 1 ? "snippet" : "snippets"}`}
+              {snippets.length === 0 ? t("snippets.none") : t("snippets.count", { count: snippets.length })}
             </StatusItem>,
             sessionsItem(activity.sessions),
           ]}
@@ -212,12 +213,12 @@ export function SnippetsView() {
       )}
       {deleting && (
         <Confirm
-          title={`Delete “${deleting.name}”?`}
-          confirm="Delete Snippet"
+          title={t("snippets.delete.title", { name: deleting.name })}
+          confirm={t("snippets.delete.confirm")}
           onConfirm={() => mutate(() => api.snippetDelete(deleting.id))}
           onClose={() => setDeleting(null)}
         >
-          This cannot be undone.
+          {t("common.cannotBeUndone")}
         </Confirm>
       )}
       {running && <RunSheet snippet={running} onClose={() => setRunning(null)} />}
@@ -238,6 +239,7 @@ export function SnippetSheet({
   onDelete?(snippet: Snippet): void;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(snippet?.name ?? "");
   const [script, setScript] = useState(snippet?.script ?? "");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -255,22 +257,22 @@ export function SnippetSheet({
     onSaved?.(saved);
   };
 
-  const title = snippet ? `Edit ${snippet.name}` : "New Snippet";
+  const title = snippet ? t("snippets.editTitle", { name: snippet.name }) : t("snippets.newSnippet");
 
   return (
     <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={save}>
       <SheetTitle>{title}</SheetTitle>
       <SheetForm>
-        <FormRow label="Name" htmlFor="snippet-name">
+        <FormRow label={t("snippets.name")} htmlFor="snippet-name">
           <TextField
             id="snippet-name"
             data-autofocus
             value={name}
-            placeholder="Disk usage"
+            placeholder={t("snippets.namePlaceholder")}
             onChange={(event) => setName(event.target.value)}
           />
         </FormRow>
-        <FormRow label="Command" htmlFor="snippet-script" top>
+        <FormRow label={t("snippets.command")} htmlFor="snippet-script" top>
           <TextArea
             id="snippet-script"
             rows={8}
@@ -284,7 +286,7 @@ export function SnippetSheet({
               }
             }}
           />
-          <Hint>Typed into the shell line by line, each line followed by Enter.</Hint>
+          <Hint>{t("snippets.commandHint")}</Hint>
           <Refusal>{refusal}</Refusal>
         </FormRow>
       </SheetForm>
@@ -300,16 +302,16 @@ export function SnippetSheet({
                 onDelete(snippet);
               }}
             >
-              Delete Snippet…
+              {t("snippets.deleteEllipsis")}
             </Button>
           )
         }
       >
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || saving}>
-          Save
+          {t("common.save")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -324,6 +326,7 @@ function RunSheet({ snippet, onClose }: { snippet: Snippet; onClose(): void }) {
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
   const openTerminal = useStore((s) => s.openTerminal);
+  const { t } = useTranslation();
 
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
   const ids = [...sorted.map((host) => host.id), ...(localTerminal ? [LOCAL] : [])];
@@ -337,16 +340,16 @@ function RunSheet({ snippet, onClose }: { snippet: Snippet; onClose(): void }) {
     onClose();
   };
 
-  const title = `Run “${snippet.name}”`;
+  const title = t("snippets.run.title", { name: snippet.name });
 
   return (
     <Sheet label={title} width={480} onClose={onClose} onSubmit={() => run()}>
       <SheetTitle>{title}</SheetTitle>
       <div className="flex min-h-0 flex-col gap-2 px-6 pb-[18px]">
-        <p className="text-[13px] leading-[18px] text-ink2">A new session opens on the host you choose and the command is typed into it.</p>
+        <p className="text-[13px] leading-[18px] text-ink2">{t("snippets.run.text")}</p>
         <div
           role="listbox"
-          aria-label="Where to run"
+          aria-label={t("snippets.run.where")}
           tabIndex={0}
           data-autofocus
           className="list field h-auto max-h-[264px] min-h-0 cursor-default overflow-y-auto p-0"
@@ -384,20 +387,20 @@ function RunSheet({ snippet, onClose }: { snippet: Snippet; onClose(): void }) {
             >
               <span className="flex min-w-0 flex-1 items-center gap-[7px]">
                 <SquareTerminal size={13} className="r2 -mx-0.5" />
-                <span className="truncate font-medium">This {mac ? "Mac" : "computer"}</span>
+                <span className="truncate font-medium">{mac ? t("snippets.run.thisMac") : t("snippets.run.thisComputer")}</span>
               </span>
-              <span className="r3 flex-none text-[11.5px]">Local shell</span>
+              <span className="r3 flex-none text-[11.5px]">{t("snippets.run.localShell")}</span>
             </div>
           )}
         </div>
-        {ids.length === 0 && <p className="text-[12px] leading-4 text-ink3">Add a host first: there is nowhere to run it yet.</p>}
+        {ids.length === 0 && <p className="text-[12px] leading-4 text-ink3">{t("snippets.run.nowhere")}</p>}
       </div>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!target}>
-          Run
+          {t("snippets.run.run")}
         </Button>
       </SheetFooter>
     </Sheet>

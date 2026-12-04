@@ -276,7 +276,9 @@ async fn expect_closed(
     timeout(WAIT, async {
         loop {
             match events.recv().await {
-                Some(TerminalEvent::Closed { exit_code, error }) => return (exit_code, error),
+                Some(TerminalEvent::Closed { exit_code, error }) => {
+                    return (exit_code, error.map(|e| e.message));
+                }
                 Some(TerminalEvent::Output(_)) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }

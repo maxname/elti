@@ -1,6 +1,7 @@
 // Creating and editing a host: a form sheet over the host list.
 
 import { type KeyboardEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   Button,
@@ -40,12 +41,13 @@ export function HostEditor({
   onClose(): void;
 }) {
   const vault = useStore((s) => s.vault);
+  const { t } = useTranslation();
   // A new host starts with what Settings, Connections say; a key deleted since is no key.
   const fresh = useStore((s) => s.settings.newHost);
   const freshKey = vault.keys.some((k) => k.id === fresh.keyId) ? fresh.keyId : null;
   // What signing in falls back on: the agent, unless Settings turned it off or there is none.
   const agent = useStore((s) => s.settings.connections.useAgent && !!s.info?.capabilities.sshAgent);
-  const fallback = agent ? "your SSH agent is asked" : "the server is asked how else to sign in";
+  const fallback = agent ? t("hostEditor.fallbackAgent") : t("hostEditor.fallbackServer");
 
   const [label, setLabel] = useState(host?.label ?? "");
   const [address, setAddress] = useState(host?.address ?? "");
@@ -123,7 +125,7 @@ export function HostEditor({
     onSaved(saved);
   };
 
-  const title = host ? `Edit ${host.label}` : "New Host";
+  const title = host ? t("hostEditor.editTitle", { name: host.label }) : t("hostEditor.newTitle");
   const markColor = color
     ? HOST_COLORS.find((c) => c.key === color)!.value
     : host
@@ -134,15 +136,15 @@ export function HostEditor({
     <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={save}>
       <SheetTitle mark={<HostMark color={markColor} size={11} />}>{title}</SheetTitle>
       <SheetForm>
-        <FormRow label="Label" htmlFor="host-label">
+        <FormRow label={t("hostEditor.label")} htmlFor="host-label">
           <TextField
             id="host-label"
             value={label}
-            placeholder={address.trim() || "Defaults to the address"}
+            placeholder={address.trim() || t("hostEditor.labelPlaceholder")}
             onChange={(event) => setLabel(event.target.value)}
           />
         </FormRow>
-        <FormRow label="Address" htmlFor="host-address">
+        <FormRow label={t("hostEditor.address")} htmlFor="host-address">
           <TextField
             id="host-address"
             mono
@@ -154,7 +156,7 @@ export function HostEditor({
             onChange={(event) => setAddress(event.target.value)}
           />
           <label htmlFor="host-port" className="text-[13px] text-ink2">
-            Port
+            {t("hostEditor.port")}
           </label>
           <TextField
             id="host-port"
@@ -165,12 +167,12 @@ export function HostEditor({
             aria-invalid={portValid ? undefined : true}
             onChange={(event) => setPort(event.target.value)}
           />
-          {!portValid && <Refusal>A port is a number from 1 to 65535.</Refusal>}
+          {!portValid && <Refusal>{t("hostEditor.portInvalid")}</Refusal>}
         </FormRow>
 
         <SheetRule />
 
-        <FormRow label="User" htmlFor="host-user">
+        <FormRow label={t("hostEditor.user")} htmlFor="host-user">
           <TextField
             id="host-user"
             mono
@@ -179,9 +181,9 @@ export function HostEditor({
             onChange={(event) => setUsername(event.target.value)}
           />
         </FormRow>
-        <FormRow label="Key" htmlFor="host-key">
+        <FormRow label={t("hostEditor.key")} htmlFor="host-key">
           <Popup id="host-key" value={keyId ?? ""} onChange={(event) => setKeyId(event.target.value || null)}>
-            <option value="">None</option>
+            <option value="">{t("common.none")}</option>
             {vault.keys.map((key) => (
               <option key={key.id} value={key.id}>
                 {key.name}
@@ -189,30 +191,28 @@ export function HostEditor({
             ))}
           </Popup>
         </FormRow>
-        <FormRow label="Password" htmlFor="host-password" top>
+        <FormRow label={t("hostEditor.password")} htmlFor="host-password" top>
           <TextField
             id="host-password"
             type="password"
             value={password}
             disabled={forgetPassword}
-            placeholder={host?.hasPassword ? "Saved. Type a new one to replace it" : "Not set"}
+            placeholder={host?.hasPassword ? t("hostEditor.passwordSaved") : t("hostEditor.notSet")}
             onChange={(event) => setPassword(event.target.value)}
           />
           {host?.hasPassword && (
-            <Checkbox label="Remove the saved password" checked={forgetPassword} onChange={setForgetPassword} className="basis-full" />
+            <Checkbox label={t("hostEditor.removePassword")} checked={forgetPassword} onChange={setForgetPassword} className="basis-full" />
           )}
           <Hint>
-            {vault.keys.length === 0
-              ? `No keys in the vault yet; add one under Keys. Without a key or a password, ${fallback}.`
-              : `The key is tried first. With neither a key nor a password, ${fallback}.`}
+            {vault.keys.length === 0 ? t("hostEditor.noKeysHint", { fallback }) : t("hostEditor.keyFirstHint", { fallback })}
           </Hint>
         </FormRow>
 
         <SheetRule />
 
-        <FormRow label="Jump host" htmlFor="host-jump">
+        <FormRow label={t("hostEditor.jump")} htmlFor="host-jump">
           <Popup id="host-jump" value={jumpHostId ?? ""} onChange={(event) => setJumpHostId(event.target.value || null)}>
-            <option value="">None</option>
+            <option value="">{t("common.none")}</option>
             {vault.hosts
               .filter((other) => other.id !== host?.id)
               .map((other) => (
@@ -222,7 +222,7 @@ export function HostEditor({
               ))}
           </Popup>
         </FormRow>
-        <FormRow label="Group" htmlFor="host-group">
+        <FormRow label={t("hostEditor.group")} htmlFor="host-group">
           <Popup
             id="host-group"
             value={newGroup !== null ? NEW_GROUP : (groupId ?? "")}
@@ -235,13 +235,13 @@ export function HostEditor({
               }
             }}
           >
-            <option value="">None</option>
+            <option value="">{t("common.none")}</option>
             {vault.groups.map((group) => (
               <option key={group.id} value={group.id}>
                 {group.name}
               </option>
             ))}
-            <option value={NEW_GROUP}>New Group…</option>
+            <option value={NEW_GROUP}>{t("hostEditor.newGroup")}</option>
           </Popup>
           {newGroup !== null && (
             <TextField
@@ -249,20 +249,20 @@ export function HostEditor({
               className="flex-1"
               style={{ width: "auto" }}
               value={newGroup}
-              placeholder="Name of the new group"
-              aria-label="Name of the new group"
+              placeholder={t("hostEditor.newGroupName")}
+              aria-label={t("hostEditor.newGroupName")}
               onChange={(event) => setNewGroup(event.target.value)}
             />
           )}
         </FormRow>
-        <FormRow label="Tags" htmlFor="host-tags">
+        <FormRow label={t("hostEditor.tags")} htmlFor="host-tags">
           <div className="field flex h-auto min-h-6 flex-1 flex-wrap items-center gap-1 px-1.5 py-[3px]">
             {tags.map((tag) => (
               <button
                 key={tag}
                 type="button"
-                title={`Remove ${tag}`}
-                aria-label={`Remove the tag ${tag}`}
+                title={t("hostEditor.removeTagTitle", { tag })}
+                aria-label={t("hostEditor.removeTag", { tag })}
                 onClick={() => setTags(tags.filter((other) => other !== tag))}
               >
                 <Tag>{tag}</Tag>
@@ -275,7 +275,7 @@ export function HostEditor({
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              placeholder={tags.length === 0 ? "Add a tag" : ""}
+              placeholder={tags.length === 0 ? t("hostEditor.addTag") : ""}
               className="h-[18px] min-w-20 flex-1 bg-transparent px-0.5 text-[13px] outline-none"
               onChange={(event) => setTagDraft(event.target.value)}
               onKeyDown={tagKey}
@@ -283,20 +283,20 @@ export function HostEditor({
             />
           </div>
         </FormRow>
-        <FormRow label="Colour">
-          <div role="radiogroup" aria-label="Colour" className="flex h-6 items-center gap-2">
-            <Swatch label="Automatic" selected={color === null} onSelect={() => setColor(null)} />
+        <FormRow label={t("hostEditor.colour")}>
+          <div role="radiogroup" aria-label={t("hostEditor.colour")} className="flex h-6 items-center gap-2">
+            <Swatch label={t("hostEditor.automatic")} selected={color === null} onSelect={() => setColor(null)} />
             {HOST_COLORS.map((c) => (
-              <Swatch key={c.key} label={c.label} value={c.value} selected={color === c.key} onSelect={() => setColor(c.key)} />
+              <Swatch key={c.key} label={t(`colors.${c.key}`)} value={c.value} selected={color === c.key} onSelect={() => setColor(c.key)} />
             ))}
           </div>
         </FormRow>
 
         <SheetRule />
 
-        <FormRow label="Agents" top>
-          <Checkbox label="Share this host with agents" checked={agentAccess} onChange={setAgentAccess} className="h-6" />
-          <Hint>The elti command line and its MCP server can use only the hosts shared here.</Hint>
+        <FormRow label={t("hostEditor.agents")} top>
+          <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
+          <Hint>{t("hostEditor.agentsHint")}</Hint>
         </FormRow>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>
@@ -312,16 +312,16 @@ export function HostEditor({
                 onDelete(host);
               }}
             >
-              Delete Host…
+              {t("hostEditor.deleteHost")}
             </Button>
           )
         }
       >
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || saving}>
-          Save
+          {t("common.save")}
         </Button>
       </SheetFooter>
     </Sheet>

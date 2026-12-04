@@ -4,6 +4,8 @@
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::i18n;
+
 pub const LABEL: &str = "settings";
 
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
@@ -13,7 +15,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Settings")
+        .title(title())
         .inner_size(760.0, 640.0)
         .min_inner_size(640.0, 520.0)
         .minimizable(false)
@@ -26,4 +28,9 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         .traffic_light_position(tauri::LogicalPosition::new(14.0, 21.0));
     builder.build()?;
     Ok(())
+}
+
+/// The title it opens with; the page names its section in it once it is up.
+fn title() -> String {
+    i18n::t("native.window.settings", &[])
 }

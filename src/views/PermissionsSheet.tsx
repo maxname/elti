@@ -2,21 +2,22 @@
 // as a number for those who think in 640.
 
 import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
 import { Button, Refusal, Sheet, SheetFooter, SheetTitle, TextField } from "../components/ui";
 import { type FileEntry, errorMessage } from "../lib/api";
 import { formatMode, parentPath } from "../lib/format";
 
 const WHO = [
-  { label: "Owner", shift: 6 },
-  { label: "Group", shift: 3 },
-  { label: "Others", shift: 0 },
+  { id: "owner", shift: 6 },
+  { id: "group", shift: 3 },
+  { id: "others", shift: 0 },
 ] as const;
 
 const WHAT = [
-  { label: "Read", bit: 4 },
-  { label: "Write", bit: 2 },
-  { label: "Run", bit: 1 },
+  { id: "read", bit: 4 },
+  { id: "write", bit: 2 },
+  { id: "run", bit: 1 },
 ] as const;
 
 /** Three octal digits, as `chmod` takes them. */
@@ -36,6 +37,7 @@ export function PermissionsSheet({
   onApply(mode: number): Promise<void>;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   const initial = (entry.permissions ?? 0) & 0o777;
   const [mode, setMode] = useState(initial);
   const [number, setNumber] = useState(initial.toString(8).padStart(3, "0"));
@@ -68,36 +70,42 @@ export function PermissionsSheet({
   };
 
   return (
-    <Sheet label={`Permissions for ${entry.name}`} width={440} refusal={refusal} onClose={onClose} onSubmit={() => void apply()}>
-      <SheetTitle>Permissions for “{entry.name}”</SheetTitle>
+    <Sheet label={t("permissions.label", { name: entry.name })} width={440} refusal={refusal} onClose={onClose} onSubmit={() => void apply()}>
+      <SheetTitle>{t("permissions.title", { name: entry.name })}</SheetTitle>
       <p className="-mt-2 truncate px-6 pb-3 text-[12px] text-ink3">
-        <span className="selectable font-mono">{parentPath(entry.path)}</span> on {host}
+        <Trans
+          i18nKey="permissions.where"
+          values={{ path: parentPath(entry.path), host }}
+          components={{ path: <span className="selectable font-mono" /> }}
+        />
       </p>
 
       <div className="flex flex-col gap-3 px-6 pb-5">
-        <table aria-label="Who can do what" className="w-full border-separate border-spacing-y-1 text-[13px]">
+        <table aria-label={t("permissions.table")} className="w-full border-separate border-spacing-y-1 text-[13px]">
           <thead>
             <tr className="text-[11px] text-ink2">
               <th className="w-[84px]" />
               {WHAT.map((what) => (
-                <th key={what.label} className="font-medium">
-                  {folder && what.bit === 1 ? "Open" : what.label}
+                <th key={what.id} className="font-medium">
+                  {folder && what.bit === 1 ? t("permissions.what.open") : t(`permissions.what.${what.id}`)}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {WHO.map((who) => (
-              <tr key={who.label}>
+              <tr key={who.id}>
                 <th scope="row" className="text-left font-normal text-ink2">
-                  {who.label}
+                  {t(`permissions.who.${who.id}`)}
                 </th>
                 {WHAT.map((what) => (
-                  <td key={what.label} className="text-center">
+                  <td key={what.id} className="text-center">
                     <input
                       type="checkbox"
                       className="check"
-                      aria-label={`${who.label} can ${folder && what.bit === 1 ? "open" : what.label.toLowerCase()}`}
+                      aria-label={t(`permissions.can.${who.id}`, {
+                        what: folder && what.bit === 1 ? t("permissions.verb.open") : t(`permissions.verb.${what.id}`),
+                      })}
                       checked={(mode & (what.bit << who.shift)) !== 0}
                       onChange={() => flip(who.shift, what.bit)}
                     />
@@ -110,7 +118,7 @@ export function PermissionsSheet({
 
         <div className="flex items-center gap-2.5 text-[13px]">
           <label htmlFor="perm-number" className="w-[84px] text-ink2">
-            As a number
+            {t("permissions.asNumber")}
           </label>
           <TextField
             id="perm-number"
@@ -127,16 +135,16 @@ export function PermissionsSheet({
           />
           <span className="selectable font-mono text-[12px] text-ink2">{formatMode(typed ?? mode, entry.kind)}</span>
         </div>
-        {folder && <p className="text-[12px] leading-4 text-ink3">For a folder, Open lets one list it and reach what is inside.</p>}
+        {folder && <p className="text-[12px] leading-4 text-ink3">{t("permissions.folderNote")}</p>}
         <Refusal className="flex-none !basis-auto">{refusal}</Refusal>
       </div>
 
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={typed === null || applying}>
-          Apply
+          {t("permissions.apply")}
         </Button>
       </SheetFooter>
     </Sheet>

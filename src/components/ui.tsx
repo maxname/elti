@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -497,6 +498,7 @@ export function Confirm({
   onClose(): void;
   children?: ReactNode;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (busy) return;
@@ -521,7 +523,7 @@ export function Confirm({
         }
       >
         <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -549,6 +551,7 @@ export function TextPrompt({
   onSubmit(value: string, refuse: (reason: string) => void): void | Promise<unknown>;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   const [value, setValue] = useState(initial);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -586,7 +589,7 @@ export function TextPrompt({
       </SheetForm>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!text || busy}>
           {confirm}

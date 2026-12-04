@@ -15,6 +15,7 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
+use sshterm_core::error::Described;
 
 /// The name of the sidecar next to the app's executable, and of the link.
 const NAME: &str = "elti";
@@ -90,9 +91,22 @@ pub fn available() -> bool {
     bundled().is_some()
 }
 
+/// A failure with the code the frontend words it by, and the English.
+fn refusal<const N: usize>(
+    code: &'static str,
+    text: String,
+    args: [(&'static str, String); N],
+) -> Described {
+    sshterm_core::Error::coded(code, text, args).describe()
+}
+
 #[cfg(not(unix))]
-pub fn install(_home: &std::path::Path, _replace: bool) -> Result<Outcome, String> {
-    Err("Installing the command-line tool is not available on this system.".into())
+pub fn install(_home: &std::path::Path, _replace: bool) -> Result<Outcome, Described> {
+    Err(refusal(
+        "cli.unavailable",
+        "Installing the command-line tool is not available on this system.".into(),
+        [],
+    ))
 }
 
 #[cfg(unix)]
@@ -108,33 +122,46 @@ mod unix {
     use std::time::{Duration, Instant};
     use std::{fs, thread};
 
-    use super::{BIN_DIR, Change, NAME, Outcome, PathHint, bundled};
+    use sshterm_core::error::Described;
+
+    use super::{BIN_DIR, Change, NAME, Outcome, PathHint, bundled, refusal};
 
     /// How long the user's shell gets to report its PATH. A shell with a
     /// heavy start-up file takes a few hundred milliseconds.
     const SHELL_LIMIT: Duration = Duration::from_secs(2);
     const MARK: &str = "__elti_path__";
 
-    pub fn install(home: &Path, replace: bool) -> Result<Outcome, String> {
-        let source = bundled().ok_or(
-            "This copy of Elti does not contain the elti command. Install a complete build of \
-             Elti, then try again.",
-        )?;
+    pub fn install(home: &Path, replace: bool) -> Result<Outcome, Described> {
+        let source = bundled().ok_or_else(|| {
+            refusal(
+                "cli.notBundled",
+                "This copy of Elti does not contain the elti command. Install a complete build \
+                 of Elti, then try again."
+                    .into(),
+                [],
+            )
+        })?;
         // An app opened straight from a download runs from a random,
         // read-only place that is gone after a restart.
         if source
             .components()
             .any(|c| c.as_os_str() == "AppTranslocation")
         {
-            return Err(
+            return Err(refusal(
+                "cli.translocated",
                 "macOS is running Elti from a temporary copy, because it was opened straight \
                  from the download. Move Elti to the Applications folder, open it from there, \
                  then install the command again."
                     .into(),
-            );
+                [],
+            ));
         }
         if home.as_os_str().is_empty() {
-            return Err("Elti could not find your home folder.".into());
+            return Err(refusal(
+                "cli.noHome",
+                "Elti could not find your home folder.".into(),
+                [],
+            ));
         }
 
         let dir = home.join(BIN_DIR);
@@ -187,10 +214,12 @@ mod unix {
     /// another copy of the app or for where the app used to be, is pointed at
     /// this one. Anything else with the name is left alone unless `replace`,
     /// and a folder is never replaced.
-    pub(super) fn link(source: &Path, dir: &Path, replace: bool) -> Result<Linked, String> {
-        fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}.", dir.display()))?;
+    pub(super) fn link(source: &Path, dir: &Path, replace: bool) -> Result<Linked, Described> {
+        fs::create_dir_all(dir)
+            .map_err(|e| io_refusal("cli.cannotCreateDir", "Cannot create", dir, e))?;
         let dest = dir.join(NAME);
-        let failed = |e: io::Error| format!("Cannot create the link {}: {e}.", dest.display());
+        let failed =
+            |e: io::Error| io_refusal("cli.cannotLink", "Cannot create the link", &dest, e);
 
         let found = match fs::symlink_metadata(&dest) {
             Ok(found) => found,
@@ -200,7 +229,7 @@ mod unix {
                 std::os::unix::fs::symlink(source, &dest).map_err(failed)?;
                 return Ok(Linked::Done(Change::Created));
             }
-            Err(e) => return Err(format!("Cannot look at {}: {e}.", dest.display())),
+            Err(e) => return Err(io_refusal("cli.cannotInspect", "Cannot look at", &dest, e)),
         };
 
         let change = if found.file_type().is_symlink() {
@@ -223,9 +252,13 @@ mod unix {
                 });
             }
         } else if found.is_dir() {
-            return Err(format!(
-                "{} is a folder. Move it out of the way, then try again.",
-                dest.display()
+            return Err(refusal(
+                "cli.folderInTheWay",
+                format!(
+                    "{} is a folder. Move it out of the way, then try again.",
+                    dest.display()
+                ),
+                [("path", dest.display().to_string())],
             ));
         } else if replace {
             Change::Replaced
@@ -243,6 +276,19 @@ mod unix {
             return Err(failed(e));
         }
         Ok(Linked::Done(change))
+    }
+
+    /// "Cannot create /path: reason.", the reason in its own words.
+    fn io_refusal(code: &'static str, what: &str, path: &Path, error: io::Error) -> Described {
+        let path = path.display().to_string();
+        let reason = error.to_string();
+        sshterm_core::Error::coded(
+            code,
+            format!("{what} {path}: {reason}."),
+            [("path", path), ("reason", reason)],
+        )
+        .because(&sshterm_core::Error::Io(error))
+        .describe()
     }
 
     fn same_file(a: &Path, b: &Path) -> bool {
@@ -399,7 +445,7 @@ mod tests {
         }
     }
 
-    fn done(change: Change) -> Result<Linked, String> {
+    fn done(change: Change) -> Result<Linked, Described> {
         Ok(Linked::Done(change))
     }
 

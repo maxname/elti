@@ -1,8 +1,8 @@
-const UNITS = ["B", "kB", "MB", "GB", "TB"];
+import { language, locale, t } from "./i18n";
 
-/** The interface is in English, so dates are too, whatever the system language. */
-const LOCALE = "en-GB";
+const UNITS = ["bytes", "kB", "MB", "GB", "TB"] as const;
 
+/** Sizes in powers of 1024, with one decimal below 100: "18.2 MB", in Russian "18,2 МБ". */
 export function formatBytes(bytes: number): string {
   let value = bytes;
   let unit = 0;
@@ -11,11 +11,36 @@ export function formatBytes(bytes: number): string {
     unit += 1;
   }
   const digits = unit === 0 || value >= 100 ? 0 : 1;
-  return `${value.toFixed(digits)} ${UNITS[unit]}`;
+  const number = new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  }).format(value);
+  return t(`units.${UNITS[unit]}`, { value: number });
+}
+
+/** A count as the language writes it: "10,000", in Russian "10 000". */
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat(locale()).format(value);
 }
 
 function clock(date: Date): string {
-  return date.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/**
+ * English months as the interface writes them, three letters each: newer ICU
+ * data writes "Sept" for en-GB, which the mockups do not.
+ */
+const ENGLISH_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "14 Sep 2026", or "28 Nov" without the year; in Russian "14 сент. 2026 г.", "28 нояб.". */
+function dayMonth(date: Date, withYear: boolean): string {
+  if (language() === "en") {
+    const text = `${date.getDate()} ${ENGLISH_MONTHS[date.getMonth()]}`;
+    return withYear ? `${text} ${date.getFullYear()}` : text;
+  }
+  return date.toLocaleDateString(locale(), { day: "numeric", month: "short", year: withYear ? "numeric" : undefined });
 }
 
 function sameDay(a: Date, b: Date): boolean {
@@ -28,35 +53,31 @@ function sameDay(a: Date, b: Date): boolean {
  */
 export function formatWhen(timestamp: number, now = Date.now()): string {
   const minutes = Math.floor((now - timestamp) / 60_000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return t("when.justNow");
+  if (minutes < 60) return t("when.minutesAgo", { count: minutes });
   const date = new Date(timestamp);
   const today = new Date(now);
-  if (sameDay(date, today)) return `Today, ${clock(date)}`;
+  if (sameDay(date, today)) return t("when.today", { time: clock(date) });
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (sameDay(date, yesterday)) return `Yesterday, ${clock(date)}`;
-  return date.toLocaleDateString(LOCALE, {
-    day: "numeric",
-    month: "short",
-    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
-  });
+  if (sameDay(date, yesterday)) return t("when.yesterday", { time: clock(date) });
+  return dayMonth(date, date.getFullYear() !== today.getFullYear());
 }
 
-/** The date of a record, always with its year: "14 Sep 2026". */
 /** A short span of time as a countdown says it: "4 s", "12 s", "2 min". */
 export function formatSeconds(milliseconds: number): string {
   const seconds = Math.max(0, Math.round(milliseconds / 1000));
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
+  return seconds < 60 ? t("units.seconds", { count: seconds }) : t("units.minutes", { count: Math.floor(seconds / 60) });
 }
 
+/** The date of a record, always with its year: "14 Sep 2026". */
 export function formatDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
+  return dayMonth(new Date(timestamp), true);
 }
 
 /** "28 Nov 2026, 14:20". */
 export function formatDateTime(timestamp: number): string {
-  return `${formatDate(timestamp)}, ${clock(new Date(timestamp))}`;
+  return t("when.dateTime", { date: formatDate(timestamp), time: clock(new Date(timestamp)) });
 }
 
 /** `user@address`, with the port only when it is not 22. */
@@ -132,7 +153,7 @@ export function shortFingerprint(fingerprint: string): string {
 /** A key type as people say it: "ssh-ed25519" is "ED25519", "ecdsa-sha2-nistp256" is "ECDSA 256". */
 export function formatAlgorithm(algorithm: string): string {
   const name = algorithm.replace(/-cert-v\d+@openssh\.com$/, "").replace(/@openssh\.com$/, "");
-  const hardware = name.startsWith("sk-") ? ", security key" : "";
+  const hardware = name.startsWith("sk-") ? t("keys.securityKeySuffix") : "";
   const plain = name.replace(/^sk-/, "");
   if (plain === "ssh-ed25519") return `ED25519${hardware}`;
   if (plain === "ssh-rsa" || plain.startsWith("rsa-sha2-")) return "RSA";

@@ -5,6 +5,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { SquareTerminal, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { type CliInstall as Result, api, errorMessage } from "../lib/api";
 import { Button, Para, Refusal, Sheet, SheetFooter, SheetQuestion } from "./ui";
@@ -55,9 +56,9 @@ const FACTS = "mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-[
 const FACT = "selectable font-mono text-[11.5px] break-all";
 
 function InstalledSheet({ result, onClose }: { result: Installed; onClose(): void }) {
+  const { t } = useTranslation();
   const hint = result.pathHint;
-  const title =
-    result.change === "unchanged" ? "The elti command is already installed" : "The elti command is installed";
+  const title = result.change === "unchanged" ? t("cli.alreadyInstalled") : t("cli.installed");
   // Laid out by hand: the generic pretty-printer spreads `args` over three lines.
   const config = [
     "{",
@@ -73,40 +74,34 @@ function InstalledSheet({ result, onClose }: { result: Installed; onClose(): voi
   return (
     <Sheet label={title} width={560} onClose={onClose} onSubmit={onClose}>
       <SheetQuestion icon={<SquareTerminal size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
-        <Para>
-          It is a link to the copy inside this app, so it stays up to date with Elti. If you move the app, install the
-          command again.
-        </Para>
+        <Para>{t("cli.isALink")}</Para>
         <dl className={FACTS}>
-          <dt className="text-right text-ink3">Command</dt>
+          <dt className="text-right text-ink3">{t("cli.command")}</dt>
           <dd className={FACT}>{result.path}</dd>
-          <dt className="text-right text-ink3">Links to</dt>
+          <dt className="text-right text-ink3">{t("cli.linksTo")}</dt>
           <dd className={FACT}>{result.target}</dd>
         </dl>
 
         {hint && (
-          <Snippet title={hint.checked ? `${hint.dir} is not on your PATH` : "Your PATH could not be checked"} text={hint.line}>
-            {hint.checked
-              ? "A terminal will not find elti by name yet. "
-              : `If a terminal does not find elti by name, ${hint.dir} is missing from your PATH. `}
+          <Snippet title={hint.checked ? t("cli.notOnPath", { dir: hint.dir }) : t("cli.pathUnchecked")} text={hint.line}>
+            {hint.checked ? t("cli.notFoundYet") : t("cli.ifNotFound", { dir: hint.dir })}{" "}
             {hint.once
-              ? "Run this once, then open a new terminal window."
+              ? t("cli.runOnce")
               : hint.file
-                ? `Add this line to ${hint.file}, then open a new terminal window.`
-                : "Add this line to your shell's start-up file, then open a new terminal window."}
+                ? t("cli.addLineTo", { file: hint.file })
+                : t("cli.addLine")}
           </Snippet>
         )}
         <Snippet title="Claude Code" text={`claude mcp add elti -- ${shellWord(result.path)} mcp`}>
-          Run this in a terminal to register elti as an MCP server.
+          {t("cli.claudeCode")}
         </Snippet>
         <Snippet title="Claude Desktop" text={config}>
-          Open Settings, Developer, Edit Config and add this to claude_desktop_config.json, then restart Claude. If the
-          file already has mcpServers, add only the elti entry to it.
+          {t("cli.claudeDesktop")}
         </Snippet>
       </SheetQuestion>
       <SheetFooter>
         <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
-          Done
+          {t("common.done")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -114,22 +109,21 @@ function InstalledSheet({ result, onClose }: { result: Installed; onClose(): voi
 }
 
 function OccupiedSheet({ found, onReplace, onClose }: { found: Occupied; onReplace(): void; onClose(): void }) {
-  const title = "Another elti is in the way";
+  const { t } = useTranslation();
+  const title = t("cli.inTheWay");
 
   return (
     <Sheet label={title} width={520} onClose={onClose} onSubmit={onClose}>
       <SheetQuestion icon={<TriangleAlert size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>
-          {found.linksTo
-            ? "There is already a link with this name, and Elti did not make it. Replacing it removes the link; what it points to stays where it is."
-            : "There is already a file with this name, and Elti did not put it there. Replacing it deletes the file."}
+          {found.linksTo ? t("cli.foreignLink") : t("cli.foreignFile")}
         </Para>
         <dl className={FACTS}>
-          <dt className="text-right text-ink3">{found.linksTo ? "Link" : "File"}</dt>
+          <dt className="text-right text-ink3">{found.linksTo ? t("cli.link") : t("cli.file")}</dt>
           <dd className={FACT}>{found.path}</dd>
           {found.linksTo && (
             <>
-              <dt className="text-right text-ink3">Links to</dt>
+              <dt className="text-right text-ink3">{t("cli.linksTo")}</dt>
               <dd className={FACT}>{found.linksTo}</dd>
             </>
           )}
@@ -138,12 +132,12 @@ function OccupiedSheet({ found, onReplace, onClose }: { found: Occupied; onRepla
       <SheetFooter
         danger={
           <Button kind="danger" size="lg" onClick={onReplace}>
-            Replace
+            {t("cli.replace")}
           </Button>
         }
       >
         <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -151,7 +145,8 @@ function OccupiedSheet({ found, onReplace, onClose }: { found: Occupied; onRepla
 }
 
 function FailedSheet({ error, onRetry, onClose }: { error: string; onRetry(): void; onClose(): void }) {
-  const title = "The elti command was not installed";
+  const { t } = useTranslation();
+  const title = t("cli.notInstalled");
 
   return (
     <Sheet label={title} width={480} onClose={onClose} onSubmit={onRetry}>
@@ -160,10 +155,10 @@ function FailedSheet({ error, onRetry, onClose }: { error: string; onRetry(): vo
       </SheetQuestion>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵">
-          Try Again
+          {t("common.tryAgain")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -172,6 +167,7 @@ function FailedSheet({ error, onRetry, onClose }: { error: string; onRetry(): vo
 
 /** Text to paste somewhere else: what it is for, the text, and a button that copies it. */
 function Snippet({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState<boolean | null>(null);
 
   const copy = async () => {
@@ -190,14 +186,14 @@ function Snippet({ title, text, children }: { title: string; text: string; child
           <h3 className="text-[13px] leading-4 font-semibold">{title}</h3>
           <p className="mt-0.5 text-[12px] leading-4 text-ink2">{children}</p>
         </div>
-        <Button size="sm" aria-label={`Copy: ${title}`} onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+        <Button size="sm" aria-label={t("cli.copyLabel", { title })} onClick={copy}>
+          {copied ? t("common.copied") : t("common.copy")}
         </Button>
       </div>
       <pre className="field field-mono selectable h-auto px-[7px] py-1 leading-[18px] break-all whitespace-pre-wrap">
         {text}
       </pre>
-      {copied === false && <Refusal>The text could not be copied. Select it and press ⌘C.</Refusal>}
+      {copied === false && <Refusal>{t("cli.notCopied")}</Refusal>}
     </section>
   );
 }

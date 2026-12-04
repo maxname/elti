@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::error::{Described, Error, Result};
 use crate::files::{self, FileEntry, FileKind};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
@@ -51,7 +51,7 @@ pub struct TransferProgress {
     pub total: u64,
     /// Name of the file being copied right now.
     pub current: String,
-    pub error: Option<String>,
+    pub error: Option<Described>,
 }
 
 pub type ProgressSink = Arc<dyn Fn(TransferProgress) + Send + Sync>;
@@ -94,10 +94,11 @@ impl SftpManager {
             .ok_or(Error::NotFound("SFTP session"))?;
         if session.client.is_closed() {
             lock(&self.sessions).remove(&id);
-            return Err(Error::invalid(format!(
-                "the connection to {} was lost",
-                session.client.target
-            )));
+            return Err(Error::coded(
+                "connectionLost",
+                format!("the connection to {} was lost", session.client.target),
+                [("target", session.client.target.clone())],
+            ));
         }
         Ok(session)
     }
@@ -203,7 +204,7 @@ impl SftpManager {
         match &result {
             Ok(()) => tracker.emit(TransferState::Done, None),
             Err(Error::Cancelled) => tracker.emit(TransferState::Cancelled, None),
-            Err(e) => tracker.emit(TransferState::Failed, Some(e.to_string())),
+            Err(e) => tracker.emit(TransferState::Failed, Some(e.describe())),
         }
         result
     }
@@ -254,7 +255,11 @@ impl RemoteFiles {
             .await
             .map_err(|e| failed(e.into()))?;
         if metadata.is_dir() {
-            return Err(Error::invalid(format!("{path} is a directory")));
+            return Err(Error::coded(
+                "isDirectory",
+                format!("{path} is a directory"),
+                [("path", path.to_owned())],
+            ));
         }
         let file = self.sftp.open(path).await.map_err(|e| failed(e.into()))?;
         let mut bytes = Vec::new();
@@ -290,7 +295,8 @@ impl RemoteFiles {
 /// name, and gets no listing to look at, needs to be told. When the server
 /// turned the request down its own words are enough; the status code beside
 /// them only says the same again.
-fn at(action: &str, path: &str, error: Error) -> Error {
+fn at(action: &'static str, path: &str, error: Error) -> Error {
+    let cause = error.describe();
     let reason = match error {
         Error::Sftp(SftpError::Status(status)) if !status.error_message.is_empty() => {
             status.error_message
@@ -299,7 +305,18 @@ fn at(action: &str, path: &str, error: Error) -> Error {
         Error::Sftp(other) => other.to_string(),
         other => other.to_string(),
     };
-    Error::invalid(format!("cannot {action} {path}: {reason}"))
+    let text = format!("cannot {action} {path}: {reason}");
+    let code = match action {
+        "list" => "cannotList",
+        "read" => "cannotRead",
+        "write" => "cannotWrite",
+        _ => "invalid",
+    };
+    let mut error = Error::coded(code, text, [("path", path.to_owned()), ("reason", reason)]);
+    if let Error::Invalid(message) = &mut error {
+        message.cause = Some(Box::new(cause));
+    }
+    error
 }
 
 async fn open_channel(client: &SshClient) -> Result<SftpSession> {
@@ -369,7 +386,13 @@ fn join_remote(dir: &str, name: &str) -> String {
 fn file_name(path: &Path) -> Result<String> {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .ok_or_else(|| Error::invalid(format!("{} has no file name", path.display())))
+        .ok_or_else(|| {
+            Error::coded(
+                "noFileName",
+                format!("{} has no file name", path.display()),
+                [("path", path.display().to_string())],
+            )
+        })
 }
 
 /// Progress reporting and cancellation for one transfer.
@@ -396,7 +419,7 @@ impl Tracker {
         }
     }
 
-    fn emit(&mut self, state: TransferState, error: Option<String>) {
+    fn emit(&mut self, state: TransferState, error: Option<Described>) {
         self.last_report = Instant::now();
         (self.sink)(TransferProgress {
             id: self.id,
@@ -565,7 +588,7 @@ async fn download_tree(
         .rsplit('/')
         .next()
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| Error::invalid("cannot download the root directory"))?;
+        .ok_or_else(|| Error::coded("downloadRoot", "cannot download the root directory", []))?;
     let plan = plan_download(sftp, remote, local_dir.join(name)).await?;
     tracker.total = plan.total;
 

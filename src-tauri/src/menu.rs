@@ -9,66 +9,74 @@
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter};
 
-use crate::{cli_install, settings_window};
+use crate::menu_text::app_menu;
+use crate::{cli_install, i18n, settings_window};
 
-pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let new_terminal = MenuItemBuilder::with_id("new-local-terminal", "New Local Terminal")
+/// Puts the menu bar up in the language the shell speaks now; called again
+/// when the language changes. The handler is set up once, in `install`.
+pub fn build(app: &AppHandle) -> tauri::Result<()> {
+    let text = app_menu(i18n::current());
+    let new_terminal = MenuItemBuilder::with_id("new-local-terminal", &text.new_local_terminal)
         .accelerator("CmdOrCtrl+T")
         .build(app)?;
-    let close_tab = MenuItemBuilder::with_id("close-tab", "Close Tab")
+    let close_tab = MenuItemBuilder::with_id("close-tab", &text.close_tab)
         .accelerator("CmdOrCtrl+W")
         .build(app)?;
 
-    let settings = MenuItemBuilder::with_id("settings", "Settings…")
+    let settings = MenuItemBuilder::with_id("settings", &text.settings)
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
 
     let mut application = SubmenuBuilder::new(app, "Elti")
-        .about(None)
+        .about_with_text(&text.about, None)
         .separator()
         .item(&settings)
         .separator();
     // Offered only by a copy of the app that carries the `elti` command; the
     // frontend does the asking and shows where the command went.
     if cli_install::available() {
-        let install_cli =
-            MenuItemBuilder::with_id("install-cli", "Install Command-Line Tool…").build(app)?;
+        let install_cli = MenuItemBuilder::with_id("install-cli", &text.install_cli).build(app)?;
         application = application.item(&install_cli).separator();
     }
     let application = application
-        .services()
+        .services_with_text(&text.services)
         .separator()
-        .hide()
-        .hide_others()
-        .show_all()
+        .hide_with_text(&text.hide)
+        .hide_others_with_text(&text.hide_others)
+        .show_all_with_text(&text.show_all)
         .separator()
-        .quit()
+        .quit_with_text(&text.quit)
         .build()?;
-    let shell = SubmenuBuilder::new(app, "Shell")
+    let shell = SubmenuBuilder::new(app, &text.shell)
         .item(&new_terminal)
         .separator()
         .item(&close_tab)
         .build()?;
-    let edit = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
+    let edit = SubmenuBuilder::new(app, &text.edit)
+        .undo_with_text(&text.undo)
+        .redo_with_text(&text.redo)
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+        .cut_with_text(&text.cut)
+        .copy_with_text(&text.copy)
+        .paste_with_text(&text.paste)
+        .select_all_with_text(&text.select_all)
         .build()?;
-    let window = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .maximize()
+    let window = SubmenuBuilder::new(app, &text.window)
+        .minimize_with_text(&text.minimize)
+        .maximize_with_text(&text.zoom)
         .separator()
-        .fullscreen()
+        .fullscreen_with_text(&text.full_screen)
         .build()?;
 
     let menu = MenuBuilder::new(app)
         .items(&[&application, &shell, &edit, &window])
         .build()?;
     app.set_menu(menu)?;
+    Ok(())
+}
+
+pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    build(app)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         // The menu bar item's own menu.

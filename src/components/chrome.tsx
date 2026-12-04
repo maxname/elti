@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
-import { HOME, type Section, type Tab, useStore } from "../lib/store";
+import { t } from "../lib/i18n";
+import { HOME, type Section, type Tab, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
 
@@ -95,6 +97,7 @@ export function SearchField({ placeholder }: { placeholder: string }) {
   const setQuery = useStore((s) => s.setQuery);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
   const input = useRef<HTMLInputElement>(null);
+  const { t } = useTranslation();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -128,7 +131,7 @@ export function SearchField({ placeholder }: { placeholder: string }) {
         }}
       />
       {query ? (
-        <button type="button" aria-label="Clear the search" className="flex size-4 flex-none items-center justify-center text-ink3 hover:text-ink" onClick={() => setQuery("")}>
+        <button type="button" aria-label={t("chrome.clearSearch")} className="flex size-4 flex-none items-center justify-center text-ink3 hover:text-ink" onClick={() => setQuery("")}>
           <X size={12} style={{ strokeWidth: 2 }} />
         </button>
       ) : (
@@ -145,6 +148,7 @@ export function SearchField({ placeholder }: { placeholder: string }) {
 export function PaletteButton() {
   const setPaletteOpen = useStore((s) => s.setPaletteOpen);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -156,7 +160,7 @@ export function PaletteButton() {
       onClick={() => setPaletteOpen(true)}
     >
       <Search size={13} style={{ strokeWidth: 2 }} />
-      <span className="min-w-0 flex-1 truncate text-left text-[13px]">Search or jump to…</span>
+      <span className="min-w-0 flex-1 truncate text-left text-[13px]">{t("chrome.searchOrJump")}</span>
       <kbd className="kbd">{mac ? "⌘K" : "Ctrl+Shift+P"}</kbd>
     </button>
   );
@@ -164,8 +168,9 @@ export function PaletteButton() {
 
 // ---- tabs --------------------------------------------------------------------
 
+/** A tab's name in the language spoken now; call it while rendering. */
 export function tabLabel(tab: Tab): string {
-  return tab.kind === "files" ? `${tab.title} — Files` : tab.title;
+  return tab.kind === "files" ? t("tabs.files", { title: tabTitle(tab) }) : tabTitle(tab);
 }
 
 function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
@@ -182,9 +187,10 @@ export function TabStrip() {
   const closeTab = useStore((s) => s.closeTab);
   const openTerminal = useStore((s) => s.openTerminal);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
+  const { t } = useTranslation();
 
   return (
-    <nav aria-label="Tabs" className="flex flex-none items-stretch border-b border-edge bg-strip">
+    <nav aria-label={t("tabs.label")} className="flex flex-none items-stretch border-b border-edge bg-strip">
       <div className={cx("tab", activeTab === HOME && "tab-active")}>
         <button
           type="button"
@@ -193,7 +199,7 @@ export function TabStrip() {
           onClick={() => activate(HOME)}
         >
           <AppMark size={12} className={activeTab === HOME ? "text-accent" : "text-ink3"} />
-          <span className="truncate">Hosts</span>
+          <span className="truncate">{t("tabs.hosts")}</span>
         </button>
       </div>
       {tabs.map((tab) => {
@@ -204,7 +210,7 @@ export function TabStrip() {
             <button
               type="button"
               aria-current={active ? "page" : undefined}
-              title={`${label} (${tab.target})`}
+              title={`${label} (${tabTarget(tab)})`}
               className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
               onClick={() => activate(tab.id)}
               onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
@@ -212,7 +218,7 @@ export function TabStrip() {
               <TabMark tab={tab} active={active} />
               <span className="truncate">{label}</span>
             </button>
-            <button type="button" aria-label={`Close ${label}`} className="tab-close" onClick={() => closeTab(tab.id)}>
+            <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>
               <X size={12} style={{ strokeWidth: 2 }} />
             </button>
           </div>
@@ -221,8 +227,8 @@ export function TabStrip() {
       {localTerminal && (
         <button
           type="button"
-          aria-label="New local terminal"
-          title="New local terminal"
+          aria-label={t("tabs.newLocalTerminal")}
+          title={t("tabs.newLocalTerminal")}
           className="flex h-[27px] w-[34px] flex-none items-center justify-center text-ink2 hover:text-ink"
           onClick={() => openTerminal(null)}
         >
@@ -277,6 +283,7 @@ export function Sidebar() {
   const setSection = useStore((s) => s.setSection);
   const setHostFilter = useStore((s) => s.setHostFilter);
   const running = useStore((s) => Object.values(s.forwardStatus).filter((status) => status.state === "active").length);
+  const { t } = useTranslation();
 
   const groups = useMemo(
     () =>
@@ -292,22 +299,22 @@ export function Sidebar() {
   }, [vault]);
 
   const sections: { id: Section; label: string; icon: ReactNode; count: number; lamp?: string | false }[] = [
-    { id: "hosts", label: "All Hosts", icon: <Server size={15} />, count: vault.hosts.length },
+    { id: "hosts", label: t("sidebar.allHosts"), icon: <Server size={15} />, count: vault.hosts.length },
     {
       id: "forwards",
-      label: "Port Forwarding",
+      label: t("sidebar.forwards"),
       icon: <ArrowLeftRight size={15} />,
       count: vault.forwards.length,
-      lamp: running > 0 && `${running} ${running === 1 ? "rule" : "rules"} running`,
+      lamp: running > 0 && t("sidebar.rulesRunning", { count: running }),
     },
-    { id: "snippets", label: "Snippets", icon: <Braces size={15} />, count: vault.snippets.length },
-    { id: "keys", label: "Keys", icon: <KeyRound size={15} />, count: vault.keys.length },
-    { id: "knownHosts", label: "Known Hosts", icon: <ShieldCheck size={15} />, count: vault.knownHosts.length },
+    { id: "snippets", label: t("sidebar.snippets"), icon: <Braces size={15} />, count: vault.snippets.length },
+    { id: "keys", label: t("sidebar.keys"), icon: <KeyRound size={15} />, count: vault.keys.length },
+    { id: "knownHosts", label: t("sidebar.knownHosts"), icon: <ShieldCheck size={15} />, count: vault.knownHosts.length },
   ];
 
   return (
-    <nav aria-label="Vault" className="flex min-h-0 flex-col gap-px overflow-y-auto border-r border-edge bg-panel px-2 pb-4">
-      <SideHeader>Vault</SideHeader>
+    <nav aria-label={t("sidebar.vault")} className="flex min-h-0 flex-col gap-px overflow-y-auto border-r border-edge bg-panel px-2 pb-4">
+      <SideHeader>{t("sidebar.vault")}</SideHeader>
       {sections.map((item) => (
         <SideItem
           key={item.id}
@@ -321,7 +328,7 @@ export function Sidebar() {
       ))}
       {groups.length > 0 && (
         <>
-          <SideHeader>Groups</SideHeader>
+          <SideHeader>{t("sidebar.groups")}</SideHeader>
           {groups.map(({ group, count }) => (
             <SideItem
               key={group.id}
@@ -336,7 +343,7 @@ export function Sidebar() {
       )}
       {tags.length > 0 && (
         <>
-          <SideHeader>Tags</SideHeader>
+          <SideHeader>{t("sidebar.tags")}</SideHeader>
           {tags.map(([tag, count]) => (
             <SideItem
               key={tag}
@@ -368,10 +375,11 @@ export function StatusRow({ children }: { children: ReactNode }) {
 /** Where everything is kept. It closes the status bar of every vault section. */
 export function VaultNote() {
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const { t } = useTranslation();
   return (
     <StatusItem>
       <Lock size={12} className="text-ink3" style={{ strokeWidth: 2 }} />
-      <span>Vault encrypted on this {mac ? "Mac" : "computer"}</span>
+      <span>{mac ? t("status.vaultEncryptedMac") : t("status.vaultEncrypted")}</span>
     </StatusItem>
   );
 }
@@ -383,14 +391,13 @@ export function useActivity(): { sessions: number; tunnels: number } {
   return { sessions, tunnels };
 }
 
+/** For the status bar of a view that speaks the current language (it uses `useTranslation`). */
 export function sessionsItem(count: number): ReactNode {
   if (count === 0) return null;
   return (
     <StatusItem>
       <Lamp tone="good" />
-      <span>
-        {count} {count === 1 ? "session" : "sessions"} open
-      </span>
+      <span>{t("status.sessionsOpen", { count })}</span>
     </StatusItem>
   );
 }
@@ -400,9 +407,7 @@ export function tunnelsItem(count: number): ReactNode {
   return (
     <StatusItem>
       <Lamp tone="good" />
-      <span>
-        {count} {count === 1 ? "tunnel" : "tunnels"} running
-      </span>
+      <span>{t("status.tunnelsRunning", { count })}</span>
     </StatusItem>
   );
 }

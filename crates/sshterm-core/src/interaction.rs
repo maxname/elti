@@ -27,11 +27,26 @@ pub struct PromptField {
     pub secret: bool,
 }
 
+/// What an [`AuthPrompt`] asks for, so that the app can word it in its own
+/// language; the English `title` and labels come with it all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthPromptKind {
+    /// The account's password.
+    Password,
+    /// The password again, after the last one was not accepted.
+    PasswordAgain,
+    /// The server's own questions (keyboard-interactive): its words are shown as they are.
+    Server,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthPrompt {
     /// `user@host` the prompt is for.
     pub target: String,
+    pub kind: AuthPromptKind,
+    /// For [`AuthPromptKind::Server`], the server's name for the round, if it gave one.
     pub title: String,
     pub instructions: String,
     pub fields: Vec<PromptField>,

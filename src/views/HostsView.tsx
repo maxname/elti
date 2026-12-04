@@ -3,6 +3,7 @@
 
 import { CornerDownRight, Download, PanelRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote, sessionsItem, tunnelsItem, useActivity } from "../components/chrome";
 import {
@@ -26,19 +27,20 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
-import { type ForwardStatus, type Group, type Host, type Id, type ImportReport, api } from "../lib/api";
+import { type Group, type Host, type Id, type ImportReport, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
+import { t } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
-  name: { label: "Name", flex: "1.1 1 170px", sorted: true },
-  address: { label: "Address", flex: "1.4 1 200px" },
-  jump: { label: "Jump host", width: 118 },
-  tags: { label: "Tags", flex: "1 1 150px" },
-  last: { label: "Last connected", width: 138, align: "right" },
+  name: { label: "hosts.columns.name", flex: "1.1 1 170px", sorted: true },
+  address: { label: "hosts.columns.address", flex: "1.4 1 200px" },
+  jump: { label: "hosts.columns.jump", width: 118 },
+  tags: { label: "hosts.columns.tags", flex: "1 1 150px" },
+  last: { label: "hosts.columns.last", width: 138, align: "right" },
 } satisfies Record<string, Column>;
 
 /** Hosts outside every group are listed under this pseudo-group. */
@@ -62,6 +64,7 @@ export function HostsView() {
   const setHostFilter = useStore((s) => s.setHostFilter);
   const notify = useStore((s) => s.notify);
   const activity = useActivity();
+  const { t } = useTranslation();
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -122,10 +125,10 @@ export function HostsView() {
   const importConfig = () => setImporting(true);
   const imported = (report: ImportReport) => {
     void useStore.getState().refreshVault();
-    const parts = [`${report.imported} ${report.imported === 1 ? "host" : "hosts"} imported from ~/.ssh/config`];
-    if (report.keys) parts.push(`${report.keys} ${report.keys === 1 ? "key" : "keys"} added`);
-    if (report.skipped) parts.push(`${report.skipped} already here`);
-    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${report.notes[0]}` : ""}`);
+    const parts = [t("hosts.imported.hosts", { count: report.imported })];
+    if (report.keys) parts.push(t("hosts.imported.keys", { count: report.keys }));
+    if (report.skipped) parts.push(t("hosts.imported.skipped", { count: report.skipped }));
+    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${errorMessage(report.notes[0])}` : ""}`);
   };
 
   const toggle = (key: string) =>
@@ -144,27 +147,27 @@ export function HostsView() {
   return (
     <>
       <Title detail={filterLabel} mono={false}>
-        Hosts
+        {t("hosts.title")}
       </Title>
       <TitleTools>
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-          New Host
+          {t("hosts.newHost")}
         </Button>
         {capabilities?.sshConfigImport && (
-          <ToolButton label="Import from ~/.ssh/config" disabled={importing} onClick={importConfig}>
+          <ToolButton label={t("hosts.importConfigTool")} disabled={importing} onClick={importConfig}>
             <Download size={16} />
           </ToolButton>
         )}
-        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
-        <SearchField placeholder="Search hosts" />
+        <SearchField placeholder={t("hosts.search")} />
       </TitleTools>
 
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label="Hosts"
+            label={t("hosts.title")}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -178,25 +181,25 @@ export function HostsView() {
             empty={
               empty ? (
                 <EmptyState
-                  title="No hosts yet"
+                  title={t("hosts.empty.title")}
                   actions={
                     <>
                       <Button kind="primary" size="lg" icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-                        New Host
+                        {t("hosts.newHost")}
                       </Button>
                       {capabilities?.sshConfigImport && (
                         <Button size="lg" disabled={importing} onClick={importConfig}>
-                          Import ~/.ssh/config
+                          {t("hosts.empty.import")}
                         </Button>
                       )}
                     </>
                   }
-                  footnote={`Hosts, keys and passwords are kept in an encrypted vault on this ${capabilities?.os === "macos" ? "Mac" : "computer"}.`}
+                  footnote={capabilities?.os === "macos" ? t("hosts.empty.footnoteMac") : t("hosts.empty.footnote")}
                 >
-                  Add a server to connect to, or bring over the hosts you already have in your OpenSSH configuration.
+                  {t("hosts.empty.text")}
                 </EmptyState>
               ) : shown === 0 ? (
-                <ListNote>{query.trim() ? `No host matches “${query.trim()}”.` : "No hosts here yet."}</ListNote>
+                <ListNote>{query.trim() ? t("hosts.noMatch", { query: query.trim() }) : t("hosts.noneHere")}</ListNote>
               ) : undefined
             }
           >
@@ -206,7 +209,7 @@ export function HostsView() {
                 <div key={section.key} className="contents">
                   {grouped && (
                     <GroupRow
-                      name={section.group?.name ?? "Ungrouped"}
+                      name={section.group?.name ?? t("hosts.ungrouped")}
                       count={section.hosts.length}
                       open={open}
                       onToggle={() => toggle(section.key)}
@@ -214,10 +217,10 @@ export function HostsView() {
                       {section.group && (
                         <>
                           <Button size="xs" onClick={() => setRenaming(section.group)}>
-                            Rename…
+                            {t("common.renameEllipsis")}
                           </Button>
                           <Button size="xs" kind="danger" onClick={() => setRemoving(section.group)}>
-                            Delete…
+                            {t("common.deleteEllipsis")}
                           </Button>
                         </>
                       )}
@@ -242,8 +245,8 @@ export function HostsView() {
           </List>
           <PaneFooter>
             <AddRemove
-              addLabel="New host"
-              removeLabel="Delete host"
+              addLabel={t("hosts.addLabel")}
+              removeLabel={t("hosts.removeLabel")}
               onAdd={() => setEditing("new")}
               onRemove={host ? () => setDeleting(host) : undefined}
             />
@@ -253,7 +256,7 @@ export function HostsView() {
         </main>
 
         {inspector.open && (
-          <Inspector label={host ? `Details of ${host.label}` : "Details"}>
+          <Inspector label={host ? t("common.detailsOf", { name: host.label }) : t("common.details")}>
             {host ? (
               <HostDetails
                 host={host}
@@ -265,17 +268,17 @@ export function HostsView() {
             ) : filterGroup ? (
               <InspectorHead
                 title={filterGroup.name}
-                detail={`${shown} ${shown === 1 ? "host" : "hosts"} in this group`}
+                detail={t("hosts.inThisGroup", { count: shown })}
               >
                 <Button size="lg" className="flex-1" onClick={() => setRenaming(filterGroup)}>
-                  Rename…
+                  {t("common.renameEllipsis")}
                 </Button>
                 <Button size="lg" kind="danger" className="flex-1" onClick={() => setRemoving(filterGroup)}>
-                  Delete…
+                  {t("common.deleteEllipsis")}
                 </Button>
               </InspectorHead>
             ) : (
-              <InspectorEmpty>{empty ? "Details of the selected host appear here." : "No host selected"}</InspectorEmpty>
+              <InspectorEmpty>{empty ? t("hosts.detailsAppear") : t("hosts.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -284,7 +287,7 @@ export function HostsView() {
       <StatusRow>
         <StatusBar
           left={[
-            <StatusItem>{vault.hosts.length === 0 ? "No hosts" : `${vault.hosts.length} ${vault.hosts.length === 1 ? "host" : "hosts"}`}</StatusItem>,
+            <StatusItem>{vault.hosts.length === 0 ? t("hosts.none") : t("hosts.count", { count: vault.hosts.length })}</StatusItem>,
             sessionsItem(activity.sessions),
             tunnelsItem(activity.tunnels),
           ]}
@@ -304,35 +307,35 @@ export function HostsView() {
       )}
       {deleting && (
         <Confirm
-          title={`Delete “${deleting.label}”?`}
-          confirm="Delete Host"
+          title={t("hosts.delete.title", { name: deleting.label })}
+          confirm={t("hosts.delete.confirm")}
           onConfirm={() => mutate(() => api.hostDelete(deleting.id))}
           onClose={() => setDeleting(null)}
         >
-          The host, its saved password and its port forwarding rules are removed from the vault. Keys stay.
+          {t("hosts.delete.text")}
         </Confirm>
       )}
       {renaming && (
         <TextPrompt
-          title="Rename Group"
-          label="Name"
+          title={t("hosts.renameGroup.title")}
+          label={t("hosts.renameGroup.label")}
           initial={renaming.name}
-          confirm="Rename"
+          confirm={t("common.rename")}
           onSubmit={(name, refuse) => mutate(() => api.groupSave({ id: renaming.id, name }), refuse)}
           onClose={() => setRenaming(null)}
         />
       )}
       {removing && (
         <Confirm
-          title={`Delete the group “${removing.name}”?`}
-          confirm="Delete Group"
+          title={t("hosts.deleteGroup.title", { name: removing.name })}
+          confirm={t("hosts.deleteGroup.confirm")}
           onConfirm={async () => {
             await mutate(() => api.groupDelete(removing.id));
             if (filter.kind === "group" && filter.id === removing.id) setHostFilter({ kind: "all" });
           }}
           onClose={() => setRemoving(null)}
         >
-          Its hosts are kept and become ungrouped.
+          {t("hosts.deleteGroup.text")}
         </Confirm>
       )}
     </>
@@ -340,11 +343,11 @@ export function HostsView() {
 }
 
 function footerText(total: number, shown: number, groups: number, selected: boolean): string {
-  if (total === 0) return "No hosts";
-  if (selected) return `1 of ${shown} selected`;
-  if (shown !== total) return `${shown} of ${total} hosts`;
-  const hosts = `${total} ${total === 1 ? "host" : "hosts"}`;
-  return groups > 0 ? `${hosts} in ${groups} ${groups === 1 ? "group" : "groups"}` : hosts;
+  if (total === 0) return t("hosts.none");
+  if (selected) return t("common.oneOfSelected", { count: shown });
+  if (shown !== total) return t("hosts.shownOf", { shown, count: total });
+  const hosts = t("hosts.count", { count: total });
+  return groups > 0 ? t("hosts.inGroups", { hosts, count: groups }) : hosts;
 }
 
 function HostRow({
@@ -364,6 +367,7 @@ function HostRow({
   onSelect(): void;
   onConnect(): void;
 }) {
+  const { t } = useTranslation();
   return (
     <Row id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
       <Cell column={COLUMNS.name} row>
@@ -391,23 +395,16 @@ function HostRow({
       {connected ? (
         <Cell column={COLUMNS.last} row className="!gap-1.5 text-good">
           <Lamp tone="good" />
-          <span>Connected</span>
+          <span>{t("common.connected")}</span>
         </Cell>
       ) : (
         <Cell column={COLUMNS.last} className="r3">
-          {host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : "Never"}
+          {host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : t("common.never")}
         </Cell>
       )}
     </Row>
   );
 }
-
-const FORWARD_WORD: Record<ForwardStatus["state"], string> = {
-  stopped: "Off",
-  starting: "Starting",
-  active: "Running",
-  failed: "Failed",
-};
 
 function HostDetails({
   host,
@@ -425,6 +422,7 @@ function HostDetails({
   const vault = useStore((s) => s.vault);
   const statuses = useStore((s) => s.forwardStatus);
   const setSection = useStore((s) => s.setSection);
+  const { t } = useTranslation();
 
   const jump = vault.hosts.find((other) => other.id === host.jumpHostId);
   const key = vault.keys.find((k) => k.id === host.keyId);
@@ -440,58 +438,58 @@ function HostDetails({
         detail={<span className="selectable font-mono">{hostTarget(host)}</span>}
       >
         <Button kind="primary" size="lg" className="flex-1" keys="↵" onClick={onConnect}>
-          Connect
+          {t("common.connect")}
         </Button>
         <Button size="lg" onClick={onFiles}>
-          Files
+          {t("hosts.details.files")}
         </Button>
         <Button size="lg" onClick={onEdit}>
-          Edit…
+          {t("common.editEllipsis")}
         </Button>
       </InspectorHead>
 
-      <InspectorSection title="Connection">
-        <Fact label="Address" mono>
+      <InspectorSection title={t("hosts.details.connection")}>
+        <Fact label={t("hosts.details.address")} mono>
           {host.address}
         </Fact>
-        <Fact label="Port" mono>
+        <Fact label={t("hosts.details.port")} mono>
           {host.port}
         </Fact>
-        <Fact label="User" mono>
+        <Fact label={t("hosts.details.user")} mono>
           {host.username}
         </Fact>
-        <Fact label="Jump host" faint={!jump}>
-          {jump?.label ?? "None"}
+        <Fact label={t("hosts.details.jump")} faint={!jump}>
+          {jump?.label ?? t("common.none")}
         </Fact>
       </InspectorSection>
 
-      <InspectorSection title="Authentication">
-        <Fact label="Key" faint={!key}>
-          {key?.name ?? "None"}
+      <InspectorSection title={t("hosts.details.authentication")}>
+        <Fact label={t("hosts.details.key")} faint={!key}>
+          {key?.name ?? t("common.none")}
         </Fact>
-        <Fact label="Password" faint={!host.hasPassword}>
-          {host.hasPassword ? "Saved in the vault" : "Not set"}
+        <Fact label={t("hosts.details.password")} faint={!host.hasPassword}>
+          {host.hasPassword ? t("hosts.details.passwordSaved") : t("hosts.details.notSet")}
         </Fact>
         {hostKeys.length === 0 ? (
-          <Fact label="Host key" faint>
-            Not trusted yet
+          <Fact label={t("hosts.details.hostKey")} faint>
+            {t("hosts.details.notTrusted")}
           </Fact>
         ) : (
           hostKeys.map((known) => (
-            <Fact key={known.id} label="Host key" mono>
+            <Fact key={known.id} label={t("hosts.details.hostKey")} mono>
               <span title={known.fingerprint}>{shortFingerprint(known.fingerprint)}</span>
             </Fact>
           ))
         )}
       </InspectorSection>
 
-      <InspectorSection title="Organisation">
-        <Fact label="Group" faint={!group}>
-          {group?.name ?? "None"}
+      <InspectorSection title={t("hosts.details.organisation")}>
+        <Fact label={t("hosts.details.group")} faint={!group}>
+          {group?.name ?? t("common.none")}
         </Fact>
-        <Fact label="Tags" faint={host.tags.length === 0}>
+        <Fact label={t("hosts.details.tags")} faint={host.tags.length === 0}>
           {host.tags.length === 0 ? (
-            "None"
+            t("common.none")
           ) : (
             <span className="inline-flex flex-wrap gap-1 align-middle">
               {host.tags.map((tag) => (
@@ -500,20 +498,20 @@ function HostDetails({
             </span>
           )}
         </Fact>
-        <Fact label="Agents" faint={!host.agentAccess}>
-          {host.agentAccess ? "Shared with agents" : "Not shared"}
+        <Fact label={t("hosts.details.agents")} faint={!host.agentAccess}>
+          {host.agentAccess ? t("hosts.details.shared") : t("hosts.details.notShared")}
         </Fact>
       </InspectorSection>
 
       {forwards.length > 0 && (
-        <InspectorSection title="Port forwarding">
+        <InspectorSection title={t("hosts.details.forwards")}>
           {forwards.map((forward) => {
             const state = (statuses[forward.id] ?? { state: "stopped" }).state;
             return (
               <button
                 key={forward.id}
                 type="button"
-                title="Show in Port Forwarding"
+                title={t("hosts.details.showInForwards")}
                 className="flex items-center gap-2 px-3.5 py-[3px] text-left text-[12px] leading-[18px]"
                 onClick={() => setSection("forwards")}
               >
@@ -523,7 +521,7 @@ function HostDetails({
                   {forward.bindAddress}:{forward.bindPort}
                 </span>
                 <span className={state === "active" ? "text-good" : state === "failed" ? "text-bad" : "text-ink3"}>
-                  {FORWARD_WORD[state]}
+                  {t(`forwards.state.${state}`)}
                 </span>
               </button>
             );
@@ -531,9 +529,9 @@ function HostDetails({
         </InspectorSection>
       )}
 
-      <InspectorSection title="Activity">
-        <Fact label="Last session" faint={!connected && !host.lastConnectedAt}>
-          {connected ? "Open now" : host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : "Never"}
+      <InspectorSection title={t("hosts.details.activity")}>
+        <Fact label={t("hosts.details.lastSession")} faint={!connected && !host.lastConnectedAt}>
+          {connected ? t("hosts.details.openNow") : host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : t("common.never")}
         </Fact>
       </InspectorSection>
     </>

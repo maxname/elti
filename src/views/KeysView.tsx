@@ -3,6 +3,7 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FileKey, KeyRound, PanelRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote } from "../components/chrome";
 import {
@@ -50,21 +51,18 @@ import { formatAlgorithm, hostTarget, joinPath, shortFingerprint, tildePath } fr
 import { mutate, useStore } from "../lib/store";
 
 const COLUMNS = {
-  name: { label: "Name", flex: "1 1 180px", sorted: true },
-  type: { label: "Type", width: 110 },
-  fingerprint: { label: "Fingerprint", flex: "1.5 1 230px" },
-  used: { label: "Used by", width: 86, align: "right" },
+  name: { label: "keys.columns.name", flex: "1 1 180px", sorted: true },
+  type: { label: "keys.columns.type", width: 110 },
+  fingerprint: { label: "keys.columns.fingerprint", flex: "1.5 1 230px" },
+  used: { label: "keys.columns.used", width: 86, align: "right" },
 } satisfies Record<string, Column>;
-
-function hostsWord(count: number): string {
-  return `${count} ${count === 1 ? "host" : "hosts"}`;
-}
 
 export function KeysView() {
   const vault = useStore((s) => s.vault);
   const query = useStore((s) => s.query);
   const inspector = useInspector();
   const notify = useStore((s) => s.notify);
+  const { t } = useTranslation();
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -104,27 +102,31 @@ export function KeysView() {
     try {
       await navigator.clipboard.writeText(key.publicKey);
       setCopied(key.id);
-      notify(`Public key of “${key.name}” copied. Add it to ~/.ssh/authorized_keys on the server.`);
+      notify(t("keys.copied", { name: key.name }));
     } catch {
-      notify("The public key could not be copied.", "error");
+      notify(t("keys.notCopied"), "error");
     }
   };
 
   // The sheet closes first: signing in may ask about the host key or a
   // password in sheets of its own. How it went is said in the status bar.
   const install = async (key: SshKey, host: Host, signInWithIt: boolean) => {
-    notify(`Installing “${key.name}” on ${host.label}…`);
+    notify(t("keys.install.installing", { name: key.name, host: host.label }));
     try {
       const result = await api.keyInstall(key.id, host.id);
       if (signInWithIt) await api.hostSave({ ...inputOf(host), keyId: key.id });
-      const then = signInWithIt ? `; ${host.label} now signs in with it` : "";
+      const values = { name: key.name, host: host.label };
       notify(
         result === "added"
-          ? `“${key.name}” is installed on ${host.label}${then}.`
-          : `“${key.name}” was on ${host.label} already${then}.`,
+          ? signInWithIt
+            ? t("keys.install.addedSignIn", values)
+            : t("keys.install.added", values)
+          : signInWithIt
+            ? t("keys.install.alreadySignIn", values)
+            : t("keys.install.already", values),
       );
     } catch (error) {
-      notify(`“${key.name}” could not be installed on ${host.label}: ${errorMessage(error)}`, "error");
+      notify(t("keys.install.failed", { name: key.name, host: host.label, reason: errorMessage(error) }), "error");
     }
     // Signing in may have added a known host and stamped the host's last use.
     await useStore.getState().refreshVault();
@@ -132,11 +134,11 @@ export function KeysView() {
 
   const exportKey = async (key: SshKey) => {
     const name = fileNameOf(key.name);
-    const path = await save({ title: `Export “${key.name}”`, defaultPath: home ? joinPath(home, name) : name });
+    const path = await save({ title: t("keys.export.title", { name: key.name }), defaultPath: home ? joinPath(home, name) : name });
     if (!path) return;
     try {
       await api.keyExport(key.id, path);
-      notify(`Saved “${key.name}” to ${tildePath(path, home)}, with the public key beside it. Keep the private key file to yourself.`);
+      notify(t("keys.export.saved", { name: key.name, path: tildePath(path, home) }));
     } catch (error) {
       notify(errorMessage(error), "error");
     }
@@ -144,24 +146,24 @@ export function KeysView() {
 
   return (
     <>
-      <Title>Keys</Title>
+      <Title>{t("keys.title")}</Title>
       <TitleTools>
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setGenerating(true)}>
-          New Key
+          {t("keys.newKey")}
         </Button>
-        <ToolButton label="Import a key" onClick={() => setImporting(true)}>
+        <ToolButton label={t("keys.importTool")} onClick={() => setImporting(true)}>
           <FileKey size={16} />
         </ToolButton>
-        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
-        <SearchField placeholder="Search keys" />
+        <SearchField placeholder={t("keys.search")} />
       </TitleTools>
 
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label="Keys"
+            label={t("keys.title")}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -176,23 +178,22 @@ export function KeysView() {
             empty={
               total === 0 ? (
                 <EmptyState
-                  title="No keys yet"
+                  title={t("keys.empty.title")}
                   actions={
                     <>
                       <Button kind="primary" size="lg" icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setGenerating(true)}>
-                        New Key
+                        {t("keys.newKey")}
                       </Button>
                       <Button size="lg" onClick={() => setImporting(true)}>
-                        Import a Key…
+                        {t("keys.importEllipsis")}
                       </Button>
                     </>
                   }
                 >
-                  Keys sign you in without a password. Make a new Ed25519 key and add its public half to your servers, or
-                  import the keys you already use.
+                  {t("keys.empty.text")}
                 </EmptyState>
               ) : keys.length === 0 ? (
-                <ListNote>No key matches “{query.trim()}”.</ListNote>
+                <ListNote>{t("keys.noMatch", { query: query.trim() })}</ListNote>
               ) : undefined
             }
           >
@@ -218,7 +219,7 @@ export function KeysView() {
                     {shortFingerprint(key.fingerprint)}
                   </Cell>
                   <Cell column={COLUMNS.used} className="r3">
-                    {users === 0 ? "–" : hostsWord(users)}
+                    {users === 0 ? "–" : t("keys.hosts", { count: users })}
                   </Cell>
                 </Row>
               );
@@ -226,26 +227,26 @@ export function KeysView() {
           </List>
           <PaneFooter>
             <AddRemove
-              addLabel="New key"
-              removeLabel="Delete key"
+              addLabel={t("keys.addLabel")}
+              removeLabel={t("keys.removeLabel")}
               onAdd={() => setGenerating(true)}
               onRemove={current ? () => setRemoving(current) : undefined}
             />
             <span className="flex-1" />
             <span>
               {total === 0
-                ? "No keys"
+                ? t("keys.none")
                 : current
-                  ? `1 of ${keys.length} selected`
+                  ? t("common.oneOfSelected", { count: keys.length })
                   : keys.length !== total
-                    ? `${keys.length} of ${total} keys`
-                    : `${total} ${total === 1 ? "key" : "keys"}`}
+                    ? t("keys.shownOf", { shown: keys.length, count: total })
+                    : t("keys.count", { count: total })}
             </span>
           </PaneFooter>
         </main>
 
         {inspector.open && (
-          <Inspector label={current ? `The key ${current.name}` : "Details"}>
+          <Inspector label={current ? t("keys.theKey", { name: current.name }) : t("common.details")}>
             {current ? (
               <KeyDetails
                 keyItem={current}
@@ -259,7 +260,7 @@ export function KeysView() {
                 onDelete={() => setRemoving(current)}
               />
             ) : (
-              <InspectorEmpty>{total === 0 ? "The selected key and its public half appear here." : "No key selected"}</InspectorEmpty>
+              <InspectorEmpty>{total === 0 ? t("keys.appearsHere") : t("keys.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -268,12 +269,8 @@ export function KeysView() {
       <StatusRow>
         <StatusBar
           left={[
-            <StatusItem>{total === 0 ? "No keys" : `${total} ${total === 1 ? "key" : "keys"}`}</StatusItem>,
-            signedIn > 0 && (
-              <StatusItem>
-                {hostsWord(signedIn)} {signedIn === 1 ? "signs" : "sign"} in with them
-              </StatusItem>
-            ),
+            <StatusItem>{total === 0 ? t("keys.none") : t("keys.count", { count: total })}</StatusItem>,
+            signedIn > 0 && <StatusItem>{t("keys.signedIn", { count: signedIn })}</StatusItem>,
           ]}
           right={[<VaultNote />]}
         />
@@ -281,11 +278,11 @@ export function KeysView() {
 
       {generating && (
         <TextPrompt
-          title="New Key"
-          label="Name"
+          title={t("keys.newKey")}
+          label={t("keys.name")}
           placeholder="deploy-ed25519"
-          confirm="Generate"
-          hint="An Ed25519 key is made and kept in the vault. Add its public half to the servers it should open."
+          confirm={t("keys.generate")}
+          hint={t("keys.generateHint")}
           onSubmit={async (name, refuse) => {
             const made = await mutate(() => api.keyGenerate(name), refuse);
             if (made) setSelected(made.id);
@@ -304,25 +301,23 @@ export function KeysView() {
       )}
       {renaming && (
         <TextPrompt
-          title="Rename Key"
-          label="Name"
+          title={t("keys.rename")}
+          label={t("keys.name")}
           initial={renaming.name}
-          confirm="Rename"
+          confirm={t("common.rename")}
           onSubmit={(name, refuse) => mutate(() => api.keyRename(renaming.id, name), refuse)}
           onClose={() => setRenaming(null)}
         />
       )}
       {removing && (
         <Confirm
-          title={`Delete “${removing.name}”?`}
-          confirm="Delete Key"
+          title={t("keys.delete.title", { name: removing.name })}
+          confirm={t("keys.delete.confirm")}
           onConfirm={() => mutate(() => api.keyDelete(removing.id))}
           onClose={() => setRemoving(null)}
         >
-          {usersOf(removing).length > 0
-            ? `${hostsWord(usersOf(removing).length)} ${usersOf(removing).length === 1 ? "uses" : "use"} this key and will sign in another way. `
-            : ""}
-          The private key is removed from the vault and cannot be recovered from it.
+          {usersOf(removing).length > 0 ? `${t("keys.delete.users", { count: usersOf(removing).length })} ` : ""}
+          {t("keys.delete.text")}
         </Confirm>
       )}
     </>
@@ -350,6 +345,7 @@ function KeyDetails({
   onExport(): void;
   onDelete(): void;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <InspectorHead
@@ -358,31 +354,31 @@ function KeyDetails({
         detail={formatAlgorithm(keyItem.algorithm)}
       >
         <Button kind="primary" size="lg" className="flex-1" disabled={!canInstall} onClick={onInstall}>
-          Install on Host…
+          {t("keys.installOnHost")}
         </Button>
         {/* Return on a row copies too; the hint would not fit beside the install button. */}
         <Button size="lg" onClick={onCopy}>
-          {copied ? "Copied" : "Copy Public Key"}
+          {copied ? t("common.copied") : t("keys.copyPublicKey")}
         </Button>
       </InspectorHead>
 
-      <InspectorSection title="Public key">
+      <InspectorSection title={t("keys.publicKey")}>
         <p className="selectable mx-3.5 rounded-[5px] bg-well px-[9px] py-[7px] font-mono text-[11.5px] leading-4 break-all text-ink2 shadow-(--sunk)">
           {keyItem.publicKey}
         </p>
       </InspectorSection>
 
-      <InspectorSection title="Details">
-        <Fact label="Fingerprint" mono>
+      <InspectorSection title={t("common.details")}>
+        <Fact label={t("keys.fingerprint")} mono>
           {keyItem.fingerprint}
         </Fact>
-        <Fact label="Passphrase" faint={!keyItem.hasPassphrase}>
-          {keyItem.hasPassphrase ? "Saved in the vault" : "None"}
+        <Fact label={t("keys.passphrase")} faint={!keyItem.hasPassphrase}>
+          {keyItem.hasPassphrase ? t("keys.passphraseSaved") : t("common.none")}
         </Fact>
-        <Fact label="Kept in">The encrypted vault</Fact>
+        <Fact label={t("keys.keptIn")}>{t("keys.encryptedVault")}</Fact>
       </InspectorSection>
 
-      <InspectorSection title={users.length === 0 ? "Not used by any host" : `Used by ${hostsWord(users.length)}`}>
+      <InspectorSection title={users.length === 0 ? t("keys.unused") : t("keys.usedBy", { count: users.length })}>
         {users.map((host) => (
           <div key={host.id} className="flex h-[22px] items-center gap-2 px-3.5 text-[12px]">
             <HostMark color={hostColor(host)} size={8} />
@@ -395,14 +391,14 @@ function KeyDetails({
       <div className="min-h-0 flex-1" />
       <PaneFooter className="h-[34px] gap-2">
         <Button size="sm" onClick={onRename}>
-          Rename…
+          {t("common.renameEllipsis")}
         </Button>
         <Button size="sm" onClick={onExport}>
-          Export…
+          {t("keys.exportEllipsis")}
         </Button>
         <span className="flex-1" />
         <Button size="sm" kind="danger" onClick={onDelete}>
-          Delete…
+          {t("common.deleteEllipsis")}
         </Button>
       </PaneFooter>
     </>
@@ -444,6 +440,7 @@ function InstallSheet({
   onInstall(host: Host, signInWithIt: boolean): void;
   onClose(): void;
 }) {
+  const { t } = useTranslation();
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
   // A host that does not sign in with this key yet is the likelier choice.
   const [hostId, setHostId] = useState(() => (sorted.find((h) => h.keyId !== keyItem.id) ?? sorted[0])?.id ?? "");
@@ -458,12 +455,12 @@ function InstallSheet({
   };
 
   return (
-    <Sheet label={`Install ${keyItem.name} on a host`} onClose={onClose} onSubmit={submit}>
+    <Sheet label={t("keys.install.label", { name: keyItem.name })} onClose={onClose} onSubmit={submit}>
       <SheetTitle mark={<KeyRound size={16} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>
-        Install “{keyItem.name}” on a Host
+        {t("keys.install.title", { name: keyItem.name })}
       </SheetTitle>
       <SheetForm>
-        <FormRow label="Host" htmlFor="install-host">
+        <FormRow label={t("keys.install.host")} htmlFor="install-host">
           <Popup id="install-host" value={hostId} onChange={(event) => setHostId(event.target.value)}>
             {sorted.map((h) => (
               <option key={h.id} value={h.id}>
@@ -475,7 +472,7 @@ function InstallSheet({
         </FormRow>
         <div className="pl-[114px]">
           <Checkbox
-            label={usesIt ? `${host?.label} signs in with this key already` : `Then sign in to ${host?.label ?? "it"} with this key`}
+            label={usesIt ? t("keys.install.usesIt", { host: host?.label ?? "" }) : t("keys.install.thenSignIn", { host: host?.label ?? "" })}
             checked={usesIt || signIn}
             disabled={usesIt}
             onChange={setSignIn}
@@ -484,17 +481,14 @@ function InstallSheet({
 
         <SheetRule />
 
-        <p className="pl-[114px] text-[12px] leading-4 text-ink2">
-          Elti signs in to {host?.label ?? "the host"} the way it always does and adds the public key to
-          ~/.ssh/authorized_keys there, once. A new .ssh folder and file are made readable by that user alone.
-        </p>
+        <p className="pl-[114px] text-[12px] leading-4 text-ink2">{t("keys.install.text", { host: host?.label ?? "" })}</p>
       </SheetForm>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!host} data-autofocus>
-          Install
+          {t("keys.install.install")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -503,6 +497,7 @@ function InstallSheet({
 
 function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose(): void }) {
   const home = useStore((s) => s.info?.home);
+  const { t } = useTranslation();
   const [source, setSource] = useState<"file" | "paste">("file");
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -515,7 +510,7 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
 
   const choose = async () => {
     const chosen = await open({
-      title: "Choose a private key",
+      title: t("keys.import.chooseTitle"),
       multiple: false,
       directory: false,
       defaultPath: home ? joinPath(home, ".ssh") : undefined,
@@ -542,34 +537,34 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
   };
 
   return (
-    <Sheet label="Import a Key" refusal={refusal} onClose={onClose} onSubmit={save}>
-      <SheetTitle mark={<KeyRound size={15} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>Import a Key</SheetTitle>
+    <Sheet label={t("keys.import.title")} refusal={refusal} onClose={onClose} onSubmit={save}>
+      <SheetTitle mark={<KeyRound size={15} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>{t("keys.import.title")}</SheetTitle>
       <SheetForm>
-        <FormRow label="From">
+        <FormRow label={t("keys.import.from")}>
           <Segmented<"file" | "paste">
-            label="From"
+            label={t("keys.import.from")}
             value={source}
             onChange={setSource}
             options={[
-              { value: "file", label: "A File" },
-              { value: "paste", label: "Pasted Text" },
+              { value: "file", label: t("keys.import.file") },
+              { value: "paste", label: t("keys.import.pasted") },
             ]}
           />
         </FormRow>
 
         {source === "file" ? (
-          <FormRow label="Private key" top>
+          <FormRow label={t("keys.import.privateKey")} top>
             <Button onClick={choose} data-autofocus>
-              {path ? "Choose Another…" : "Choose…"}
+              {path ? t("keys.import.chooseAnother") : t("keys.import.choose")}
             </Button>
             <span className="selectable min-w-0 flex-1 truncate font-mono text-[12px] text-ink2" title={path ?? undefined}>
-              {path ? tildePath(path, home) : "For example ~/.ssh/id_ed25519"}
+              {path ? tildePath(path, home) : t("keys.import.example")}
             </span>
-            <Hint>The key is copied into the vault; the file is left alone.</Hint>
+            <Hint>{t("keys.import.fileHint")}</Hint>
           </FormRow>
         ) : (
           <>
-            <FormRow label="Name" htmlFor="key-name">
+            <FormRow label={t("keys.name")} htmlFor="key-name">
               <TextField
                 id="key-name"
                 data-autofocus
@@ -578,7 +573,7 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
                 onChange={(event) => setName(event.target.value)}
               />
             </FormRow>
-            <FormRow label="Private key" htmlFor="key-text" top>
+            <FormRow label={t("keys.import.privateKey")} htmlFor="key-text" top>
               <TextArea
                 id="key-text"
                 rows={8}
@@ -590,25 +585,25 @@ function ImportSheet({ onSaved, onClose }: { onSaved(key: SshKey): void; onClose
           </>
         )}
 
-        <FormRow label="Passphrase" htmlFor="key-passphrase" top>
+        <FormRow label={t("keys.passphrase")} htmlFor="key-passphrase" top>
           <TextField
             id="key-passphrase"
             type="password"
             value={passphrase}
-            placeholder="Only if the key has one"
+            placeholder={t("keys.import.passphrasePlaceholder")}
             onChange={(event) => setPassphrase(event.target.value)}
           />
-          <Hint>It is kept in the vault with the key, so you are not asked again.</Hint>
+          <Hint>{t("keys.import.passphraseHint")}</Hint>
         </FormRow>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>
       </SheetForm>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || saving}>
-          Import
+          {t("keys.import.import")}
         </Button>
       </SheetFooter>
     </Sheet>

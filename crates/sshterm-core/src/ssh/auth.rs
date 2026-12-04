@@ -11,7 +11,7 @@ use russh::{MethodKind, MethodSet};
 use super::SshContext;
 use super::handler::ClientHandler;
 use crate::error::{Error, Result};
-use crate::interaction::{AuthPrompt, PromptField};
+use crate::interaction::{AuthPrompt, AuthPromptKind, PromptField};
 use crate::model::Host;
 
 const PASSWORD_ATTEMPTS: usize = 3;
@@ -86,6 +86,11 @@ pub(super) async fn authenticate(
                 .interaction
                 .prompt(AuthPrompt {
                     target: target.clone(),
+                    kind: if attempt == 0 {
+                        AuthPromptKind::Password
+                    } else {
+                        AuthPromptKind::PasswordAgain
+                    },
                     title: "Password".into(),
                     instructions: if attempt == 0 {
                         String::new()
@@ -167,11 +172,10 @@ async fn keyboard_interactive(
                     ctx.interaction
                         .prompt(AuthPrompt {
                             target: target.to_string(),
-                            title: if name.is_empty() {
-                                "Authentication".into()
-                            } else {
-                                name
-                            },
+                            kind: AuthPromptKind::Server,
+                            // Empty when the server gave the round no name:
+                            // the app has its own word for it.
+                            title: name,
                             instructions,
                             fields: prompts
                                 .into_iter()

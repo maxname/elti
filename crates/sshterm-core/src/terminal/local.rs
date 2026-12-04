@@ -20,7 +20,11 @@ fn pty_size(size: TerminalSize) -> PtySize {
 }
 
 fn pty_error(e: impl std::fmt::Display) -> Error {
-    Error::Invalid(format!("local terminal: {e}"))
+    Error::coded(
+        "localTerminal",
+        format!("local terminal: {e}"),
+        [("reason", e.to_string())],
+    )
 }
 
 fn shell_command() -> CommandBuilder {
