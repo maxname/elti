@@ -1,45 +1,362 @@
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+// The host editor: what a new host starts with, what it will not save, the
+// password kept, set or removed, tags, a group made on the way, and the
+// core's refusal said in the sheet.
 
-import type { Host } from "../lib/api";
-import { i18n } from "../lib/i18n";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type AppInfo, DEFAULT_SETTINGS, type Group, type Host, type HostInput, type SshKey, type Vault, api } from "../lib/api";
+import { applyLanguageSetting } from "../lib/i18n";
+import { useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
 
-const HOST = {
-  id: "h1",
-  label: "web-01",
-  address: "10.0.4.21",
-  port: 22,
-  username: "deploy",
-  hasPassword: false,
-  keyId: null,
-  groupId: null,
-  jumpHostId: null,
-  tags: [],
-  color: null,
-  agentAccess: false,
-  lastConnectedAt: null,
-  updatedAt: 0,
-} satisfies Host;
+const INFO: AppInfo = {
+  version: "0.0.0",
+  capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+  home: "/Users/test",
+  vaultError: null,
+  systemLanguages: ["en-GB"],
+};
 
-const noop = () => {};
+function host(id: string, label: string, patch: Partial<Host> = {}): Host {
+  return {
+    id,
+    label,
+    address: `${label}.example.net`,
+    port: 22,
+    username: "deploy",
+    hasPassword: false,
+    keyId: null,
+    groupId: null,
+    jumpHostId: null,
+    tags: [],
+    color: null,
+    agentAccess: false,
+    lastConnectedAt: null,
+    updatedAt: 0,
+    ...patch,
+  };
+}
 
-describe("HostEditor", () => {
-  beforeEach(async () => {
-    await i18n.changeLanguage("en");
-    // Sheets are put in the window's overlay layer.
-    const overlay = document.body.appendChild(Object.assign(document.createElement("div"), { id: "overlay" }));
-    onTestFinished(() => overlay.remove());
+const KEY = { id: "k1", name: "deploy-ed25519" } as SshKey;
+const PROD: Group = { id: "g1", name: "Production" } as Group;
+const BASTION = host("h-bastion", "bastion");
+const DB = host("h-db", "db-primary", { hasPassword: true, keyId: "k1", groupId: "g1", jumpHostId: "h-bastion", tags: ["postgres"], color: "blue" });
+
+const vault = (patch: Partial<Vault> = {}): Vault => ({
+  groups: [PROD],
+  hosts: [BASTION, DB],
+  keys: [KEY],
+  snippets: [],
+  forwards: [],
+  knownHosts: [],
+  ...patch,
+});
+
+let saved: HostInput[];
+let onSaved: ReturnType<typeof vi.fn<(host: Host) => void>>;
+let onDelete: ReturnType<typeof vi.fn<(host: Host) => void>>;
+let onClose: ReturnType<typeof vi.fn<() => void>>;
+
+beforeEach(() => {
+  const overlay = document.createElement("div");
+  overlay.id = "overlay";
+  document.body.append(overlay);
+  applyLanguageSetting("en");
+  useStore.setState({ info: INFO, vault: vault(), settings: DEFAULT_SETTINGS });
+  saved = [];
+  onSaved = vi.fn<(host: Host) => void>();
+  onDelete = vi.fn<(host: Host) => void>();
+  onClose = vi.fn<() => void>();
+  vi.spyOn(api, "hostSave").mockImplementation(async (input) => {
+    saved.push(input);
+    return host(input.id ?? "h-new", input.label || input.address);
+  });
+  vi.spyOn(api, "vault").mockImplementation(async () => useStore.getState().vault);
+});
+
+afterEach(() => {
+  document.getElementById("overlay")?.remove();
+  applyLanguageSetting("system");
+});
+
+function open(editing: Host | null = null, groupId: string | null = null) {
+  render(<HostEditor host={editing} groupId={groupId} onSaved={onSaved} onDelete={onDelete} onClose={onClose} />);
+  return screen.getByRole("dialog");
+}
+
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+const save = () => screen.getByRole("button", { name: /^Save/ });
+const submit = () => act(async () => fireEvent.submit(screen.getByRole("dialog")));
+
+describe("a new host", () => {
+  it("starts with the user, port and key Settings give, and the address in focus", () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, newHost: { user: "admin", port: 2222, keyId: "k1" } } });
+    open();
+    expect(field("Address")).toHaveFocus();
+    expect(field("User").value).toBe("admin");
+    expect(field("Port").value).toBe("2222");
+    expect(field("Key").value).toBe("k1");
+    expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("puts the keyboard in Address when editing a host", () => {
-    render(<HostEditor host={HOST} onSaved={noop} onDelete={noop} onClose={noop} />);
-    expect(document.activeElement).toBe(document.getElementById("host-address"));
+  it("starts without a key when the key Settings name was deleted", () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, newHost: { user: "", port: 22, keyId: "gone" } } });
+    open();
+    expect(field("Key").value).toBe("");
   });
 
-  it("puts the keyboard in Address for a new host too", () => {
-    render(<HostEditor host={null} onSaved={noop} onDelete={noop} onClose={noop} />);
-    expect(document.activeElement).toBe(document.getElementById("host-address"));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  it("starts in the group it was made from", () => {
+    open(null, "g1");
+    expect(field("Group").value).toBe("g1");
+  });
+
+  it("will not save without an address and a user", () => {
+    open();
+    expect(save()).toBeDisabled();
+    type("Address", "10.0.4.30");
+    expect(save()).toBeDisabled();
+    type("User", "   ");
+    expect(save()).toBeDisabled();
+    type("User", "deploy");
+    expect(save()).toBeEnabled();
+  });
+
+  it("refuses a port that is not one, and says what one is", async () => {
+    open();
+    type("Address", "10.0.4.30");
+    type("User", "deploy");
+    for (const wrong of ["0", "65536", "22a", "", "2.5", "-22"]) {
+      type("Port", wrong);
+      expect(field("Port")).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("A port is a number from 1 to 65535.");
+      expect(save()).toBeDisabled();
+    }
+    await submit();
+    expect(saved).toEqual([]);
+    type("Port", "65535");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("saves what was filled in, keeps the password as it is when none is typed, and closes", async () => {
+    open();
+    type("Address", "10.0.4.30");
+    type("User", "deploy");
+    fireEvent.change(field("Jump host"), { target: { value: "h-bastion" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Share this host with agents" }));
+    await submit();
+    expect(saved).toEqual([
+      {
+        id: undefined,
+        label: "",
+        address: "10.0.4.30",
+        port: 22,
+        username: "deploy",
+        password: { action: "keep" },
+        keyId: null,
+        groupId: null,
+        jumpHostId: "h-bastion",
+        tags: [],
+        color: "teal",
+        agentAccess: true,
+      },
+    ]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "h-new" }));
+  });
+
+  it("sends a password typed, to be set", async () => {
+    open();
+    type("Address", "10.0.4.30");
+    type("User", "deploy");
+    type("Password", "hunter2");
+    await submit();
+    expect(saved[0].password).toEqual({ action: "set", value: "hunter2" });
+  });
+
+  it("says what signing in falls back on: the agent, or the server when there is none or it is off", () => {
+    useStore.setState({ vault: vault({ keys: [] }) });
+    const { unmount } = render(<HostEditor host={null} onSaved={onSaved} onDelete={onDelete} onClose={onClose} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "No keys in the vault yet; add one under Keys. Without a key or a password, your SSH agent is asked.",
+    );
+    unmount();
+
+    useStore.setState({ vault: vault(), settings: { ...DEFAULT_SETTINGS, connections: { ...DEFAULT_SETTINGS.connections, useAgent: false } } });
+    expect(open()).toHaveTextContent("The key is tried first. With neither a key nor a password, the server is asked how else to sign in.");
+  });
+
+  it("saves nothing on Cancel or Escape", async () => {
+    open();
+    type("Address", "10.0.4.30");
+    type("User", "deploy");
+    fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(saved).toEqual([]);
+  });
+
+  it("saves once while the core is still answering", async () => {
+    let answer: (h: Host) => void = () => {};
+    vi.mocked(api.hostSave).mockImplementation((input) => {
+      saved.push(input);
+      return new Promise((resolve) => (answer = resolve));
+    });
+    open();
+    type("Address", "10.0.4.30");
+    type("User", "deploy");
+    fireEvent.submit(screen.getByRole("dialog"));
+    fireEvent.submit(screen.getByRole("dialog"));
+    expect(saved).toHaveLength(1);
+    expect(save()).toBeDisabled();
+    await act(async () => answer(host("h-new", "10.0.4.30")));
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the core's refusal", () => {
+  it("is said in the sheet, which stays open with what was typed, to save again", async () => {
+    vi.mocked(api.hostSave).mockRejectedValueOnce({ code: "jumpLoop", args: {}, message: "loop" });
+    open(DB);
+    type("Address", "db.internal");
+    await submit();
+    expect(screen.getByRole("alert")).toHaveTextContent(/jump hosts of this host form a loop/i);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field("Address").value).toBe("db.internal");
+
+    await submit();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("editing a host", () => {
+  it("shows what it has, and does not offer the host as its own jump host", () => {
+    const sheet = open(DB);
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("Edit db-primary");
+    // The keyboard goes to Address here too, not to the label.
+    expect(field("Address")).toHaveFocus();
+    expect(field("Label").value).toBe("db-primary");
+    expect(field("Jump host").value).toBe("h-bastion");
+    expect([...field("Jump host").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["None", "bastion"]);
+    expect(field("Password")).toHaveAttribute("placeholder", "Saved. Type a new one to replace it");
+    expect(screen.getByRole("radio", { name: "Blue" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("removes the saved password when asked, and then takes no new one", async () => {
+    open(DB);
+    type("Password", "typed first");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Remove the saved password" }));
+    expect(field("Password")).toBeDisabled();
+    await submit();
+    expect(saved[0]).toMatchObject({ id: "h-db", password: { action: "clear" } });
+  });
+
+  it("offers no removal for a host without a saved password", () => {
+    open(BASTION);
+    expect(screen.queryByRole("checkbox", { name: "Remove the saved password" })).toBeNull();
+    expect(field("Password")).toHaveAttribute("placeholder", "Not set");
+  });
+
+  it("closes before asking about deleting the host", () => {
+    open(DB);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Host…" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledWith(DB);
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(onDelete.mock.invocationCallOrder[0]);
+  });
+
+  it("offers no delete for a new host", () => {
+    open();
+    expect(screen.queryByRole("button", { name: "Delete Host…" })).toBeNull();
+  });
+});
+
+describe("tags", () => {
+  it("are added on Return, a comma or leaving the field, once each, and taken off the end with Backspace", async () => {
+    open(DB);
+    const tags = field("Tags");
+    fireEvent.change(tags, { target: { value: "primary" } });
+    fireEvent.keyDown(tags, { key: "Enter" });
+    fireEvent.change(tags, { target: { value: "eu-west,," } });
+    fireEvent.keyDown(tags, { key: "," });
+    fireEvent.change(tags, { target: { value: "postgres" } });
+    fireEvent.blur(tags);
+    fireEvent.change(tags, { target: { value: "  " } });
+    fireEvent.keyDown(tags, { key: "Enter" });
+    expect(screen.getAllByRole("button", { name: /^Remove the tag/ }).map((b) => b.textContent)).toEqual(["postgres", "primary", "eu-west"]);
+
+    fireEvent.change(tags, { target: { value: "" } });
+    fireEvent.keyDown(tags, { key: "Backspace" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove the tag postgres" }));
+    await submit();
+    expect(saved[0].tags).toEqual(["primary"]);
+  });
+
+  it("keeps a tag still being typed when the host is saved", async () => {
+    open(DB);
+    fireEvent.change(field("Tags"), { target: { value: "replica" } });
+    await submit();
+    expect(saved[0].tags).toEqual(["postgres", "replica"]);
+  });
+});
+
+describe("a new group made on the way", () => {
+  function pickNewGroup() {
+    fireEvent.change(field("Group"), { target: { value: "__new__" } });
+    return screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the new group" });
+  }
+
+  it("needs a name, is made first, and the host goes in it", async () => {
+    const made = vi.spyOn(api, "groupSave").mockResolvedValue({ id: "g-new", name: "Staging" } as Group);
+    open(BASTION);
+    const name = pickNewGroup();
+    expect(name).toHaveFocus();
+    expect(save()).toBeDisabled();
+    fireEvent.change(name, { target: { value: "  Staging " } });
+    await submit();
+    expect(made).toHaveBeenCalledWith({ name: "Staging" });
+    expect(saved[0].groupId).toBe("g-new");
+  });
+
+  it("goes away when another group is picked", () => {
+    open(BASTION);
+    pickNewGroup();
+    fireEvent.change(field("Group"), { target: { value: "g1" } });
+    expect(screen.queryByRole("textbox", { name: "Name of the new group" })).toBeNull();
+  });
+
+  it("stops the save when the group is refused, and says why", async () => {
+    vi.spyOn(api, "groupSave").mockRejectedValue({ code: "required", args: { field: "groupName" }, message: "required" });
+    open(BASTION);
+    fireEvent.change(pickNewGroup(), { target: { value: "Staging" } });
+    await submit();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(saved).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("is not made twice when the host is refused after it", async () => {
+    const made = vi.spyOn(api, "groupSave").mockResolvedValue({ id: "g-new", name: "Staging" } as Group);
+    vi.mocked(api.hostSave).mockRejectedValueOnce({ code: "ownJumpHost", args: {}, message: "own" });
+    open(BASTION);
+    fireEvent.change(pickNewGroup(), { target: { value: "Staging" } });
+    await submit();
+    expect(screen.getByRole("alert")).toHaveTextContent(/its own jump host/i);
+    await submit();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.hostSave).mock.calls.at(-1)![0].groupId).toBe("g-new");
+  });
+});
+
+describe("the host editor in Russian", () => {
+  it("names the sheet and its port rule in Russian", () => {
+    applyLanguageSetting("ru");
+    const sheet = open();
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("Новый хост");
+    fireEvent.change(screen.getByLabelText("Порт"), { target: { value: "0" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Порт — это число от 1 до 65535.");
   });
 });

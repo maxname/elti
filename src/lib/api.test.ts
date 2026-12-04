@@ -1,0 +1,174 @@
+// The commands the web side sends against the ones the Rust side takes. Every
+// wrapper in `api` is called on a stand-in core, and what it sent is checked
+// against src-tauri: the command is registered, and its arguments are the
+// command's parameters by name (camelCase here, snake_case there). A typo on
+// either side otherwise shows only when the command runs in the app. Then the
+// words of a core error.
+
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { type CoreError, api, asCoreError, errorMessage, isCancelled } from "./api";
+import { applyLanguageSetting } from "./i18n";
+
+const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+/** The commands `generate_handler!` registers. */
+function registered(): Set<string> {
+  const lib = RUST["/src-tauri/src/lib.rs"];
+  const list = lib.slice(lib.indexOf("generate_handler!["), lib.indexOf("]", lib.indexOf("generate_handler![")));
+  return new Set([...list.matchAll(/commands::(\w+)/g)].map((m) => m[1]));
+}
+
+/** Parameters Tauri fills in itself rather than taking from the call. */
+const INJECTED = /^(State|AppHandle|Window|WebviewWindow|Webview)\b/;
+
+interface Param {
+  name: string;
+  /** An `Option<…>`: the call may leave it out. */
+  optional: boolean;
+}
+
+/** Each command's parameters that come from the call, by name. */
+function parameters(): Map<string, Param[]> {
+  const source = RUST["/src-tauri/src/commands.rs"];
+  const found = new Map<string, Param[]>();
+  const commands = /#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)(?:<[^>]*>)?\(([\s\S]*?)\)\s*(?:->|\{|where)/g;
+  for (const match of source.matchAll(commands)) {
+    const params: Param[] = [];
+    let depth = 0;
+    let piece = "";
+    for (const char of `${match[2]},`) {
+      if (char === "<" || char === "(" || char === "[") depth += 1;
+      if (char === ">" || char === ")" || char === "]") depth -= 1;
+      if (char === "," && depth === 0) {
+        const [name, type] = piece.split(/:(.*)/s).map((part) => part.trim());
+        if (name && type && !INJECTED.test(type)) params.push({ name: name.replace(/^mut\s+/, ""), optional: /^Option\s*</.test(type) });
+        piece = "";
+      } else {
+        piece += char;
+      }
+    }
+    found.set(match[1], params);
+  }
+  return found;
+}
+
+const snake = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+/** What each wrapper sent: the command and the names of its arguments. */
+async function sentByEveryWrapper(): Promise<Map<string, { cmd: string; args: string[] }>> {
+  const sent = new Map<string, { cmd: string; args: string[] }>();
+  let last: { cmd: string; args: string[] } | null = null;
+  mockIPC((cmd, args) => {
+    last = { cmd, args: Object.keys((args ?? {}) as object) };
+    return null;
+  });
+  for (const [name, wrapper] of Object.entries(api)) {
+    last = null;
+    // Every argument a placeholder: only the names of what is sent matter here.
+    // Options spread into the call add no names: those are left out, as callers may.
+    const placeholders = Array.from({ length: 8 }, () => ({}));
+    await (wrapper as (...args: unknown[]) => Promise<unknown>)(...placeholders);
+    if (last) sent.set(name, last);
+  }
+  return sent;
+}
+
+afterEach(() => clearMocks());
+
+describe("the commands api sends", () => {
+  it("are all registered with the Rust side", async () => {
+    const commands = registered();
+    expect(commands.size).toBeGreaterThan(50);
+    const sent = await sentByEveryWrapper();
+    expect(sent.size).toBe(Object.keys(api).length);
+    const unknown = [...sent].filter(([, s]) => !commands.has(s.cmd)).map(([name, s]) => `${name} → ${s.cmd}`);
+    expect(unknown).toEqual([]);
+  });
+
+  it("give each command the parameters it takes, by name: all it needs, and nothing it does not take", async () => {
+    const params = parameters();
+    const sent = await sentByEveryWrapper();
+    const wrong: string[] = [];
+    for (const [name, { cmd, args }] of sent) {
+      const wanted = params.get(cmd);
+      if (!wanted) {
+        wrong.push(`${name}: no #[tauri::command] fn ${cmd} in commands.rs`);
+        continue;
+      }
+      const given = new Set(args.map(snake));
+      const taken = new Set(wanted.map((p) => p.name));
+      const extra = [...given].filter((arg) => !taken.has(arg));
+      const missing = wanted.filter((p) => !p.optional && !given.has(p.name)).map((p) => p.name);
+      if (extra.length > 0) wrong.push(`${name}: ${cmd} takes no ${extra.join(", ")}`);
+      if (missing.length > 0) wrong.push(`${name}: ${cmd} needs ${missing.join(", ")}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("leave no registered command unused, so that one left behind is noticed", async () => {
+    const used = new Set([...(await sentByEveryWrapper()).values()].map((s) => s.cmd));
+    expect([...registered()].filter((cmd) => !used.has(cmd))).toEqual([]);
+  });
+});
+
+describe("the words of a core error", () => {
+  beforeEach(() => applyLanguageSetting("en"));
+  afterEach(() => applyLanguageSetting("system"));
+
+  const refused: CoreError = { code: "io.connectionRefused", args: {}, message: "Connection refused (os error 61)" };
+
+  it("are the interface's own for a code it knows, with the cause's words where the reason goes", () => {
+    expect(errorMessage(refused)).toBe("the connection was refused: nothing is listening on that port");
+    expect(
+      errorMessage({ code: "cannotReadFile", args: { path: "~/.ssh/config" }, message: "x", cause: { code: "io.permissionDenied", args: {}, message: "y" } }),
+    ).toBe("cannot read ~/.ssh/config: permission denied");
+  });
+
+  it("go down a chain of causes", () => {
+    const deep: CoreError = {
+      code: "cannotReadFile",
+      args: { path: "a" },
+      message: "x",
+      cause: { code: "cannotReadFile", args: { path: "b" }, message: "y", cause: refused },
+    };
+    expect(errorMessage(deep)).toBe("cannot read a: cannot read b: the connection was refused: nothing is listening on that port");
+  });
+
+  it("are the core's English for a code from a newer core, and for a plain invalid one", () => {
+    expect(errorMessage({ code: "somethingNew", args: {}, message: "something new went wrong" })).toBe("something new went wrong");
+    expect(errorMessage({ code: "io.somethingNew", args: {}, message: "a new kind of io" })).toBe("a new kind of io");
+    expect(errorMessage({ code: "invalid", args: {}, message: "port must be a number" })).toBe("port must be a number");
+  });
+
+  it("are in Russian when Russian is spoken", () => {
+    applyLanguageSetting("ru");
+    expect(errorMessage(refused)).not.toBe(errorMessage({ ...refused, code: "unknownCode" }));
+    expect(errorMessage(refused)).toMatch(/[а-я]/);
+  });
+
+  it("are said for what is not a core error too", () => {
+    expect(errorMessage("plain words")).toBe("plain words");
+    expect(errorMessage(new Error("thrown"))).toBe("thrown");
+    expect(errorMessage(42)).toBe("42");
+    expect(errorMessage(null)).toBe("null");
+    expect(errorMessage({ code: 7, message: "not a code" })).toBe("[object Object]");
+  });
+
+  it("are kept as a core error, a plain failure as one without a code", () => {
+    expect(asCoreError(refused)).toBe(refused);
+    expect(asCoreError(new Error("boom"))).toEqual({ code: "invalid", args: {}, message: "boom" });
+  });
+
+  it("tell a refusal by the person (a dialog closed) from a failure", () => {
+    expect(isCancelled({ code: "cancelled", args: {}, message: "cancelled" })).toBe(true);
+    expect(isCancelled(refused)).toBe(false);
+    expect(isCancelled("cancelled")).toBe(false);
+    expect(isCancelled(undefined)).toBe(false);
+  });
+});
