@@ -126,6 +126,32 @@ impl TerminalManager {
         let _ = self.send(id, Command::Close);
     }
 
+    /// How many sessions are open: shells on hosts and on this machine.
+    pub fn count(&self) -> usize {
+        self.lock().len()
+    }
+
+    /// Asks every session to end, as Close does one by one: a remote shell
+    /// says goodbye to its server, a local one is ended.
+    pub fn close_all(&self) {
+        let senders: Vec<_> = self.lock().values().cloned().collect();
+        for sender in senders {
+            let _ = sender.send(Command::Close);
+        }
+    }
+
+    /// Waits until no session is left, for at most `within`. True when none is.
+    pub async fn wait_closed(&self, within: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + within;
+        while self.count() > 0 {
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        true
+    }
+
     fn send(&self, id: TerminalId, command: Command) -> Result<()> {
         self.lock()
             .get(&id)

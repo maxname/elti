@@ -13,6 +13,8 @@ mod login_item;
 #[cfg(target_os = "macos")]
 mod mac_auth;
 #[cfg(target_os = "macos")]
+mod mac_quit;
+#[cfg(target_os = "macos")]
 mod menu;
 mod menu_text;
 mod prompts;
@@ -68,21 +70,6 @@ pub(crate) fn reveal_main(app: &AppHandle) {
     {
         show_main(app);
     }
-}
-
-/// Whether closing the main window should only hide it (macOS, as Settings say).
-fn keeps_running(app: &AppHandle) -> bool {
-    cfg!(target_os = "macos")
-        && app
-            .try_state::<AppState>()
-            .and_then(|state| {
-                state
-                    .core
-                    .as_ref()
-                    .ok()
-                    .map(|core| core.settings.get().general.keep_running)
-            })
-            .unwrap_or(false)
 }
 
 /// Speaks the language the settings ask for: the menus and the menu bar item
@@ -163,20 +150,15 @@ pub fn run() {
     let builder = builder.plugin(login_item::plugin());
     builder
         .on_window_event(|window, event| {
+            // Closing the main window hides it (Keep Running on a Mac), asks
+            // first with sessions open, or quits Elti, Settings and all.
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
             {
-                if keeps_running(window.app_handle()) {
-                    // With Keep Running on, closing the main window hides it: tunnels and
-                    // sessions go on, and the Dock or the menu bar brings it back.
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else if quit::decide(quit::asks(window.app_handle()), true)
-                    == quit::Quit::AskTheWindow
-                {
-                    // Otherwise closing it quits: with sessions open, it may ask first.
-                    api.prevent_close();
-                    quit::request(window.app_handle());
+                api.prevent_close();
+                let app = window.app_handle();
+                if quit::handle(app, quit::Path::MainWindowClosed) == quit::Verdict::Quit {
+                    app.exit(0);
                 }
             }
         })
@@ -211,6 +193,23 @@ pub fn run() {
             });
             #[cfg(target_os = "macos")]
             tray::install(&handle)?;
+            // The ways to quit that do not come through a menu of ours: the
+            // Dock and the system ending the session on a Mac, and on every
+            // Unix the process being told to end.
+            #[cfg(target_os = "macos")]
+            {
+                let app = handle.clone();
+                mac_quit::install(move |system_ending| {
+                    let path = if system_ending {
+                        quit::Path::SystemEnding
+                    } else {
+                        quit::Path::Dock
+                    };
+                    quit::handle(&app, path) == quit::Verdict::Quit
+                });
+            }
+            #[cfg(unix)]
+            quit::watch_signals(&handle);
             // Taken out of the login items in the system's settings: the setting says so too.
             if let Some(core) = app.state::<AppState>().core.as_ref().ok().cloned() {
                 let kept = core.settings.get();
@@ -293,18 +292,26 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("Elti could not start")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // A click on the Dock icon with the window hidden brings it back.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen {
+            tauri::RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
-            } = event
-            {
-                show_main(app);
+            } => show_main(app),
+            // The last window went without a quit of ours (an exit of ours
+            // has a code, and has been decided already).
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                if quit::handle(app, quit::Path::AllWindowsClosed) != quit::Verdict::Quit {
+                    api.prevent_exit();
+                }
             }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
+            // Going, however it was decided (a quit, the Dock, the computer
+            // logging out or shutting down): every session closes first.
+            tauri::RunEvent::Exit => quit::end_sessions(app),
+            _ => {}
         });
 }
 

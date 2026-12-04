@@ -182,6 +182,24 @@ impl SftpManager {
         }
     }
 
+    /// Closes every SFTP session, each with a goodbye to its server, all
+    /// at once.
+    pub async fn close_all(&self) {
+        let sessions: Vec<Arc<Session>> = lock(&self.sessions).drain().map(|(_, s)| s).collect();
+        let closing: Vec<_> = sessions
+            .into_iter()
+            .map(|session| {
+                tokio::spawn(async move {
+                    let _ = session.sftp.close().await;
+                    session.client.disconnect().await;
+                })
+            })
+            .collect();
+        for done in closing {
+            let _ = done.await;
+        }
+    }
+
     fn session(&self, id: SftpId) -> Result<Arc<Session>> {
         let session = lock(&self.sessions)
             .get(&id)

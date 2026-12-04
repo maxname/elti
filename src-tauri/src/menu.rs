@@ -92,7 +92,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             return;
         }
         if id == "quit" {
-            crate::quit::request(app);
+            crate::quit::request(app, crate::quit::Path::Menu);
             return;
         }
         if id == "lock-vault" {
