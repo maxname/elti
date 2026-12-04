@@ -67,6 +67,7 @@ export function inertCopy(node: HTMLElement): HTMLElement {
 export function leaveAsGhost(node: HTMLElement, ms: number): void {
   const parent = node.parentNode;
   const next = node.nextSibling;
+  const previous = node.previousSibling;
   if (!parent || !animates() || node.classList.contains("hidden")) return;
 
   const ghost = inertCopy(node);
@@ -80,8 +81,12 @@ export function leaveAsGhost(node: HTMLElement, ms: number): void {
 
   queueMicrotask(() => {
     if (node.isConnected) return;
-    // Under whatever opened in the same moment: the new thing is on top.
-    parent.insertBefore(ghost, next && next.parentNode === parent ? next : null);
+    // Back in its own place, under whatever opened in the same moment: the new
+    // thing is on top. React adds that after taking this one away, so a layer
+    // that was last is put back after the sibling it had, or first of all.
+    const before =
+      next && next.parentNode === parent ? next : previous && previous.parentNode === parent ? previous.nextSibling : parent.firstChild;
+    parent.insertBefore(ghost, before);
     const twins = ghost.querySelectorAll("*");
     for (const [index, top] of scrolled) twins[index].scrollTop = top;
     setTimeout(() => ghost.remove(), ms);

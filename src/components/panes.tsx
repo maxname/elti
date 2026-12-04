@@ -249,7 +249,12 @@ export function GroupRow({
     if (node) {
       // A second click while the group moves starts from where things will end up.
       settle(node);
-      asked.current = open ? foldingOf(node) : null;
+      const ask = open ? foldingOf(node) : null;
+      asked.current = ask;
+      // A click the parent ignored must not make some later change of `open` move.
+      setTimeout(() => {
+        if (asked.current === ask) asked.current = undefined;
+      });
     }
     onToggle();
   };

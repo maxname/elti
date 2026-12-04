@@ -241,6 +241,33 @@ describe("leaveAsGhost", () => {
     expect(root.querySelector(".leaving")).toBeNull();
   });
 
+  it("goes under a layer that took its place in the same moment", async () => {
+    const { root, node } = layer();
+    leaveAsGhost(node, 170);
+    // What React does when one sheet replaces another: the old one goes, then the new one is added.
+    node.remove();
+    const next = document.createElement("div");
+    next.className = "sheet-layer";
+    root.append(next);
+    await Promise.resolve();
+    expect(root.firstElementChild).toHaveClass("leaving");
+    expect(root.lastElementChild).toBe(next);
+  });
+
+  it("keeps its place between the layers that stay", async () => {
+    const { root, node } = layer();
+    const below = document.createElement("div");
+    root.prepend(below);
+    const above = document.createElement("div");
+    root.append(above);
+    leaveAsGhost(node, 170);
+    node.remove();
+    await Promise.resolve();
+    expect([...root.children].map((child) => child.className)).toEqual(["", "sheet-layer leaving", ""]);
+    expect(root.children[0]).toBe(below);
+    expect(root.children[2]).toBe(above);
+  });
+
   it("leaves nothing when the layer stays, was hidden, or nothing animates", async () => {
     const { root, node } = layer();
     leaveAsGhost(node, 170);
