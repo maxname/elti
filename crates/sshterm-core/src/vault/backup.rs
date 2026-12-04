@@ -64,6 +64,8 @@ pub struct ImportSummary {
     pub keys: usize,
     pub snippets: usize,
     pub forwards: usize,
+    /// Environment profiles of the user's own.
+    pub profiles: usize,
     pub known_hosts: usize,
     /// Records in the file the vault had already, as new or newer.
     pub unchanged: usize,
@@ -265,13 +267,16 @@ fn merge(data: &mut VaultData, contents: Contents) -> ImportSummary {
         }
     }
 
-    // Profiles come in quietly: the summary counts what the window names.
     for profile in contents.profiles {
+        // Found shells are found again on each computer: only one's own travel.
         if !matches!(profile.source, ProfileSource::Command { .. }) {
             continue;
         }
         imported.push(profile.id);
-        take_newer(&mut data.profiles, profile, |p| p.id, |p| p.updated_at);
+        let changed = take_newer(&mut data.profiles, profile, |p| p.id, |p| p.updated_at);
+        if !count(changed, &mut summary.profiles) {
+            unchanged += 1;
+        }
     }
 
     // Conflicts are with what the vault knew before: a file may bring
@@ -408,6 +413,37 @@ mod tests {
                 "AAAA".into(),
             )
             .unwrap();
+        // A profile of one's own travels; one found on this computer stays.
+        vault
+            .save_profile(ProfileInput {
+                id: None,
+                name: "acme-api".into(),
+                source: Some(ProfileSource::Command {
+                    program: "/bin/zsh".into(),
+                    args: "-l".into(),
+                    cwd: "~/projects/acme-api".into(),
+                    env: vec![EnvVar {
+                        name: "GREETING".into(),
+                        value: "a=b, привет".into(),
+                    }],
+                }),
+                hidden: None,
+                in_menu: true,
+                make_default: false,
+            })
+            .unwrap();
+        vault
+            .save_profile(ProfileInput {
+                id: None,
+                name: String::new(),
+                source: Some(ProfileSource::Found {
+                    key: "unix:/bin/bash".into(),
+                }),
+                hidden: Some(true),
+                in_menu: true,
+                make_default: false,
+            })
+            .unwrap();
         vault
     }
 
@@ -421,6 +457,10 @@ mod tests {
             &data.snippets,
             &data.forwards,
             &data.known_hosts,
+            data.profiles
+                .iter()
+                .filter(|p| matches!(p.source, ProfileSource::Command { .. }))
+                .collect::<Vec<_>>(),
         ))
         .unwrap()
     }
@@ -446,12 +486,15 @@ mod tests {
                 keys: 1,
                 snippets: 1,
                 forwards: 1,
+                profiles: 1,
                 known_hosts: 1,
                 unchanged: 0,
                 known_host_conflicts: 0,
             }
         );
         assert_eq!(everything(&to), everything(&from));
+        // The found profile, hidden here, is not carried to another computer.
+        assert_eq!(to.data().profiles.len(), 1);
         let web = to
             .snapshot()
             .hosts
@@ -487,8 +530,11 @@ mod tests {
 
         // Into the vault it came from: all there already.
         let summary = vault.import(&file, "correct horse").unwrap();
-        assert_eq!(summary.unchanged, 7);
-        assert_eq!(summary.hosts + summary.keys + summary.known_hosts, 0);
+        assert_eq!(summary.unchanged, 8);
+        assert_eq!(
+            summary.hosts + summary.keys + summary.known_hosts + summary.profiles,
+            0
+        );
         assert_eq!(everything(&vault), before);
 
         // A host edited since the export keeps the edit; one deleted since

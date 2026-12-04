@@ -220,7 +220,7 @@ describe("importing", () => {
     const importing = vi
       .spyOn(api, "vaultImport")
       .mockRejectedValueOnce({ code: "backupWrongPassword", args: {}, message: "wrong" })
-      .mockResolvedValueOnce({ groups: 0, hosts: 9, keys: 3, snippets: 6, forwards: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 });
+      .mockResolvedValueOnce({ groups: 0, hosts: 9, keys: 3, snippets: 6, forwards: 0, profiles: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 });
     renderPane();
     await settle();
 

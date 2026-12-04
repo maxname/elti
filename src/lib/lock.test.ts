@@ -107,11 +107,12 @@ describe("the time without use", () => {
 });
 
 describe("an import", () => {
-  const none = { groups: 0, hosts: 0, keys: 0, snippets: 0, forwards: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 };
+  const none = { groups: 0, hosts: 0, keys: 0, snippets: 0, forwards: 0, profiles: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 };
 
   it("says what it added, and only that", () => {
     expect(importLine({ ...none, hosts: 9, keys: 3, snippets: 6 })).toBe("Imported 9 hosts, 3 keys and 6 snippets.");
     expect(importLine({ ...none, hosts: 1, forwards: 2 })).toBe("Imported 1 host and 2 port forwarding rules.");
+    expect(importLine({ ...none, profiles: 2 })).toBe("Imported 2 environment profiles.");
     expect(importLine({ ...none, unchanged: 12 })).toBe("Nothing new: everything in the file is in the vault already.");
     // A host key that differs from the one saved here is not taken, and the user hears of it.
     expect(importLine({ ...none, hosts: 1, knownHostConflicts: 2 })).toBe(
@@ -126,6 +127,7 @@ describe("an import", () => {
   it("counts in Russian", async () => {
     await i18n.changeLanguage("ru");
     expect(importLine({ ...none, hosts: 5, keys: 2, snippets: 1 })).toBe("Импортировано: 5 хостов, 2 ключа и 1 сниппет.");
+    expect(importLine({ ...none, profiles: 5 })).toBe("Импортировано: 5 профилей окружений.");
   });
 });
 

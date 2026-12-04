@@ -120,15 +120,20 @@ impl Vault {
     /// the user changed about it (it is listed as found again).
     pub fn delete_profile(&self, id: Id) -> Result<()> {
         self.mutate(|data| {
-            let before = data.profiles.len();
-            data.profiles.retain(|p| p.id != id);
-            if data.profiles.len() == before {
-                return Err(Error::NotFound("profile"));
-            }
+            let at = data
+                .profiles
+                .iter()
+                .position(|p| p.id == id)
+                .ok_or(Error::NotFound("profile"))?;
+            let gone = data.profiles.remove(at);
             if data.default_profile == Some(id) {
                 data.default_profile = None;
             }
-            data.tombstones.insert(id, now_ms());
+            // Only one's own travel in exports, so only they need a
+            // tombstone; a found one keeps its id and may be changed again.
+            if matches!(gone.source, ProfileSource::Command { .. }) {
+                data.tombstones.insert(id, now_ms());
+            }
             Ok(())
         })
     }
@@ -346,6 +351,11 @@ mod tests {
         let kept = vault.profiles();
         assert!(kept.profiles.is_empty());
         assert_eq!(kept.default_profile, None);
+        // Found ones do not travel in exports: no tombstone for an id that comes back.
+        assert!(!vault.data().tombstones.contains_key(&id));
+        let own = vault.save_profile(command("acme", "/bin/zsh")).unwrap();
+        vault.delete_profile(own).unwrap();
+        assert!(vault.data().tombstones.contains_key(&own));
         let _ = std::fs::remove_dir_all(dir);
     }
 

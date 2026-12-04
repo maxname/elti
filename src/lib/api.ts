@@ -651,6 +651,8 @@ export interface ImportSummary {
   keys: number;
   snippets: number;
   forwards: number;
+  /** Environment profiles of the user's own. */
+  profiles: number;
   knownHosts: number;
   /** Records the vault had already. */
   unchanged: number;

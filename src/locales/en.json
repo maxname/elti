@@ -1676,6 +1676,8 @@
         "snippets_other": "{{count}} snippets",
         "forwards_one": "{{count}} port forwarding rule",
         "forwards_other": "{{count}} port forwarding rules",
+        "profiles_one": "{{count}} environment profile",
+        "profiles_other": "{{count}} environment profiles",
         "knownHosts_one": "{{count}} known host",
         "knownHosts_other": "{{count}} known hosts",
         "groups_one": "{{count}} group",
