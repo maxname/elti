@@ -215,8 +215,10 @@ describe("the words of a core error", () => {
       eager: true,
     }) as Record<string, string>;
     const codes = new Set<string>();
-    for (const [path, source] of Object.entries(sources)) {
-      for (const match of source.matchAll(/coded\(\s*"([A-Za-z.]+)"/g)) codes.add(match[1]);
+    for (const [path, whole] of Object.entries(sources)) {
+      // Test modules make up codes of their own, on purpose.
+      const source = whole.split("#[cfg(test)]")[0];
+      for (const match of source.matchAll(/(?:Error|Self)::coded\(\s*"([A-Za-z.]+)"/g)) codes.add(match[1]);
       // The codes made from the libraries' own errors, by kind (`io.timedOut`).
       if (path.endsWith("/error.rs")) for (const match of source.matchAll(/=>\s*"([a-z]+\.[A-Za-z]+)"/g)) codes.add(match[1]);
     }
