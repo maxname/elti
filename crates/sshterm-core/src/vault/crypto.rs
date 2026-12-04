@@ -93,12 +93,14 @@ impl KdfParams {
         parallelism: 1,
     };
 
-    /// The most a file may ask for. A file is not trusted: one that asks for
-    /// gigabytes or hours is refused instead of obeyed.
+    /// The most a file may ask for: four times the default memory, a little
+    /// over three times the passes, room for a later version to raise them.
+    /// A file is not trusted: one that asks for more is refused, not obeyed,
+    /// so that guessing at a hostile file costs seconds, not minutes.
     const MAX: Self = Self {
-        memory: 1024 * 1024,
-        iterations: 64,
-        parallelism: 16,
+        memory: 256 * 1024,
+        iterations: 10,
+        parallelism: 8,
     };
 
     /// Whether these are costs this version is willing to pay.

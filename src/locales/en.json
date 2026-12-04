@@ -53,7 +53,9 @@
     },
     "unlock": {
       "reason": "unlock the vault",
-      "usePassword": "Use Password…"
+      "usePassword": "Use Password…",
+      "exportReason": "export the vault with its passwords and keys",
+      "eraseReason": "erase the vault"
     }
   },
   "errors": {
@@ -861,7 +863,7 @@
       "importSheet": {
         "title": "Import “{{name}}”",
         "password": "Password",
-        "hint": "The password chosen when the file was exported. What it holds is added to the vault; nothing is removed.",
+        "hint": "The password chosen when the file was exported. What it holds is added to the vault, including what was deleted here since; nothing is removed.",
         "confirm": "Import"
       },
       "eraseSheet": {
@@ -1332,7 +1334,9 @@
       },
       "imported": "Imported {{list}}.",
       "nothingNew": "Nothing new: everything in the file is in the vault already.",
-      "exported": "Exported to {{path}}."
+      "exported": "Exported to {{path}}.",
+      "conflicts_one": "{{count}} host key in the file differs from the one saved here; the saved one was kept.",
+      "conflicts_other": "{{count}} host keys in the file differ from the ones saved here; the saved ones were kept."
     }
   }
 }

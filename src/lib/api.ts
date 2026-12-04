@@ -421,6 +421,8 @@ export interface ImportSummary {
   knownHosts: number;
   /** Records the vault had already. */
   unchanged: number;
+  /** Host keys in the file for hosts known here by another key; the vault's own were kept. */
+  knownHostConflicts: number;
 }
 
 export { Channel };

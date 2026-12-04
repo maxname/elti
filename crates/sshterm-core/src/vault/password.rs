@@ -50,6 +50,11 @@ impl PasswordCheck {
     }
 }
 
+/// Refuses a password too short for an export, as [`crate::vault::Vault::export`] would.
+pub fn require_export_password(password: &str) -> Result<()> {
+    require_length(password, "backupPasswordShort")
+}
+
 /// Refuses a password shorter than [`MIN_PASSWORD_CHARS`] with `code`.
 pub(crate) fn require_length(password: &str, code: &'static str) -> Result<()> {
     if password.chars().count() < MIN_PASSWORD_CHARS {

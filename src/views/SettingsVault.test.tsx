@@ -190,6 +190,22 @@ describe("exporting", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Exported to ~/Elti Vault 2026-12-04.eltivault.");
   });
 
+  it("stays quiet and open when the owner check is cancelled", async () => {
+    setUp("macos", lock());
+    vi.spyOn(api, "vaultExport").mockRejectedValue({ code: "cancelled", args: {}, message: "cancelled" });
+    renderPane();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+    const sheet = screen.getByRole("dialog", { name: "Export the Vault" });
+    for (const field of within(sheet).getAllByLabelText(/Password|Again/)) fireEvent.change(field, { target: { value: "correct horse" } });
+    dialog.save.mockResolvedValueOnce("/Users/test/out.eltivault");
+    fireEvent.submit(sheet);
+    await settle();
+    expect(screen.getByRole("dialog", { name: "Export the Vault" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("names the file by the date and checks passwords by characters", () => {
     expect(exportName((date) => `Elti Vault ${date}`, new Date(2026, 11, 4))).toBe("Elti Vault 2026-12-04.eltivault");
     expect(passwordProblem("1234567", "1234567")).toBe("short");
@@ -204,7 +220,7 @@ describe("importing", () => {
     const importing = vi
       .spyOn(api, "vaultImport")
       .mockRejectedValueOnce({ code: "backupWrongPassword", args: {}, message: "wrong" })
-      .mockResolvedValueOnce({ groups: 0, hosts: 9, keys: 3, snippets: 6, forwards: 0, knownHosts: 0, unchanged: 0 });
+      .mockResolvedValueOnce({ groups: 0, hosts: 9, keys: 3, snippets: 6, forwards: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 });
     renderPane();
     await settle();
 

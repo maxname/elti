@@ -151,15 +151,18 @@ pub fn unlock(
     Ok(told)
 }
 
+/// Asks the person at the Mac to prove it is them, saying why (`reason` is a
+/// key under `native.unlock`). Touch ID first when the settings and the Mac
+/// allow, then the account password.
 #[cfg(target_os = "macos")]
-fn prove_and_unlock(core: &Core, _password: Option<String>) -> Result<LockStatus, Error> {
+fn ask_owner(core: &Core, reason: &str) -> Result<LockEvent, Error> {
     use crate::mac_auth::{self, Proof, Refusal};
-    let reason = crate::i18n::t("native.unlock.reason", &[]);
+    let reason = crate::i18n::t(&format!("native.unlock.{reason}"), &[]);
     let use_password = crate::i18n::t("native.unlock.usePassword", &[]);
     let touch_id = core.settings.get().vault.touch_id;
     match mac_auth::authenticate(&reason, &use_password, touch_id) {
-        Ok(Proof::TouchId) => core.vault.unlock(LockEvent::TouchId),
-        Ok(Proof::Password) => core.vault.unlock(LockEvent::Password),
+        Ok(Proof::TouchId) => Ok(LockEvent::TouchId),
+        Ok(Proof::Password) => Ok(LockEvent::Password),
         Err(Refusal::Cancelled) => Err(Error::Cancelled),
         Err(Refusal::NoPassword) => Err(Error::coded(
             "unlockNoAccountPassword",
@@ -172,6 +175,24 @@ fn prove_and_unlock(core: &Core, _password: Option<String>) -> Result<LockStatus
             [("reason", words), ("code", code.to_string())],
         )),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn prove_and_unlock(core: &Core, _password: Option<String>) -> Result<LockStatus, Error> {
+    let how = ask_owner(core, "reason")?;
+    core.vault.unlock(how)
+}
+
+/// Before the secrets leave the vault (an export) or the vault is emptied:
+/// whoever sits at an unlocked Mac proves it is its owner. Elsewhere the
+/// system has no such question, and nothing is asked.
+pub fn confirm_owner(core: &Core, reason: &str) -> Result<(), Described> {
+    core.vault.ensure_unlocked().map_err(|e| e.describe())?;
+    #[cfg(target_os = "macos")]
+    ask_owner(core, reason).map_err(|e| e.describe())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = reason;
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]

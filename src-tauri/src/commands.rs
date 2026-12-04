@@ -431,7 +431,11 @@ pub fn vault_unlock_password(
 /// path comes from a save panel, which asked before replacing a file.
 #[tauri::command(async)]
 pub fn vault_export(state: State<'_, AppState>, path: String, password: String) -> Cmd<()> {
-    let sealed = core(&state)?.vault.export(&password).map_err(message)?;
+    let core = core(&state)?;
+    // Refused before the owner is asked: a short password is the user's to fix first.
+    sshterm_core::vault::password::require_export_password(&password).map_err(message)?;
+    lock::confirm_owner(&core, "exportReason")?;
+    let sealed = core.vault.export(&password).map_err(message)?;
     let path = PathBuf::from(path);
     write_private(&path, &sealed).map_err(|e| file_error("cannotWriteFile", "write", &path, e))
 }
@@ -461,15 +465,19 @@ fn read_export(path: &std::path::Path) -> Cmd<Vec<u8>> {
     let cannot = |e| file_error("cannotReadFile", "read", path, e);
     let mut file = std::fs::File::open(path).map_err(cannot)?;
     let mut head = [0u8; 8];
-    let read = file.read(&mut head).map_err(cannot)?;
     let size = file.metadata().map_err(cannot)?.len();
-    if read < head.len() || &head[..7] != b"ELTIBAK" || size > MAX {
+    let whole_head = match file.read_exact(&mut head) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => false,
+        Err(e) => return Err(cannot(e)),
+    };
+    if !whole_head || &head[..7] != b"ELTIBAK" || size > MAX {
         // The core words it: not an export.
         return Err(message(
-            sshterm_core::vault::backup::open("", &head[..read]).unwrap_err(),
+            sshterm_core::vault::backup::open("", b"").unwrap_err(),
         ));
     }
-    let mut bytes = head[..read].to_vec();
+    let mut bytes = head.to_vec();
     file.read_to_end(&mut bytes).map_err(cannot)?;
     Ok(bytes)
 }
@@ -479,6 +487,7 @@ fn read_export(path: &std::path::Path) -> Cmd<Vec<u8>> {
 #[tauri::command(async)]
 pub fn vault_erase(app: AppHandle, state: State<'_, AppState>) -> Cmd<()> {
     let core = core(&state)?;
+    lock::confirm_owner(&core, "eraseReason")?;
     core.vault.erase().map_err(message)?;
     for id in core.forwards.statuses().into_keys() {
         core.forwards.stop(id);
@@ -768,7 +777,26 @@ pub fn forward_statuses(state: State<'_, AppState>) -> Cmd<HashMap<Id, ForwardSt
 
 #[cfg(test)]
 mod tests {
-    use super::export_pair;
+    use super::{export_pair, read_export};
+
+    #[test]
+    fn only_an_export_is_read_whole() {
+        let dir = std::env::temp_dir().join(format!("elti-read-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let code = |path: &std::path::Path| read_export(path).unwrap_err().code;
+        assert_eq!(code(&file("short", b"ELTI")), "backupNotElti");
+        assert_eq!(code(&file("empty", b"")), "backupNotElti");
+        assert_eq!(code(&file("other", b"{\"hosts\": []}")), "backupNotElti");
+        assert_eq!(code(&dir.join("missing")), "cannotReadFile");
+        let export = b"ELTIBAK\x01 and the rest of it";
+        assert_eq!(read_export(&file("export", export)).unwrap(), export);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn an_exported_pair_is_two_files_and_the_private_one_is_private() {
