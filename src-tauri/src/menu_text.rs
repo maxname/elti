@@ -58,6 +58,8 @@ pub const KEYS: &[&str] = &[
     "native.tray.quit",
     "native.unlock.reason",
     "native.unlock.usePassword",
+    "native.unlock.exportReason",
+    "native.unlock.eraseReason",
 ];
 
 /// Keys with a form for each kind of number (`_one`, `_other`, ...).

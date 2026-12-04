@@ -143,9 +143,10 @@ export function importLine(summary: ImportSummary): string {
   )
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => t(`lock.backup.counts.${kind}`, { count }));
-  if (parts.length === 0) return t("lock.backup.nothingNew");
+  const conflicts = summary.knownHostConflicts > 0 ? ` ${t("lock.backup.conflicts", { count: summary.knownHostConflicts })}` : "";
+  if (parts.length === 0) return conflicts ? t("lock.backup.nothingImported") + conflicts : t("lock.backup.nothingNew");
   const list = new Intl.ListFormat(locale(), { style: "long", type: "conjunction" }).format(parts);
-  return t("lock.backup.imported", { list });
+  return t("lock.backup.imported", { list }) + conflicts;
 }
 
 // ---- keys and use --------------------------------------------------------------

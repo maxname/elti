@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, FormRow, Hint, Para, Refusal, Sheet, SheetFooter, SheetForm, SheetTitle, TextField } from "../components/ui";
-import { type ImportSummary, api, errorMessage } from "../lib/api";
+import { type ImportSummary, api, errorMessage, isCancelled } from "../lib/api";
 import { joinPath, tildePath } from "../lib/format";
 import { unlock } from "../lib/lock";
 import { useStore } from "../lib/store";
@@ -111,7 +111,8 @@ export function ExportSheet({ home, onDone, onClose }: { home: string; onDone(pa
       await api.vaultExport(path, password);
       onDone(tildePath(path, home));
     } catch (error) {
-      setRefusal(errorMessage(error));
+      // The Mac asks who it is before the secrets leave; saying no needs no word.
+      if (!isCancelled(error)) setRefusal(errorMessage(error));
     } finally {
       setBusy(false);
     }

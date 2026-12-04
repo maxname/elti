@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 
 use super::Vault;
 use super::crypto::{self, KdfParams};
-use super::password::require_length;
 use crate::error::{Error, Result};
 use crate::model::*;
 
@@ -63,6 +62,10 @@ pub struct ImportSummary {
     pub known_hosts: usize,
     /// Records in the file the vault had already, as new or newer.
     pub unchanged: usize,
+    /// Host keys in the file for a host and port the vault knows by another
+    /// key. The vault's own is kept: a file must not make a host trusted
+    /// with a key the user never checked here.
+    pub known_host_conflicts: usize,
 }
 
 /// Encrypts `plaintext` with a key from `password`.
@@ -136,7 +139,7 @@ impl Vault {
     }
 
     pub(crate) fn export_with(&self, password: &str, params: KdfParams) -> Result<Vec<u8>> {
-        require_length(password, "backupPasswordShort")?;
+        super::password::require_export_password(password)?;
         let json = {
             let data = self.data();
             self.ensure_unlocked()?;
@@ -251,14 +254,24 @@ fn merge(data: &mut VaultData, contents: Contents) -> ImportSummary {
         }
     }
 
+    // Conflicts are with what the vault knew before: a file may bring
+    // several keys of a new host (ed25519 and RSA), and they all come in.
+    let known_before: Vec<(String, u16)> = data
+        .known_hosts
+        .iter()
+        .map(|k| (k.host.to_ascii_lowercase(), k.port))
+        .collect();
     for known in contents.known_hosts {
-        let there = data.known_hosts.iter().any(|k| {
+        let same_key = data.known_hosts.iter().any(|k| {
             k.port == known.port
                 && k.host.eq_ignore_ascii_case(&known.host)
                 && k.fingerprint == known.fingerprint
         });
-        if there {
+        let host_known_here = known_before.contains(&(known.host.to_ascii_lowercase(), known.port));
+        if same_key {
             unchanged += 1;
+        } else if host_known_here {
+            summary.known_host_conflicts += 1;
         } else {
             data.known_hosts.push(known);
             summary.known_hosts += 1;
@@ -410,6 +423,7 @@ mod tests {
                 forwards: 1,
                 known_hosts: 1,
                 unchanged: 0,
+                known_host_conflicts: 0,
             }
         );
         assert_eq!(everything(&to), everything(&from));
@@ -473,6 +487,55 @@ mod tests {
         assert_eq!(labels, ["web-renamed", "db"]);
         assert!(!vault.data().tombstones.contains_key(&db.id));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_cannot_add_trust_in_another_key_for_a_known_host() {
+        let (from_dir, to_dir) = (temp_dir(), temp_dir());
+        let from = filled(&from_dir, &MemoryKeyStore::default());
+        from.add_known_host(
+            "new.example.org",
+            22,
+            "ssh-ed25519".into(),
+            "SHA256:new".into(),
+            "BBBB".into(),
+        )
+        .unwrap();
+        // A second key of the same new host: both are new here, both come in.
+        from.add_known_host(
+            "new.example.org",
+            22,
+            "rsa-sha2-512".into(),
+            "SHA256:new-rsa".into(),
+            "DDDD".into(),
+        )
+        .unwrap();
+        let file = from.export_with("correct horse", QUICK).unwrap();
+
+        // Here web.example.org is known by another key: that one stays, alone.
+        let to = Vault::open(&to_dir, &MemoryKeyStore::default()).unwrap();
+        to.add_known_host(
+            "WEB.example.org",
+            22,
+            "ssh-ed25519".into(),
+            "SHA256:mine".into(),
+            "CCCC".into(),
+        )
+        .unwrap();
+        let summary = to.import(&file, "correct horse").unwrap();
+        assert_eq!((summary.known_hosts, summary.known_host_conflicts), (2, 1));
+        assert_eq!(to.known_hosts_for("web.example.org", 22).len(), 1);
+        assert_eq!(
+            to.known_hosts_for("web.example.org", 22)[0].fingerprint,
+            "SHA256:mine"
+        );
+        assert_eq!(
+            to.known_hosts_for("new.example.org", 22)[0].fingerprint,
+            "SHA256:new"
+        );
+        for dir in [from_dir, to_dir] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

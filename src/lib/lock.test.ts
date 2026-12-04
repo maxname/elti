@@ -108,12 +108,20 @@ describe("the time without use", () => {
 });
 
 describe("an import", () => {
-  const none = { groups: 0, hosts: 0, keys: 0, snippets: 0, forwards: 0, knownHosts: 0, unchanged: 0 };
+  const none = { groups: 0, hosts: 0, keys: 0, snippets: 0, forwards: 0, knownHosts: 0, unchanged: 0, knownHostConflicts: 0 };
 
   it("says what it added, and only that", () => {
     expect(importLine({ ...none, hosts: 9, keys: 3, snippets: 6 })).toBe("Imported 9 hosts, 3 keys and 6 snippets.");
     expect(importLine({ ...none, hosts: 1, forwards: 2 })).toBe("Imported 1 host and 2 port forwarding rules.");
     expect(importLine({ ...none, unchanged: 12 })).toBe("Nothing new: everything in the file is in the vault already.");
+    // A host key that differs from the one saved here is not taken, and the user hears of it.
+    expect(importLine({ ...none, hosts: 1, knownHostConflicts: 2 })).toBe(
+      "Imported 1 host. 2 host keys in the file differ from the ones saved here; the saved ones were kept.",
+    );
+    // Only conflicts: not "everything is there already", which it is not.
+    expect(importLine({ ...none, unchanged: 5, knownHostConflicts: 1 })).toBe(
+      "Nothing was imported. 1 host key in the file differs from the one saved here; the saved one was kept.",
+    );
   });
 
   it("counts in Russian", async () => {

@@ -143,14 +143,14 @@ impl Vault {
         // Stamped before reading: a save that lands in between is then
         // picked up by the next refresh instead of being missed.
         let stamp = Stamp::of(&file)?;
-        let data = read_data(&file, &key)?;
-        // A vault the app keeps locked opens, but holds nothing and refuses
-        // to work ([`Self::refresh`]) until the app unlocks it.
+        // A vault the app keeps locked opens, but is not even decrypted: it
+        // holds nothing and refuses to work ([`Self::refresh`]) until the
+        // app unlocks it.
         let marker = dir.as_ref().join(LOCK_MARKER);
         let status = lock::read_marker(&marker);
         let data = match status {
-            Some(_) => forget(data),
-            None => data,
+            Some(_) => VaultData::default(),
+            None => read_data(&file, &key)?,
         };
         Ok(Self {
             file,
