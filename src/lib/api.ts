@@ -52,7 +52,7 @@ export interface AppInfo {
 
 /** Preferences, kept by the core beside the vault (`sshterm-core::settings`). */
 export interface Settings {
-  /** How the app sits on the desktop; only macOS has a use for these so far. */
+  /** How the app sits on the desktop; only macOS has a use for the menu bar and keep-running. */
   general: {
     /** The language of the interface; "system" follows the system's. */
     language: LanguageSetting;
@@ -68,6 +68,8 @@ export interface Settings {
     localShell: string;
     askBeforeClosingTab: boolean;
     askBeforeQuitting: boolean;
+    /** Look for a newer version when Elti starts and once a day. */
+    checkUpdates: boolean;
   };
   terminal: {
     /** A key of `TERMINAL_FONTS`. */
@@ -270,6 +272,7 @@ export const DEFAULT_SETTINGS: Settings = {
     localShell: "",
     askBeforeClosingTab: true,
     askBeforeQuitting: true,
+    checkUpdates: true,
   },
   terminal: {
     font: "jetbrains-mono",
@@ -301,7 +304,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface VaultLocation {
   file: string;
-  keyKept: "keychain" | "credentialManager" | "keyFile";
+  keyKept: "keychain" | "credentialManager" | "secretService" | "keyFile";
 }
 
 export interface Group {

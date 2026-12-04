@@ -216,6 +216,13 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            // Updates are looked for and installed from the pages
+            // (src/lib/updates.ts); the restart after one is the process plugin's.
+            #[cfg(desktop)]
+            {
+                handle.plugin(tauri_plugin_updater::Builder::new().build())?;
+                handle.plugin(tauri_plugin_process::init())?;
+            }
             window_chrome::create_main(&handle)?;
             let prompts = Arc::new(UiPrompts::new(handle.clone()));
             let core = start_core(&handle, prompts.clone());

@@ -15,7 +15,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.{ts,tsx}"],
+    // The app's tests, the release scripts' and the site's (its pure parts).
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs", "site/src/**/*.test.ts"],
     setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
     // `pnpm test:coverage`; CI keeps the report as an artifact.

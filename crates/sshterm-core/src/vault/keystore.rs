@@ -1,8 +1,9 @@
 //! Where the vault's master key lives.
 //!
 //! The vault file itself is portable; only this 32-byte key is tied to the
-//! device. On macOS it goes to the Keychain and on Windows to the Credential
-//! Manager (both through the `keyring` crate); on iOS to the Keychain as an
+//! device. On macOS it goes to the Keychain, on Windows to the Credential
+//! Manager and on Linux to the Secret Service (GNOME Keyring, KWallet; all
+//! three through the `keyring` crate); on iOS to the Keychain as an
 //! item that never leaves this device ([`KeychainKeyStore`]); on Android it is
 //! sealed by a key that the Android Keystore keeps and never hands out
 //! ([`SealedKeyStore`], with the sealing done by the app). Adding a platform
@@ -71,9 +72,27 @@ fn to_key(bytes: &[u8]) -> Result<MasterKey> {
 /// The system's credential store would not answer: its own words are all
 /// there is to say why.
 fn key_store_failed(error: impl std::fmt::Display) -> Error {
-    let detail = error.to_string();
+    key_store_error("keyStoreFailed", error.to_string())
+}
+
+/// The same for the `keyring` stores. On Linux the store is a program of its
+/// own (GNOME Keyring, KWallet) that may not be running at all, which gets
+/// its own words.
+fn os_store_failed(error: keyring::Error) -> Error {
+    let code = match &error {
+        keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_)
+            if cfg!(target_os = "linux") =>
+        {
+            "keyStoreMissing"
+        }
+        _ => "keyStoreFailed",
+    };
+    key_store_error(code, error.to_string())
+}
+
+fn key_store_error(code: &'static str, detail: String) -> Error {
     Error::coded(
-        "keyStoreFailed",
+        code,
         format!("vault: system key store: {detail}"),
         [("detail", detail)],
     )
@@ -94,7 +113,7 @@ impl OsKeyStore {
     }
 
     fn entry(&self) -> Result<keyring::Entry> {
-        keyring::Entry::new(&self.service, &self.account).map_err(key_store_failed)
+        keyring::Entry::new(&self.service, &self.account).map_err(os_store_failed)
     }
 }
 
@@ -103,12 +122,12 @@ impl KeyStore for OsKeyStore {
         match self.entry()?.get_secret() {
             Ok(bytes) => to_key(&bytes).map(Some),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(key_store_failed(e)),
+            Err(e) => Err(os_store_failed(e)),
         }
     }
 
     fn store(&self, key: &MasterKey) -> Result<()> {
-        self.entry()?.set_secret(key).map_err(key_store_failed)
+        self.entry()?.set_secret(key).map_err(os_store_failed)
     }
 }
 
