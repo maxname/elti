@@ -32,7 +32,8 @@ The lock keeps the vault from the screen and from agents, not from someone who c
 
 ## Connections
 
-- **Host keys.** A server's key is checked against Known Hosts before anything is sent. A new key is shown for you to accept; a changed key stops the connection until you decide. `elti` never accepts a host key on its own.
+- **Host keys.** A server's key is checked against Known Hosts before anything is sent. A new key is shown for you to accept; a changed key stops the connection until you decide. Settings › Connections can instead save a new key without asking, or refuse every host whose key is not in Known Hosts yet. `elti` never accepts a host key on its own.
+- **Agent forwarding** is off unless you turn it on for a host. Then only that host gets the agent, never a jump host on the way, and `elti` never forwards it.
 - **Passwords** travel to the server inside the encrypted connection and go nowhere else.
 - **Passphrases** unlock a key on this Mac and are never sent to the server.
 - **Server questions.** The words in a question from the server come from the server, not from Elti, and the sheet says so.

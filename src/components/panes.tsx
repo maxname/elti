@@ -165,6 +165,7 @@ export function List({
     if (focusOnMount) node.current?.focus();
   }, [focusOnMount]);
 
+  // The keys of a list: `list*` in src/lib/shortcuts.ts, where the site lists them.
   const keyDown = (event: KeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
     const at = selected ? ids.indexOf(selected) : -1;

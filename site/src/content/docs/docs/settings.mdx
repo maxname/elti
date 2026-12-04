@@ -1,0 +1,49 @@
+---
+title: "Settings"
+description: "Appearance, language, what Elti opens with, quitting, terminal font, colours and bell, keep-alive and reconnecting, defaults for new hosts, the SSH agent, new host keys, and locking the vault."
+---
+
+import Settings from "../../../components/reference/Settings.astro";
+
+**Settings…** (<kbd>⌘</kbd> <kbd>,</kbd>) opens a window of its own with four panes. Changes apply at once, also to the terminals already open. Settings are not secret, so they are kept in a plain file, `settings.json`, beside the vault; the `elti` command line reads the same file and connects the same way.
+
+The tables on this page are made from the app itself, so the names, ranges and defaults are those of the current version.
+
+## General
+
+![General settings: appearance, language, what Elti starts with, the menu bar and closing.](../../../assets/screens/en/settings-general.webp)
+
+<Settings lang="en" pane="general" />
+
+- **When Elti starts**: tabs come back split as they were, with nothing that was in them. A pane on a host that would ask something (a host key not yet known, a password) does not connect by itself: it shows its steps and waits for **Connect**.
+- **Open Elti when I log in**: the login items of macOS keep the truth of it: take Elti out there, and the box is cleared.
+- **New local terminal**: your login shell, or another one from `/etc/shells`.
+- **Keep the tunnels running after the window is closed**: closing the window only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them.
+- **Ask before quitting while sessions are open** holds however Elti is told to quit: <kbd>⌘</kbd> <kbd>Q</kbd>, **Quit Elti** in the menu bar item, **Quit** in the Dock, and closing the window when the tunnels do not keep running. It asks only when a session is open, with **Cancel** as the default.
+
+When the Mac logs out, restarts or shuts down, Elti does not hold it up and asks nothing. However it goes, it closes every session first, saying goodbye to each server, and gives them two seconds at most.
+
+## Terminal
+
+![Terminal settings: font, size, colours, cursor and the rest, with a sample of terminal text.](../../../assets/screens/en/settings-terminal.webp)
+
+<Settings lang="en" pane="terminal" />
+
+JetBrains Mono comes with Elti, so it looks the same everywhere. **Ligatures** draws sequences such as `->` and `!=` joined, where the font has them.
+
+## Connections
+
+<Settings lang="en" pane="connections" />
+
+The **User**, **Port** and **Key** are what the form for a new host starts with; a host keeps its own once it is saved.
+
+**Agent forwarding** is off unless a host turns it on in its sheet, or off for every host. Only the host itself gets the agent, never a jump host, and the `elti` command line never forwards it.
+
+**A host seen for the first time**: with **Save its key and connect**, nobody checks the key, for this host or a jump host on the way, so a server posing as one of them on the first connection goes unnoticed. With **Do not connect**, only hosts whose key is in Known Hosts connect. A host whose key changed always stops the connection; that cannot be turned off.
+
+## Vault
+
+
+<Settings lang="en" pane="vault" />
+
+Locking and unlocking, the vault password, export, import and erasing: see [Vault](/docs/vault/).

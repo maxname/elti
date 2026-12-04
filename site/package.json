@@ -13,6 +13,9 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "test": "node --test \"test/*.test.ts\"",
+    "docs-check": "node scripts/docs-check.ts",
+    "screenshots": "node screens/shoot.mjs",
     "screens": "node screens/shoot.mjs"
   },
   "dependencies": {

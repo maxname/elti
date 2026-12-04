@@ -18,6 +18,7 @@ import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, showOs } from "./lib/platform";
+import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
@@ -240,6 +241,8 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mac = useStore.getState().info?.capabilities.os === "macos";
+      // Keys the menu bar carries on a Mac (src/lib/shortcuts.ts, `menu`) are
+      // caught here only elsewhere: on a Mac the menu acts on them.
       // Lock Now: ⌃⌘L comes from the menu bar on a Mac, Ctrl+Shift+L elsewhere.
       if (isLockShortcut(event, mac)) {
         event.preventDefault();
@@ -252,10 +255,7 @@ export function App() {
       if (isLocked()) return;
       // The palette: Cmd+K on a Mac; Ctrl+Shift+P elsewhere, as in Windows
       // Terminal, since Ctrl+K belongs to the shell. Not over a sheet.
-      const palette = mac
-        ? event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && event.code === "KeyK"
-        : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "KeyP";
-      if (palette) {
+      if (isShortcut(event, "palette", mac)) {
         event.preventDefault();
         event.stopPropagation();
         const store = useStore.getState();
@@ -264,22 +264,20 @@ export function App() {
         return;
       }
       // Settings: Ctrl+, elsewhere, as in other Windows apps; on a Mac Cmd+, is in the menu bar.
-      if (!mac && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.code === "Comma") {
+      if (!mac && isShortcut(event, "settings", mac)) {
         event.preventDefault();
         event.stopPropagation();
         void api.settingsOpen();
         return;
       }
-      const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey && !event.metaKey;
-      if (!command || event.altKey) return;
 
       let handled = true;
-      if (/^Digit[1-9]$/.test(event.code) && (mac ? !event.shiftKey : true)) showTab(Number(event.code.slice(5)) - 1);
-      else if (event.code === "BracketRight" && event.shiftKey) stepTab(1);
-      else if (event.code === "BracketLeft" && event.shiftKey) stepTab(-1);
+      if (isShortcut(event, "goToTab", mac)) showTab(Number(event.code.slice(5)) - 1);
+      else if (isShortcut(event, "nextTab", mac)) stepTab(1);
+      else if (isShortcut(event, "previousTab", mac)) stepTab(-1);
       // On macOS these come from the menu bar instead.
-      else if (!mac && event.code === "KeyT") newLocalTerminal();
-      else if (!mac && event.code === "KeyW") closeFront();
+      else if (!mac && isShortcut(event, "newLocalTerminal", mac)) newLocalTerminal();
+      else if (!mac && isShortcut(event, "closeTab", mac)) closeFront();
       else handled = false;
 
       if (handled) {

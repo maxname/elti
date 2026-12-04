@@ -84,6 +84,7 @@ export default defineConfig({
           items: [
             { slug: "docs/security" },
             { slug: "docs/shortcuts" },
+            { slug: "docs/errors" },
             { slug: "docs/faq" },
           ],
         },

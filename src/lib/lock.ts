@@ -7,6 +7,7 @@ import { create } from "zustand";
 
 import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
 import { errorText } from "./errors";
+import { isShortcut } from "./shortcuts";
 import { locale, t } from "./i18n";
 import { useStore } from "./store";
 
@@ -154,7 +155,7 @@ export function importLine(summary: ImportSummary): string {
 
 /** Lock Now from the keyboard where there is no menu bar to carry ⌃⌘L: Ctrl+Shift+L. */
 export function isLockShortcut(event: KeyboardEvent, mac: boolean): boolean {
-  return !mac && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "KeyL";
+  return !mac && isShortcut(event, "lockVault", mac);
 }
 
 /** Tells the core of use at most this often: enough for a one-minute limit. */

@@ -1,0 +1,51 @@
+---
+// Every error message of the app by its code, made from `errors` of the
+// catalogues (src/locales) and the actions of REMEDIES (src/lib/errors.ts).
+import { type Lang, catalogue, errors } from "../../reference/load.ts";
+import { byFamily, messageHtml } from "../../reference/errors.ts";
+import { text } from "../../reference/repo.ts";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const ru = lang === "ru";
+const FAMILIES: Record<string, [en: string, ru: string]> = {
+  "": ["Elti's own", "Сообщения самого Elti"],
+  notFound: ["Not found", "Не найдено"],
+  unsupported: ["Not on this platform", "Нет на этой платформе"],
+  ssh: ["The SSH connection", "Соединение SSH"],
+  io: ["The system and the network", "Система и сеть"],
+  required: ["Fields to fill in", "Обязательные поля"],
+  cli: ["Installing the command-line tool", "Установка инструмента командной строки"],
+  key: ["Keys", "Ключи"],
+  sftp: ["Files on the server", "Файлы на сервере"],
+};
+const head = ru ? ["Код", "Сообщение", "Что предлагает Elti"] : ["Code", "Message", "What Elti offers"];
+const action = (key: string) => text(catalogue(lang), `errorActions.${key}`) ?? key;
+---
+
+{
+  byFamily(errors()).map(([family, entries]) => (
+    <>
+      <h3 id={`errors-${family || "elti"}`}>{FAMILIES[family]?.[ru ? 1 : 0] ?? family}</h3>
+      <table class="ref-table ref-errors" data-generated="errors">
+        <thead>
+          <tr>{head.map((h) => <th>{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr>
+              <td><code>{entry.code}</code></td>
+              <td>
+                <span set:html={messageHtml(ru ? entry.ru : entry.en)} />
+                {ru && entry.ru !== entry.en && <span class="ref-note" lang="en" set:html={messageHtml(entry.en)} />}
+              </td>
+              <td>{entry.actions.length ? entry.actions.map(action).join(", ") : <span class="ref-muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  ))
+}

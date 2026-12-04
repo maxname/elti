@@ -24,6 +24,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Host, api } from "../lib/api";
 import { t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
+import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
 import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
@@ -243,8 +244,7 @@ export function SearchField({ placeholder }: { placeholder: string }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const modifier = mac ? event.metaKey : event.ctrlKey;
-      if (!modifier || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
+      if (!isShortcut(event, "searchList", mac)) return;
       event.preventDefault();
       input.current?.focus();
       input.current?.select();
@@ -277,7 +277,7 @@ export function SearchField({ placeholder }: { placeholder: string }) {
           <X size={12} style={{ strokeWidth: 2 }} />
         </button>
       ) : (
-        <kbd className="kbd">{mac ? "⌘F" : "Ctrl+F"}</kbd>
+        <kbd className="kbd">{shortcutText("searchList", mac)}</kbd>
       )}
     </label>
   );
@@ -298,12 +298,12 @@ export function PaletteButton() {
       // The Windows keys take more room than Cmd+K.
       style={mac ? undefined : { flexBasis: 260 }}
       aria-haspopup="dialog"
-      aria-keyshortcuts={mac ? "Meta+K" : "Control+Shift+P"}
+      aria-keyshortcuts={ariaShortcut("palette", mac)}
       onClick={() => setPaletteOpen(true)}
     >
       <Search size={13} style={{ strokeWidth: 2 }} />
       <span className="min-w-0 flex-1 truncate text-left text-[13px]">{t("chrome.searchOrJump")}</span>
-      <kbd className="kbd">{mac ? "⌘K" : "Ctrl+Shift+P"}</kbd>
+      <kbd className="kbd">{shortcutText("palette", mac)}</kbd>
     </button>
   );
 }

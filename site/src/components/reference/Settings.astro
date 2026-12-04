@@ -1,0 +1,35 @@
+---
+// One pane of the Settings window, made from the app (site/src/reference/settings.ts):
+// each setting with the values it takes and its default.
+import { type Lang, settings } from "../../reference/load.ts";
+import type { Pane } from "../../reference/settings.ts";
+
+interface Props {
+  lang: Lang;
+  pane: Pane;
+}
+const { lang, pane } = Astro.props;
+const rows = settings(lang).filter((row) => row.pane === pane);
+const head = lang === "ru" ? ["Настройка", "Значения", "По умолчанию"] : ["Setting", "Values", "Default"];
+---
+
+<table class="ref-table" data-generated="settings">
+  <thead>
+    <tr>{head.map((h) => <th>{h}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      rows.map((row) => (
+        <tr>
+          <td>
+            {row.row && <span class="ref-muted">{row.row}: </span>}
+            <strong>{row.label}</strong>
+            {row.note && <span class="ref-note">{row.note}</span>}
+          </td>
+          <td>{row.values ?? (row.switch ? (lang === "ru" ? "Вкл. или выкл." : "On or off") : <span class="ref-muted">—</span>)}</td>
+          <td>{row.value}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

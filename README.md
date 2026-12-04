@@ -77,7 +77,7 @@ The Rust tests include end-to-end runs against a real OpenSSH server: each test 
 
 Frontend tests sit next to the code they test (`src/**/*.test.ts[x]`) and run in jsdom, not in the app's web view, so anything that calls into Rust has to be mocked.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: typecheck, tests and build of the frontend; `cargo fmt`, `cargo clippy -D warnings` and `cargo test --workspace` on Linux; and `cargo clippy` on macOS, where the menu bar and tray code compiles.
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: typecheck, tests and build of the frontend; `cargo fmt`, `cargo clippy -D warnings` and `cargo test --workspace` on Linux; `cargo clippy` on macOS, where the menu bar and tray code compiles; and the tests and build of the site. The Docs check (`.github/workflows/docs.yml`) says on each pull request whether the site should change with it; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
@@ -88,6 +88,7 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `mai
 | `src-tauri` | The app shell: Tauri commands, menu, prompts, icons |
 | `src` | The interface: React, Tailwind, xterm.js |
 | `docs/ui-rules.md` | The interface rulebook: surfaces, colour, type, controls, motion (in Russian) |
+| `site` | elti.sh: the landing page and the documentation, in English and Russian (see [CONTRIBUTING.md](CONTRIBUTING.md#the-site)) |
 
 Some internal names still say `sshterm`, the working name: the two crates and the bundle identifier `dev.sshterm.app`. They are kept so that existing vaults stay where the app looks for them.
 

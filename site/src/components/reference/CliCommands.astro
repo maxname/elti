@@ -1,0 +1,65 @@
+---
+// The commands of `elti` with their arguments, read from the clap definitions
+// in crates/elti-cli/src/main.rs (site/src/reference/cli.ts).
+import { Code } from "@astrojs/starlight/components";
+import { type Lang, cli } from "../../reference/load.ts";
+import { translate } from "../../reference/translations.ts";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const { commands, global } = cli();
+const ru = lang === "ru";
+const synopsis = commands.map((c) => c.usage).join("\n");
+const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
+// `code` in the words of the Rust doc comments.
+const inline = (words: string) => words.split(/`([^`]+)`/);
+const rows = [...commands.flatMap((command) => command.args.map((arg) => ({ where: `elti ${command.name}`, arg }))), ...global.map((arg) => ({ where: ru ? "любая команда" : "any command", arg }))];
+const commandHead = ru ? ["Команда", "Что делает"] : ["Command", "What it does"];
+const argHead = ru ? ["Аргумент", "Что значит"] : ["Argument", "What it means"];
+---
+
+<Code code={synopsis} lang="text" />
+
+<table class="ref-table ref-cli" data-generated="cli">
+  <thead>
+    <tr>{commandHead.map((h) => <th>{h}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      commands.map((command) => (
+        <tr>
+          <td><code>elti {command.name}</code></td>
+          <td>
+            {sentence(translate(command.about, lang))}
+            {command.details && <> {translate(command.details, lang)}</>}
+          </td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+<table class="ref-table ref-cli" data-generated="cli">
+  <thead>
+    <tr>{argHead.map((h) => <th>{h}</th>)}</tr>
+  </thead>
+  <tbody>
+    {
+      rows.map(({ where, arg }) => (
+        <tr>
+          <td>
+            <code>{arg.usage}</code>
+            <span class="ref-note">{where}</span>
+          </td>
+          <td>
+            {inline(sentence(translate(arg.help, lang))).map((part, at) => (at % 2 ? <code>{part}</code> : part))}
+            {arg.default !== null && <span class="ref-muted"> {ru ? "По умолчанию" : "Default"}: <code>{arg.default}</code>.</span>}
+            {arg.env && <span class="ref-muted"> {ru ? "Или переменная окружения" : "Or the environment variable"} <code>{arg.env}</code>.</span>}
+          </td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

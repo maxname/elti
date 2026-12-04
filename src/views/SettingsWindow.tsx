@@ -26,6 +26,7 @@ import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import type { LanguageSetting } from "../lib/i18n";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
+import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
 import {
   MATCHING,
@@ -125,7 +126,7 @@ export function SettingsWindow() {
         void api.vaultLock().catch(() => undefined);
         return;
       }
-      if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === "KeyW") {
+      if (isShortcut(event, "closeSettings", mac)) {
         event.preventDefault();
         void getCurrentWindow().close();
       }
@@ -827,7 +828,7 @@ export function VaultPane() {
             <Lamp tone={locked ? "warn" : "good"} hollow={locked} />
             <Words>{lockLine(lock)}</Words>
             <div className="min-w-0 flex-[1_1_0]" />
-            <Button keys={locked ? undefined : mac ? "⌃⌘L" : "Ctrl+Shift+L"} disabled={busy || (!locked && !lock.canLock)} onClick={lockOrUnlock}>
+            <Button keys={locked ? undefined : shortcutText("lockVault", mac)} disabled={busy || (!locked && !lock.canLock)} onClick={lockOrUnlock}>
               {locked ? t("settings.vault.unlock") : t("settings.vault.lockNow")}
             </Button>
           </>

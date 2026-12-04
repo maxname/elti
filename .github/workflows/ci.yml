@@ -69,8 +69,49 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Also checks every internal link (starlight-links-validator).
+      # The generators of the docs' reference parts and the Docs check, on
+      # fixtures and on the app's sources as they are.
+      - run: pnpm --dir site test
+
+      # Also checks every internal link (starlight-links-validator). The
+      # settings, keys, elti/MCP and error pages are made from the app here.
       - run: pnpm --dir site build
+
+  # Cloudflare Pages rebuilds elti.sh by itself only when site/ changes. Parts
+  # of the docs are made from the app's sources (src/locales, the settings,
+  # the shortcuts, crates/elti-cli, the error codes), so a push to main that
+  # changes those and not site/ asks for a build through the deploy hook.
+  site-deploy:
+    name: Site deploy
+    if: github.event_name == 'push'
+    needs: [frontend, site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: site/.node-version
+
+      - name: Ask Cloudflare Pages for a build if the docs' sources changed
+        env:
+          HOOK: ${{ secrets.CF_PAGES_DEPLOY_HOOK }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed=$(node site/scripts/docs-check.ts --sources-changed "$BEFORE" "$GITHUB_SHA")
+          if [ "$changed" != true ]; then
+            echo "The sources of the docs did not change, or site/ did (Cloudflare builds that by itself)."
+            exit 0
+          fi
+          if [ -z "$HOOK" ]; then
+            echo "::notice title=Site deploy::The docs' sources changed, but CF_PAGES_DEPLOY_HOOK is not set: elti.sh is not rebuilt."
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 3 -X POST "$HOOK" > /dev/null
+          echo "Asked Cloudflare Pages to rebuild elti.sh."
 
   rust:
     name: Rust (Linux)
