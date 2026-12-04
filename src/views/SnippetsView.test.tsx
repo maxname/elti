@@ -137,7 +137,7 @@ function renderSnippets() {
 
 const row = (name: string) => screen.getAllByRole("row").find((r) => r.textContent?.includes(name)) as HTMLElement;
 const cells = (name: string) => within(row(name)).getAllByRole("cell").map((cell) => cell.textContent);
-const openedOn = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.hostId : null));
+const openedOn = () => useStore.getState().tabs.map((tab) => (tab.kind === "terminal" ? tab.panes[0].hostId : null));
 
 describe("where a snippet runs", () => {
   it("is the current terminal, one host, several, or none left", () => {
@@ -235,7 +235,7 @@ describe("the Snippets screen", () => {
     fireEvent.click(screen.getByRole("button", { name: /Run on 6 Hosts/ }));
 
     expect(openedOn()).toEqual(SIX);
-    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.initialInput === "df -h /")).toBe(true);
+    expect(useStore.getState().tabs.every((tab) => tab.kind === "terminal" && tab.panes[0].initialInput === "df -h /")).toBe(true);
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", SIX));
   });
 

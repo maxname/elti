@@ -22,7 +22,7 @@ import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
-import { type Section, type TerminalTab, notifyError, useStore } from "../lib/store";
+import { type Section, allPanes, focusedPane, notifyError, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
 import { askTerminal } from "../lib/terminalRequests";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
@@ -151,14 +151,15 @@ function PalettePanel() {
   const items = useMemo<Item[]>(() => {
     const store = useStore.getState();
     const front = tabs.find((t) => t.id === activeTab);
-    const session = front?.kind === "terminal" && front.status === "open" ? (front as TerminalTab) : null;
+    // In a split tab, the pane with the keyboard.
+    const session = front?.kind === "terminal" && focusedPane(front).status === "open" ? front : null;
     const go = (section: Section) => store.setSection(section);
     const out: Item[] = [];
 
     const recent = [...vault.hosts].sort((a, b) => (b.lastConnectedAt ?? 0) - (a.lastConnectedAt ?? 0));
     recent.forEach((host, index) => {
       const jump = vault.hosts.find((h) => h.id === host.jumpHostId);
-      const connected = tabs.some((t) => t.kind === "terminal" && t.hostId === host.id && t.status === "open");
+      const connected = allPanes(tabs).some((pane) => pane.hostId === host.id && pane.status === "open");
       out.push({
         id: `host:${host.id}`,
         group: "hosts",

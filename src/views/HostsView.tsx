@@ -32,7 +32,7 @@ import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { t } from "../lib/i18n";
-import { mutate, useStore } from "../lib/store";
+import { allPanes, mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
@@ -78,7 +78,7 @@ export function HostsView() {
   const [importing, setImporting] = useState(false);
 
   const connected = useMemo(
-    () => new Set(tabs.filter((tab) => tab.kind === "terminal" && tab.status === "open").map((tab) => tab.hostId)),
+    () => new Set(allPanes(tabs).flatMap((pane) => (pane.status === "open" ? [pane.hostId] : []))),
     [tabs],
   );
 

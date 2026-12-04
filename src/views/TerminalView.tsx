@@ -1,18 +1,22 @@
-// A terminal session: an xterm.js screen wired to a shell in the core. The
-// title bar says whose it is, the status bar how it is doing.
+// A terminal tab: one session, or several side by side in panes, each an
+// xterm.js screen wired to a shell in the core. The title bar says whose it
+// is, the status bar how it is doing.
 
-import { Activity, ArrowDown, ArrowUp, Braces, Folder, Plus, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Braces, Columns2, Folder, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
-import { ConnectProgress } from "../components/ConnectProgress";
 import { StatusBar, StatusItem, usePaneSlide, usePaneToggle } from "../components/panes";
-import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, Screen, type ScreenControl, asTyped } from "../components/terminal/Screen";
+import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } from "../components/terminal/layout";
+import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
+import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
+import { type Heard, NOTHING_HEARD, sessionState, tabLamp } from "../components/terminal/session";
+import { SplitSheet } from "../components/terminal/SplitSheet";
+import { pasteAction, typingTargets } from "../components/terminal/typing";
 import {
   Button,
   Checkbox,
-  Confirm,
   HostMark,
   Lamp,
   Para,
@@ -24,16 +28,20 @@ import {
   cx,
   useLeaveAsGhost,
 } from "../components/ui";
-import { type ConnectEvent, type CoreError, type Host, type Id, type Snippet, api } from "../lib/api";
-import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from "../lib/connectProgress";
-import { hostColor } from "../lib/colors";
-import { formatSeconds, hostAddress, hostTarget } from "../lib/format";
-import { offeredActions } from "../lib/errors";
-import { type TerminalTab, mutate, reconnectDelays, showInKnownHosts, tabTitle, useStore } from "../lib/store";
+import { type Id, type Snippet } from "../lib/api";
+import { formatSeconds, hostAddress } from "../lib/format";
+import { locale } from "../lib/i18n";
+import {
+  type SplitDirection,
+  type TerminalTab,
+  focusedPane,
+  paneTitle,
+  panesInOrder,
+  reconnectDelays,
+  useStore,
+} from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
-import { terminalColours } from "../lib/terminalLook";
 import { onTerminalRequest } from "../lib/terminalRequests";
-import { HostEditor } from "./HostEditor";
 import { SnippetSheet } from "./SnippetsView";
 
 /** The name of a tab's snippets pane: unique among the panes on screen (see usePaneToggle). */
@@ -47,27 +55,66 @@ const FIND_LEAVE_MS = 130;
 /** How many of the lines the paste sheet shows. */
 const PASTE_PREVIEW_LINES = 100;
 
-const STATE = {
-  connecting: { tone: "warn", hollow: true, word: "connecting" },
-  open: { tone: "good", hollow: false, word: "connected" },
-  closed: { tone: "off", hollow: true, word: "ended" },
-  failed: { tone: "bad", hollow: false, word: "notConnected" },
-} as const;
-const RECONNECTING = { tone: "warn", hollow: true, word: "reconnecting" } as const;
+/** What a screen not yet drawn (or gone) says it is, for a paste that would go to it. */
+const NO_SCREEN = { open: false, bracketed: false };
+
+/** As a CSS length, a fraction of the tab's room. */
+function share(fraction: number): string {
+  return `${fraction * 100}%`;
+}
+
+/**
+ * The largest value `value` has had, so that a lamp pulses for a new drop
+ * and not when an older one comes back into view.
+ */
+function useHighWater(value: number | null): number | null {
+  const high = useRef<number | null>(null);
+  if (value !== null && (high.current === null || value > high.current)) high.current = value;
+  return high.current;
+}
 
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
-  const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
+  const focused = focusedPane(tab);
+  const host = useStore((s) => s.vault.hosts.find((h) => h.id === focused.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
   const openFiles = useStore((s) => s.openFiles);
-  const closeTab = useStore((s) => s.closeTab);
-  const reconnect = useStore((s) => s.reconnect);
-  const updateTerminal = useStore((s) => s.updateTerminal);
+  const splitPane = useStore((s) => s.splitPane);
+  const focusPane = useStore((s) => s.focusPane);
+  const setBroadcast = useStore((s) => s.setBroadcast);
   const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const delays = reconnectDelays(useStore((s) => s.settings));
+  const { t } = useTranslation();
 
-  const control = useRef<ScreenControl | null>(null);
-  const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
+  const split = tab.panes.length > 1;
+  const ordered = panesInOrder(tab);
+
+  // Each pane's screen, by the pane's id; the refs stay as long as the tab.
+  const controls = useRef(new Map<string, RefObject<ScreenControl | null>>());
+  const controlOf = (id: string) => {
+    let control = controls.current.get(id);
+    if (!control) {
+      control = { current: null };
+      controls.current.set(id, control);
+    }
+    return control;
+  };
+  const screenOf = (id: string) => controls.current.get(id)?.current ?? null;
+
+  // What each pane has to say in the title and status bars.
+  const [reports, setReports] = useState<Record<string, PaneReport>>({});
+  const report = reports[focused.id] ?? { size: null, heard: NOTHING_HEARD, position: null };
+
+  // A pane that closes is forgotten.
+  const paneIds = tab.panes.map((pane) => pane.id).join(" ");
+  useEffect(() => {
+    const kept = new Set(paneIds.split(" "));
+    for (const id of controls.current.keys()) if (!kept.has(id)) controls.current.delete(id);
+    setReports((all) => (Object.keys(all).every((id) => kept.has(id)) ? all : Object.fromEntries(Object.entries(all).filter(([id]) => kept.has(id)))));
+  }, [paneIds]);
+
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   usePaneToggle(snippetsPaneOf(tab.id), snippetsOpen);
+  const [splitting, setSplitting] = useState<SplitDirection | null>(null);
 
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
@@ -75,129 +122,120 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [results, setResults] = useState<FindResults | null>(null);
   const [invalid, setInvalid] = useState(false);
   const findField = useRef<HTMLInputElement>(null);
-  const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState<Host | null>(null);
+  const [pasting, setPasting] = useState<{ text: string; lines: string[]; targets: string[] } | null>(null);
 
-  // How quickly the server answers keep-alives: the last round trip, when it
-  // came, and how long the one in flight has gone unanswered.
-  const [heard, setHeard] = useState<{ ms: number | null; at: number | null; silent: number | null }>({ ms: null, at: null, silent: null });
-
-  // The steps of the attempt the tab is on, and why it stopped if it did.
-  const [attempt, setAttempt] = useState<{ number: number; connecting: Connecting; error: CoreError | null }>({
-    number: tab.attempt,
-    connecting: NOT_STARTED,
-    error: null,
-  });
-  const current = attempt.number === tab.attempt ? attempt : { connecting: NOT_STARTED, error: null };
-  const onConnectEvent = (number: number, event: ConnectEvent) => {
-    if (event.type === "latency") {
-      setHeard({ ms: event.ms, at: Date.now(), silent: null });
-      return;
-    }
-    if (event.type === "noReply") {
-      setHeard((heard) => ({ ...heard, silent: event.seconds }));
-      return;
-    }
-    setAttempt((last) => {
-      const base = last.number === number ? last : { number, connecting: NOT_STARTED, error: null };
-      return { ...base, connecting: applyConnectEvent(base.connecting, event) };
-    });
-  };
-  const onConnectFailed = (number: number, error: CoreError) =>
-    setAttempt((last) => (last.number === number ? { ...last, error } : { number, connecting: NOT_STARTED, error }));
-
-  const { t } = useTranslation();
-  const title = tabTitle(tab);
-  const remote = tab.hostId !== null;
-  const ground = terminalColours(useStore((s) => s.settings.terminal.colours)).ground;
-  // Until a shell has been open there is no output to show, only the connection being made.
-  const connecting = tab.status === "connecting" && remote && !tab.opened;
-  // A first connection that did not come up shows where it stopped, with the log.
-  const stopped = tab.status === "failed" && remote && !tab.opened;
-  const position = connecting || stopped ? positionText(current.connecting.steps, stopped) : null;
+  const state = sessionState(focused, delays);
+  const { remote, connecting, stopped, waiting, retrying } = state;
   // While connecting, the title says which way the connection goes.
-  const target = (connecting || stopped) && jump ? t("connect.targetVia", { target: tab.target, host: jump.label }) : tab.target;
-  // A lost connection is tried again a few times on its own, under a banner that counts down.
-  const lost = remote && tab.lostAt !== null && tab.status !== "open";
-  const delays = reconnectDelays(useStore((s) => s.settings));
-  const waiting = lost && tab.status === "failed" && tab.retries < delays.length;
-  const retrying = lost && tab.status === "connecting";
-  const ended = (tab.status === "closed" || tab.status === "failed") && !waiting && !stopped;
-  const state = waiting || retrying ? RECONNECTING : STATE[tab.status];
-  // Besides trying again, what the reason it stopped asks for: the host's
-  // settings, its saved key.
-  const endedActions =
-    ended && tab.status === "failed" && current.error
-      ? offeredActions(current.error, {
-          editHost: host ? () => setEditing(true) : undefined,
-          showInKnownHosts,
-        })
-      : [];
+  const target = (connecting || stopped) && jump ? t("connect.targetVia", { target: focused.target, host: jump.label }) : focused.target;
+  // A clock for "No reply for 12 s" while the connection is lost.
+  const now = useClock(!split && (waiting || retrying));
+  const many = tabLamp(tab.panes, delays);
+  const pulse = useHighWater(split ? many.pulse : focused.lostAt);
 
-  // A keep-alive that went unanswered before the connection came back says nothing now.
-  useEffect(() => {
-    if (tab.status === "open") setHeard((last) => (last.silent === null ? last : { ...last, silent: null }));
-  }, [tab.status]);
-
-  // A clock for the banner's countdown, ticking only while there is one.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!waiting && !retrying) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [waiting, retrying]);
-
-  // The next attempt, when its time comes.
-  const due = waiting && tab.failedAt !== null ? tab.failedAt + delays[tab.retries] * 1000 : null;
-  useEffect(() => {
-    if (due === null) return;
-    const timer = setTimeout(() => reconnect(tab.id), Math.max(0, due - Date.now()));
-    return () => clearTimeout(timer);
-  }, [due, reconnect, tab.id]);
+  // The latest of these, for listeners set up once.
+  const latest = useRef({ tab, finding, query, findOptions });
+  latest.current = { tab, finding, query, findOptions };
 
   const find = (text: string, options: FindOptions, step: FindStep) => {
+    const screen = screenOf(latest.current.tab.focus);
     if (!text) {
-      control.current?.stopFinding();
+      screen?.stopFinding();
       setResults(null);
       setInvalid(false);
       return;
     }
-    const valid = control.current?.find(text, options, step) ?? true;
+    const valid = screen?.find(text, options, step) ?? true;
     setInvalid(!valid);
     if (!valid) setResults(null);
   };
   const closeFind = () => {
     setFinding(false);
-    control.current?.stopFinding();
+    screenOf(tab.focus)?.stopFinding();
     setResults(null);
-    control.current?.focus();
+    screenOf(tab.focus)?.focus();
   };
 
-  // The palette runs snippets and clears the screen of the session in front.
+  // The find bar belongs to the pane with the keyboard: when the keyboard
+  // moves to another pane, it goes, and its highlights with it.
+  const lastFocus = useRef(tab.focus);
+  useEffect(() => {
+    if (lastFocus.current === tab.focus) return;
+    screenOf(lastFocus.current)?.stopFinding();
+    lastFocus.current = tab.focus;
+    setFinding(false);
+    setResults(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.focus]);
+
+  // What is typed in a pane that typing goes to several panes from goes to each of them that is connected.
+  const onTyped = (from: string, data: string) => {
+    for (const id of typingTargets(latest.current.tab, from)) screenOf(id)?.send(data);
+  };
+
+  // A paste asks once for every pane it goes to, and goes into each the way that shell takes pastes.
+  const onPaste = (from: string, text: string, lines: string[]) => {
+    // A pane not connected takes nothing, and is not named in the question.
+    const targets = typingTargets(latest.current.tab, from).filter((id) => id === from || screenOf(id)?.open);
+    const ask = useStore.getState().settings.terminal.askBeforeMultilinePaste;
+    const action = pasteAction(lines.length, targets.map((id) => screenOf(id) ?? NO_SCREEN), ask);
+    if (action === "here") return false;
+    if (action === "each") for (const id of targets) screenOf(id)?.paste(text);
+    else setPasting({ text, lines, targets });
+    return true;
+  };
+
+  /** Opens a new session beside the pane with the keyboard: on the same host, or asks which. */
+  const splitHere = (direction: SplitDirection, ask: boolean) => {
+    const pane = focusedPane(latest.current.tab);
+    const on = useStore.getState().vault.hosts.find((h) => h.id === pane.hostId) ?? null;
+    // A host deleted since cannot be connected to again: then it asks.
+    if (ask || (pane.hostId !== null && !on)) setSplitting(direction);
+    else splitPane(pane.id, direction, on);
+  };
+
+  const moveFocus = (direction: PaneDirection | "next" | "previous") => {
+    const now = latest.current.tab;
+    const to =
+      direction === "next" || direction === "previous"
+        ? stepPane(now, now.focus, direction === "next" ? 1 : -1)
+        : paneToward(layoutBoxes(now.layout), now.focus, direction);
+    if (to) focusPane(to);
+  };
+
+  // The palette runs snippets and clears the screen of the session in front: the pane with the keyboard.
   useEffect(
     () =>
       onTerminalRequest((request) => {
         if (request.tabId !== tab.id) return;
-        if (request.kind === "clear") control.current?.clear();
-        else control.current?.send(asTyped(request.script, request.run));
-        control.current?.focus();
+        const screen = screenOf(latest.current.tab.focus);
+        if (request.kind === "clear") screen?.clear();
+        else screen?.send(asTyped(request.script, request.run));
+        screen?.focus();
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tab.id],
   );
 
-  // The latest of these, for the key handler below.
-  const latest = useRef({ finding, query, findOptions, find });
-  latest.current = { finding, query, findOptions, find };
-
   // Find: Cmd+F on a Mac and Ctrl+Shift+F elsewhere, where Ctrl+F belongs to
   // the shell. Cmd+G and F3 step to the next match, with Shift to the previous.
+  // Splitting and moving between panes have keys of their own (`paneShortcut`).
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey || event.defaultPrevented) return;
+      if (event.defaultPrevented) return;
       const mac = useStore.getState().info?.capabilities.os === "macos";
+      // Under a sheet the keys are the sheet's.
+      const sheet = document.querySelector('[role="dialog"][aria-modal]') !== null;
+      const pane = sheet ? null : paneShortcut(event, mac);
+      if (pane) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (pane === "splitRight" || pane === "splitDown") splitHere(pane === "splitRight" ? "right" : "down", false);
+        else moveFocus(pane);
+        return;
+      }
+      if (event.altKey) return;
       const key = event.key.toLowerCase();
       const open = mac
         ? event.metaKey && !event.ctrlKey && !event.shiftKey && key === "f"
@@ -214,22 +252,50 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         } else {
           setFinding(true);
         }
-        if (now.query) now.find(now.query, now.findOptions, "here");
+        if (now.query) find(now.query, now.findOptions, "here");
       } else if (again && now.finding && now.query) {
         event.preventDefault();
         event.stopPropagation();
-        now.find(now.query, now.findOptions, event.shiftKey ? "previous" : "next");
+        find(now.query, now.findOptions, event.shiftKey ? "previous" : "next");
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  const findBar = finding ? (
+    <FindBar
+      field={findField}
+      query={query}
+      options={findOptions}
+      results={results}
+      invalid={invalid}
+      onQuery={(text) => {
+        setQuery(text);
+        find(text, findOptions, "here");
+      }}
+      onOptions={(options) => {
+        setFindOptions(options);
+        find(query, options, "here");
+      }}
+      onStep={(step) => find(query, findOptions, step)}
+      onClose={closeFind}
+    />
+  ) : null;
+
+  // Who typing goes to, while it goes to several panes: those of them that are connected.
+  const receivers = tab.broadcast ? ordered.filter((pane) => tab.broadcast?.includes(pane.id) && pane.status === "open") : [];
+  const listed = (names: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
+  const boxes = layoutBoxes(tab.layout);
+  const title = paneTitle(focused);
 
   return (
     <>
       <Title
-        mark={tab.color ? <HostMark color={tab.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
-        detail={remote ? target : undefined}
+        mark={focused.color ? <HostMark color={focused.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
+        detail={split ? t("terminal.split.panes", { count: tab.panes.length }) : remote ? target : undefined}
+        mono={!split}
       >
         {title}
       </Title>
@@ -238,6 +304,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           <ToolButton label={t("terminal.browseFiles")} onClick={() => openFiles(host)}>
             <Folder size={16} />
           </ToolButton>
+        )}
+        <ToolButton label={t("terminal.split.right")} aria-keyshortcuts={mac ? "Meta+D" : "Control+Shift+E"} onClick={() => splitHere("right", true)}>
+          <Columns2 size={16} />
+        </ToolButton>
+        <ToolButton label={t("terminal.split.down")} aria-keyshortcuts={mac ? "Shift+Meta+D" : "Control+Shift+O"} onClick={() => splitHere("down", true)}>
+          <Rows2 size={16} />
+        </ToolButton>
+        {split && (
+          <>
+            <span aria-hidden className="h-4 w-px flex-none bg-white/12" />
+            <ToolButton
+              label={t("terminal.split.broadcast")}
+              pressed={tab.broadcast !== null}
+              className={cx(tab.broadcast !== null && "!text-warn")}
+              onClick={() => setBroadcast(tab.id, tab.broadcast ? null : layoutOrderOf(tab))}
+            >
+              <Radio size={16} />
+            </ToolButton>
+          </>
         )}
         <ToolButton
           label={snippetsOpen ? t("terminal.hideSnippets") : t("terminal.showSnippets")}
@@ -249,129 +334,54 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <PaletteButton />
       </TitleTools>
 
-      {(waiting || retrying) && tab.lostAt !== null && (
-        <div role="status" className="banner">
-          <TriangleAlert size={16} className="text-warn" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] leading-[18px]">
-              <strong className="font-semibold">
-                {t("terminal.lost.title", { host: title, ago: formatSeconds(now - tab.lostAt) })}
-              </strong>{" "}
-              {waiting && due !== null
-                ? t("terminal.lost.tryingIn", {
-                    after: formatSeconds(Math.max(1000, due - now)),
-                    attempt: tab.retries + 1,
-                    count: delays.length,
-                  })
-                : delays.length > 0
-                  ? t("terminal.lost.reconnectingAttempt", { attempt: tab.retries, count: delays.length })
-                  : t("terminal.lost.reconnecting")}
-            </p>
-            <p className="text-[11px] leading-[15px] text-ink2">{t("terminal.lost.note")}</p>
-          </div>
-          <Button size="sm" disabled={retrying} onClick={() => reconnect(tab.id)}>
-            {t("terminal.reconnectNow")}
-          </Button>
-          <Button size="sm" onClick={() => closeTab(tab.id)}>
-            {t("terminal.closeSession")}
-          </Button>
-        </div>
-      )}
-
-      {ended && (
-        <div role="status" className="banner">
-          <TriangleAlert size={16} className={tab.status === "failed" ? "text-bad" : "text-warn"} />
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] leading-[18px] font-semibold">
-              {tab.status === "failed"
-                ? remote
-                  ? t("terminal.ended.notConnected", { host: title })
-                  : t("terminal.ended.notStarted")
-                : remote
-                  ? t("terminal.ended.sessionEnded", { host: title })
-                  : t("terminal.ended.shellEnded")}
-            </p>
-            {tab.note && <p className="selectable text-[11px] leading-[14px] break-words text-ink2">{tab.note}</p>}
-          </div>
-          {/* A connection that failed is tried again (ui-rules §11); one that ended is reconnected. */}
-          <Button size="sm" onClick={() => reconnect(tab.id)}>
-            {!remote ? t("terminal.ended.restart") : tab.status === "failed" ? t("common.tryAgain") : t("terminal.ended.reconnect")}
-          </Button>
-          {endedActions.map((offered) => (
-            <Button key={offered.action} size="sm" onClick={offered.run}>
-              {offered.label}
-            </Button>
-          ))}
-          <Button size="sm" onClick={() => closeTab(tab.id)}>
-            {t("terminal.ended.closeTab")}
-          </Button>
-        </div>
-      )}
-
-      {/* While the snippets come or go the screen keeps its size, cut off or with room to spare, and fits once they are in place. */}
+      {/* While the snippets come or go the screens keep their size, cut off or with room to spare, and fit once they are in place. */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="relative min-w-0 flex-1 overflow-hidden bg-term" style={ground ? { background: ground } : undefined}>
-          {/* While the connection is being made there is nothing to show but a cursor. */}
-          {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
-          <div className={cx("h-full transition-opacity", (connecting || stopped) && "invisible", lost && "opacity-[0.62]")}>
-            <Screen
-              tab={tab}
-              active={active}
-              control={control}
-              onSize={setSize}
-              onFindResults={setResults}
-              onPasteLines={(text, lines) => setPasting({ text, lines })}
-              onConnectEvent={onConnectEvent}
-              onConnectFailed={onConnectFailed}
-            />
-          </div>
-
-          {finding && !connecting && !stopped && (
-            <FindBar
-              field={findField}
-              query={query}
-              options={findOptions}
-              results={results}
-              invalid={invalid}
-              onQuery={(text) => {
-                setQuery(text);
-                find(text, findOptions, "here");
-              }}
-              onOptions={(options) => {
-                setFindOptions(options);
-                find(query, options, "here");
-              }}
-              onStep={(step) => find(query, findOptions, step)}
-              onClose={closeFind}
-            />
-          )}
-
-          {(connecting || stopped) && (
-            <div className="absolute inset-0">
-              <ConnectProgress
-                host={title}
-                color={tab.color}
-                target={target}
-                connecting={current.connecting}
-                error={stopped ? (current.error ?? { code: "invalid", args: {}, message: tab.note ?? "" }) : null}
-                active={active}
-                onCancel={() => closeTab(tab.id)}
-                onTryAgain={() => reconnect(tab.id)}
-                onEditHost={host ? () => setEditing(true) : undefined}
-                onShowKnownHosts={showInKnownHosts}
-                onClose={() => closeTab(tab.id)}
-              />
-            </div>
-          )}
+        {/* The panes are drawn flat and placed by the layout, so that a split never draws a screen again. */}
+        <div className="relative min-w-0 flex-1 overflow-hidden">
+          {tab.panes.map((pane) => {
+            const box = boxes.get(pane.id);
+            if (!box) return null;
+            return (
+              <div
+                key={pane.id}
+                className={cx("absolute box-border flex", box.left > 0 && "border-l border-edge", box.top > 0 && "border-t border-edge")}
+                style={{ left: share(box.left), top: share(box.top), width: share(box.right - box.left), height: share(box.bottom - box.top) }}
+              >
+                <SessionPane
+                  pane={pane}
+                  split={split}
+                  focused={pane.id === focused.id}
+                  active={active}
+                  control={controlOf(pane.id)}
+                  receiving={
+                    tab.broadcast
+                      ? {
+                          member: tab.broadcast.includes(pane.id),
+                          toggle: () => {
+                            const now = latest.current.tab.broadcast ?? [];
+                            setBroadcast(tab.id, now.includes(pane.id) ? now.filter((id) => id !== pane.id) : [...now, pane.id]);
+                          },
+                        }
+                      : null
+                  }
+                  findBar={pane.id === focused.id ? findBar : null}
+                  onReport={(next) => setReports((all) => ({ ...all, [pane.id]: next }))}
+                  onPaste={(text, lines) => onPaste(pane.id, text, lines)}
+                  onTyped={tab.broadcast?.includes(pane.id) ? (data) => onTyped(pane.id, data) : undefined}
+                  onFindResults={(next) => latest.current.tab.focus === pane.id && setResults(next)}
+                />
+              </div>
+            );
+          })}
         </div>
 
         {snippetsOpen && (
           <SnippetPanel
             tabId={tab.id}
-            enabled={tab.status === "open"}
+            enabled={focused.status === "open"}
             onSend={(text) => {
-              control.current?.send(text);
-              control.current?.focus();
+              screenOf(tab.focus)?.send(text);
+              screenOf(tab.focus)?.focus();
             }}
           />
         )}
@@ -380,81 +390,127 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {pasting && (
         <PasteSheet
           lines={pasting.lines}
-          target={remote ? title : t("terminal.paste.thisShell")}
-          onPaste={() => control.current?.paste(pasting.text)}
+          target={
+            pasting.targets.length > 1
+              ? listed(ordered.filter((pane) => pasting.targets.includes(pane.id)).map(paneTitle))
+              : remote
+                ? title
+                : t("terminal.paste.thisShell")
+          }
+          onPaste={() => {
+            for (const id of pasting.targets) screenOf(id)?.paste(pasting.text);
+          }}
           onClose={() => {
             setPasting(null);
-            control.current?.focus();
+            screenOf(latest.current.tab.focus)?.focus();
           }}
         />
       )}
 
-      {editing && host && (
-        <HostEditor
-          host={host}
-          onSaved={(saved) => updateTerminal(tab.id, { title: saved.label, target: hostTarget(saved), color: hostColor(saved) })}
-          onDelete={(doomed) => setDeleting(doomed)}
-          onClose={() => setEditing(false)}
+      {splitting && (
+        <SplitSheet
+          direction={splitting}
+          hostId={focused.hostId}
+          onSplit={(on) => splitPane(focused.id, splitting, on)}
+          onClose={() => {
+            setSplitting(null);
+            screenOf(latest.current.tab.focus)?.focus();
+          }}
         />
       )}
-      {deleting && (
-        <Confirm
-          title={t("hosts.delete.title", { name: deleting.label })}
-          confirm={t("hosts.delete.confirm")}
-          onConfirm={() =>
-            mutate(async () => {
-              await api.hostDelete(deleting.id);
-              closeTab(tab.id);
-            })
-          }
-          onClose={() => setDeleting(null)}
-        >
-          {t("hosts.delete.text")}
-        </Confirm>
-      )}
 
-      <StatusBar
-        left={[
-          <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
-            {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
-            <Lamp tone={state.tone} hollow={state.hollow} pulse={tab.lostAt} />
-            <span>{t(`terminal.state.${remote ? state.word : tab.status === "open" ? "running" : state.word}`)}</span>
-          </StatusItem>,
-          ...(remote && host
-            ? [
-                // Long names end in an ellipsis; the title bar and the host's inspector have them whole.
-                <StatusItem className="selectable font-mono">
-                  <span className="truncate">{`${host.username}@${title}`}</span>
-                </StatusItem>,
-                <StatusItem className="selectable font-mono text-ink3">
-                  <span className="truncate">
-                    {jump ? t("terminal.addressVia", { address: hostAddress(host), host: jump.label }) : hostAddress(host)}
-                  </span>
-                </StatusItem>,
-              ]
-            : [
-                <StatusItem className="selectable font-mono">
-                  {remote ? tab.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}
-                </StatusItem>,
-              ]),
-        ]}
-        right={
-          position !== null
-            ? [<StatusItem>{position}</StatusItem>]
-            : [
-                remote && <Liveness heard={heard} open={tab.status === "open"} lost={waiting || retrying} lostAt={tab.lostAt} now={now} />,
-                size && (
-                  <StatusItem className="font-mono">
-                    {size.cols} × {size.rows}
-                  </StatusItem>
-                ),
-                <StatusItem className="font-mono">xterm-256color</StatusItem>,
-                <StatusItem className="font-mono">UTF-8</StatusItem>,
-              ]
-        }
-      />
+      {split ? (
+        <StatusBar
+          left={[
+            <StatusItem className={many.lamp.tone === "warn" ? "text-warn" : many.lamp.tone === "bad" ? "text-bad" : undefined}>
+              <Lamp tone={many.lamp.tone} hollow={many.lamp.hollow} pulse={pulse} />
+              <span>
+                {many.connected === tab.panes.length
+                  ? t("terminal.split.allConnected", { count: tab.panes.length })
+                  : t("terminal.split.someConnected", { connected: many.connected, count: tab.panes.length })}
+              </span>
+            </StatusItem>,
+            tab.broadcast && (
+              <StatusItem className="text-warn">
+                <Radio size={13} style={{ strokeWidth: 1.9 }} />
+                <span className="truncate font-semibold">
+                  {receivers.length > 0
+                    ? t("terminal.split.typingGoesTo", { panes: listed(receivers.map(paneTitle)) })
+                    : t("terminal.split.typingGoesNowhere")}
+                </span>
+                <Button size="xs" onClick={() => setBroadcast(tab.id, null)}>
+                  {t("terminal.split.stop")}
+                </Button>
+              </StatusItem>
+            ),
+          ]}
+          right={[
+            <StatusItem className="selectable font-mono">
+              <span className="truncate">{title}</span>
+            </StatusItem>,
+            report.position !== null ? (
+              <StatusItem>{report.position}</StatusItem>
+            ) : (
+              report.size && (
+                <StatusItem className="font-mono">
+                  {report.size.cols} × {report.size.rows}
+                </StatusItem>
+              )
+            ),
+            <StatusItem>UTF-8</StatusItem>,
+          ]}
+        />
+      ) : (
+        <StatusBar
+          left={[
+            <StatusItem className={state.lamp.tone === "warn" ? "text-warn" : state.lamp.tone === "bad" ? "text-bad" : undefined}>
+              {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
+              <Lamp tone={state.lamp.tone} hollow={state.lamp.hollow} pulse={pulse} />
+              <span>{t(`terminal.state.${remote ? state.lamp.word : focused.status === "open" ? "running" : state.lamp.word}`)}</span>
+            </StatusItem>,
+            ...(remote && host
+              ? [
+                  // Long names end in an ellipsis; the title bar and the host's inspector have them whole.
+                  <StatusItem className="selectable font-mono">
+                    <span className="truncate">{`${host.username}@${title}`}</span>
+                  </StatusItem>,
+                  <StatusItem className="selectable font-mono text-ink3">
+                    <span className="truncate">
+                      {jump ? t("terminal.addressVia", { address: hostAddress(host), host: jump.label }) : hostAddress(host)}
+                    </span>
+                  </StatusItem>,
+                ]
+              : [
+                  <StatusItem className="selectable font-mono">
+                    {remote ? focused.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}
+                  </StatusItem>,
+                ]),
+          ]}
+          right={
+            report.position !== null
+              ? [<StatusItem>{report.position}</StatusItem>]
+              : [
+                  remote && (
+                    <Liveness heard={report.heard} open={focused.status === "open"} lost={waiting || retrying} lostAt={focused.lostAt} now={now} />
+                  ),
+                  report.size && (
+                    <StatusItem className="font-mono">
+                      {report.size.cols} × {report.size.rows}
+                    </StatusItem>
+                  ),
+                  <StatusItem className="font-mono">xterm-256color</StatusItem>,
+                  <StatusItem className="font-mono">UTF-8</StatusItem>,
+                ]
+          }
+        />
+      )}
     </>
   );
+}
+
+/** The ids of a tab's panes in reading order: typing goes to all of them at first. */
+function layoutOrderOf(tab: TerminalTab): string[] {
+  return panesInOrder(tab).map((pane) => pane.id);
 }
 
 /**
@@ -468,7 +524,7 @@ function Liveness({
   lostAt,
   now,
 }: {
-  heard: { ms: number | null; at: number | null; silent: number | null };
+  heard: Heard;
   open: boolean;
   lost: boolean;
   lostAt: number | null;

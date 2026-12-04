@@ -7,7 +7,7 @@
 import { create } from "zustand";
 
 import { type Host, type Id, type Snippet, api } from "./api";
-import { mutate, tabTitle, useStore } from "./store";
+import { focusedPane, mutate, tabTitle, useStore } from "./store";
 import { askTerminal } from "./terminalRequests";
 
 /** Where a run goes. */
@@ -42,7 +42,7 @@ export function startSnippet(snippet: Snippet, target: RunTarget) {
   let sessionOn: string | null | undefined;
   if (target.kind === "session") {
     const tab = useStore.getState().tabs.find((t) => t.id === target.tabId);
-    sessionOn = tab?.kind === "terminal" && tab.hostId ? tabTitle(tab) : null;
+    sessionOn = tab?.kind === "terminal" && focusedPane(tab).hostId ? tabTitle(tab) : null;
   }
   usePendingRun.setState({ pending: { snippet, target, sessionOn } });
 }
@@ -64,10 +64,11 @@ export function cancelPendingRun() {
   usePendingRun.setState({ pending: null });
 }
 
-/** The terminal tab a run goes into, while it is there and open. */
+/** The session a run in tab `tabId` goes into (in a split tab, the pane with the keyboard), while it is there and open. */
 export function openSession(tabId: string) {
   const tab = useStore.getState().tabs.find((t) => t.id === tabId);
-  return tab?.kind === "terminal" && tab.status === "open" ? tab : null;
+  const pane = tab?.kind === "terminal" ? focusedPane(tab) : null;
+  return pane?.status === "open" ? pane : null;
 }
 
 /** The hosts of a run that are still in the vault. */
@@ -89,10 +90,10 @@ function execute(started: Snippet, target: RunTarget) {
   let ranOn: Id[];
   switch (target.kind) {
     case "session": {
-      const tab = openSession(target.tabId);
-      if (!tab) return;
-      askTerminal({ tabId: tab.id, kind: "type", script: snippet.script, run: true });
-      ranOn = tab.hostId ? [tab.hostId] : [];
+      const pane = openSession(target.tabId);
+      if (!pane) return;
+      askTerminal({ tabId: target.tabId, kind: "type", script: snippet.script, run: true });
+      ranOn = pane.hostId ? [pane.hostId] : [];
       break;
     }
     case "local":

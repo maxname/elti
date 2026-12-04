@@ -15,7 +15,7 @@ import {
   useLock,
   watchUse,
 } from "./lock";
-import { HOME, type TerminalTab, useStore } from "./store";
+import { HOME, type TerminalTab, singlePaneTab, useStore } from "./store";
 
 const NOW = new Date(2026, 11, 4, 12, 0).getTime();
 const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).getTime();
@@ -35,9 +35,8 @@ function lock(patch: Partial<VaultLock> = {}): VaultLock {
 }
 
 function tab(id: string): TerminalTab {
-  return {
+  return singlePaneTab({
     id,
-    kind: "terminal",
     title: id,
     target: `deploy@${id}`,
     color: null,
@@ -50,7 +49,7 @@ function tab(id: string): TerminalTab {
     lostAt: null,
     failedAt: null,
     retries: 0,
-  };
+  });
 }
 
 afterEach(async () => {

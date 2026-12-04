@@ -48,7 +48,7 @@ import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
-import { mutate, useStore } from "../lib/store";
+import { focusedPane, mutate, useStore } from "../lib/store";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
@@ -527,7 +527,7 @@ export function PendingSnippetRun() {
   if (target.kind === "session") {
     const tab = tabs.find((x) => x.id === target.tabId);
     if (pending.sessionOn) hosts = [pending.sessionOn];
-    if (tab?.kind !== "terminal" || tab.status !== "open") blocked = t("terminal.snippets.notOpen");
+    if (tab?.kind !== "terminal" || focusedPane(tab).status !== "open") blocked = t("terminal.snippets.notOpen");
   } else if (target.kind === "hosts") {
     const left = target.hosts.flatMap((host) => vault.hosts.find((h) => h.id === host.id) ?? []);
     hosts = (left.length > 0 ? left : target.hosts).map((host) => host.label);

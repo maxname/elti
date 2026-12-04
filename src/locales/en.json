@@ -1422,7 +1422,32 @@
       "restarted": "Restarted at {{time}}."
     },
     "noReply": "No reply for {{after}}",
-    "latency": "How long the server takes to answer"
+    "latency": "How long the server takes to answer",
+    "split": {
+      "panes_one": "{{count}} pane",
+      "panes_other": "{{count}} panes",
+      "right": "Split right",
+      "down": "Split down",
+      "rightTitle": "Split Right",
+      "downTitle": "Split Down",
+      "sessionOn": "Session on",
+      "thisComputer": "This Computer",
+      "open": "Open",
+      "pane": "Terminal pane on {{host}}",
+      "closePane": "Close the {{host}} pane",
+      "broadcast": "Send typing to several panes",
+      "receives": "Receives your typing",
+      "receiveToo": "Send your typing to {{host}} too",
+      "stopReceiving": "Stop sending your typing to {{host}}",
+      "typingGoesTo": "Typing goes to {{panes}}",
+      "typingGoesNowhere": "Typing goes to no connected pane",
+      "stop": "Stop",
+      "allConnected_one": "{{count}} session connected",
+      "allConnected_other": "{{count}} sessions connected",
+      "someConnected_one": "{{connected}} of {{count}} session connected",
+      "someConnected_other": "{{connected}} of {{count}} sessions connected",
+      "closePaneButton": "Close Pane"
+    }
   },
   "connect": {
     "title": "Connecting to {{host}}",

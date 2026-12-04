@@ -7,14 +7,14 @@ import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Channel, type ConnectEvent, type CoreError, type Id, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
-import { type TerminalTab, useStore } from "../../lib/store";
+import { type TerminalPane, useStore } from "../../lib/store";
 import { terminalColours, terminalFont } from "../../lib/terminalLook";
 
 /** What the rest of the view can ask of a live screen. */
@@ -30,10 +30,14 @@ export interface ScreenControl {
   find(query: string, options: FindOptions, step: FindStep): boolean;
   /** Takes the highlights away. */
   stopFinding(): void;
-  /** Pastes text the way the clipboard would, in the shell's bracketed paste if it asked for it. */
+  /** Pastes text into this shell alone, the way the clipboard would: in the shell's bracketed paste if it asked for it. */
   paste(text: string): void;
   /** Clears the screen and the scrollback. */
   clear(): void;
+  /** Whether keystrokes go anywhere: a shell is open. */
+  readonly open: boolean;
+  /** Whether the shell takes a paste as text (bracketed paste) rather than running it line by line. */
+  readonly bracketed: boolean;
 }
 
 export interface FindOptions {
@@ -60,9 +64,6 @@ const FIND_DECORATIONS: ISearchOptions["decorations"] = {
   activeMatchBorder: "#E8703C",
   activeMatchColorOverviewRuler: "#E8703C",
 };
-
-/** A paste of this many lines or more asks first, unless the shell takes pastes as text. */
-const PASTE_ASK_LINES = 2;
 
 /** The options of a screen that come from the settings. */
 function lookOf(settings: Settings): ITerminalOptions {
@@ -118,26 +119,41 @@ interface Wire {
 
 /**
  * The xterm.js instance and the session behind it. The screen lives as long
- * as the tab; every connection attempt ("Reconnect", or a retry after the
+ * as its pane; every connection attempt ("Reconnect", or a retry after the
  * connection was lost) wires a new session to it, so the scrollback stays.
  */
 export function Screen({
-  tab,
+  pane,
   active,
   control,
   onSize,
   onFindResults,
-  onPasteLines,
+  onPaste,
+  onTyped,
+  onFocus,
   onConnectEvent,
   onConnectFailed,
 }: {
-  tab: TerminalTab;
+  pane: TerminalPane;
+  /** Whether it has the keyboard: its tab is in front and it is the pane with the keyboard. */
   active: boolean;
   control: RefObject<ScreenControl | null>;
   onSize(size: { cols: number; rows: number }): void;
   onFindResults(results: FindResults): void;
-  /** A paste of several lines that the shell would run line by line: it waits for a yes. */
-  onPasteLines(text: string, lines: string[]): void;
+  /**
+   * A paste from the clipboard, before it reaches the shell. True when it
+   * was taken care of: it waits for a yes (several lines that the shell
+   * would run one by one), or it went to several panes.
+   */
+  onPaste(text: string, lines: string[]): boolean;
+  /**
+   * What is typed on the keyboard, on its way to the shell; it goes
+   * wherever this says, as typing may go to several panes. Without it, to
+   * this shell. Answers to the shell's own queries never come here.
+   */
+  onTyped?(data: string): void;
+  /** The screen took the keyboard (it was clicked, or tabbed into). */
+  onFocus?(): void;
   /** The steps of connecting of attempt `attempt`, and later how quickly the server answers. */
   onConnectEvent(attempt: number, event: ConnectEvent): void;
   /** Why attempt `attempt` did not open a session. */
@@ -149,8 +165,8 @@ export function Screen({
   const isActive = useRef(active);
   isActive.current = active;
   // The callbacks of the latest render, for listeners set up once.
-  const callbacks = useRef({ onFindResults, onPasteLines, onSize, onConnectEvent, onConnectFailed });
-  callbacks.current = { onFindResults, onPasteLines, onSize, onConnectEvent, onConnectFailed };
+  const callbacks = useRef({ onFindResults, onPaste, onTyped, onFocus, onSize, onConnectEvent, onConnectFailed });
+  callbacks.current = { onFindResults, onPaste, onTyped, onFocus, onSize, onConnectEvent, onConnectFailed };
 
   // The screen.
   useEffect(() => {
@@ -194,8 +210,34 @@ export function Screen({
     }
     fit.fit();
     callbacks.current.onSize({ cols: term.cols, rows: term.rows });
+    // xterm.js draws no cursor in a screen that has never had the keyboard;
+    // a pane beside the one with the keyboard shows its hollow cursor all the
+    // same (ui-rules §7). There is no public way to say so.
+    const core = (term as unknown as { _core?: { coreService?: { isCursorInitialized: boolean } } })._core;
+    if (core?.coreService) core.coreService.isCursorInitialized = true;
 
-    const onData = term.onData((data) => wire.current?.send(data));
+    // xterm.js says the same way what is typed and what it answers the shell
+    // (where the cursor is, what kind of terminal it is). Only what comes of
+    // a key, typed text or a paste may go to other panes: those happen while
+    // the browser hands it such an event (an input method a moment later).
+    let typing = false;
+    let typingTimer = 0;
+    const onTypingEvent = (event: Event) => {
+      typing = true;
+      clearTimeout(typingTimer);
+      typingTimer = window.setTimeout(() => (typing = false), event.type === "compositionend" ? 20 : 0);
+    };
+    const typingEvents = ["keydown", "keypress", "input", "compositionend", "paste"];
+    for (const type of typingEvents) element.addEventListener(type, onTypingEvent, true);
+    // What is pasted into this shell alone (`control.paste`) goes nowhere else.
+    let alone = false;
+    const onData = term.onData((data) => {
+      const route = callbacks.current.onTyped;
+      if (typing && !alone && route) route(data);
+      else wire.current?.send(data);
+    });
+    const onFocusIn = () => callbacks.current.onFocus?.();
+    element.addEventListener("focusin", onFocusIn);
     const onResize = term.onResize(({ cols, rows }) => {
       callbacks.current.onSize({ cols, rows });
       wire.current?.resize(cols, rows);
@@ -214,15 +256,13 @@ export function Screen({
     });
 
     // A paste of several lines into a shell that would run them one by one
-    // waits for a yes. This listener comes before xterm's own, on its textarea.
+    // waits for a yes, and one that goes to several panes is pasted into
+    // each. This listener comes before xterm's own, on its textarea.
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text/plain") ?? "";
-      const lines = pastedLines(text);
-      if (!useStore.getState().settings.terminal.askBeforeMultilinePaste) return;
-      if (lines.length < PASTE_ASK_LINES || term.modes.bracketedPasteMode || !wire.current?.open) return;
+      if (!callbacks.current.onPaste(text, pastedLines(text))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      callbacks.current.onPasteLines(text, lines);
     };
     element.addEventListener("paste", onPaste, true);
 
@@ -291,8 +331,21 @@ export function Screen({
         search.clearDecorations();
         term.clearSelection();
       },
-      paste: (text) => term.paste(text),
+      paste: (text) => {
+        alone = true;
+        try {
+          term.paste(text);
+        } finally {
+          alone = false;
+        }
+      },
       clear: () => term.clear(),
+      get open() {
+        return wire.current?.open ?? false;
+      },
+      get bracketed() {
+        return term.modes.bracketedPasteMode;
+      },
     };
 
     return () => {
@@ -300,6 +353,9 @@ export function Screen({
       offSettled();
       cancelAnimationFrame(frame);
       element.removeEventListener("paste", onPaste, true);
+      for (const type of typingEvents) element.removeEventListener(type, onTypingEvent, true);
+      element.removeEventListener("focusin", onFocusIn);
+      clearTimeout(typingTimer);
       onSelection.dispose();
       offSettings();
       onResults.dispose();
@@ -317,10 +373,10 @@ export function Screen({
   useEffect(() => {
     const term = terminal.current;
     if (!term) return;
-    const { updateTerminal, closeTab } = useStore.getState();
-    const remote = tab.hostId !== null;
+    const { updateTerminal, closePane } = useStore.getState();
+    const remote = pane.hostId !== null;
     // A shell that comes back says so, under the output of the one before.
-    const again = tab.opened;
+    const again = pane.opened;
 
     let session: Id | null = null;
     let disposed = false;
@@ -361,7 +417,7 @@ export function Screen({
     wire.current = here;
 
     // A snippet to run waits for the shell to say something first.
-    let pending = tab.initialInput;
+    let pending = pane.initialInput;
     let sawOutput = false;
     const sendPending = () => {
       if (!pending || !session) return;
@@ -370,7 +426,7 @@ export function Screen({
       send(text);
     };
 
-    const number = tab.attempt;
+    const number = pane.attempt;
     const events = new Channel<TerminalMessage>();
     events.onmessage = (message) => {
       if (disposed) return;
@@ -391,16 +447,16 @@ export function Screen({
         over = true;
         const now = Date.now();
         if (!message.error && (message.exitCode ?? 0) === 0) {
-          // The shell was left on purpose (`exit`, Ctrl-D): the tab goes with it.
-          closeTab(tab.id);
+          // The shell was left on purpose (`exit`, Ctrl-D): the pane goes with it, and the tab with its last pane.
+          closePane(pane.id);
         } else if (message.error && remote && session) {
           // The connection went away underneath an open shell. The view tries again.
           term.write(`\r\n${notice(t("terminal.notice.lost", { time: clock(now) }))}\r\n`);
-          updateTerminal(tab.id, { status: "failed", note: errorText(message.error), lostAt: now, failedAt: now, retries: 0 });
+          updateTerminal(pane.id, { status: "failed", note: errorText(message.error), lostAt: now, failedAt: now, retries: 0 });
         } else {
           // Why it ended decides what the banner offers besides trying again.
           if (message.error) callbacks.current.onConnectFailed(number, message.error);
-          updateTerminal(tab.id, {
+          updateTerminal(pane.id, {
             status: message.error ? "failed" : "closed",
             note: message.error ? errorText(message.error) : t("terminal.notice.exited", { code: message.exitCode }),
             failedAt: now,
@@ -410,10 +466,10 @@ export function Screen({
     };
 
     const requested = { cols: term.cols, rows: term.rows };
-    // Closing the tab while this is connecting (Cancel does) gives up on it in the core.
+    // Closing the pane while this is connecting (Cancel does) gives up on it in the core.
     const attemptId = crypto.randomUUID();
-    const opening = tab.hostId
-      ? api.terminalOpenSsh(tab.hostId, requested.cols, requested.rows, events, attemptId)
+    const opening = pane.hostId
+      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId)
       : api.terminalOpenLocal(requested.cols, requested.rows, events);
     opening.then(
       (id) => {
@@ -427,9 +483,9 @@ export function Screen({
           const time = clock(Date.now());
           term.write(`${notice(remote ? t("terminal.notice.reconnected", { time }) : t("terminal.notice.restarted", { time }))}\r\n`);
         }
-        updateTerminal(tab.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0 });
+        updateTerminal(pane.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0 });
         // Connecting may have added a known host and stamped the host's last use.
-        if (tab.hostId) void useStore.getState().refreshVault();
+        if (pane.hostId) void useStore.getState().refreshVault();
         // The window may have been resized while the connection was being made.
         if (term.cols !== requested.cols || term.rows !== requested.rows) {
           void api.terminalResize(id, term.cols, term.rows);
@@ -442,7 +498,7 @@ export function Screen({
         if (disposed) return;
         over = true;
         callbacks.current.onConnectFailed(number, asCoreError(error));
-        updateTerminal(tab.id, { status: "failed", note: errorText(error), failedAt: Date.now() });
+        updateTerminal(pane.id, { status: "failed", note: errorText(error), failedAt: Date.now() });
       },
     );
 
@@ -450,15 +506,18 @@ export function Screen({
       disposed = true;
       if (wire.current === here) wire.current = null;
       if (session) void api.terminalClose(session);
-      else if (tab.hostId && !over) void api.connectCancel(attemptId);
+      else if (pane.hostId && !over) void api.connectCancel(attemptId);
     };
-    // A new attempt is what opens a new session; the tab is read as it was then.
+    // A new attempt is what opens a new session; the pane is read as it was then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab.attempt]);
+  }, [pane.attempt]);
 
-  // The tab in front owns the keyboard.
-  useEffect(() => {
+  // The pane with the keyboard, in the tab in front, has it: at once when
+  // the keyboard moves between panes, so that no keystroke goes astray, and
+  // again a frame later for a tab that is only now coming into view.
+  useLayoutEffect(() => {
     if (!active) return;
+    terminal.current?.focus();
     const frame = requestAnimationFrame(() => terminal.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [active]);
