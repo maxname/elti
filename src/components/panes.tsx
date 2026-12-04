@@ -1,6 +1,7 @@
 // What a pane is built from: a table with column headers, the inspector
 // beside it, the strips under them and the status bar at the bottom.
 
+import type { ParseKeys } from "i18next";
 import { ChevronDown, Minus, Plus, TriangleAlert, X } from "lucide-react";
 import {
   type CSSProperties,
@@ -11,6 +12,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useStore } from "../lib/store";
 import { AppMark, cx } from "./ui";
@@ -18,7 +20,8 @@ import { AppMark, cx } from "./ui";
 // ---- tables ------------------------------------------------------------------
 
 export interface Column {
-  label: string;
+  /** The key of the header's words in src/locales. */
+  label: ParseKeys;
   /** A flexible column, as a CSS `flex` value; otherwise `width` in pixels. */
   flex?: string;
   width?: number;
@@ -37,11 +40,12 @@ function columnStyle(column: Column): CSSProperties {
 }
 
 export function TableHeader({ columns }: { columns: Column[] }) {
+  const { t } = useTranslation();
   return (
     <div role="row" className="th bar th-sticky">
       {columns.map((column) => (
         <div key={column.label} role="columnheader" style={columnStyle(column)} className={column.sorted ? "text-ink" : undefined}>
-          <span className="truncate">{column.label}</span>
+          <span className="truncate">{t(column.label)}</span>
           {column.sorted && <ChevronDown size={10} className="text-ink2" style={{ strokeWidth: 2.4 }} />}
         </div>
       ))}
@@ -400,6 +404,7 @@ function joined(items: ReactNode[]): ReactNode[] {
 export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: ReactNode[] }) {
   const notice = useStore((s) => s.notice);
   const dismiss = useStore((s) => s.dismissNotice);
+  const { t } = useTranslation();
 
   return (
     <footer className="bar-foot tnum flex min-h-6 flex-none items-center gap-x-2.5 overflow-hidden px-3 text-[11px] leading-[14px] text-ink2">
@@ -411,7 +416,7 @@ export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: Rea
         >
           {notice.tone === "error" && <TriangleAlert size={12} style={{ strokeWidth: 2 }} />}
           <span className="selectable truncate">{notice.text}</span>
-          <button type="button" aria-label="Dismiss" className="flex-none text-ink3 hover:text-ink" onClick={() => dismiss(notice.id)}>
+          <button type="button" aria-label={t("common.dismiss")} className="flex-none text-ink3 hover:text-ink" onClick={() => dismiss(notice.id)}>
             <X size={11} style={{ strokeWidth: 2 }} />
           </button>
         </span>

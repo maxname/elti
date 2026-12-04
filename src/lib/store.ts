@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { hostColor } from "./colors";
 import { hostTarget } from "./format";
+import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
 
 export type Section = "hosts" | "forwards" | "snippets" | "keys" | "knownHosts";
 
@@ -29,8 +30,9 @@ export const HOME = "home";
 
 interface TabBase {
   id: string;
+  /** The host's label; empty for the local shell, which `tabTitle` names. */
   title: string;
-  /** `user@host`, or a description for the local shell. */
+  /** `user@host`; empty for the local shell, which `tabTarget` describes. */
   target: string;
   /** Colour label of the host this tab belongs to; `null` for this computer. */
   color: string | null;
@@ -77,6 +79,16 @@ export interface FilesTab extends TabBase {
 }
 
 export type Tab = TerminalTab | FilesTab;
+
+/** A tab's name in the language spoken now: the host's label, or "Local". */
+export function tabTitle(tab: Tab): string {
+  return tab.title || t("tabs.local");
+}
+
+/** Where a tab is connected: `user@host`, or "this computer". */
+export function tabTarget(tab: Tab): string {
+  return tab.target || t("tabs.thisComputer");
+}
 
 /** One line in the status bar saying how the last action went. */
 export interface Notice {
@@ -206,23 +218,30 @@ export const useStore = create<State>((set, get) => ({
   paletteOpen: false,
   vaultRequest: null,
 
-  setInfo: (info) => set({ info }),
-  setSettings: (settings) => set({ settings }),
+  setInfo: (info) => {
+    setSystemLanguages(info.systemLanguages ?? []);
+    set({ info });
+  },
+  setSettings: (settings) => {
+    applyLanguageSetting(settings.general.language);
+    set({ settings });
+  },
   receiveSettings: (settings) => {
-    if (settingsInFlight === 0) set({ settings });
+    if (settingsInFlight === 0) get().setSettings(settings);
   },
   saveSettings: (change) => {
     const next = change(get().settings);
+    applyLanguageSetting(next.general.language);
     set({ settings: next });
     settingsInFlight += 1;
     settingsQueue = settingsQueue.then(async () => {
       try {
         const kept = await api.settingsSave(next);
         // What the core kept (brought into range) shows once nothing newer is on the way.
-        if (settingsInFlight === 1) set({ settings: kept });
+        if (settingsInFlight === 1) get().setSettings(kept);
       } catch (error) {
-        get().notify(`The settings could not be saved: ${errorMessage(error)}`, "error");
-        if (settingsInFlight === 1) set({ settings: await api.settings().catch(() => get().settings) });
+        get().notify(t("settings.notSaved", { reason: errorMessage(error) }), "error");
+        if (settingsInFlight === 1) get().setSettings(await api.settings().catch(() => get().settings));
       } finally {
         settingsInFlight -= 1;
       }
@@ -264,8 +283,8 @@ export const useStore = create<State>((set, get) => ({
       id: crypto.randomUUID(),
       kind: "terminal",
       hostId: host?.id ?? null,
-      title: host?.label ?? "Local",
-      target: host ? hostTarget(host) : "this computer",
+      title: host?.label ?? "",
+      target: host ? hostTarget(host) : "",
       color: host ? hostColor(host) : null,
       status: "connecting",
       note: null,

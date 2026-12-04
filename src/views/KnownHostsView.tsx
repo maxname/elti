@@ -2,6 +2,7 @@
 
 import { PanelRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote } from "../components/chrome";
 import {
@@ -29,11 +30,11 @@ import { formatAlgorithm, formatDate, shortFingerprint } from "../lib/format";
 import { mutate, useStore } from "../lib/store";
 
 const COLUMNS = {
-  host: { label: "Host", flex: "1.4 1 220px", sorted: true },
-  address: { label: "Address", flex: "1 1 150px" },
-  type: { label: "Key type", width: 96 },
-  fingerprint: { label: "Fingerprint", flex: "1 1 186px" },
-  trusted: { label: "Trusted on", width: 110, align: "right" },
+  host: { label: "knownHosts.columns.host", flex: "1.4 1 220px", sorted: true },
+  address: { label: "knownHosts.columns.address", flex: "1 1 150px" },
+  type: { label: "knownHosts.columns.type", width: 96 },
+  fingerprint: { label: "knownHosts.columns.fingerprint", flex: "1 1 186px" },
+  trusted: { label: "knownHosts.columns.trusted", width: 110, align: "right" },
 } satisfies Record<string, Column>;
 
 function addressOf(known: KnownHost): string {
@@ -45,6 +46,7 @@ export function KnownHostsView() {
   const query = useStore((s) => s.query);
   const inspector = useInspector();
   const notify = useStore((s) => s.notify);
+  const { t } = useTranslation();
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [removing, setRemoving] = useState<KnownHost | null>(null);
@@ -75,26 +77,26 @@ export function KnownHostsView() {
   const copy = async (known: KnownHost) => {
     try {
       await navigator.clipboard.writeText(known.fingerprint);
-      notify(`Fingerprint of ${known.host} copied.`);
+      notify(t("knownHosts.copied", { host: known.host }));
     } catch {
-      notify("The fingerprint could not be copied.", "error");
+      notify(t("prompts.hostKey.notCopied"), "error");
     }
   };
 
   return (
     <>
-      <Title>Known Hosts</Title>
+      <Title>{t("knownHosts.title")}</Title>
       <TitleTools>
-        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
-        <SearchField placeholder="Search known hosts" />
+        <SearchField placeholder={t("knownHosts.search")} />
       </TitleTools>
 
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label="Known hosts"
+            label={t("knownHosts.listLabel")}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -104,12 +106,9 @@ export function KnownHostsView() {
             focusOnMount
             empty={
               total === 0 ? (
-                <EmptyState title="No known hosts yet">
-                  The first time you connect to a server you are shown its key and asked whether to trust it. Trusted keys
-                  are listed here, and a server that later shows a different key is refused.
-                </EmptyState>
+                <EmptyState title={t("knownHosts.empty.title")}>{t("knownHosts.empty.text")}</EmptyState>
               ) : rows.length === 0 ? (
-                <ListNote>No known host matches “{query.trim()}”.</ListNote>
+                <ListNote>{t("knownHosts.noMatch", { query: query.trim() })}</ListNote>
               ) : undefined
             }
           >
@@ -118,7 +117,7 @@ export function KnownHostsView() {
                 <Cell column={COLUMNS.host} row>
                   {host ? <HostMark color={hostColor(host)} /> : <span className="w-[9px] flex-none" />}
                   <span className={cx("truncate font-medium", !host && "r2")}>{name}</span>
-                  {!host && <Tag>not in vault</Tag>}
+                  {!host && <Tag>{t("knownHosts.notInVault")}</Tag>}
                 </Cell>
                 <Cell column={COLUMNS.address} className="r2 font-mono text-[12px]">
                   {addressOf(known)}
@@ -139,18 +138,18 @@ export function KnownHostsView() {
             <span className="flex-1" />
             <span>
               {total === 0
-                ? "No saved keys"
+                ? t("knownHosts.none")
                 : current
-                  ? `1 of ${rows.length} selected`
+                  ? t("common.oneOfSelected", { count: rows.length })
                   : rows.length !== total
-                    ? `${rows.length} of ${total} saved keys`
-                    : `${total} saved ${total === 1 ? "key" : "keys"}`}
+                    ? t("knownHosts.shownOf", { shown: rows.length, count: total })
+                    : t("knownHosts.count", { count: total })}
             </span>
           </PaneFooter>
         </main>
 
         {inspector.open && (
-          <Inspector label={current ? `Key of ${current.name}` : "Details"}>
+          <Inspector label={current ? t("knownHosts.keyOf", { name: current.name }) : t("common.details")}>
             {current ? (
               <>
                 <InspectorHead
@@ -159,24 +158,24 @@ export function KnownHostsView() {
                   detail={<span className="selectable font-mono">{addressOf(current.known)}</span>}
                 >
                   <Button size="lg" className="flex-1" onClick={() => copy(current.known)}>
-                    Copy Fingerprint
+                    {t("prompts.hostKey.copyFingerprint")}
                   </Button>
                   <Button size="lg" kind="danger" onClick={() => setRemoving(current.known)}>
-                    Forget…
+                    {t("knownHosts.forgetEllipsis")}
                   </Button>
                 </InspectorHead>
-                <InspectorSection title="Saved key">
-                  <Fact label="Type">{formatAlgorithm(current.known.algorithm)}</Fact>
-                  <Fact label="Fingerprint" mono>
+                <InspectorSection title={t("knownHosts.savedKey")}>
+                  <Fact label={t("knownHosts.type")}>{formatAlgorithm(current.known.algorithm)}</Fact>
+                  <Fact label={t("knownHosts.fingerprint")} mono>
                     {current.known.fingerprint}
                   </Fact>
                 </InspectorSection>
-                <InspectorSection title="History">
-                  <Fact label="Trusted on">{formatDate(current.known.addedAt)}</Fact>
+                <InspectorSection title={t("knownHosts.history")}>
+                  <Fact label={t("knownHosts.trustedOn")}>{formatDate(current.known.addedAt)}</Fact>
                 </InspectorSection>
               </>
             ) : (
-              <InspectorEmpty>{total === 0 ? "The selected key appears here in full." : "No key selected"}</InspectorEmpty>
+              <InspectorEmpty>{total === 0 ? t("knownHosts.appearsHere") : t("knownHosts.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -184,20 +183,19 @@ export function KnownHostsView() {
 
       <StatusRow>
         <StatusBar
-          left={[<StatusItem>{total === 0 ? "No saved keys" : `${total} saved ${total === 1 ? "key" : "keys"}`}</StatusItem>]}
+          left={[<StatusItem>{total === 0 ? t("knownHosts.none") : t("knownHosts.count", { count: total })}</StatusItem>]}
           right={[<VaultNote />]}
         />
       </StatusRow>
 
       {removing && (
         <Confirm
-          title={`Forget the key of ${removing.host}?`}
-          confirm="Forget Key"
+          title={t("knownHosts.forget.title", { host: removing.host })}
+          confirm={t("knownHosts.forget.confirm")}
           onConfirm={() => mutate(() => api.knownHostDelete(removing.id))}
           onClose={() => setRemoving(null)}
         >
-          The next connection to {addressOf(removing)} will show you its key and ask again. Do this when you know the
-          server was reinstalled or its key was replaced.
+          {t("knownHosts.forget.text", { address: addressOf(removing) })}
         </Confirm>
       )}
     </>

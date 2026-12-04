@@ -16,18 +16,20 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
 import { type ForwardStatus, type Host, type PortForward, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
+import { t } from "../lib/i18n";
 import { type Section, type TerminalTab, useStore } from "../lib/store";
 import { askTerminal } from "../lib/terminalRequests";
 import { HostMark, Lamp, cx } from "./ui";
 
-type Group = "Hosts" | "Snippets" | "Port Forwarding" | "Commands";
-const GROUPS: Group[] = ["Hosts", "Snippets", "Port Forwarding", "Commands"];
+type Group = "hosts" | "snippets" | "forwards" | "commands";
+const GROUPS: Group[] = ["hosts", "snippets", "forwards", "commands"];
 /** How many of each group show, so that one long list does not bury the rest. */
-const LIMIT: Record<Group, number> = { Hosts: 8, Snippets: 5, "Port Forwarding": 5, Commands: 6 };
+const LIMIT: Record<Group, number> = { hosts: 8, snippets: 5, forwards: 5, commands: 6 };
 
 interface Action {
   label: string;
@@ -102,16 +104,16 @@ function Title({ text, marks }: { text: string; marks: number[] }) {
 
 function forwardRoute(forward: PortForward, host: Host | undefined): string {
   const bind = `${forward.bindAddress}:${forward.bindPort}`;
-  const through = host?.label ?? "deleted host";
+  const through = host?.label ?? t("palette.deletedHost");
   if (forward.kind === "dynamic") return `${bind} → ${through}`;
   return `${bind} → ${through} → ${forward.destHost}:${forward.destPort}`;
 }
 
-const FORWARD_STATE: Record<ForwardStatus["state"], { word: string; tone: "good" | "warn" | "bad" | "off" }> = {
-  active: { word: "Running", tone: "good" },
-  starting: { word: "Starting", tone: "warn" },
-  failed: { word: "Failed", tone: "bad" },
-  stopped: { word: "Off", tone: "off" },
+const FORWARD_STATE: Record<ForwardStatus["state"], { tone: "good" | "warn" | "bad" | "off" }> = {
+  active: { tone: "good" },
+  starting: { tone: "warn" },
+  failed: { tone: "bad" },
+  stopped: { tone: "off" },
 };
 
 export function Palette() {
@@ -126,6 +128,7 @@ function PalettePanel() {
   const forwardStatus = useStore((s) => s.forwardStatus);
   const info = useStore((s) => s.info);
   const mac = info?.capabilities.os === "macos";
+  const { t, i18n } = useTranslation();
 
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -154,19 +157,19 @@ function PalettePanel() {
       const connected = tabs.some((t) => t.kind === "terminal" && t.hostId === host.id && t.status === "open");
       out.push({
         id: `host:${host.id}`,
-        group: "Hosts",
+        group: "hosts",
         title: host.label,
-        detail: `${hostTarget(host)}${jump ? ` via ${jump.label}` : ""}`,
+        detail: jump ? t("palette.via", { target: hostTarget(host), jump: jump.label }) : hostTarget(host),
         mono: true,
         mark: <HostMark color={hostColor(host)} size={9} />,
         state: connected ? (
           <span className="flex items-center gap-1.5 text-good">
             <Lamp tone="good" />
-            Connected
+            {t("common.connected")}
           </span>
         ) : undefined,
-        primary: { label: "Connect", run: () => store.openTerminal(host) },
-        secondary: { label: "Files", run: () => store.openFiles(host) },
+        primary: { label: t("common.connect"), run: () => store.openTerminal(host) },
+        secondary: { label: t("palette.files"), run: () => store.openFiles(host) },
         rank: index,
       });
     });
@@ -178,14 +181,14 @@ function PalettePanel() {
         .forEach((snippet, index) => {
           out.push({
             id: `snippet:${snippet.id}`,
-            group: "Snippets",
+            group: "snippets",
             title: snippet.name,
             detail: snippet.script.trim().split("\n", 1)[0],
             mono: true,
             mark: <Braces size={14} className="text-ink2" />,
-            primary: { label: "Run", run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: true }) },
+            primary: { label: t("palette.run"), run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: true }) },
             secondary: {
-              label: "Paste",
+              label: t("palette.paste"),
               run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: false }),
             },
             rank: index,
@@ -200,7 +203,7 @@ function PalettePanel() {
       const state = FORWARD_STATE[status.state];
       out.push({
         id: `forward:${forward.id}`,
-        group: "Port Forwarding",
+        group: "forwards",
         title: forward.label,
         detail: forwardRoute(forward, host),
         mono: true,
@@ -208,11 +211,11 @@ function PalettePanel() {
         state: (
           <span className={cx("flex items-center gap-1.5", state.tone === "good" ? "text-good" : state.tone === "bad" ? "text-bad" : "text-ink3")}>
             <Lamp tone={state.tone} hollow={state.tone === "off"} />
-            {state.word}
+            {t(`forwards.state.${status.state}`)}
           </span>
         ),
         primary: {
-          label: on ? "Stop" : status.state === "failed" ? "Try Again" : "Start",
+          label: on ? t("forwards.stop") : status.state === "failed" ? t("common.tryAgain") : t("forwards.start"),
           run: () =>
             void (on ? api.forwardStop(forward.id) : api.forwardStart(forward.id)).catch((error) =>
               store.notify(errorMessage(error), "error"),
@@ -223,36 +226,53 @@ function PalettePanel() {
       });
     });
 
-    // [title, what Return does, icon, action, left out]
-    const commands: [string, string, ReactNode, () => void, boolean?][] = [
-      ["New Host…", "Open", <Plus key="i" size={14} />, () => store.requestVaultSheet("newHost")],
-      ["New Local Terminal", "Open", <SquareTerminal key="i" size={14} />, () => store.openTerminal(null), !info?.capabilities.localTerminal],
+    const open = t("palette.open");
+    const goVerb = t("palette.go");
+    // [id, title, what Return does, icon, action, left out]
+    const commands: [string, string, string, ReactNode, () => void, boolean?][] = [
+      ["newHost", t("palette.newHost"), open, <Plus key="i" size={14} />, () => store.requestVaultSheet("newHost")],
       [
-        "Import from ~/.ssh/config…",
-        "Open",
+        "newLocalTerminal",
+        t("palette.newLocalTerminal"),
+        open,
+        <SquareTerminal key="i" size={14} />,
+        () => store.openTerminal(null),
+        !info?.capabilities.localTerminal,
+      ],
+      [
+        "importConfig",
+        t("palette.importConfig"),
+        open,
         <Download key="i" size={14} />,
         () => store.requestVaultSheet("importConfig"),
         !info?.capabilities.sshConfigImport,
       ],
       [
-        "Clear the Terminal",
-        "Clear",
+        "clear",
+        t("palette.clearTerminal"),
+        t("palette.clear"),
         <Eraser key="i" size={14} />,
         () => session && askTerminal({ tabId: session.id, kind: "clear" }),
         !session,
       ],
-      ["Go to Hosts", "Go", <Server key="i" size={14} />, () => go("hosts")],
-      ["Go to Port Forwarding", "Go", <ArrowRightLeft key="i" size={14} />, () => go("forwards")],
-      ["Go to Snippets", "Go", <Braces key="i" size={14} />, () => go("snippets")],
-      ["Go to Keys", "Go", <KeyRound key="i" size={14} />, () => go("keys")],
-      ["Go to Known Hosts", "Go", <ShieldCheck key="i" size={14} />, () => go("knownHosts")],
-      ["Settings…", "Open", <Settings2 key="i" size={14} />, () => void api.settingsOpen().catch((error) => store.notify(errorMessage(error), "error"))],
+      ["goHosts", t("palette.goHosts"), goVerb, <Server key="i" size={14} />, () => go("hosts")],
+      ["goForwards", t("palette.goForwards"), goVerb, <ArrowRightLeft key="i" size={14} />, () => go("forwards")],
+      ["goSnippets", t("palette.goSnippets"), goVerb, <Braces key="i" size={14} />, () => go("snippets")],
+      ["goKeys", t("palette.goKeys"), goVerb, <KeyRound key="i" size={14} />, () => go("keys")],
+      ["goKnownHosts", t("palette.goKnownHosts"), goVerb, <ShieldCheck key="i" size={14} />, () => go("knownHosts")],
+      [
+        "settings",
+        t("palette.settings"),
+        open,
+        <Settings2 key="i" size={14} />,
+        () => void api.settingsOpen().catch((error) => store.notify(errorMessage(error), "error")),
+      ],
     ];
-    commands.forEach(([title, label, icon, run, hidden], index) => {
+    commands.forEach(([id, title, label, icon, run, hidden], index) => {
       if (hidden) return;
       out.push({
-        id: `command:${title}`,
-        group: "Commands",
+        id: `command:${id}`,
+        group: "commands",
         title,
         mark: <span className="text-ink2">{icon}</span>,
         primary: { label, run },
@@ -260,7 +280,8 @@ function PalettePanel() {
       });
     });
     return out;
-  }, [vault, tabs, activeTab, forwardStatus, info]);
+    // The words are in the items, so another language makes them again.
+  }, [vault, tabs, activeTab, forwardStatus, info, t, i18n.language]);
 
   const found = useMemo<Found[]>(() => {
     const typed = query.trim();
@@ -281,7 +302,7 @@ function PalettePanel() {
       }
       matches.sort((a, b) => b.score - a.score);
       // Before anything is typed, places to go are only a few keys away anyway.
-      const limit = !typed && group === "Commands" ? 4 : LIMIT[group];
+      const limit = !typed && group === "commands" ? 4 : LIMIT[group];
       return matches.slice(0, limit);
     });
     // Once something is typed, the group with the best match comes first, so that the
@@ -316,7 +337,7 @@ function PalettePanel() {
     <div className="pointer-events-auto absolute inset-0 z-50" onMouseDown={close}>
       <div
         role="dialog"
-        aria-label="Command palette"
+        aria-label={t("palette.label")}
         className="palette"
         onMouseDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
@@ -346,8 +367,8 @@ function PalettePanel() {
             aria-controls="palette-results"
             aria-activedescendant={current ? `palette-${current.item.id}` : undefined}
             value={query}
-            placeholder="Search hosts, snippets and commands"
-            aria-label="Search hosts, snippets and commands"
+            placeholder={t("palette.placeholder")}
+            aria-label={t("palette.placeholder")}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -357,15 +378,19 @@ function PalettePanel() {
           <kbd className="kbd">esc</kbd>
         </div>
 
-        <div ref={list} id="palette-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto pb-1.5">
-          {found.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-ink3">Nothing matches “{query.trim()}”.</p>}
+        <div ref={list} id="palette-results" role="listbox" aria-label={t("palette.results")} className="min-h-0 flex-1 overflow-y-auto pb-1.5">
+          {found.length === 0 && (
+            <p className="px-4 py-6 text-center text-[13px] text-ink3">{t("palette.nothingMatches", { query: query.trim() })}</p>
+          )}
           {found.map((entry, index) => {
             const header = entry.item.group !== lastGroup ? entry.item.group : null;
             lastGroup = entry.item.group;
             const isSelected = entry === current;
             return (
               <div key={entry.item.id}>
-                {header && <div className="px-3.5 pt-[9px] pb-1 text-[11px] leading-[14px] font-semibold text-ink3">{header}</div>}
+                {header && (
+                  <div className="px-3.5 pt-[9px] pb-1 text-[11px] leading-[14px] font-semibold text-ink3">{t(`palette.groups.${header}`)}</div>
+                )}
                 <div
                   id={`palette-${entry.item.id}`}
                   role="option"
@@ -407,7 +432,7 @@ function PalettePanel() {
           <span className="flex items-center gap-1.5">
             <kbd className="kbd">↑</kbd>
             <kbd className="kbd">↓</kbd>
-            Move
+            {t("palette.move")}
           </span>
           {current && (
             <span className="flex items-center gap-1.5">
@@ -422,9 +447,7 @@ function PalettePanel() {
             </span>
           )}
           <span className="flex-1" />
-          <span className="tnum">
-            {found.length} {found.length === 1 ? "result" : "results"}
-          </span>
+          <span className="tnum">{t("palette.resultCount", { count: found.length })}</span>
         </div>
       </div>
     </div>,

@@ -3,6 +3,7 @@
 
 import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
 import { type Answer, type AuthPrompt, type HostKeyRequest, type Id, api } from "../lib/api";
 import { formatAlgorithm } from "../lib/format";
@@ -51,16 +52,19 @@ function HostKeySheet({
   onAnswer(accept: boolean, remember: boolean): void;
 }) {
   const notify = useStore((s) => s.notify);
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const address = request.port === 22 ? request.host : `${request.host}:${request.port}`;
-  const title = request.knownWithOtherKey ? `Another key for ${request.host}` : `First connection to ${request.host}`;
+  const title = request.knownWithOtherKey
+    ? t("prompts.hostKey.anotherKey", { host: request.host })
+    : t("prompts.hostKey.firstConnection", { host: request.host });
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(request.fingerprint);
       setCopied(true);
     } catch {
-      notify("The fingerprint could not be copied.", "error");
+      notify(t("prompts.hostKey.notCopied"), "error");
     }
   };
 
@@ -68,22 +72,23 @@ function HostKeySheet({
     <Sheet label={title} width={620} onClose={() => onAnswer(false, false)} onSubmit={() => onAnswer(true, true)}>
       <SheetQuestion icon={<KeyRound size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>
-          {request.knownWithOtherKey
-            ? "You already trust a key of another type for this host. Trust this one only if you know the server got an additional key."
-            : "This host is not in your known hosts yet, so there is nothing to compare its key with. If you can, check the fingerprint against the server before trusting it."}
+          {request.knownWithOtherKey ? t("prompts.hostKey.anotherKeyText") : t("prompts.hostKey.firstConnectionText")}
         </Para>
         <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-[12px] leading-[18px]">
-          <dt className="text-right text-ink3">Host</dt>
+          <dt className="text-right text-ink3">{t("prompts.hostKey.host")}</dt>
           <dd className="selectable font-mono text-[11.5px] break-all">{address}</dd>
-          <dt className="text-right text-ink3">Key type</dt>
+          <dt className="text-right text-ink3">{t("prompts.hostKey.keyType")}</dt>
           <dd>{formatAlgorithm(request.algorithm)}</dd>
-          <dt className="text-right text-ink3">Fingerprint</dt>
+          <dt className="text-right text-ink3">{t("prompts.hostKey.fingerprint")}</dt>
           <dd className="selectable font-mono text-[11.5px] break-all">{request.fingerprint}</dd>
         </dl>
         {hostKeyFile(request.algorithm) && (
           <Para className="mt-1 text-[12px] leading-4">
-            To read the fingerprint on the server itself, run{" "}
-            <code className="selectable font-mono text-[11.5px] whitespace-nowrap text-ink">ssh-keygen -lf {hostKeyFile(request.algorithm)}</code>
+            <Trans
+              i18nKey="prompts.hostKey.checkOnServer"
+              values={{ command: `ssh-keygen -lf ${hostKeyFile(request.algorithm)}` }}
+              components={{ code: <code className="selectable font-mono text-[11.5px] whitespace-nowrap text-ink" /> }}
+            />
           </Para>
         )}
       </SheetQuestion>
@@ -91,19 +96,19 @@ function HostKeySheet({
         danger={
           <>
             <Button size="lg" onClick={copy}>
-              {copied ? "Copied" : "Copy Fingerprint"}
+              {copied ? t("common.copied") : t("prompts.hostKey.copyFingerprint")}
             </Button>
             <Button size="lg" onClick={() => onAnswer(true, false)}>
-              Connect Once
+              {t("prompts.hostKey.connectOnce")}
             </Button>
           </>
         }
       >
         <Button size="lg" keys="esc" onClick={() => onAnswer(false, false)}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵">
-          Trust and Connect
+          {t("prompts.hostKey.trustAndConnect")}
         </Button>
       </SheetFooter>
     </Sheet>
@@ -117,17 +122,22 @@ function AuthSheet({
   prompt: AuthPrompt;
   onAnswer(reply: { values: string[]; remember: boolean } | null): void;
 }) {
+  const { t } = useTranslation();
   const [values, setValues] = useState(() => prompt.fields.map(() => ""));
   const [remember, setRemember] = useState(false);
+  // A password is asked in the interface's words; the server's own questions in the server's.
+  const password = prompt.kind === "password" || prompt.kind === "passwordAgain";
+  const title = password ? t("prompts.auth.password") : prompt.title || t("prompts.auth.authentication");
+  const instructions = prompt.kind === "passwordAgain" ? t("prompts.auth.passwordAgain") : password ? "" : prompt.instructions;
 
   return (
-    <Sheet label={prompt.title} width={460} onClose={() => onAnswer(null)} onSubmit={() => onAnswer({ values, remember })}>
-      <SheetQuestion icon={<Lock size={28} style={{ strokeWidth: 1.5 }} />} title={prompt.title}>
+    <Sheet label={title} width={460} onClose={() => onAnswer(null)} onSubmit={() => onAnswer({ values, remember })}>
+      <SheetQuestion icon={<Lock size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
         <p className="selectable font-mono text-[12px] leading-4 text-ink3">{prompt.target}</p>
-        {prompt.instructions && <Para className="whitespace-pre-wrap">{prompt.instructions}</Para>}
+        {instructions && <Para className="whitespace-pre-wrap">{instructions}</Para>}
         {prompt.fields.map((field, index) => (
           <label key={index} className="mt-1 flex flex-col gap-1 text-[12px] leading-4 text-ink2">
-            {field.label || "Response"}
+            {password ? t("prompts.auth.password") : field.label || t("prompts.auth.response")}
             <TextField
               type={field.secret ? "password" : "text"}
               value={values[index]}
@@ -136,15 +146,15 @@ function AuthSheet({
           </label>
         ))}
         {prompt.canRemember && (
-          <Checkbox label="Save the password in the vault" checked={remember} onChange={setRemember} className="mt-1.5" />
+          <Checkbox label={t("prompts.auth.remember")} checked={remember} onChange={setRemember} className="mt-1.5" />
         )}
       </SheetQuestion>
       <SheetFooter>
         <Button size="lg" keys="esc" onClick={() => onAnswer(null)}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵">
-          Sign In
+          {t("common.signIn")}
         </Button>
       </SheetFooter>
     </Sheet>

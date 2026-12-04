@@ -35,12 +35,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { Cell, type Column, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Spinner, TextPrompt, ToolButton, cx } from "../components/ui";
-import { Channel, type FileEntry, type Id, type TransferProgress, api, errorMessage } from "../lib/api";
+import { Channel, type FileEntry, type Id, type TransferProgress, api, asCoreError, errorMessage } from "../lib/api";
 import { formatBytes, formatDateTime, formatMode, joinPath, parentPath, pathCrumbs, tildePath } from "../lib/format";
+import { t } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
 import { PermissionsSheet } from "./PermissionsSheet";
 
@@ -57,16 +59,13 @@ type Session =
 
 type Side = "local" | "remote";
 
-const NAME: Column = { label: "Name", flex: "1 1 180px", sorted: true };
-const SIZE: Column = { label: "Size", width: 84, align: "right" };
-const MODIFIED: Column = { label: "Modified", width: 150 };
-const PERMISSIONS: Column = { label: "Permissions", width: 108 };
+const NAME: Column = { label: "files.columns.name", flex: "1 1 180px", sorted: true };
+const SIZE: Column = { label: "files.columns.size", width: 84, align: "right" };
+const MODIFIED: Column = { label: "files.columns.modified", width: 150 };
+const PERMISSIONS: Column = { label: "files.columns.permissions", width: 108 };
 const LOCAL_COLUMNS = [NAME, SIZE, MODIFIED];
 const REMOTE_COLUMNS = [NAME, SIZE, MODIFIED, PERMISSIONS];
 
-function items(count: number): string {
-  return `${count} ${count === 1 ? "Item" : "Items"}`;
-}
 
 export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const home = useStore((s) => s.info?.home ?? "/");
@@ -74,6 +73,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
   const openTerminal = useStore((s) => s.openTerminal);
   const notify = useStore((s) => s.notify);
+  const { t } = useTranslation();
   const transfers = useStore((s) => s.transfers);
   const mine = useMemo(() => transfers.filter((t) => t.tabId === tab.id), [transfers, tab.id]);
 
@@ -162,7 +162,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               transferred: known?.transferred ?? 0,
               total: known?.total ?? 0,
               current: "",
-              error: errorMessage(error),
+              error: asCoreError(error),
             });
           }
           panes.current[target].refresh();
@@ -243,29 +243,29 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   return (
     <>
-      <Title mark={<HostMark color={color} size={10} />} detail="Files" mono={false}>
+      <Title mark={<HostMark color={color} size={10} />} detail={t("files.title")} mono={false}>
         {tab.title}
       </Title>
       <TitleTools>
         <PaletteButton />
-        <ToolButton label={`New folder on ${tab.title}`} disabled={!ready} onClick={() => setPrompt("newFolder")}>
+        <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={!ready} onClick={() => setPrompt("newFolder")}>
           <FolderPlus size={16} />
         </ToolButton>
-        <ToolButton label="Rename" disabled={remotePicked.length !== 1} onClick={() => setPrompt("rename")}>
+        <ToolButton label={t("common.rename")} disabled={remotePicked.length !== 1} onClick={() => setPrompt("rename")}>
           <Pencil size={16} />
         </ToolButton>
         <ToolButton
-          label="Permissions"
+          label={t("files.permissions")}
           disabled={remotePicked.length !== 1 || remotePicked[0].permissions === null || remotePicked[0].isLink}
           onClick={() => setPrompt("permissions")}
         >
           <LockKeyhole size={16} />
         </ToolButton>
-        <ToolButton label={`Delete from ${tab.title}`} disabled={remotePicked.length === 0} onClick={() => setPrompt("delete")}>
+        <ToolButton label={t("files.deleteFrom", { host: tab.title })} disabled={remotePicked.length === 0} onClick={() => setPrompt("delete")}>
           <Trash2 size={16} />
         </ToolButton>
         <ToolButton
-          label="Refresh"
+          label={t("files.refresh")}
           onClick={() => {
             local.refresh();
             remote.refresh();
@@ -276,7 +276,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         {host && (
           <>
             <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-white/12" />
-            <ToolButton label={`Open a terminal on ${tab.title}`} onClick={() => openTerminal(host)}>
+            <ToolButton label={t("files.openTerminal", { host: tab.title })} onClick={() => openTerminal(host)}>
               <SquareTerminal size={16} />
             </ToolButton>
           </>
@@ -285,8 +285,8 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
       <div className="flex min-h-0 flex-1">
         <FilePane
-          label={`Files on this ${mac ? "Mac" : "computer"}`}
-          caption={mac ? "This Mac" : "This Computer"}
+          label={mac ? t("files.onThisMac") : t("files.onThisComputer")}
+          caption={mac ? t("files.thisMac") : t("files.thisComputer")}
           mark={<Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />}
           columns={LOCAL_COLUMNS}
           pane={local}
@@ -300,12 +300,12 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               disabled={!ready || localPicked.length === 0}
               onClick={() => request("upload", localPicked)}
             >
-              {localPicked.length > 0 ? `Upload ${items(localPicked.length)}` : "Upload"}
+              {localPicked.length > 0 ? t("files.uploadItems", { count: localPicked.length }) : t("files.upload")}
             </Button>
           }
         />
         <FilePane
-          label={`Files on ${tab.title}`}
+          label={t("files.on", { host: tab.title })}
           caption={tab.title}
           mark={<HostMark color={color} />}
           columns={REMOTE_COLUMNS}
@@ -319,22 +319,22 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               <div className="flex min-h-0 flex-1 flex-col items-start gap-1 p-6">
                 <div className="flex items-center gap-2">
                   <HostMark color={color} size={11} />
-                  <h2 className="text-[15px] leading-5 font-semibold">Connecting to {tab.title}</h2>
+                  <h2 className="text-[15px] leading-5 font-semibold">{t("files.connecting", { host: tab.title })}</h2>
                 </div>
                 <p className="selectable font-mono text-[12px] leading-4 text-ink3">{tab.target}</p>
                 <p className="after-wait mt-3 flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
                   <Spinner />
-                  Waiting for the server
+                  {t("files.waiting")}
                 </p>
               </div>
             ) : session.state === "failed" ? (
               <div className="flex min-h-0 flex-1 flex-col items-start gap-1.5 p-6">
-                <h2 className="text-[15px] leading-5 font-semibold">Could not open files on {tab.title}</h2>
+                <h2 className="text-[15px] leading-5 font-semibold">{t("files.couldNotOpen", { host: tab.title })}</h2>
                 <p role="alert" className="selectable max-w-[460px] text-[12px] leading-4 break-words text-bad">
                   {session.error}
                 </p>
                 <Button className="mt-2.5" onClick={() => setAttempt(attempt + 1)}>
-                  Try Again
+                  {t("common.tryAgain")}
                 </Button>
               </div>
             ) : null
@@ -347,7 +347,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
               disabled={remotePicked.length === 0}
               onClick={() => request("download", remotePicked)}
             >
-              {remotePicked.length > 0 ? `Download ${items(remotePicked.length)}` : "Download"}
+              {remotePicked.length > 0 ? t("files.downloadItems", { count: remotePicked.length }) : t("files.download")}
             </Button>
           }
         />
@@ -368,17 +368,17 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           session.state === "ready" ? (
             <StatusItem>
               <Lamp tone="good" />
-              <span>SFTP connected</span>
+              <span>{t("files.status.connected")}</span>
             </StatusItem>
           ) : session.state === "connecting" ? (
             <StatusItem className="text-warn">
               <Lamp tone="warn" hollow />
-              <span>Connecting</span>
+              <span>{t("files.status.connecting")}</span>
             </StatusItem>
           ) : (
             <StatusItem className="text-bad">
               <Lamp tone="bad" />
-              <span>Not connected</span>
+              <span>{t("files.status.notConnected")}</span>
             </StatusItem>
           ),
           <StatusItem className="selectable font-mono">{tab.target}</StatusItem>,
@@ -387,23 +387,17 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           stopped > 0 && (
             <StatusItem className="text-bad">
               <Lamp tone="bad" />
-              <span>
-                {stopped} {stopped === 1 ? "transfer" : "transfers"} stopped
-              </span>
+              <span>{t("files.status.stopped", { count: stopped })}</span>
             </StatusItem>
           ),
-          running > 0 && (
-            <StatusItem>
-              {running} {running === 1 ? "transfer" : "transfers"} in progress
-            </StatusItem>
-          ),
+          running > 0 && <StatusItem>{t("files.status.inProgress", { count: running })}</StatusItem>,
         ]}
       />
 
       {dropping && ready && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[rgba(8,5,9,0.55)]">
           <div className="rounded-[10px] bg-float px-6 py-4 text-center shadow-[0_0_0_1px_var(--color-edge),inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_rgba(0,0,0,0.7)]">
-            <p className="text-[15px] leading-5 font-semibold">Drop to upload to {tab.title}</p>
+            <p className="text-[15px] leading-5 font-semibold">{t("files.dropToUpload", { host: tab.title })}</p>
             <p className="mt-1 font-mono text-[12px] leading-4 text-ink2">{remote.path}</p>
           </div>
         </div>
@@ -413,31 +407,35 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         <Confirm
           title={
             replacing.clashes.length === 1
-              ? `Replace “${replacing.clashes[0]}”?`
-              : `Replace ${replacing.clashes.length} items?`
+              ? t("files.replace.titleOne", { name: replacing.clashes[0] })
+              : t("files.replace.titleMany", { count: replacing.clashes.length })
           }
-          confirm="Replace"
+          confirm={t("files.replace.confirm")}
           onConfirm={() => {
             for (const source of replacing.sources) transfer(replacing.direction, source, replacing.to);
           }}
           onClose={() => setReplacing(null)}
         >
           {replacing.direction === "upload"
-            ? `${replacing.to} on ${tab.title} already has ${replacing.clashes.length === 1 ? "an item" : "items"} with the same name.`
-            : `${tildePath(replacing.to, home)} on this ${mac ? "Mac" : "computer"} already has ${replacing.clashes.length === 1 ? "an item" : "items"} with the same name.`}{" "}
-          Files are overwritten and folders are merged. This cannot be undone.
+            ? t("files.replace.remote", { folder: replacing.to, host: tab.title, count: replacing.clashes.length })
+            : mac
+              ? t("files.replace.localMac", { folder: tildePath(replacing.to, home), count: replacing.clashes.length })
+              : t("files.replace.local", { folder: tildePath(replacing.to, home), count: replacing.clashes.length })}{" "}
+          {t("files.replace.text")}
         </Confirm>
       )}
 
       {prompt === "newFolder" && sessionId && (
         <TextPrompt
-          title="New Folder"
-          label="Name"
-          confirm="Create"
+          title={t("files.newFolder.title")}
+          label={t("files.newFolder.label")}
+          confirm={t("files.newFolder.confirm")}
           hint={
-            <>
-              Created in <span className="font-mono">{remote.path}</span> on {tab.title}.
-            </>
+            <Trans
+              i18nKey="files.newFolder.hint"
+              values={{ path: remote.path, host: tab.title }}
+              components={{ path: <span className="font-mono" /> }}
+            />
           }
           onSubmit={(name, refuse) => remoteAction(() => api.sftpMkdir(sessionId, joinPath(remote.path, name)), refuse)}
           onClose={() => setPrompt(null)}
@@ -445,10 +443,10 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       )}
       {prompt === "rename" && sessionId && remotePicked.length === 1 && (
         <TextPrompt
-          title={`Rename “${remotePicked[0].name}”`}
-          label="Name"
+          title={t("files.renameTitle", { name: remotePicked[0].name })}
+          label={t("files.newFolder.label")}
           initial={remotePicked[0].name}
-          confirm="Rename"
+          confirm={t("common.rename")}
           onSubmit={(name, refuse) =>
             remoteAction(() => api.sftpRename(sessionId, remotePicked[0].path, joinPath(remote.path, name)), refuse)
           }
@@ -470,10 +468,10 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         <Confirm
           title={
             remotePicked.length === 1
-              ? `Delete “${remotePicked[0].name}” from ${tab.title}?`
-              : `Delete ${remotePicked.length} items from ${tab.title}?`
+              ? t("files.delete.titleOne", { name: remotePicked[0].name, host: tab.title })
+              : t("files.delete.titleMany", { count: remotePicked.length, host: tab.title })
           }
-          confirm={remotePicked.length === 1 ? "Delete" : `Delete ${items(remotePicked.length)}`}
+          confirm={remotePicked.length === 1 ? t("files.delete.confirm") : t("files.delete.confirmItems", { count: remotePicked.length })}
           onConfirm={() =>
             remoteAction(async () => {
               for (const entry of remotePicked) await api.sftpRemove(sessionId, entry.path);
@@ -481,9 +479,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           }
           onClose={() => setPrompt(null)}
         >
-          {remotePicked.some((entry) => entry.kind === "dir")
-            ? "Folders are deleted with everything inside them. This cannot be undone."
-            : "This cannot be undone."}
+          {remotePicked.some((entry) => entry.kind === "dir") ? t("files.delete.folders") : t("common.cannotBeUndone")}
         </Confirm>
       )}
     </>
@@ -606,6 +602,7 @@ function FilePane({
   onDelete?(): void;
 }) {
   const node = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
   /** Where a range selection starts, and the row the keyboard is on. */
   const anchor = useRef<string | null>(null);
   const cursor = useRef<string | null>(null);
@@ -701,7 +698,7 @@ function FilePane({
             autoFocus
             type="text"
             value={typing}
-            aria-label={`Folder on ${caption}`}
+            aria-label={t("files.folderOn", { caption })}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -744,8 +741,8 @@ function FilePane({
             {/* The rest of the strip takes a path typed by hand. */}
             <button
               type="button"
-              aria-label="Type a path"
-              title="Type a path"
+              aria-label={t("files.typePath")}
+              title={t("files.typePath")}
               disabled={!pane.path}
               className="h-5 min-w-4 flex-1"
               onClick={() => setTyping(pane.path)}
@@ -753,14 +750,14 @@ function FilePane({
           </div>
         )}
         <ToolButton
-          label="Enclosing folder"
+          label={t("files.enclosing")}
           className="h-5 w-6"
           disabled={!pane.path || parent === pane.path}
           onClick={() => pane.go(parent)}
         >
           <ArrowUp size={14} />
         </ToolButton>
-        <ToolButton label="Home folder" className="h-5 w-6" disabled={!home} onClick={() => home && pane.go(home)}>
+        <ToolButton label={t("files.home")} className="h-5 w-6" disabled={!home} onClick={() => home && pane.go(home)}>
           <House size={14} />
         </ToolButton>
       </div>
@@ -825,7 +822,7 @@ function FilePane({
             pane.path !== "" &&
             !pane.loading && (
               <div className="pointer-events-none absolute inset-x-0 top-[23px] bottom-0 flex items-center justify-center">
-                <p className="text-[13px] leading-[18px] text-ink3">This folder is empty</p>
+                <p className="text-[13px] leading-[18px] text-ink3">{t("files.empty")}</p>
               </div>
             )
           )}
@@ -842,10 +839,11 @@ function FilePane({
 
 function summary(entries: FileEntry[], picked: FileEntry[]): string {
   const count = entries.length;
-  if (picked.length === 0) return `${count} ${count === 1 ? "item" : "items"}`;
+  if (picked.length === 0) return t("files.items", { count });
   const bytes = picked.reduce((sum, entry) => sum + (entry.kind === "dir" ? 0 : entry.size), 0);
   const files = picked.some((entry) => entry.kind !== "dir");
-  return `${picked.length} of ${count} selected${files ? `, ${formatBytes(bytes)}` : ""}`;
+  const selected = t("files.selectedOf", { picked: picked.length, count });
+  return files ? `${selected}, ${formatBytes(bytes)}` : selected;
 }
 
 function EntryIcon({ entry }: { entry: FileEntry }) {
@@ -857,12 +855,12 @@ function EntryIcon({ entry }: { entry: FileEntry }) {
 // ---- transfers -------------------------------------------------------------
 
 const T = {
-  name: { label: "Name", flex: "1 1 180px" },
-  from: { label: "From", flex: "1 1 160px" },
-  to: { label: "To", flex: "1 1 160px" },
-  progress: { label: "Progress", width: 200 },
-  size: { label: "Size", width: 150, align: "right" },
-  status: { label: "Status", width: 140 },
+  name: { label: "files.transfers.columns.name", flex: "1 1 180px" },
+  from: { label: "files.transfers.columns.from", flex: "1 1 160px" },
+  to: { label: "files.transfers.columns.to", flex: "1 1 160px" },
+  progress: { label: "files.transfers.columns.progress", width: 200 },
+  size: { label: "files.transfers.columns.size", width: 150, align: "right" },
+  status: { label: "files.transfers.columns.status", width: 140 },
 } satisfies Record<string, Column>;
 
 function Transfers({
@@ -880,12 +878,13 @@ function Transfers({
   onRetry(transfer: Transfer): void;
 }) {
   const clear = useStore((s) => s.clearTransfers);
+  const { t } = useTranslation();
 
   const count = (state: TransferProgress["state"]) =>
-    transfers.filter((t) => (t.progress?.state ?? "running") === state).length;
+    transfers.filter((transfer) => (transfer.progress?.state ?? "running") === state).length;
   const stopped = count("failed");
   const parts = [
-    [count("running"), "in progress"],
+    [count("running"), "inProgress"],
     [stopped, "stopped"],
     [count("cancelled"), "cancelled"],
     [count("done"), "done"],
@@ -893,21 +892,21 @@ function Transfers({
   const finished = transfers.some((t) => t.progress && t.progress.state !== "running");
 
   return (
-    <section aria-label="Transfers" className="flex flex-none flex-col border-t border-edge">
+    <section aria-label={t("files.transfers.title")} className="flex flex-none flex-col border-t border-edge">
       <div className="bar flex h-[30px] flex-none items-center gap-2 pr-2 pl-2.5">
-        <h2 className="text-[12px] leading-4 font-semibold">Transfers</h2>
+        <h2 className="text-[12px] leading-4 font-semibold">{t("files.transfers.title")}</h2>
         <span className={cx("tnum text-[11px]", stopped > 0 ? "text-bad" : "text-ink3")}>
           {parts
             .filter(([n]) => n > 0)
-            .map(([n, word]) => `${n} ${word}`)
+            .map(([n, word]) => t(`files.transfers.counts.${word}`, { count: n }))
             .join(", ")}
         </span>
         <span className="flex-1" />
         <Button size="sm" disabled={!finished} onClick={() => clear(tabId)}>
-          Clear Finished
+          {t("files.transfers.clearFinished")}
         </Button>
       </div>
-      <div role="table" aria-label="Transfers" className="max-h-[168px] overflow-auto">
+      <div role="table" aria-label={t("files.transfers.title")} className="max-h-[168px] overflow-auto">
         <div className="flex flex-col" style={{ minWidth: 860 }}>
           <TableHeader columns={Object.values(T)} />
           {transfers.map((transfer, index) => (
@@ -940,6 +939,7 @@ function TransferRow({
   onRetry(): void;
 }) {
   const remove = useStore((s) => s.removeTransfer);
+  const { t } = useTranslation();
   const progress = transfer.progress;
   const state = progress?.state ?? "running";
   const fraction = !progress ? 0 : progress.total > 0 ? progress.transferred / progress.total : state === "done" ? 1 : 0;
@@ -993,28 +993,28 @@ function TransferRow({
             ? ""
             : state === "done"
               ? formatBytes(progress.total || progress.transferred)
-              : `${formatBytes(progress.transferred)} of ${formatBytes(progress.total)}`}
+              : t("files.transfers.sizeOf", { done: formatBytes(progress.transferred), total: formatBytes(progress.total) })}
         </Cell>
         {state === "running" ? (
           <Cell column={T.status} row className="text-ink2">
-            <span className="min-w-0 flex-1 truncate">{progress ? "Copying" : "Starting"}</span>
-            <Button size="xs" aria-label={`Cancel ${transfer.name}`} onClick={() => void api.sftpCancel(transfer.id)}>
-              Cancel
+            <span className="min-w-0 flex-1 truncate">{progress ? t("files.transfers.copying") : t("files.transfers.starting")}</span>
+            <Button size="xs" aria-label={t("files.transfers.cancelName", { name: transfer.name })} onClick={() => void api.sftpCancel(transfer.id)}>
+              {t("common.cancel")}
             </Button>
           </Cell>
         ) : state === "done" ? (
           <Cell column={T.status} row className="!gap-[5px] text-ink2">
             <Check size={12} className="text-good" style={{ strokeWidth: 2.4 }} />
-            <span>Done</span>
+            <span>{t("files.transfers.done")}</span>
           </Cell>
         ) : state === "failed" ? (
           <Cell column={T.status} row className="!gap-[5px] text-bad">
             <X size={12} style={{ strokeWidth: 2.6 }} />
-            <span>Stopped</span>
+            <span>{t("files.transfers.stopped")}</span>
           </Cell>
         ) : (
           <Cell column={T.status} className="text-ink3">
-            Cancelled
+            {t("files.transfers.cancelled")}
           </Cell>
         )}
       </div>
@@ -1022,13 +1022,13 @@ function TransferRow({
         <div className={cx("flex min-h-8 flex-none items-center gap-2 pr-2.5 pb-[5px] pl-[30px] text-[12px] leading-4 text-bad", alt && "bg-alt")}>
           <TriangleAlert size={13} style={{ strokeWidth: 2 }} />
           <span role="alert" className="selectable min-w-0 flex-1 break-words">
-            {progress?.error ?? "The transfer stopped."}
+            {progress?.error ? errorMessage(progress.error) : t("files.transfers.stoppedText")}
           </span>
           <Button size="sm" onClick={onRetry}>
-            Try Again
+            {t("common.tryAgain")}
           </Button>
           <Button size="sm" onClick={() => remove(transfer.id)}>
-            Remove
+            {t("files.transfers.remove")}
           </Button>
         </div>
       )}

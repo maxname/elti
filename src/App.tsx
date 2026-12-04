@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PanelLeft } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
 import { CliInstall } from "./components/CliInstall";
@@ -12,7 +13,7 @@ import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
 import { LayerProvider, Para, ToolButton, cx } from "./components/ui";
 import { type ForwardStatus, type Id, type Question, type Settings, api, errorMessage } from "./lib/api";
-import { HOME, type Section, useStore } from "./lib/store";
+import { HOME, type Section, tabTitle, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
@@ -50,6 +51,7 @@ export function App() {
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
   const [startError, setStartError] = useState<string | null>(null);
+  useTranslation();
 
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +129,7 @@ export function App() {
         const sessions = useStore
           .getState()
           .tabs.filter((tab) => tab.kind === "terminal" && tab.status === "open")
-          .map((tab) => ({ tabId: tab.id, title: tab.title }));
+          .map((tab) => ({ tabId: tab.id, title: tabTitle(tab) }));
         void api.trayUpdate(sessions).catch(() => undefined);
       }, 150);
     };
@@ -186,7 +188,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const failure = startError ?? info?.vaultError ?? null;
+  const failure = startError ?? (info?.vaultError ? errorMessage(info.vaultError) : null);
   // Until the core has answered, the bar is laid out for the platform this was most likely built for.
   const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
 
@@ -243,11 +245,12 @@ function Vault() {
   const section = useStore((s) => s.section);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
+  const { t } = useTranslation();
 
   return (
     <>
       <TitleLead>
-        <ToolButton label={sidebarOpen ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar}>
+        <ToolButton label={sidebarOpen ? t("app.hideSidebar") : t("app.showSidebar")} onClick={toggleSidebar}>
           <PanelLeft size={16} />
         </ToolButton>
       </TitleLead>
@@ -281,17 +284,16 @@ function SectionView({ section }: { section: Section }) {
 }
 
 function VaultFailure({ error }: { error: string }) {
+  const { t } = useTranslation();
   return (
     <>
       <Title>Elti</Title>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-16 text-center">
-        <h1 className="text-[17px] leading-[22px] font-semibold">The vault could not be opened</h1>
+        <h1 className="text-[17px] leading-[22px] font-semibold">{t("app.vaultFailed")}</h1>
         <p className="field field-mono selectable mt-3 h-auto max-w-[520px] px-3 py-2 text-left leading-[18px] break-words">
           {error}
         </p>
-        <Para className="mt-3 max-w-[460px]">
-          Nothing was changed. Your hosts and keys are still in the vault file; fix the cause above and open Elti again.
-        </Para>
+        <Para className="mt-3 max-w-[460px]">{t("app.vaultFailedText")}</Para>
       </div>
     </>
   );

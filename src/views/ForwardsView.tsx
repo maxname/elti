@@ -2,6 +2,7 @@
 
 import { Laptop, PanelRight, Plus, Server, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote } from "../components/chrome";
 import {
@@ -47,27 +48,37 @@ import {
 import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
+import { t } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
 
 const COLUMNS = {
-  on: { label: "On", width: 52 },
-  name: { label: "Name", flex: "1.25 1 150px", sorted: true },
-  type: { label: "Type", width: 80 },
-  listen: { label: "Listens on", flex: "1 1 126px" },
-  through: { label: "Through", width: 124 },
-  to: { label: "Forwards to", flex: "1 1 126px" },
-  status: { label: "Status", width: 104 },
+  on: { label: "forwards.columns.on", width: 52 },
+  name: { label: "forwards.columns.name", flex: "1.25 1 150px", sorted: true },
+  type: { label: "forwards.columns.type", width: 80 },
+  listen: { label: "forwards.columns.listen", flex: "1 1 126px" },
+  through: { label: "forwards.columns.through", width: 124 },
+  to: { label: "forwards.columns.to", flex: "1 1 126px" },
+  status: { label: "forwards.columns.status", width: 104 },
 } satisfies Record<string, Column>;
 
-const KIND: Record<ForwardKind, string> = { local: "Local", remote: "Remote", dynamic: "Dynamic" };
 const STOPPED: ForwardStatus = { state: "stopped" };
 
 const STATE = {
-  stopped: { word: "Off", tone: "off", hollow: true, ink: "text-ink3" },
-  starting: { word: "Starting", tone: "warn", hollow: true, ink: "text-warn" },
-  active: { word: "Running", tone: "good", hollow: false, ink: "text-good" },
-  failed: { word: "Failed", tone: "bad", hollow: false, ink: "text-bad" },
+  stopped: { tone: "off", hollow: true, ink: "text-ink3" },
+  starting: { tone: "warn", hollow: true, ink: "text-warn" },
+  active: { tone: "good", hollow: false, ink: "text-good" },
+  failed: { tone: "bad", hollow: false, ink: "text-bad" },
 } as const;
+
+/** "This Mac" in the cases the sentences about a route need it. */
+function place(mac: boolean) {
+  const key = mac ? "mac" : "computer";
+  return {
+    here: t(`forwards.place.${key}.here`),
+    hereOf: t(`forwards.place.${key}.hereOf`),
+    hereOn: t(`forwards.place.${key}.hereOn`),
+  };
+}
 
 function isOn(status: ForwardStatus): boolean {
   return status.state === "active" || status.state === "starting";
@@ -89,6 +100,7 @@ export function ForwardsView() {
   const inspector = useInspector();
   const setSection = useStore((s) => s.setSection);
   const notify = useStore((s) => s.notify);
+  const { t } = useTranslation();
 
   const [selected, setSelected] = useState<Id | null>(null);
   // A rule to edit, a new one, or a new one made from a copy of another.
@@ -133,25 +145,25 @@ export function ForwardsView() {
   const noHosts = vault.hosts.length === 0;
   const newRule = (
     <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} disabled={noHosts} onClick={() => setEditing("new")}>
-      New Rule
+      {t("forwards.newRule")}
     </Button>
   );
 
   return (
     <>
-      <Title>Port Forwarding</Title>
+      <Title>{t("forwards.title")}</Title>
       <TitleTools>
         {newRule}
-        <ToolButton label={inspector.open ? "Hide details" : "Show details"} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
           <PanelRight size={16} />
         </ToolButton>
-        <SearchField placeholder="Search rules" />
+        <SearchField placeholder={t("forwards.search")} />
       </TitleTools>
 
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label="Port forwarding rules"
+            label={t("forwards.listLabel")}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -166,25 +178,23 @@ export function ForwardsView() {
             empty={
               total === 0 ? (
                 <EmptyState
-                  title="No forwarding rules yet"
+                  title={t("forwards.empty.title")}
                   actions={
                     noHosts ? (
                       <Button kind="primary" size="lg" onClick={() => setSection("hosts")}>
-                        Show Hosts
+                        {t("forwards.empty.showHosts")}
                       </Button>
                     ) : (
                       <Button kind="primary" size="lg" icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-                        New Rule
+                        {t("forwards.newRule")}
                       </Button>
                     )
                   }
                 >
-                  {noHosts
-                    ? "A rule tunnels a port through one of your hosts, so add a host first."
-                    : "A rule tunnels a port through one of your hosts: reach a database behind a server, show a local site to someone outside, or browse through a SOCKS proxy."}
+                  {noHosts ? t("forwards.empty.noHosts") : t("forwards.empty.text")}
                 </EmptyState>
               ) : rules.length === 0 ? (
-                <ListNote>No rule matches “{query.trim()}”.</ListNote>
+                <ListNote>{t("forwards.noMatch", { query: query.trim() })}</ListNote>
               ) : undefined
             }
           >
@@ -203,7 +213,7 @@ export function ForwardsView() {
                   >
                     <Cell column={COLUMNS.on} row>
                       <Switch
-                        label={`${forward.label}: ${isOn(status) ? "stop" : "start"}`}
+                        label={isOn(status) ? t("forwards.switchStop", { label: forward.label }) : t("forwards.switchStart", { label: forward.label })}
                         on={isOn(status)}
                         disabled={!host}
                         onChange={(on) => void turn(forward, on)}
@@ -213,7 +223,7 @@ export function ForwardsView() {
                       {forward.label}
                     </Cell>
                     <Cell column={COLUMNS.type} className="r2">
-                      {KIND[forward.kind]}
+                      {t(`forwards.kind.${forward.kind}`)}
                     </Cell>
                     <Cell column={COLUMNS.listen} className="r2 font-mono text-[12px]">
                       {bindOf(forward)}
@@ -225,12 +235,12 @@ export function ForwardsView() {
                       </Cell>
                     ) : (
                       <Cell column={COLUMNS.through} className="text-bad">
-                        Deleted host
+                        {t("forwards.deletedHost")}
                       </Cell>
                     )}
                     {forward.kind === "dynamic" ? (
                       <Cell column={COLUMNS.to} className="r2 text-[12px]">
-                        Any address
+                        {t("forwards.anyAddress")}
                       </Cell>
                     ) : (
                       <Cell column={COLUMNS.to} className="r2 font-mono text-[12px]">
@@ -239,17 +249,17 @@ export function ForwardsView() {
                     )}
                     <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink)}>
                       <Lamp tone={state.tone} hollow={state.hollow} />
-                      <span>{state.word}</span>
+                      <span>{t(`forwards.state.${status.state}`)}</span>
                     </Cell>
                   </Row>
                   {status.state === "failed" && (
                     <div className={cx("flex min-h-[30px] flex-none items-center gap-2 pr-2.5 pb-1 pl-[62px] text-[12px] leading-4 text-bad", alt && "bg-alt")}>
                       <TriangleAlert size={13} style={{ strokeWidth: 2 }} />
                       <span role="alert" className="selectable min-w-0 flex-1 break-words">
-                        {status.error}
+                        {errorMessage(status.error)}
                       </span>
                       <Button size="sm" disabled={!host} onClick={() => void turn(forward, true)}>
-                        Try Again
+                        {t("common.tryAgain")}
                       </Button>
                     </div>
                   )}
@@ -259,8 +269,8 @@ export function ForwardsView() {
           </List>
           <PaneFooter>
             <AddRemove
-              addLabel="New rule"
-              removeLabel="Delete rule"
+              addLabel={t("forwards.addLabel")}
+              removeLabel={t("forwards.removeLabel")}
               onAdd={noHosts ? undefined : () => setEditing("new")}
               onRemove={current ? () => setDeleting(current.forward) : undefined}
             />
@@ -270,7 +280,7 @@ export function ForwardsView() {
         </main>
 
         {inspector.open && (
-          <Inspector label={current ? `The rule ${current.forward.label}` : "Details"}>
+          <Inspector label={current ? t("forwards.theRule", { name: current.forward.label }) : t("common.details")}>
             {current ? (
               <RuleDetails
                 forward={current.forward}
@@ -282,7 +292,7 @@ export function ForwardsView() {
                 onDuplicate={() => setEditing({ copyOf: current.forward })}
               />
             ) : (
-              <InspectorEmpty>{total === 0 ? "The selected rule and its route appear here." : "No rule selected"}</InspectorEmpty>
+              <InspectorEmpty>{total === 0 ? t("forwards.appearsHere") : t("forwards.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -291,17 +301,17 @@ export function ForwardsView() {
       <StatusRow>
         <StatusBar
           left={[
-            <StatusItem>{total === 0 ? "No rules" : `${total} ${total === 1 ? "rule" : "rules"}`}</StatusItem>,
+            <StatusItem>{total === 0 ? t("forwards.none") : t("forwards.count", { count: total })}</StatusItem>,
             running > 0 && (
               <StatusItem>
                 <Lamp tone="good" />
-                <span>{running} running</span>
+                <span>{t("forwards.running", { count: running })}</span>
               </StatusItem>
             ),
             failed > 0 && (
               <StatusItem className="text-bad">
                 <Lamp tone="bad" />
-                <span>{failed} failed</span>
+                <span>{t("forwards.failed", { count: failed })}</span>
               </StatusItem>
             ),
           ]}
@@ -321,12 +331,12 @@ export function ForwardsView() {
       )}
       {deleting && (
         <Confirm
-          title={`Delete “${deleting.label}”?`}
-          confirm="Delete Rule"
+          title={t("forwards.delete.title", { name: deleting.label })}
+          confirm={t("forwards.delete.confirm")}
           onConfirm={() => mutate(() => api.forwardDelete(deleting.id))}
           onClose={() => setDeleting(null)}
         >
-          The tunnel is stopped if it is running.
+          {t("forwards.delete.text")}
         </Confirm>
       )}
     </>
@@ -334,9 +344,9 @@ export function ForwardsView() {
 }
 
 function footerText(total: number, running: number, failed: number): string {
-  if (total === 0) return "No rules";
-  const parts = [`${running} of ${total} running`];
-  if (failed > 0) parts.push(`${failed} failed`);
+  if (total === 0) return t("forwards.none");
+  const parts = [t("forwards.runningOf", { running, count: total })];
+  if (failed > 0) parts.push(t("forwards.failed", { count: failed }));
   return parts.join(", ");
 }
 
@@ -397,11 +407,12 @@ function RuleDetails({
   onEdit(): void;
   onDuplicate(): void;
 }) {
+  const { t } = useTranslation();
   const state = STATE[status.state];
   const on = isOn(status);
   const live = status.state === "active";
-  const here = mac ? "This Mac" : "This computer";
-  const through = host?.label ?? "Deleted host";
+  const here = mac ? t("forwards.thisMac") : t("forwards.thisComputer");
+  const through = host?.label ?? t("forwards.deletedHost");
   const laptop = <Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
   const server = <Server size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
   const hostMark = <HostMark color={host ? hostColor(host) : "var(--color-ink3)"} hollow={!host} />;
@@ -414,61 +425,65 @@ function RuleDetails({
         detail={
           <span className={cx("flex items-center gap-1.5", state.ink)}>
             <Lamp tone={state.tone} hollow={state.hollow} />
-            <span>{state.word}</span>
+            <span>{t(`forwards.state.${status.state}`)}</span>
           </span>
         }
       >
         <Button kind={on ? "secondary" : "primary"} size="lg" className="flex-1" disabled={!host} onClick={() => onTurn(!on)}>
-          {on ? "Stop" : status.state === "failed" ? "Try Again" : "Start"}
+          {on ? t("forwards.stop") : status.state === "failed" ? t("common.tryAgain") : t("forwards.start")}
         </Button>
         <Button size="lg" onClick={onEdit}>
-          Edit…
+          {t("common.editEllipsis")}
         </Button>
         <Button size="lg" onClick={onDuplicate}>
-          Duplicate
+          {t("forwards.duplicate")}
         </Button>
       </InspectorHead>
       {/* Refusal is made for wrapping rows; in the inspector's column it keeps its own height. */}
-      {status.state === "failed" && <Refusal className="flex-none !basis-auto px-3.5 pb-3">{status.error}</Refusal>}
+      {status.state === "failed" && <Refusal className="flex-none !basis-auto px-3.5 pb-3">{errorMessage(status.error)}</Refusal>}
 
-      <InspectorSection title="Route">
+      <InspectorSection title={t("forwards.route.title")}>
         <div className="flex flex-col px-3.5">
           {forward.kind === "remote" ? (
             <>
               <Stop mark={hostMark} name={through} value={bindOf(forward)} />
-              <Leg live={live}>Back through the SSH session</Leg>
+              <Leg live={live}>{t("forwards.route.back")}</Leg>
               <Stop mark={laptop} name={here} />
-              <Leg live={live}>Connects from {mac ? "this Mac" : "this computer"}</Leg>
-              <Stop mark={server} name="Destination" value={destinationOf(forward)} />
+              <Leg live={live}>{t("forwards.route.connectsFrom", { from: place(mac).hereOf })}</Leg>
+              <Stop mark={server} name={t("forwards.route.destination")} value={destinationOf(forward)} />
             </>
           ) : (
             <>
               <Stop mark={laptop} name={here} value={bindOf(forward)} />
-              <Leg live={live}>SSH session to {through}</Leg>
+              <Leg live={live}>{t("forwards.route.sessionTo", { host: through })}</Leg>
               <Stop mark={hostMark} name={through} value={hostValue} />
-              <Leg live={live}>Connects from {through}</Leg>
-              <Stop mark={server} name="Destination" value={forward.kind === "dynamic" ? "Any address" : destinationOf(forward)} />
+              <Leg live={live}>{t("forwards.route.connectsFrom", { from: through })}</Leg>
+              <Stop
+                mark={server}
+                name={t("forwards.route.destination")}
+                value={forward.kind === "dynamic" ? t("forwards.anyAddress") : destinationOf(forward)}
+              />
             </>
           )}
         </div>
       </InspectorSection>
 
-      <InspectorSection title="Rule">
-        <Fact label="Type">{forward.kind === "dynamic" ? "Dynamic (SOCKS5 proxy)" : KIND[forward.kind]}</Fact>
-        <Fact label="Listens on" mono>
+      <InspectorSection title={t("forwards.rule.title")}>
+        <Fact label={t("forwards.rule.type")}>{forward.kind === "dynamic" ? t("forwards.rule.dynamicSocks") : t(`forwards.kind.${forward.kind}`)}</Fact>
+        <Fact label={t("forwards.rule.listensOn")} mono>
           {bindOf(forward)}
         </Fact>
-        <Fact label="Through" faint={!host}>
+        <Fact label={t("forwards.rule.through")} faint={!host}>
           {through}
         </Fact>
         {forward.kind === "dynamic" ? (
-          <Fact label="Forwards to">Any address</Fact>
+          <Fact label={t("forwards.rule.forwardsTo")}>{t("forwards.anyAddress")}</Fact>
         ) : (
-          <Fact label="Forwards to" mono>
+          <Fact label={t("forwards.rule.forwardsTo")} mono>
             {destinationOf(forward)}
           </Fact>
         )}
-        <Fact label="Starts">{forward.startOnLaunch ? "When Elti opens" : "When you start it"}</Fact>
+        <Fact label={t("forwards.rule.starts")}>{forward.startOnLaunch ? t("forwards.rule.whenEltiOpens") : t("forwards.rule.whenYouStart")}</Fact>
       </InspectorSection>
     </>
   );
@@ -499,9 +514,10 @@ function RuleSheet({
   onClose(): void;
 }) {
   const hosts = useStore((s) => s.vault.hosts);
+  const { t } = useTranslation();
 
   const from = forward ?? template;
-  const [label, setLabel] = useState(forward?.label ?? (template ? `${template.label} copy` : ""));
+  const [label, setLabel] = useState(forward?.label ?? (template ? t("forwards.copyName", { name: template.label }) : ""));
   const [kind, setKind] = useState<ForwardKind>(from?.kind ?? "local");
   const [hostId, setHostId] = useState(from?.hostId ?? hosts[0]?.id ?? "");
   const [bindAddress, setBindAddress] = useState(from?.bindAddress ?? "127.0.0.1");
@@ -518,15 +534,12 @@ function RuleSheet({
     validPort(bindPort) &&
     (!needsDestination || (destHost.trim() !== "" && validPort(destPort)));
 
-  const here = mac ? "this Mac" : "this computer";
-  const host = hosts.find((h) => h.id === hostId)?.label ?? "the host";
-  const bind = `${bindAddress.trim() || "127.0.0.1"}:${bindPort || "port"}`;
-  const destination = `${destHost.trim() || "address"}:${destPort || "port"}`;
-  const explanation = {
-    local: `Connections to ${bind} on ${here} go through ${host} and come out at ${destination}, as ${host} sees it.`,
-    remote: `Connections to ${bind} on ${host} come back through the tunnel to ${destination}, as ${here} sees it.`,
-    dynamic: `A SOCKS5 proxy on ${bind} of ${here}. Whatever uses it reaches the network from ${host}.`,
-  }[kind];
+  const host = hosts.find((h) => h.id === hostId)?.label ?? t("forwards.sheet.theHost");
+  const port = t("forwards.sheet.portWord");
+  const bind = `${bindAddress.trim() || "127.0.0.1"}:${bindPort || port}`;
+  const destination = `${destHost.trim() || t("forwards.sheet.addressWord")}:${destPort || port}`;
+  const values = { bind, host, destination, ...place(mac) };
+  const explanation = t(`forwards.sheet.explain.${kind}`, values);
 
   const save = async () => {
     if (!valid || saving) return;
@@ -553,34 +566,34 @@ function RuleSheet({
     onSaved(saved);
   };
 
-  const title = forward ? `Edit ${forward.label}` : "New Rule";
+  const title = forward ? t("forwards.sheet.editTitle", { name: forward.label }) : t("forwards.newRule");
 
   return (
     <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={save}>
       <SheetTitle>{title}</SheetTitle>
       <SheetForm>
-        <FormRow label="Name" htmlFor="rule-name">
+        <FormRow label={t("forwards.sheet.name")} htmlFor="rule-name">
           <TextField
             id="rule-name"
             data-autofocus={forward ? undefined : true}
             value={label}
-            placeholder="Defaults to the ports"
+            placeholder={t("forwards.sheet.namePlaceholder")}
             onChange={(event) => setLabel(event.target.value)}
           />
         </FormRow>
-        <FormRow label="Type">
+        <FormRow label={t("forwards.sheet.type")}>
           <Segmented<ForwardKind>
-            label="Type"
+            label={t("forwards.sheet.type")}
             value={kind}
             onChange={setKind}
             options={[
-              { value: "local", label: "Local" },
-              { value: "remote", label: "Remote" },
-              { value: "dynamic", label: "Dynamic" },
+              { value: "local", label: t("forwards.kind.local") },
+              { value: "remote", label: t("forwards.kind.remote") },
+              { value: "dynamic", label: t("forwards.kind.dynamic") },
             ]}
           />
         </FormRow>
-        <FormRow label="Through" htmlFor="rule-host">
+        <FormRow label={t("forwards.sheet.through")} htmlFor="rule-host">
           <Popup id="rule-host" value={hostId} onChange={(event) => setHostId(event.target.value)}>
             {hosts.map((h) => (
               <option key={h.id} value={h.id}>
@@ -592,7 +605,7 @@ function RuleSheet({
 
         <SheetRule />
 
-        <FormRow label="Listen on" htmlFor="rule-bind" top>
+        <FormRow label={t("forwards.sheet.listenOn")} htmlFor="rule-bind" top>
           <TextField
             id="rule-bind"
             mono
@@ -603,7 +616,7 @@ function RuleSheet({
             onChange={(event) => setBindAddress(event.target.value)}
           />
           <label htmlFor="rule-bind-port" className="text-[13px] text-ink2">
-            Port
+            {t("forwards.sheet.port")}
           </label>
           <TextField
             id="rule-bind-port"
@@ -616,13 +629,11 @@ function RuleSheet({
             onChange={(event) => setBindPort(event.target.value)}
           />
           <Hint>
-            {kind === "remote"
-              ? `An address of ${host}. The server decides whether anything but 127.0.0.1 is allowed.`
-              : `An address of ${here}.`}
+            {kind === "remote" ? t("forwards.sheet.bindHintRemote", values) : t("forwards.sheet.bindHint", values)}
           </Hint>
         </FormRow>
         {needsDestination && (
-          <FormRow label="Forward to" htmlFor="rule-dest" top>
+          <FormRow label={t("forwards.sheet.forwardTo")} htmlFor="rule-dest" top>
             <TextField
               id="rule-dest"
               mono
@@ -633,7 +644,7 @@ function RuleSheet({
               onChange={(event) => setDestHost(event.target.value)}
             />
             <label htmlFor="rule-dest-port" className="text-[13px] text-ink2">
-              Port
+              {t("forwards.sheet.port")}
             </label>
             <TextField
               id="rule-dest-port"
@@ -645,12 +656,12 @@ function RuleSheet({
               aria-invalid={destPort !== "" && !validPort(destPort) ? true : undefined}
               onChange={(event) => setDestPort(event.target.value)}
             />
-            <Hint>{kind === "local" ? `An address as ${host} sees it.` : `An address as ${here} sees it.`}</Hint>
+            <Hint>{kind === "local" ? t("forwards.sheet.destHintLocal", values) : t("forwards.sheet.destHintRemote", values)}</Hint>
           </FormRow>
         )}
 
         <div className="pl-[114px]">
-          <Checkbox label="Start when Elti opens" checked={startOnLaunch} onChange={setStartOnLaunch} />
+          <Checkbox label={t("forwards.sheet.startOnLaunch")} checked={startOnLaunch} onChange={setStartOnLaunch} />
         </div>
 
         <SheetRule />
@@ -669,16 +680,16 @@ function RuleSheet({
                 onDelete(forward);
               }}
             >
-              Delete Rule…
+              {t("forwards.sheet.deleteEllipsis")}
             </Button>
           )
         }
       >
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || saving}>
-          Save
+          {t("common.save")}
         </Button>
       </SheetFooter>
     </Sheet>

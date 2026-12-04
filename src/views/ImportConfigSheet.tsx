@@ -3,28 +3,30 @@
 
 import { Download } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, Popup, Refusal, Sheet, SheetFooter, SheetTitle, Spinner, cx } from "../components/ui";
 import { type ImportCandidate, type ImportReport, api, errorMessage } from "../lib/api";
 import { useStore } from "../lib/store";
 
 /** Why a row cannot be ticked, or is not ticked to begin with. */
-const NOTE: Partial<Record<ImportCandidate["state"], string>> = {
-  gitRemote: "Looks like a Git remote",
-  exists: "In the vault already",
-  pattern: "A pattern, not a single host",
-};
-
-const NEW_GROUP = "Imported";
+const NOTE = {
+  gitRemote: "importConfig.notes.gitRemote",
+  exists: "importConfig.notes.exists",
+  pattern: "importConfig.notes.pattern",
+} as const satisfies Partial<Record<ImportCandidate["state"], string>>;
 
 export function ImportConfigSheet({ onImported, onClose }: { onImported(report: ImportReport): void; onClose(): void }) {
   const groups = useStore((s) => s.vault.groups);
+  const { t } = useTranslation();
+  // The group made for what comes in, named in the language spoken when the sheet opened.
+  const [newGroupName] = useState(() => t("importConfig.newGroup"));
   const [candidates, setCandidates] = useState<ImportCandidate[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [copyKeys, setCopyKeys] = useState(true);
   // A group for what comes in, so that it can be looked over and moved in one go.
-  const [group, setGroup] = useState<string>(NEW_GROUP);
+  const [group, setGroup] = useState<string>(newGroupName);
   const [importing, setImporting] = useState(false);
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
   const chosen = useMemo(() => (candidates ?? []).filter((c) => ticked.has(c.alias)), [candidates, ticked]);
   const keyFiles = useMemo(() => new Set(chosen.map((c) => c.keyFile).filter((file): file is string => !!file)), [chosen]);
   const selectable = (candidates ?? []).filter((c) => c.state === "ready" || c.state === "gitRemote");
-  const hasImportedGroup = groups.some((g) => g.name.toLowerCase() === NEW_GROUP.toLowerCase());
+  const hasImportedGroup = groups.some((g) => g.name.toLowerCase() === newGroupName.toLowerCase());
 
   const toggle = (alias: string) =>
     setTicked((previous) => {
@@ -71,11 +73,9 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
     }
   };
 
-  const hosts = (count: number) => `${count} ${count === 1 ? "Host" : "Hosts"}`;
-
   return (
-    <Sheet label="Import from the SSH config file" width={720} refusal={candidates ? failure : null} onClose={onClose} onSubmit={() => void submit()}>
-      <SheetTitle mark={<Download size={16} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>Import from ~/.ssh/config</SheetTitle>
+    <Sheet label={t("importConfig.label")} width={720} refusal={candidates ? failure : null} onClose={onClose} onSubmit={() => void submit()}>
+      <SheetTitle mark={<Download size={16} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>{t("importConfig.title")}</SheetTitle>
 
       <div className="flex min-h-0 flex-col gap-3 px-6 pb-5">
         {!candidates ? (
@@ -84,39 +84,38 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
           ) : (
             <p className="flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
               <Spinner />
-              Reading the file
+              {t("importConfig.reading")}
             </p>
           )
         ) : (
           <>
             <p className="text-[13px] leading-[18px] text-ink2">
-              {candidates.length} {candidates.length === 1 ? "entry" : "entries"} found. The ones you tick are copied into the vault. The file
-              itself is not changed.
+              {t("importConfig.found", { count: candidates.length })}
             </p>
 
             <div
               role="table"
-              aria-label="Hosts found in the config file"
+              aria-label={t("importConfig.tableLabel")}
               className="flex max-h-[300px] min-h-0 flex-col overflow-y-auto rounded-[5px] bg-well shadow-(--sunk)"
             >
               <div role="row" className="th bar th-sticky">
-                <div role="columnheader" style={{ flex: "0 0 34px" }} aria-label="Import" />
+                <div role="columnheader" style={{ flex: "0 0 34px" }} aria-label={t("importConfig.columns.import")} />
                 <div role="columnheader" style={{ flex: "1 1 130px" }}>
-                  Host
+                  {t("importConfig.columns.host")}
                 </div>
                 <div role="columnheader" style={{ flex: "1.6 1 190px" }}>
-                  Address
+                  {t("importConfig.columns.address")}
                 </div>
                 <div role="columnheader" style={{ flex: "0 0 110px" }}>
-                  Jump host
+                  {t("importConfig.columns.jump")}
                 </div>
                 <div role="columnheader" style={{ flex: "0 0 130px" }}>
-                  Key
+                  {t("importConfig.columns.key")}
                 </div>
               </div>
               {candidates.map((c, index) => {
                 const enabled = c.state === "ready" || c.state === "gitRemote";
-                const note = NOTE[c.state];
+                const note = c.state === "ready" ? undefined : t(NOTE[c.state]);
                 return (
                   <div
                     key={c.alias}
@@ -132,7 +131,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
                       <input
                         type="checkbox"
                         className="check"
-                        aria-label={`Import ${c.alias}`}
+                        aria-label={t("importConfig.importAlias", { alias: c.alias })}
                         checked={ticked.has(c.alias)}
                         disabled={!enabled}
                         onChange={() => toggle(c.alias)}
@@ -166,16 +165,16 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               {keyFiles.size > 0 && (
                 <Checkbox
-                  label={`Copy the ${keyFiles.size === 1 ? "key" : `${keyFiles.size} keys`} these hosts use into the vault`}
+                  label={t("importConfig.copyKeys", { count: keyFiles.size })}
                   checked={copyKeys}
                   onChange={setCopyKeys}
                 />
               )}
               <label className="flex items-center gap-2 text-[13px]">
-                <span className="text-ink2">Add to group</span>
+                <span className="text-ink2">{t("importConfig.addToGroup")}</span>
                 <Popup value={group} onChange={(event) => setGroup(event.target.value)} className="w-[170px]">
-                  <option value="">None</option>
-                  {!hasImportedGroup && <option value={NEW_GROUP}>{NEW_GROUP} (new)</option>}
+                  <option value="">{t("common.none")}</option>
+                  {!hasImportedGroup && <option value={newGroupName}>{t("importConfig.newGroupOption", { name: newGroupName })}</option>}
                   {groups.map((g) => (
                     <option key={g.id} value={g.name}>
                       {g.name}
@@ -193,16 +192,16 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
         danger={
           candidates && (
             <span className="text-[12px] text-ink2 tnum">
-              {chosen.length} of {selectable.length} selected
+              {t("importConfig.selected", { chosen: chosen.length, count: selectable.length })}
             </span>
           )
         }
       >
         <Button size="lg" keys="esc" onClick={onClose}>
-          Cancel
+          {t("common.cancel")}
         </Button>
         <Button kind="primary" size="lg" type="submit" keys="↵" disabled={chosen.length === 0 || importing} data-autofocus>
-          {chosen.length === 0 ? "Import" : `Import ${hosts(chosen.length)}`}
+          {chosen.length === 0 ? t("importConfig.import") : t("importConfig.importHosts", { count: chosen.length })}
         </Button>
       </SheetFooter>
     </Sheet>

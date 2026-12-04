@@ -3,6 +3,8 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+import { type LanguageSetting, i18n } from "./i18n";
+
 export type Id = string;
 
 export interface Capabilities {
@@ -12,17 +14,34 @@ export interface Capabilities {
   sshConfigImport: boolean;
 }
 
+/**
+ * An error from the core (`sshterm_core::error::Described`): a code the
+ * interface finds its words for in `errors`, the values they take, and the
+ * English message for a code it has no words for.
+ */
+export interface CoreError {
+  code: string;
+  args: Record<string, string>;
+  message: string;
+  /** The error underneath; its words stand for `{{reason}}`. */
+  cause?: CoreError;
+}
+
 export interface AppInfo {
   version: string;
   capabilities: Capabilities;
   home: string;
-  vaultError: string | null;
+  vaultError: CoreError | null;
+  /** The system's preferred languages, most wanted first ("ru-RU"). */
+  systemLanguages: string[];
 }
 
 /** Preferences, kept by the core beside the vault (`sshterm-core::settings`). */
 export interface Settings {
   /** How the app sits on the desktop; only macOS has a use for these so far. */
   general: {
+    /** The language of the interface; "system" follows the system's. */
+    language: LanguageSetting;
     menuBar: boolean;
     keepRunning: boolean;
   };
@@ -57,7 +76,7 @@ export interface Settings {
 
 /** What the core starts with when there is no settings file. */
 export const DEFAULT_SETTINGS: Settings = {
-  general: { menuBar: true, keepRunning: true },
+  general: { language: "system", menuBar: true, keepRunning: true },
   terminal: {
     font: "jetbrains-mono",
     fontSize: 13,
@@ -195,7 +214,7 @@ export type ForwardStatus =
   | { state: "stopped" }
   | { state: "starting" }
   | { state: "active" }
-  | { state: "failed"; error: string };
+  | { state: "failed"; error: CoreError };
 
 export interface ImportCandidate {
   alias: string;
@@ -216,7 +235,7 @@ export interface ImportReport {
   imported: number;
   skipped: number;
   keys: number;
-  notes: string[];
+  notes: CoreError[];
 }
 
 export interface FileEntry {
@@ -235,7 +254,7 @@ export interface TransferProgress {
   transferred: number;
   total: number;
   current: string;
-  error: string | null;
+  error: CoreError | null;
 }
 
 export interface HostKeyRequest {
@@ -248,6 +267,9 @@ export interface HostKeyRequest {
 
 export interface AuthPrompt {
   target: string;
+  /** A password (again, after a wrong one), or the server's own questions. */
+  kind: "password" | "passwordAgain" | "server";
+  /** For the server's questions, its name for them; may be empty. */
   title: string;
   instructions: string;
   fields: { label: string; secret: boolean }[];
@@ -264,7 +286,7 @@ export type Answer =
   | { kind: "auth"; reply: { values: string[]; remember: boolean } | null };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
-export type TerminalMessage = ArrayBuffer | { type: "closed"; exitCode: number | null; error: string | null };
+export type TerminalMessage = ArrayBuffer | { type: "closed"; exitCode: number | null; error: CoreError | null };
 
 /** What "Install Command-Line Tool…" did, or what has the name `elti` already. */
 export type CliInstall =
@@ -365,9 +387,34 @@ export const api = {
   forwardStatuses: () => invoke<Record<Id, ForwardStatus>>("forward_statuses"),
 };
 
-/** Commands reject with a plain message; anything else is a bug worth seeing. */
+function isCoreError(error: unknown): error is CoreError {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    typeof (error as CoreError).code === "string" &&
+    typeof (error as CoreError).message === "string"
+  );
+}
+
+/** An error from the core in the language spoken now; its English message when there are no words for its code. */
+function describe(error: CoreError): string {
+  const key = `errors.${error.code}`;
+  if (error.code === "invalid" || !i18n.exists(key)) return error.message;
+  const values: Record<string, string> = { ...error.args };
+  if (error.cause) values.reason = describe(error.cause);
+  const text: unknown = i18n.t(key as never, values);
+  return typeof text === "string" ? text : error.message;
+}
+
+/** Commands reject with a core error; anything else is a bug worth seeing. */
 export function errorMessage(error: unknown): string {
+  if (isCoreError(error)) return describe(error);
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/** Any failure as a core error, for what keeps one to show later; a plain message gets no code. */
+export function asCoreError(error: unknown): CoreError {
+  return isCoreError(error) ? error : { code: "invalid", args: {}, message: errorMessage(error) };
 }
