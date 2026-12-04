@@ -87,7 +87,7 @@ pub fn bundled() -> Option<PathBuf> {
 /// offers the item.
 #[cfg(target_os = "macos")]
 pub fn available() -> bool {
-    cfg!(unix) && bundled().is_some()
+    bundled().is_some()
 }
 
 #[cfg(not(unix))]
