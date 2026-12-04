@@ -1054,6 +1054,8 @@ mod tests {
             instructions: String::new(),
             fields: vec![],
             can_remember: false,
+            key_name: None,
+            key_file: None,
         }
     }
 

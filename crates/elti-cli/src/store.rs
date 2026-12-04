@@ -76,8 +76,9 @@ pub fn explain(error: &Error, host: &str) -> String {
              check and save its key, then try again."
         ),
         Error::Cancelled => format!(
-            "{host} asks for a password or a code that is not saved in the vault, and there is \
-             nobody to ask here. Save the password for this host in Elti, or give the host a key."
+            "{host} asks for a password, a code or the passphrase of its key, which the vault \
+             does not keep, and there is nobody to ask here. Save the password or the passphrase \
+             in Elti, or give the host a key without one."
         ),
         Error::AuthFailed { .. } => {
             format!("{error}. Check the key and the password of this host in Elti.")

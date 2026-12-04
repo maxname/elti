@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type CoreError, type Host, type SshKey, type Vault, api } from "../lib/api";
+import { open } from "@tauri-apps/plugin-dialog";
+
+import { type AppInfo, type CoreError, type Host, type SshKey, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { KeysView, NewKeySheet, keyType } from "./KeysView";
@@ -42,6 +44,7 @@ function key(patch: Partial<SshKey> = {}): SshKey {
     addedAt: Date.UTC(2026, 8, 14, 10, 12),
     encrypted: true,
     bits: 4096,
+    file: null,
     ...patch,
   };
 }
@@ -190,9 +193,9 @@ describe("the New Key sheet", () => {
     // Without hosts there is nothing to install on.
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Save the passphrase in the vault" }));
-    expect(screen.queryByText(/cannot sign in with this key/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/asks for the passphrase when it signs in/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "x" } });
-    expect(screen.getByText(/cannot sign in with this key/)).toBeInTheDocument();
+    expect(screen.getByText(/asks for the passphrase when it signs in/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "" } });
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
@@ -250,5 +253,103 @@ describe("the Keys view", () => {
     // The new key is selected, and the inspector says when it was added.
     expect(await screen.findByText("RSA 4096, added 14 Sep 2026")).toBeInTheDocument();
     expect(screen.getByText("Saved in the vault")).toBeInTheDocument();
+  });
+});
+
+describe("where a key is kept", () => {
+  const INFO: AppInfo = {
+    version: "0.0.0",
+    capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+    home: "/Users/pi",
+    vaultError: null,
+    systemLanguages: ["en-GB"],
+  };
+  const inVault = key({ id: "key-vault", name: "deploy-ed25519", algorithm: "ssh-ed25519", bits: null });
+  const inFile = key({ id: "key-file", name: "homelab-rsa", file: "/Users/pi/.ssh/id_rsa", hasPassphrase: false });
+
+  afterEach(() => {
+    useStore.setState({ info: null });
+    vi.restoreAllMocks();
+  });
+
+  it("shows in the table and in the inspector, and can be searched for", async () => {
+    useStore.setState({ info: INFO, vault: vaultWith([inVault, inFile]), query: "" });
+    render(<KeysView />);
+    expect(screen.getByText("Kept in")).toBeInTheDocument();
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")];
+    expect(within(rows()[0]).getByText("Vault")).toBeInTheDocument();
+    expect(within(rows()[1]).getByText("~/.ssh/id_rsa")).toHaveAttribute("title", "/Users/pi/.ssh/id_rsa");
+
+    fireEvent.mouseDown(rows()[1]);
+    const inspector = await screen.findByRole("complementary", { name: "The key homelab-rsa" });
+    expect(within(inspector).getAllByText("~/.ssh/id_rsa")).toHaveLength(1);
+    expect(within(inspector).getByText("Not saved")).toBeInTheDocument();
+
+    act(() => useStore.setState({ query: "id_rsa" }));
+    expect(rows()).toHaveLength(1);
+    act(() => useStore.setState({ query: "" }));
+  });
+
+  it("is chosen when a key file is imported, and the passphrase can stay unsaved", async () => {
+    vi.mocked(open).mockResolvedValue("/Users/pi/.ssh/id_rsa");
+    const imported = vi.spyOn(api, "keyImportFile").mockResolvedValue(inFile);
+    vi.spyOn(api, "vault").mockResolvedValue(vaultWith([inFile]));
+    useStore.setState({ info: INFO, vault: vaultWith([]), query: "" });
+    render(<KeysView />);
+    fireEvent.click(screen.getByRole("button", { name: /Import a Key/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Import a Key" });
+    expect(within(sheet).getByText("The key is copied into the vault; the file is left alone.")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Choose/ }));
+    expect(await within(sheet).findByText("~/.ssh/id_rsa")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("radio", { name: "In Its File" }));
+    expect(within(sheet).getByText(/Elti reads the file each time it signs in/)).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText("Passphrase"), { target: { value: "correct horse" } });
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Save the passphrase in the vault" }));
+    expect(within(sheet).getByText(/asks for it when it signs in with the key/)).toBeInTheDocument();
+    fireEvent.submit(sheet);
+    await waitFor(() =>
+      expect(imported).toHaveBeenCalledWith("/Users/pi/.ssh/id_rsa", "correct horse", { savePassphrase: false, keepInFile: true }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("pasted keys keep their passphrase only when asked to", async () => {
+    const imported = vi.spyOn(api, "keyImport").mockResolvedValue(inVault);
+    vi.spyOn(api, "vault").mockResolvedValue(vaultWith([inVault]));
+    useStore.setState({ info: INFO, vault: vaultWith([]), query: "" });
+    render(<KeysView />);
+    fireEvent.click(screen.getByRole("button", { name: /Import a Key/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Import a Key" });
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Pasted Text" }));
+    expect(within(sheet).queryByRole("radio", { name: "In Its File" })).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText("Name"), { target: { value: "laptop" } });
+    fireEvent.change(within(sheet).getByLabelText("Private key"), { target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----" } });
+    fireEvent.submit(sheet);
+    await waitFor(() =>
+      expect(imported).toHaveBeenCalledWith({
+        name: "laptop",
+        privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----",
+        passphrase: null,
+        savePassphrase: true,
+      }),
+    );
+  });
+
+  it("a key whose passphrase is not saved can still become the one a host signs in with", async () => {
+    const install = vi.spyOn(api, "keyInstall").mockResolvedValue("added");
+    const save = vi.spyOn(api, "hostSave").mockResolvedValue(HOSTS[0]);
+    vi.spyOn(api, "vault").mockResolvedValue(vaultWith([inFile]));
+    useStore.setState({ info: INFO, vault: vaultWith([inFile]), query: "" });
+    render(<KeysView />);
+    fireEvent.mouseDown(screen.getByText("homelab-rsa"));
+    fireEvent.click(await screen.findByRole("button", { name: /Install on Host/ }));
+    const sheet = await screen.findByRole("dialog");
+    const signIn = within(sheet).getByRole("checkbox", { name: /Then sign in to/ });
+    expect(signIn).toBeEnabled();
+    expect(signIn).toBeChecked();
+    expect(within(sheet).getByText(/asks for the passphrase when it signs in with this key/)).toBeInTheDocument();
+    fireEvent.submit(sheet);
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ keyId: "key-file" })));
+    expect(install).toHaveBeenCalledWith("key-file", expect.any(String));
   });
 });

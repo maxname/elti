@@ -70,6 +70,10 @@ pub enum AuthPromptKind {
     PasswordAgain,
     /// The server's own questions (keyboard-interactive): its words are shown as they are.
     Server,
+    /// The passphrase that unlocks the host's key, which the vault does not keep.
+    Passphrase,
+    /// The passphrase again, after the last one did not unlock the key.
+    PassphraseAgain,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,6 +101,11 @@ pub struct AuthPrompt {
     pub fields: Vec<PromptField>,
     /// Whether offering "remember" makes sense (true for a plain password).
     pub can_remember: bool,
+    /// For a passphrase: the vault's name for the key it unlocks.
+    pub key_name: Option<String>,
+    /// For a passphrase: the file the key is read from, when the vault does
+    /// not keep the key itself.
+    pub key_file: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -106,6 +115,10 @@ pub struct PromptReply {
     pub values: Vec<String>,
     #[serde(default)]
     pub remember: bool,
+    /// For a passphrase that is not to be saved: keep the key unlocked in
+    /// memory until Elti quits or the vault locks, instead of asking again.
+    #[serde(default)]
+    pub keep: bool,
 }
 
 /// What to do with a host key that is not in the vault yet.

@@ -556,6 +556,8 @@ mod tests {
                 name: "mine".into(),
                 private_key: pem,
                 passphrase: None,
+                save_passphrase: true,
+                file: None,
             })
             .unwrap();
         let summary = to.import(&file, "correct horse").unwrap();

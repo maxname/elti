@@ -1,19 +1,21 @@
 // Questions a connection attempt is waiting on: whether to trust a host key,
-// what to do about one that changed, a password, the server's own question.
-// They are answered one at a time, each in a sheet.
+// what to do about one that changed, a password, the server's own question,
+// the passphrase of a locked key. They are answered one at a time, each in a sheet.
 //
 // A password or the server's question stays open after it is answered, while
 // the server checks: a refused password comes back to the same sheet, which
 // flinches and says how many tries are left; the core closes it once it is over.
+// A passphrase is checked on this computer the same way, as often as it takes.
 
-import { KeyRound, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Key, KeyRound, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { type Answer, type AuthPrompt, type HostKeyChangedRequest, type HostKeyRequest, type Id, api } from "../lib/api";
-import { formatAlgorithm, formatDate } from "../lib/format";
+import { type Answer, type AuthPrompt, type AuthReply, type HostKeyChangedRequest, type HostKeyRequest, type Id, api } from "../lib/api";
+import { formatAlgorithm, formatDate, tildePath } from "../lib/format";
+import { replay } from "../lib/motion";
 import { useStore } from "../lib/store";
-import { Button, Checkbox, Para, Sheet, SheetFooter, SheetQuestion, Spinner, TextField } from "./ui";
+import { Button, Checkbox, Para, Popup, Sheet, SheetFooter, SheetQuestion, Spinner, TextField } from "./ui";
 
 export function Prompts() {
   const question = useStore((s) => s.questions[0]);
@@ -252,7 +254,10 @@ function HostKeyChangedSheet({
   );
 }
 
-type Reply = { values: string[]; remember: boolean } | null;
+type Reply = AuthReply | null;
+
+/** How long a key unlocked with a passphrase stays so: until Elti quits (or the vault locks), or for this sign-in only. */
+type KeepFor = "quit" | "once";
 
 /**
  * A password, or the server's own question. After an answer the sheet waits
@@ -262,9 +267,12 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const { t } = useTranslation();
   const [values, setValues] = useState(() => prompt.fields.map(() => ""));
   const [remember, setRemember] = useState(false);
+  const [keepFor, setKeepFor] = useState<KeepFor>("quit");
   const [waiting, setWaiting] = useState(false);
   const first = useRef<HTMLInputElement>(null);
   const shown = useRef(prompt);
+  const home = useStore((s) => s.info?.home);
+  const mac = useStore((s) => s.info?.capabilities.os === "macos");
 
   // The question again: refused, or the server's next round. Its fields start empty.
   useEffect(() => {
@@ -273,19 +281,85 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
     setValues(prompt.fields.map(() => ""));
     setWaiting(false);
     first.current?.focus();
+    // A passphrase is refused in the same words every time: the sheet flinches each time all the same.
+    const sheet = first.current?.closest("form");
+    if (prompt.kind === "passphraseAgain" && sheet) replay(sheet, "sheet-refused");
   }, [prompt]);
 
-  const password = prompt.kind !== "server";
+  const passphrase = prompt.kind === "passphrase" || prompt.kind === "passphraseAgain";
+  const password = prompt.kind === "password" || prompt.kind === "passwordAgain";
   const refusal =
     prompt.kind === "passwordAgain" && prompt.triesLeft !== null ? t("prompts.auth.refused", { count: prompt.triesLeft }) : null;
   const submit = () => {
-    if (waiting || (password && !values[0])) return;
+    if (waiting || ((password || passphrase) && !values[0])) return;
     setWaiting(true);
-    onAnswer({ values, remember });
+    onAnswer(passphrase ? { values, remember, keep: !remember && keepFor === "quit" } : { values, remember });
   };
   // Walking away while the server checks an answer: the sheet goes, and the question is declined if it comes back.
   const cancel = () => (waiting ? onWalkAway() : onAnswer(null));
   const setValue = (index: number, value: string) => setValues(values.map((v, i) => (i === index ? value : v)));
+
+  if (passphrase) {
+    const name = prompt.keyName ?? "";
+    const title = t("prompts.passphrase.title", { key: name });
+    const file = prompt.keyFile ? tildePath(prompt.keyFile, home) : null;
+    const text = file
+      ? t(mac ? "prompts.passphrase.fileTextMac" : "prompts.passphrase.fileText", { file, host: prompt.host })
+      : t(mac ? "prompts.passphrase.vaultTextMac" : "prompts.passphrase.vaultText", { host: prompt.host });
+    const wrong = prompt.kind === "passphraseAgain" ? t("prompts.passphrase.wrong") : null;
+    return (
+      <Sheet label={title} width={500} onClose={cancel} onSubmit={submit}>
+        <SheetQuestion icon={<Key size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
+          <Para className="[overflow-wrap:anywhere]">{text}</Para>
+        </SheetQuestion>
+        <div className="flex flex-none flex-col items-stretch gap-2.5 pr-6 pb-5 pl-[68px]">
+          <TextField
+            ref={first}
+            type="password"
+            autoComplete="off"
+            value={values[0] ?? ""}
+            placeholder={t("prompts.passphrase.passphrase")}
+            aria-label={title}
+            aria-invalid={wrong ? true : undefined}
+            aria-describedby={wrong ? "passphrase-wrong" : undefined}
+            readOnly={waiting}
+            onChange={(event) => setValue(0, event.target.value)}
+          />
+          {wrong && (
+            <p id="passphrase-wrong" role="alert" className="-mt-1 text-[12px] leading-4 break-words text-bad">
+              {wrong}
+            </p>
+          )}
+          <div className="flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <label htmlFor="passphrase-keep" className={remember ? "text-[13px] text-ink3" : "text-[13px] text-ink2"}>
+              {t("prompts.passphrase.keepUnlocked")}
+            </label>
+            <Popup
+              id="passphrase-keep"
+              className="w-[190px] flex-none"
+              value={keepFor}
+              disabled={remember || waiting}
+              onChange={(event) => setKeepFor(event.target.value as KeepFor)}
+            >
+              <option value="quit">{t("prompts.passphrase.untilQuit")}</option>
+              <option value="once">{t("prompts.passphrase.once")}</option>
+            </Popup>
+          </div>
+          {prompt.canRemember && (
+            <Checkbox label={t("prompts.passphrase.save")} checked={remember} disabled={waiting} onChange={setRemember} />
+          )}
+        </div>
+        <SheetFooter>
+          <Button size="lg" keys="esc" onClick={cancel}>
+            {t("common.cancel")}
+          </Button>
+          <Button kind="primary" size="lg" type="submit" keys="↵" disabled={waiting || !values[0]} icon={waiting ? <Spinner late /> : undefined}>
+            {t("prompts.passphrase.unlock")}
+          </Button>
+        </SheetFooter>
+      </Sheet>
+    );
+  }
 
   if (password) {
     const title = t("prompts.auth.passwordTitle", { user: prompt.user, host: prompt.host });
