@@ -403,6 +403,67 @@ async fn shell_runs_commands_resizes_and_reports_exit() {
     assert_eq!(expect_closed(&mut events).await, (None, None));
 }
 
+/// The panes of a split terminal: several shells on one host at once, each a
+/// session of its own. What is typed in one never shows in another, and one
+/// that is closed or left takes nothing else with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn shells_side_by_side_on_one_host_keep_to_themselves() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ctx = env.core.ssh();
+    let terminals = &env.core.terminals;
+
+    let (sink, mut first_events) = collector();
+    let first = terminals
+        .open_ssh(&ctx, env.host, SIZE, sink)
+        .await
+        .unwrap();
+    // Split: two more on the same host, opened together.
+    let (sink, mut second_events) = collector();
+    let (third_sink, mut third_events) = collector();
+    let (second, third) = tokio::join!(
+        terminals.open_ssh(&ctx, env.host, SIZE, sink),
+        terminals.open_ssh(&ctx, env.host, SIZE, third_sink),
+    );
+    let (second, third) = (second.unwrap(), third.unwrap());
+    assert_eq!(env.prompts(), 1, "the host key is asked about once");
+    assert!(first != second && second != third && first != third);
+
+    // The same keystrokes sent to two of them, as typing sent to several panes is.
+    for id in [first, second] {
+        terminals
+            .write(id, b"echo pane-$$-$((6*7))\n".to_vec())
+            .unwrap();
+    }
+    expect_output(&mut first_events, "-42").await;
+    expect_output(&mut second_events, "-42").await;
+    terminals
+        .write(third, b"echo third-$((1+1))\n".to_vec())
+        .unwrap();
+    expect_output(&mut third_events, "third-2").await;
+
+    // Leaving one shell ends that session alone.
+    terminals.write(second, b"exit\n".to_vec()).unwrap();
+    assert_eq!(expect_closed(&mut second_events).await, (Some(0), None));
+    terminals
+        .write(first, b"echo still-$((2+3))\n".to_vec())
+        .unwrap();
+    expect_output(&mut first_events, "still-5").await;
+
+    // Closing one (its pane's close button) ends that session alone.
+    terminals.close(first);
+    assert_eq!(expect_closed(&mut first_events).await, (None, None));
+    terminals
+        .write(third, b"echo last-$((3+4))\n".to_vec())
+        .unwrap();
+    expect_output(&mut third_events, "last-7").await;
+    assert!(terminals.write(first, b"x".to_vec()).is_err());
+
+    terminals.close(third);
+    assert_eq!(expect_closed(&mut third_events).await, (None, None));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     let Some(mut env) = Env::start().await else {
