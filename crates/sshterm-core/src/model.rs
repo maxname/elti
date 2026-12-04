@@ -248,6 +248,11 @@ pub(crate) struct VaultData {
     pub known_hosts: Vec<KnownHost>,
     /// Deleted record id -> deletion time.
     pub tombstones: HashMap<Id, i64>,
+    /// What the unlock password is checked against, where the vault unlocks
+    /// with a password of its own (not on macOS, which asks for Touch ID or
+    /// the account password). Never exported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unlock_password: Option<crate::vault::password::PasswordCheck>,
 }
 
 /// What the UI sees of the vault: no passwords, no private keys.

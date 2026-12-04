@@ -28,3 +28,6 @@ uuid.workspace = true
 log.workspace = true
 async-trait = "0.1"
 sys-locale = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-local-authentication = "0.3"

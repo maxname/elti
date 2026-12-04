@@ -2,9 +2,17 @@
 //!
 //! Layout: `MAGIC (8) | nonce (24) | ciphertext + tag`. The magic doubles as a
 //! format version and is authenticated as associated data.
+//!
+//! Keys made from a password (an export, the unlock password) come from
+//! Argon2id with the costs stored beside the result ([`KdfParams`]), so that
+//! a later version can raise them and still read what an earlier one wrote.
 
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::aead::rand_core::RngCore;
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
 
@@ -58,9 +66,176 @@ pub fn open(key: &MasterKey, blob: &[u8]) -> Result<Vec<u8>> {
         .map_err(|_| Error::Vault("wrong master key or corrupted vault file".into()))
 }
 
+/// Bytes from the system's random source: salts.
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}
+
+/// The costs of one Argon2id run, as written beside what it made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KdfParams {
+    /// In KiB.
+    pub memory: u32,
+    pub iterations: u32,
+    pub parallelism: u32,
+}
+
+impl KdfParams {
+    /// What new keys are made with: 64 MiB and three passes, about a third
+    /// of a second on a laptop. A key is made once per export, import or
+    /// unlock, so it can afford to be slow for whoever guesses.
+    pub const DEFAULT: Self = Self {
+        memory: 64 * 1024,
+        iterations: 3,
+        parallelism: 1,
+    };
+
+    /// The most a file may ask for. A file is not trusted: one that asks for
+    /// gigabytes or hours is refused instead of obeyed.
+    const MAX: Self = Self {
+        memory: 1024 * 1024,
+        iterations: 64,
+        parallelism: 16,
+    };
+
+    /// Whether these are costs this version is willing to pay.
+    pub fn acceptable(&self) -> bool {
+        (1..=Self::MAX.memory).contains(&self.memory)
+            && (1..=Self::MAX.iterations).contains(&self.iterations)
+            && (1..=Self::MAX.parallelism).contains(&self.parallelism)
+    }
+}
+
+/// A 32-byte key from a password and a salt, with Argon2id (version 0x13).
+/// The key is wiped from memory when it is dropped.
+pub fn derive_key(password: &str, salt: &[u8], params: KdfParams) -> Result<Zeroizing<MasterKey>> {
+    if !params.acceptable() {
+        return Err(Error::Vault(
+            "the key derivation costs are out of range".into(),
+        ));
+    }
+    let params = Params::new(
+        params.memory,
+        params.iterations,
+        params.parallelism,
+        Some(KEY_LEN),
+    )
+    .map_err(|e| Error::Vault(format!("key derivation: {e}")))?;
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, key.as_mut())
+        .map_err(|e| Error::Vault(format!("key derivation: {e}")))?;
+    Ok(key)
+}
+
+/// Compares two byte strings in time that does not depend on where they differ.
+pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// XChaCha20-Poly1305 with associated data, for formats other than the vault file's.
+pub(crate) fn seal_with(key: &MasterKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let ciphertext = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| Error::Vault("encryption failed".into()))?;
+    let mut out = Vec::with_capacity(NONCE_LEN + ciphertext.len());
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+/// Opens what [`seal_with`] made; `None` when the key or the data is wrong.
+pub(crate) fn open_with(key: &MasterKey, aad: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+    if sealed.len() < NONCE_LEN {
+        return None;
+    }
+    let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
+    XChaCha20Poly1305::new(Key::from_slice(key))
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cheap costs for tests; the real ones are exercised once, below.
+    const QUICK: KdfParams = KdfParams {
+        memory: 64,
+        iterations: 1,
+        parallelism: 1,
+    };
+
+    #[test]
+    fn a_password_makes_the_same_key_with_the_same_salt_only() {
+        let salt = [1u8; 16];
+        let key = derive_key("correct horse", &salt, QUICK).unwrap();
+        assert_eq!(*key, *derive_key("correct horse", &salt, QUICK).unwrap());
+        assert_ne!(
+            *key,
+            *derive_key("correct horse", &[2u8; 16], QUICK).unwrap()
+        );
+        assert_ne!(*key, *derive_key("Correct horse", &salt, QUICK).unwrap());
+        // The default costs work, and are not the quick ones.
+        let slow = derive_key("correct horse", &salt, KdfParams::DEFAULT).unwrap();
+        assert_ne!(*key, *slow);
+    }
+
+    #[test]
+    fn costs_a_file_cannot_ask_for() {
+        let salt = [1u8; 16];
+        for params in [
+            KdfParams { memory: 0, ..QUICK },
+            KdfParams {
+                memory: 4 * 1024 * 1024,
+                ..QUICK
+            },
+            KdfParams {
+                iterations: 0,
+                ..QUICK
+            },
+            KdfParams {
+                iterations: 1000,
+                ..QUICK
+            },
+            KdfParams {
+                parallelism: 0,
+                ..QUICK
+            },
+        ] {
+            assert!(derive_key("x", &salt, params).is_err(), "{params:?}");
+        }
+    }
+
+    #[test]
+    fn sealed_with_associated_data() {
+        let key = generate_key();
+        let sealed = seal_with(&key, b"header", b"secret").unwrap();
+        assert_eq!(open_with(&key, b"header", &sealed).unwrap(), b"secret");
+        assert!(open_with(&key, b"other", &sealed).is_none());
+        assert!(open_with(&generate_key(), b"header", &sealed).is_none());
+        assert!(open_with(&key, b"header", &sealed[..10]).is_none());
+        assert!(same_bytes(b"abc", b"abc"));
+        assert!(!same_bytes(b"abc", b"abd"));
+        assert!(!same_bytes(b"abc", b"ab"));
+    }
 
     #[test]
     fn round_trip() {
