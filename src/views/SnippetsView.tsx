@@ -47,7 +47,8 @@ import { type Host, type Snippet, type SnippetTarget, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
-import { mutate, useStore } from "../lib/store";
+import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
+import { mutate, tabTitle, useStore } from "../lib/store";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
@@ -56,27 +57,6 @@ const COLUMNS = {
   runsOn: { label: "snippets.columns.runsOn", width: 140 },
   lastRun: { label: "snippets.columns.lastRun", width: 126, align: "right" },
 } satisfies Record<string, Column>;
-
-/** Where a run goes: these hosts, or a shell on this machine. */
-type Where = Host[] | "local";
-
-/**
- * Opens a session wherever the snippet runs and notes the run in the vault.
- * Hosts are looked up again first: one deleted while a question was up is
- * left out, and with none left nothing runs.
- */
-function runSnippet(snippet: Snippet, where: Where) {
-  const { openTerminal, vault } = useStore.getState();
-  if (where === "local") {
-    openTerminal(null, snippet.script);
-    void mutate(() => api.snippetRan(snippet.id, []));
-    return;
-  }
-  const hosts = chosenHosts({ hostIds: where.map((host) => host.id) }, vault.hosts);
-  if (hosts.length === 0) return;
-  for (const host of hosts) openTerminal(host, snippet.script);
-  void mutate(() => api.snippetRan(snippet.id, hosts.map((host) => host.id)));
-}
 
 export function SnippetsView() {
   const snippets = useStore((s) => s.vault.snippets);
@@ -91,7 +71,6 @@ export function SnippetsView() {
   const [editing, setEditing] = useState<Snippet | { copyOf: Snippet } | "new" | null>(null);
   const [deleting, setDeleting] = useState<Snippet | null>(null);
   const [picking, setPicking] = useState<Snippet | null>(null);
-  const [asking, setAsking] = useState<{ snippet: Snippet; where: Where } | null>(null);
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -108,16 +87,11 @@ export function SnippetsView() {
 
   const byId = (id: string) => snippets.find((s) => s.id === id) ?? null;
 
-  /** Runs it where it should, asking first when the snippet says so. */
-  const go = (target: Snippet, where: Where) => {
-    if (target.askBeforeRunning) setAsking({ snippet: target, where });
-    else runSnippet(target, where);
-  };
   const start = (target: Snippet | null) => {
     if (!target) return;
     const plan = runPlan(target, hosts);
     if (plan.kind === "pick") setPicking(target);
-    else if (plan.kind === "hosts") go(target, plan.hosts);
+    else if (plan.kind === "hosts") startSnippet(target, { kind: "hosts", hosts: plan.hosts });
     else setEditing(target);
   };
 
@@ -260,17 +234,9 @@ export function SnippetsView() {
           snippet={picking}
           onRun={(host) => {
             setPicking(null);
-            go(picking, host ? [host] : "local");
+            startSnippet(picking, host ? { kind: "hosts", hosts: [host] } : { kind: "local" });
           }}
           onClose={() => setPicking(null)}
-        />
-      )}
-      {asking && (
-        <RunQuestion
-          snippet={asking.snippet}
-          hosts={asking.where === "local" ? null : asking.where.map((host) => host.label)}
-          onRun={() => runSnippet(asking.snippet, asking.where)}
-          onClose={() => setAsking(null)}
         />
       )}
     </>
@@ -540,6 +506,35 @@ export function SnippetSheet({
 }
 
 /**
+ * The question of the run waiting in `usePendingRun`, wherever it was
+ * started from. Drawn once for the window. What it says follows the store:
+ * a session that closes turns Run off until it is open again, and hosts
+ * deleted meanwhile drop out.
+ */
+export function PendingSnippetRun() {
+  const pending = usePendingRun((s) => s.pending);
+  const tabs = useStore((s) => s.tabs);
+  const vaultHosts = useStore((s) => s.vault.hosts);
+  const { t } = useTranslation();
+  if (!pending) return null;
+  const { snippet, target } = pending;
+
+  let hosts: string[] | null = null;
+  let blocked: string | null = null;
+  if (target.kind === "session") {
+    const tab = tabs.find((x) => x.id === target.tabId);
+    if (tab?.kind === "terminal" && tab.hostId) hosts = [tabTitle(tab)];
+    if (tab?.kind !== "terminal" || tab.status !== "open") blocked = t("terminal.snippets.notOpen");
+  } else if (target.kind === "hosts") {
+    const left = target.hosts.flatMap((host) => vaultHosts.find((h) => h.id === host.id) ?? []);
+    hosts = (left.length > 0 ? left : target.hosts).map((host) => host.label);
+    if (left.length === 0) blocked = t("snippets.ask.noHostsLeft");
+  }
+
+  return <RunQuestion snippet={snippet} hosts={hosts} blocked={blocked} onRun={confirmPendingRun} onClose={cancelPendingRun} />;
+}
+
+/**
  * The question before a snippet marked "Ask before running" runs: what will
  * be typed, and where. `hosts` are the labels of where it goes, `null` for a
  * shell on this machine. While `blocked` says why, it cannot run.
@@ -566,8 +561,8 @@ export function RunQuestion({
         : t("snippets.ask.titleOnHosts", { name: snippet.name, count: hosts.length });
   const run = () => {
     if (blocked) return;
-    onClose();
     onRun();
+    onClose();
   };
 
   return (

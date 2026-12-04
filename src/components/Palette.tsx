@@ -23,6 +23,7 @@ import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
 import { type Section, type TerminalTab, notifyError, useStore } from "../lib/store";
+import { startSnippet } from "../lib/snippetRun";
 import { askTerminal } from "../lib/terminalRequests";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
 
@@ -189,7 +190,8 @@ function PalettePanel() {
             detail: snippet.script.trim().split("\n", 1)[0],
             mono: true,
             mark: <Braces size={14} className="text-ink2" />,
-            primary: { label: t("palette.run"), run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: true }) },
+            // Run goes the way every run goes: asking first if marked so, and noted.
+            primary: { label: t("palette.run"), run: () => startSnippet(snippet, { kind: "session", tabId: session.id }) },
             secondary: {
               label: t("palette.paste"),
               run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: false }),

@@ -5,7 +5,9 @@ import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type CoreError, type Group, type Host, type Snippet, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
-import { RunQuestion, SnippetSheet, SnippetsView } from "./SnippetsView";
+import { onTerminalRequest, type TerminalRequest } from "../lib/terminalRequests";
+import { usePendingRun } from "../lib/snippetRun";
+import { PendingSnippetRun, RunQuestion, SnippetSheet, SnippetsView } from "./SnippetsView";
 import { SnippetPanel } from "./TerminalView";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
@@ -118,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  usePendingRun.setState({ pending: null });
   document.getElementById("overlay")?.remove();
   applyLanguageSetting("system");
   useStore.setState({ notice: null, tabs: [], activeTab: initial.activeTab, vault: vaultWith([]) });
@@ -127,6 +130,7 @@ function renderSnippets() {
   return render(
     <WindowChrome mac>
       <SnippetsView />
+      <PendingSnippetRun />
     </WindowChrome>,
   );
 }
@@ -418,47 +422,78 @@ describe("the question before a run", () => {
   });
 });
 
+/** An open session on `label` (or a local shell), and what is typed into it. */
+function openSessionOn(label: string | null) {
+  const store = useStore.getState();
+  store.openTerminal(label ? (HOSTS.find((h) => h.label === label) as Host) : null);
+  const tab = useStore.getState().tabs.at(-1) as { id: string };
+  store.updateTerminal(tab.id, { status: "open" });
+  const typed: TerminalRequest[] = [];
+  const stop = onTerminalRequest((request) => typed.push(request));
+  return { tabId: tab.id, typed, stop, setStatus: (status: "open" | "closed") => act(() => useStore.getState().updateTerminal(tab.id, { status })) };
+}
+
 describe("the snippet panel in a terminal", () => {
   it("asks first for a snippet that says so, and waits while the session is down", async () => {
     const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(SNIPPETS[2]);
+    const session = openSessionOn("db-primary");
     const onSend = vi.fn();
-    const { rerender } = render(<SnippetPanel enabled hostId={id("db-primary")} where="db-primary" onSend={onSend} />);
+    const panel = (enabled: boolean) => (
+      <>
+        <SnippetPanel tabId={session.tabId} enabled={enabled} onSend={onSend} />
+        <PendingSnippetRun />
+      </>
+    );
+    const { rerender } = render(panel(true));
     const list = screen.getByRole("listbox", { name: "Snippets" });
 
     // One that does not ask goes straight in, and the run is noted.
     fireEvent.mouseDown(within(list).getByText("Disk usage"));
     fireEvent.keyDown(list, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledTimes(1);
-    expect(onSend.mock.calls[0][0]).toContain("df -h /");
+    expect(session.typed).toEqual([{ tabId: session.tabId, kind: "type", script: "df -h /", run: true }]);
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", [id("db-primary")]));
 
     fireEvent.mouseDown(within(list).getByText("Restart Postgres"));
     fireEvent.keyDown(list, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(session.typed).toHaveLength(1);
     const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” on db-primary?" });
 
     // The connection drops while the question is up.
-    rerender(<SnippetPanel enabled={false} hostId={id("db-primary")} where="db-primary" onSend={onSend} />);
+    session.setStatus("closed");
+    rerender(panel(false));
     expect(within(question).getByText("The session is not open")).toBeInTheDocument();
     fireEvent.submit(question);
-    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(session.typed).toHaveLength(1);
 
-    rerender(<SnippetPanel enabled hostId={id("db-primary")} where="db-primary" onSend={onSend} />);
+    session.setStatus("open");
+    rerender(panel(true));
     fireEvent.submit(question);
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend.mock.calls[1][0]).toContain("sudo systemctl restart postgresql@16-main");
+    expect(session.typed[1]).toEqual({ tabId: session.tabId, kind: "type", script: "sudo systemctl restart postgresql@16-main", run: true });
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", [id("db-primary")]));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // Paste is not a run: it types without Enter and is neither asked about nor noted.
+    fireEvent.click(screen.getByRole("button", { name: "Paste" }));
+    expect(onSend).toHaveBeenCalledWith("sudo systemctl restart postgresql@16-main");
+    expect(ran).toHaveBeenCalledTimes(2);
+    session.stop();
   });
 
   it("asks about a local shell in its own words, and Cancel sends nothing", () => {
-    const onSend = vi.fn();
-    render(<SnippetPanel enabled hostId={null} where={null} onSend={onSend} />);
+    const ran = vi.spyOn(api, "snippetRan");
+    const session = openSessionOn(null);
+    render(
+      <>
+        <SnippetPanel tabId={session.tabId} enabled onSend={vi.fn()} />
+        <PendingSnippetRun />
+      </>,
+    );
     const list = screen.getByRole("listbox", { name: "Snippets" });
     fireEvent.doubleClick(within(list).getByText("Restart Postgres"));
     const question = screen.getByRole("dialog", { name: "Run “Restart Postgres” in a local shell?" });
     fireEvent.keyDown(question, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(onSend).not.toHaveBeenCalled();
+    expect(session.typed).toEqual([]);
+    expect(ran).not.toHaveBeenCalled();
+    session.stop();
   });
 });

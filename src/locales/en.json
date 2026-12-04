@@ -1152,7 +1152,8 @@
       "titleOnHost": "Run “{{name}}” on {{host}}?",
       "titleOnHosts_one": "Run “{{name}}” on {{count}} host?",
       "titleOnHosts_other": "Run “{{name}}” on {{count}} hosts?",
-      "text": "This snippet asks before it runs. This is what will be typed into the shell:"
+      "text": "This snippet asks before it runs. This is what will be typed into the shell:",
+      "noHostsLeft": "None of these hosts is left: they were deleted."
     }
   },
   "permissions": {

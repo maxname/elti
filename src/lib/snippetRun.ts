@@ -1,0 +1,90 @@
+// The one way a snippet runs, wherever it was started from: the Snippets
+// screen, a terminal's snippet panel or the command palette. A snippet marked
+// "Ask before running" waits here for its question (drawn once for the
+// window by `PendingSnippetRun`), and every run is noted in the vault.
+// Pasting a snippet without Enter is not a run and does not come here.
+
+import { create } from "zustand";
+
+import { type Host, type Id, type Snippet, api } from "./api";
+import { mutate, useStore } from "./store";
+import { askTerminal } from "./terminalRequests";
+
+/** Where a run goes. */
+export type RunTarget =
+  /** Typed into a terminal tab that is already open. */
+  | { kind: "session"; tabId: string }
+  /** A new session on each of these hosts. */
+  | { kind: "hosts"; hosts: Host[] }
+  /** A new shell on this machine. */
+  | { kind: "local" };
+
+export interface PendingRun {
+  snippet: Snippet;
+  target: RunTarget;
+}
+
+/** The run waiting for its question, if any. One at a time: a new one replaces it. */
+export const usePendingRun = create<{ pending: PendingRun | null }>(() => ({ pending: null }));
+
+/** Runs a snippet, asking first when it is marked so. */
+export function startSnippet(snippet: Snippet, target: RunTarget) {
+  if (snippet.askBeforeRunning) usePendingRun.setState({ pending: { snippet, target } });
+  else execute(snippet, target);
+}
+
+/** The question was answered with Run. */
+export function confirmPendingRun() {
+  const { pending } = usePendingRun.getState();
+  usePendingRun.setState({ pending: null });
+  if (pending) execute(pending.snippet, pending.target);
+}
+
+/** The question was answered with Cancel: nothing runs. */
+export function cancelPendingRun() {
+  usePendingRun.setState({ pending: null });
+}
+
+/** The terminal tab a run goes into, while it is there and open. */
+export function openSession(tabId: string) {
+  const tab = useStore.getState().tabs.find((t) => t.id === tabId);
+  return tab?.kind === "terminal" && tab.status === "open" ? tab : null;
+}
+
+/** The hosts of a run that are still in the vault. */
+export function hostsLeft(hosts: readonly Host[]): Host[] {
+  const vault = useStore.getState().vault.hosts;
+  return hosts.flatMap((host) => vault.find((h) => h.id === host.id) ?? []);
+}
+
+/**
+ * Runs it now. Things may have changed since the run was started, while its
+ * question was up: the snippet is taken as it is saved now, a session that
+ * closed takes nothing, and hosts deleted since are left out.
+ */
+function execute(started: Snippet, target: RunTarget) {
+  const { vault, openTerminal } = useStore.getState();
+  const snippet = vault.snippets.find((s) => s.id === started.id) ?? started;
+  let ranOn: Id[];
+  switch (target.kind) {
+    case "session": {
+      const tab = openSession(target.tabId);
+      if (!tab) return;
+      askTerminal({ tabId: tab.id, kind: "type", script: snippet.script, run: true });
+      ranOn = tab.hostId ? [tab.hostId] : [];
+      break;
+    }
+    case "local":
+      openTerminal(null, snippet.script);
+      ranOn = [];
+      break;
+    case "hosts": {
+      const hosts = hostsLeft(target.hosts);
+      if (hosts.length === 0) return;
+      for (const host of hosts) openTerminal(host, snippet.script);
+      ranOn = hosts.map((host) => host.id);
+      break;
+    }
+  }
+  void mutate(() => api.snippetRan(snippet.id, ranOn));
+}
