@@ -5,7 +5,8 @@
 //! directory, shares some hosts with agents, and changes its mind while the
 //! server is running. `elti` only ever gets `--data-dir`, so neither the
 //! user's vault nor the system key store is touched. Where no `sshd` binary
-//! is installed the test passes vacuously.
+//! is installed the test is skipped with a message, or fails when
+//! `ELTI_REQUIRE_SSHD` is set (CI sets it).
 
 #![cfg(unix)]
 
@@ -28,6 +29,27 @@ use sshterm_core::vault::keystore;
 use sshterm_core::{Core, CoreConfig};
 
 const SSHD: &str = "/usr/sbin/sshd";
+
+/// Whether there is an sshd to test against. Without one the tests skip and
+/// say so, or fail when `ELTI_REQUIRE_SSHD` is set (CI sets it).
+fn sshd_available() -> bool {
+    if Path::new(SSHD).exists() {
+        return true;
+    }
+    let required = std::env::var_os("ELTI_REQUIRE_SSHD").is_some_and(|v| !v.is_empty() && v != "0");
+    assert!(
+        !required,
+        "{SSHD} not found, and ELTI_REQUIRE_SSHD says these tests must not be skipped"
+    );
+    // `eprintln!` is captured for tests that pass; a direct write to stderr is
+    // not, so the skip shows in `cargo test` output.
+    let _ = writeln!(
+        std::io::stderr(),
+        "skipped: {SSHD} not found; install OpenSSH server, or set ELTI_REQUIRE_SSHD=1 to make this a failure"
+    );
+    false
+}
+
 const ELTI: &str = env!("CARGO_BIN_EXE_elti");
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -69,8 +91,7 @@ impl Env {
     /// - `private`: the same machine, not shared;
     /// - `unseen`: shared, but nobody has checked its host key yet.
     async fn start() -> Option<Self> {
-        if !Path::new(SSHD).exists() {
-            eprintln!("skipped: {SSHD} not found");
+        if !sshd_available() {
             return None;
         }
         let dir = std::env::temp_dir().join(format!("elti-cli-{}", Id::new_v4()));
