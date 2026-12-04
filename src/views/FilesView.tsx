@@ -287,7 +287,6 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         {tab.title}
       </Title>
       <TitleTools>
-        <PaletteButton />
         <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={!ready} onClick={() => setPrompt("newFolder")}>
           <FolderPlus size={16} />
         </ToolButton>
@@ -321,6 +320,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
             </ToolButton>
           </>
         )}
+        <PaletteButton />
       </TitleTools>
 
       <div className="flex min-h-0 flex-1">

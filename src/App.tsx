@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 
 import { Sidebar, TabStrip, Title, TitleLead, WindowChrome } from "./components/chrome";
 import { CliInstall } from "./components/CliInstall";
+import { usePaneToggle, usePaneSlide } from "./components/panes";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
 import { Button, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
@@ -311,6 +312,7 @@ function Vault() {
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
   const { t } = useTranslation();
+  usePaneToggle("sidebar", sidebarOpen);
 
   return (
     <>
@@ -319,17 +321,23 @@ function Vault() {
           <PanelLeft size={16} />
         </ToolButton>
       </TitleLead>
-      <div
-        className="grid min-h-0 flex-1"
-        style={{
-          gridTemplateColumns: sidebarOpen ? "212px minmax(0, 1fr)" : "minmax(0, 1fr)",
-          gridTemplateRows: "minmax(0, 1fr) auto",
-        }}
-      >
-        {sidebarOpen && <Sidebar />}
+      {/* The first column is as wide as the sidebar in it, and narrows to nothing as it goes. */}
+      <div className="grid min-h-0 flex-1 overflow-hidden" style={{ gridTemplateColumns: "auto minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr) auto" }}>
+        <div className="flex min-h-0 overflow-hidden">{sidebarOpen && <SidebarPane />}</div>
         <SectionView section={section} />
       </div>
     </>
+  );
+}
+
+/** The source list, which slides in from the left edge when shown and back out when hidden. */
+function SidebarPane() {
+  const pane = useRef<HTMLDivElement>(null);
+  usePaneSlide(pane, "sidebar", "left");
+  return (
+    <div ref={pane} className="grid w-[212px] flex-none grid-rows-[minmax(0,1fr)]">
+      <Sidebar />
+    </div>
   );
 }
 

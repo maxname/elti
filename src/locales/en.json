@@ -1355,7 +1355,7 @@
     },
     "shellOnMac": "Shell on this Mac",
     "shellOnComputer": "Shell on this computer",
-    "via": "via {{host}}",
+    "addressVia": "{{address}} via {{host}}",
     "snippets": {
       "empty": "Commands you save as snippets show up here, ready to run in this session.",
       "filter": "Filter",

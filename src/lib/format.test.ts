@@ -5,6 +5,7 @@ import {
   formatMode,
   formatSeconds,
   formatWhen,
+  hostAddress,
   hostTarget,
   joinPath,
   parentPath,
@@ -71,6 +72,19 @@ describe("hostTarget", () => {
   it("leaves out the default port", () => {
     expect(hostTarget({ username: "root", address: "example.com", port: 22 })).toBe("root@example.com");
     expect(hostTarget({ username: "deploy", address: "10.0.0.5", port: 2222 })).toBe("deploy@10.0.0.5:2222");
+  });
+});
+
+describe("hostAddress", () => {
+  it("writes the address and a port other than 22, as the status bar of a session does", () => {
+    expect(hostAddress({ address: "10.0.4.12", port: 5022 })).toBe("10.0.4.12:5022");
+    expect(hostAddress({ address: "db-primary.example.net", port: 22 })).toBe("db-primary.example.net");
+  });
+
+  it("puts an IPv6 address in brackets when a port follows it", () => {
+    expect(hostAddress({ address: "fe80::1", port: 2222 })).toBe("[fe80::1]:2222");
+    expect(hostAddress({ address: "fe80::1", port: 22 })).toBe("fe80::1");
+    expect(hostAddress({ address: "[fe80::1]", port: 2222 })).toBe("[fe80::1]:2222");
   });
 });
 

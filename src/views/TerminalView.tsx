@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { ConnectProgress } from "../components/ConnectProgress";
-import { StatusBar, StatusItem } from "../components/panes";
+import { StatusBar, StatusItem, usePaneSlide, usePaneToggle } from "../components/panes";
 import {
   Button,
   Checkbox,
@@ -27,6 +27,7 @@ import {
   TextField,
   ToolButton,
   cx,
+  useLeaveAsGhost,
 } from "../components/ui";
 import {
   Channel,
@@ -42,9 +43,10 @@ import {
 } from "../lib/api";
 import { type Connecting, NOT_STARTED, applyConnectEvent, isConnectEvent, positionText } from "../lib/connectProgress";
 import { hostColor } from "../lib/colors";
-import { formatSeconds, hostTarget } from "../lib/format";
+import { formatSeconds, hostAddress, hostTarget } from "../lib/format";
 import { locale, t } from "../lib/i18n";
 import { offeredActions, errorText } from "../lib/errors";
+import { onPanesSettled, panesMoving } from "../lib/paneMotion";
 import { type TerminalTab, mutate, reconnectDelays, showInKnownHosts, tabTitle, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
 import { terminalColours, terminalFont } from "../lib/terminalLook";
@@ -81,6 +83,14 @@ interface FindResults {
   index: number;
   count: number;
 }
+
+/** The name of a tab's snippets pane: unique among the panes on screen (see usePaneToggle). */
+function snippetsPaneOf(tabId: string): string {
+  return `snippets:${tabId}`;
+}
+
+/** How long the find bar takes to go (--t-leave). */
+const FIND_LEAVE_MS = 130;
 
 /** Matches beyond this many are found but not all highlighted. */
 const FIND_LIMIT = 1000;
@@ -121,6 +131,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const control = useRef<ScreenControl | null>(null);
   const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  usePaneToggle(snippetsPaneOf(tab.id), snippetsOpen);
 
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
@@ -287,7 +298,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {title}
       </Title>
       <TitleTools>
-        <PaletteButton />
         {host && (
           <ToolButton label={t("terminal.browseFiles")} onClick={() => openFiles(host)}>
             <Folder size={16} />
@@ -300,6 +310,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         >
           <Braces size={16} />
         </ToolButton>
+        <PaletteButton />
       </TitleTools>
 
       {(waiting || retrying) && tab.lostAt !== null && (
@@ -361,8 +372,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1 bg-term" style={ground ? { background: ground } : undefined}>
+      {/* While the snippets come or go the screen keeps its size, cut off or with room to spare, and fits once they are in place. */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative min-w-0 flex-1 overflow-hidden bg-term" style={ground ? { background: ground } : undefined}>
           {/* While the connection is being made there is nothing to show but a cursor. */}
           {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
           <div className={cx("h-full transition-opacity", (connecting || stopped) && "invisible", lost && "opacity-[0.62]")}>
@@ -468,11 +480,27 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       <StatusBar
         left={[
           <StatusItem className={state.tone === "warn" ? "text-warn" : state.tone === "bad" ? "text-bad" : undefined}>
-            <Lamp tone={state.tone} hollow={state.hollow} />
+            {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
+            <Lamp tone={state.tone} hollow={state.hollow} pulse={tab.lostAt} />
             <span>{t(`terminal.state.${remote ? state.word : tab.status === "open" ? "running" : state.word}`)}</span>
           </StatusItem>,
-          <StatusItem className="selectable font-mono">{remote ? tab.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}</StatusItem>,
-          jump && <StatusItem>{t("terminal.via", { host: jump.label })}</StatusItem>,
+          ...(remote && host
+            ? [
+                // Long names end in an ellipsis; the title bar and the host's inspector have them whole.
+                <StatusItem className="selectable font-mono">
+                  <span className="truncate">{`${host.username}@${title}`}</span>
+                </StatusItem>,
+                <StatusItem className="selectable font-mono text-ink3">
+                  <span className="truncate">
+                    {jump ? t("terminal.addressVia", { address: hostAddress(host), host: jump.label }) : hostAddress(host)}
+                  </span>
+                </StatusItem>,
+              ]
+            : [
+                <StatusItem className="selectable font-mono">
+                  {remote ? tab.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}
+                </StatusItem>,
+              ]),
         ]}
         right={
           position !== null
@@ -535,7 +563,8 @@ function Liveness({
  * Snippets beside the terminal: run one in the session of tab `tabId`
  * without leaving it. A run goes the one way every run goes
  * (`startSnippet`), so a snippet marked so asks first and the run is noted;
- * `onSend` only pastes.
+ * `onSend` only pastes. It slides in from the right edge as the tab's pane
+ * (`snippetsPaneOf`).
  */
 export function SnippetPanel({
   tabId,
@@ -546,6 +575,8 @@ export function SnippetPanel({
   enabled: boolean;
   onSend(text: string): void;
 }) {
+  const aside = useRef<HTMLElement>(null);
+  usePaneSlide(aside, snippetsPaneOf(tabId), "right");
   const snippets = useStore((s) => s.vault.snippets);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Id | null>(null);
@@ -564,7 +595,7 @@ export function SnippetPanel({
   const paste = (target: Snippet) => enabled && onSend(asTyped(target.script, false));
 
   return (
-    <aside aria-label={t("snippets.title")} className="flex w-[282px] flex-none flex-col border-l border-edge bg-panel">
+    <aside ref={aside} aria-label={t("snippets.title")} className="flex w-[282px] flex-none flex-col border-l border-edge bg-panel">
       <div className="bar flex h-7 flex-none items-center gap-2 pr-0.5 pl-2.5 text-[12px]">
         <h2 className="font-semibold">{t("snippets.title")}</h2>
         <span className="tnum text-[11px] text-ink3">{snippets.length}</span>
@@ -667,6 +698,9 @@ function FindBar({
   onClose(): void;
 }) {
   const { t } = useTranslation();
+  // Closed, it rises 8 px and fades out in 130 ms; the keyboard is already back in the terminal.
+  const bar = useRef<HTMLDivElement>(null);
+  useLeaveAsGhost(bar, FIND_LEAVE_MS);
   // The keyboard moves into the field before the next keystroke can reach the shell.
   useLayoutEffect(() => {
     field.current?.focus();
@@ -688,6 +722,7 @@ function FindBar({
 
   return (
     <div
+      ref={bar}
       role="search"
       className="findbar"
       onKeyDown={(event) => {
@@ -1001,14 +1036,19 @@ function Screen({
       if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
     });
 
+    // The screen fits the room it has, once per frame at most. While a pane
+    // beside it comes or goes, it waits and fits once the pane is in place.
     let frame = 0;
-    const observer = new ResizeObserver(() => {
+    const refit = () => {
       cancelAnimationFrame(frame);
+      if (panesMoving()) return;
       frame = requestAnimationFrame(() => {
-        if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
+        if (!panesMoving() && element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
       });
-    });
+    };
+    const observer = new ResizeObserver(refit);
     observer.observe(element);
+    const offSettled = onPanesSettled(refit);
 
     // The addon redraws its highlights when the query changes but not when
     // only the options do: those are cleared by hand.
@@ -1052,6 +1092,7 @@ function Screen({
 
     return () => {
       observer.disconnect();
+      offSettled();
       cancelAnimationFrame(frame);
       element.removeEventListener("paste", onPaste, true);
       onSelection.dispose();
