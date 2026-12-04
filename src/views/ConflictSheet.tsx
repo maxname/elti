@@ -53,12 +53,19 @@ export function ConflictSheet({
         ? t("files.conflict.replacesLocalMac")
         : t("files.conflict.replacesLocal");
   // "Readme" for "README", or the same name in another Unicode form: the disk takes them as one.
+  // The same name in another normal form looks the same on screen, so it is said in words.
+  const otherForm =
+    clash.existing.name !== clash.source.name && clash.existing.name.normalize("NFC") === clash.source.name.normalize("NFC");
   const alias =
     clash.existing.name === clash.source.name
       ? ""
-      : mac
-        ? t("files.conflict.sameNameMac", { name: clash.existing.name })
-        : t("files.conflict.sameName", { name: clash.existing.name });
+      : otherForm
+        ? mac
+          ? t("files.conflict.sameFormMac")
+          : t("files.conflict.sameForm")
+        : mac
+          ? t("files.conflict.sameNameMac", { name: clash.existing.name })
+          : t("files.conflict.sameName", { name: clash.existing.name });
   const position =
     clash.of < 2
       ? ""

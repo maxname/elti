@@ -1343,7 +1343,9 @@
       "keepBoth": "Keep Both",
       "replace": "Replace",
       "sameNameMac": "Here it is called {{name}}: this Mac’s disk takes the two names as one.",
-      "sameName": "Here it is called {{name}}: this computer’s disk takes the two names as one."
+      "sameName": "Here it is called {{name}}: this computer’s disk takes the two names as one.",
+      "sameFormMac": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes the two as one.",
+      "sameForm": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes the two as one."
     }
   },
   "terminal": {

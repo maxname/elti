@@ -416,7 +416,11 @@ describe("a download onto a name the disk takes as the same", () => {
     disk = { ignoresCase: false, ignoresNormalization: true };
     await download(CAFE_NFC);
     const sheet = await screen.findByRole("dialog");
-    expect(sheet).toHaveTextContent(`Here it is called ${CAFE_NFD}`);
+    // The two look alike on screen: the sheet says what differs instead of showing it.
+    expect(sheet).toHaveTextContent(
+      "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes the two as one.",
+    );
+    expect(sheet).not.toHaveTextContent("Here it is called");
   });
 
   it("starts straight away where the disk tells the names apart", async () => {

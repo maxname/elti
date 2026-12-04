@@ -1,6 +1,7 @@
 //! Directory listings, shared by the local and the remote side of the file
 //! manager so that the UI can treat both panes alike.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -140,20 +141,26 @@ impl Names for LocalFolder<'_> {
     }
 }
 
+/// How many names of a folder are looked up for each rule, at most.
+const PROBES: usize = 5;
+
 /// Works out how `folder` compares names from what is in it: a name it
 /// holds is looked up written another way (other case, other normal form),
 /// and if that finds something it does not list, the folder took the two
-/// as one. Nothing is written. A rule that nothing in the folder can show
-/// is left off: no name there could clash by it.
+/// as one. Nothing is written. A lookup that finds something proves the
+/// rule; one that does not may only have hit a name the disk folds its own
+/// way, so a few names are tried. A rule that nothing in the folder can
+/// show is left off: no name there could clash by it.
 pub(crate) fn detect_rules(folder: &impl Names) -> NameRules {
     let names = folder.names();
     let listed = |name: &str| names.iter().any(|n| n == name);
-    let shows = |variant: fn(&str) -> String| {
+    let shows = |variant: fn(&str) -> Option<String>| {
         names
             .iter()
-            .map(|name| variant(name))
-            .find(|other| !listed(other))
-            .is_some_and(|other| folder.finds(&other))
+            .filter_map(|name| variant(name))
+            .filter(|other| !listed(other))
+            .take(PROBES)
+            .any(|other| folder.finds(&other))
     };
     NameRules {
         ignores_case: shows(other_case),
@@ -162,24 +169,31 @@ pub(crate) fn detect_rules(folder: &impl Names) -> NameRules {
 }
 
 /// The name with its case turned: upper case, or lower if it is all upper.
-/// The name itself when it has no letters with case.
-fn other_case(name: &str) -> String {
+/// `None` when it has no letters with case, or when turning it changes
+/// more than case ("straße" → "STRASSE", "ﬁ" → "FI", "İ" → "i̇"): disks that
+/// fold case do not take such pairs as one, so they prove nothing.
+fn other_case(name: &str) -> Option<String> {
     let upper = name.to_uppercase();
-    if upper != name {
+    let other = if upper != name {
         upper
     } else {
         name.to_lowercase()
-    }
+    };
+    let same_letters = other.chars().count() == name.chars().count()
+        && other.to_lowercase() == name.to_lowercase();
+    (other != name && same_letters).then_some(other)
 }
 
 /// The name in the other normal form: NFD if it is in NFC, NFC otherwise.
-fn other_form(name: &str) -> String {
+/// `None` when both forms are the same.
+fn other_form(name: &str) -> Option<String> {
     let composed: String = name.nfc().collect();
-    if composed == name {
+    let other: String = if composed == name {
         name.nfd().collect()
     } else {
         composed
-    }
+    };
+    (other != name).then_some(other)
 }
 
 /// For each of `incoming`, what in `folder` it would land on: the entry of
@@ -189,13 +203,18 @@ pub(crate) fn clashes_in<'a>(
     existing: &'a [FileEntry],
     incoming: &[String],
 ) -> Vec<Option<&'a FileEntry>> {
+    let exact: HashMap<&str, &FileEntry> = existing.iter().map(|e| (e.name.as_str(), e)).collect();
+    let mut folded: HashMap<String, &FileEntry> = HashMap::new();
+    for entry in existing {
+        folded.entry(rules.key(&entry.name)).or_insert(entry);
+    }
     incoming
         .iter()
         .map(|name| {
-            existing.iter().find(|e| e.name == *name).or_else(|| {
-                let key = rules.key(name);
-                existing.iter().find(|e| rules.key(&e.name) == key)
-            })
+            exact
+                .get(name.as_str())
+                .or_else(|| folded.get(&rules.key(name)))
+                .copied()
         })
         .collect()
 }
@@ -291,6 +310,61 @@ mod tests {
             detect_rules(&Folding::new(&[], true, true)),
             NameRules::default()
         );
+    }
+
+    #[test]
+    fn a_name_whose_case_turns_into_other_letters_proves_nothing() {
+        assert_eq!(other_case("straße"), None);
+        assert_eq!(other_case("\u{fb01}le"), None);
+        assert_eq!(other_case("\u{130}"), None);
+        assert_eq!(other_case("2026"), None);
+        assert_eq!(other_case("Readme").as_deref(), Some("README"));
+        assert_eq!(other_case("README").as_deref(), Some("readme"));
+        assert_eq!(other_form("plain"), None);
+
+        // A disk that folds case the way APFS does: "STRASSE" is not "straße" to it,
+        // so a probe of that name would say no; the next name says yes.
+        struct Apfs(Vec<String>);
+        impl Names for Apfs {
+            fn names(&self) -> Vec<String> {
+                self.0.clone()
+            }
+            fn finds(&self, name: &str) -> bool {
+                // Simple case folding, one letter for one: no "ß" to "ss".
+                let fold = |n: &str| n.chars().flat_map(char::to_lowercase).collect::<String>();
+                self.0
+                    .iter()
+                    .any(|n| n.chars().count() == name.chars().count() && fold(n) == fold(name))
+            }
+        }
+        let folder = Apfs(vec!["straße".into(), "\u{fb01}le".into(), "Readme".into()]);
+        assert!(detect_rules(&folder).ignores_case);
+    }
+
+    #[test]
+    fn several_names_are_tried_and_one_that_finds_is_enough() {
+        // The first names are looked up and found wanting by a quirk; a later one shows the rule.
+        struct Quirky(Vec<String>);
+        impl Names for Quirky {
+            fn names(&self) -> Vec<String> {
+                self.0.clone()
+            }
+            fn finds(&self, name: &str) -> bool {
+                name == "README"
+            }
+        }
+        let folder = Quirky(vec!["Alpha".into(), "Beta".into(), "Readme".into()]);
+        assert!(detect_rules(&folder).ignores_case);
+        // Past the limit nothing more is asked.
+        let far = Quirky(vec![
+            "A1".into(),
+            "B1".into(),
+            "C1".into(),
+            "D1".into(),
+            "E1".into(),
+            "Readme".into(),
+        ]);
+        assert!(!detect_rules(&far).ignores_case);
     }
 
     #[test]
