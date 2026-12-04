@@ -395,6 +395,13 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     };
     let ctx = env.core.ssh();
     let terminals = env.core.terminals.clone();
+    // What an open Known Hosts list is told: every change to the saved keys.
+    let told = Arc::new(AtomicUsize::new(0));
+    let counter = told.clone();
+    env.core.vault.watch_known_hosts(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let told = move || told.load(Ordering::SeqCst);
 
     env.interaction.accept.store(false, Ordering::SeqCst);
     let (sink, _events) = collector();
@@ -418,6 +425,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     expect_closed(&mut events).await;
     assert!(env.core.vault.snapshot().known_hosts.is_empty());
     assert_eq!(env.prompts(), asked + 1);
+    assert_eq!(told(), 0, "a key refused or trusted once changes nothing");
 
     env.interaction.once.store(false, Ordering::SeqCst);
     let (sink, mut events) = collector();
@@ -436,6 +444,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
 
     let saved = env.core.vault.snapshot().known_hosts.remove(0);
     assert_eq!(saved.matched, 0, "the key was only just trusted");
+    assert_eq!(told(), 1, "a key trusted");
 
     // The key changes. Disconnect: no connection, the saved key stays, and
     // the change is on record.
@@ -463,6 +472,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].fingerprint, saved.fingerprint);
     assert!(kept[0].changed_at.is_some());
+    assert_eq!(told(), 2, "a key found changed");
 
     // Replace: the presented key takes the saved one's place and the
     // connection goes ahead; the next one finds it without asking.
@@ -480,6 +490,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     assert_eq!(replaced[0].fingerprint, asked[0].offered_fingerprint);
     assert!(replaced[0].replaced_at.is_some());
     assert_eq!(replaced[0].changed_at, None);
+    assert_eq!(told(), 4, "found changed again, then replaced");
 
     let (sink, mut events) = collector();
     let id = terminals
@@ -491,6 +502,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     assert_eq!(env.interaction.changed.lock().unwrap().len(), 2);
     assert_eq!(env.prompts(), prompts);
     assert_eq!(env.core.vault.snapshot().known_hosts[0].matched, 1);
+    assert_eq!(told(), 5, "a key checked");
 }
 
 #[tokio::test(flavor = "multi_thread")]

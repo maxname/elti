@@ -46,7 +46,14 @@ pub struct Vault {
     status: Mutex<LockStatus>,
     /// Beside the file while the vault is locked.
     marker: PathBuf,
+    /// Told whenever the known hosts change ([`Self::watch_known_hosts`]).
+    known_hosts_watch: Mutex<Option<KnownHostsWatch>>,
 }
+
+/// Called after the known hosts changed: a key was trusted, checked,
+/// found changed, replaced, imported or forgotten. It is called on the
+/// thread that made the change, with no lock of the vault held.
+pub type KnownHostsWatch = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// Enough of a file's metadata to tell one written vault from the next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +131,7 @@ impl Vault {
             seen: None,
             status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
             marker,
+            known_hosts_watch: Mutex::new(None),
         })
     }
 
@@ -169,6 +177,7 @@ impl Vault {
             seen: Some(Mutex::new(stamp)),
             status: Mutex::new(status.unwrap_or(LockStatus::unlocked(LockEvent::Opened))),
             marker,
+            known_hosts_watch: Mutex::new(None),
         })
     }
 
@@ -817,6 +826,28 @@ impl Vault {
 
     // ---- known hosts ------------------------------------------------------
 
+    /// Has `watch` called after every change to the known hosts, so that a
+    /// list of them on screen can follow at once. Replaces an earlier watch.
+    pub fn watch_known_hosts(&self, watch: impl Fn() + Send + Sync + 'static) {
+        *self
+            .known_hosts_watch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(watch));
+    }
+
+    /// Tells the watch, if there is one. Never called with the data held:
+    /// the watch may well read the vault.
+    fn known_hosts_changed(&self) {
+        let watch = self
+            .known_hosts_watch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(watch) = watch {
+            watch();
+        }
+    }
+
     pub fn known_hosts_for(&self, host: &str, port: u16) -> Vec<KnownHost> {
         self.data()
             .known_hosts
@@ -850,7 +881,9 @@ impl Vault {
                 replaced_at: None,
             });
             Ok(())
-        })
+        })?;
+        self.known_hosts_changed();
+        Ok(())
     }
 
     /// The host showed the saved key `id` again. Noted in memory only: the
@@ -864,11 +897,14 @@ impl Vault {
         if self.ensure_unlocked().is_err() {
             return;
         }
-        if let Some(known) = data.known_hosts.iter_mut().find(|k| k.id == id) {
-            known.last_checked_at = Some(now_ms());
-            known.matched = known.matched.saturating_add(1);
-            known.changed_at = None;
-        }
+        let Some(known) = data.known_hosts.iter_mut().find(|k| k.id == id) else {
+            return;
+        };
+        known.last_checked_at = Some(now_ms());
+        known.matched = known.matched.saturating_add(1);
+        known.changed_at = None;
+        drop(data);
+        self.known_hosts_changed();
     }
 
     /// The host answered with a key other than the saved `id`, of its type.
@@ -886,13 +922,13 @@ impl Vault {
             return;
         }
         let result = self.mutate(|data| {
-            if let Some(known) = data.known_hosts.iter_mut().find(|k| k.id == id) {
-                note(known, now_ms());
-            }
-            Ok(())
+            let known = data.known_hosts.iter_mut().find(|k| k.id == id);
+            Ok(known.map(|known| note(known, now_ms())).is_some())
         });
-        if let Err(e) = result {
-            log::warn!("could not record the host key check: {e}");
+        match result {
+            Ok(true) => self.known_hosts_changed(),
+            Ok(false) => {}
+            Err(e) => log::warn!("could not record the host key check: {e}"),
         }
     }
 
@@ -919,7 +955,9 @@ impl Vault {
             known.changed_at = None;
             known.replaced_at = Some(now);
             Ok(())
-        })
+        })?;
+        self.known_hosts_changed();
+        Ok(())
     }
 
     /// Adds keys learnt elsewhere (an OpenSSH `known_hosts` file) in one
@@ -963,10 +1001,17 @@ impl Vault {
             }
             Ok(added)
         })
+        .inspect(|&added| {
+            if added > 0 {
+                self.known_hosts_changed();
+            }
+        })
     }
 
     pub fn delete_known_host(&self, id: Id) -> Result<()> {
-        self.mutate(|data| remove(&mut data.known_hosts, |k| k.id == id, "known host"))
+        self.mutate(|data| remove(&mut data.known_hosts, |k| k.id == id, "known host"))?;
+        self.known_hosts_changed();
+        Ok(())
     }
 }
 
@@ -1194,6 +1239,66 @@ mod tests {
             (old.last_checked_at, old.matched, old.changed_at),
             (None, 0, None)
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_change_to_the_known_hosts_is_told_to_the_watch() {
+        use std::sync::{Arc, Weak};
+        let dir = temp_dir();
+        let keystore = MemoryKeyStore::default();
+        let vault = Arc::new(Vault::open(&dir, &keystore).unwrap());
+        // The watch reads the vault, as the app's does: no lock is held.
+        let seen = Arc::new(Mutex::new(Vec::<usize>::new()));
+        let (reader, record) = (Arc::downgrade(&vault), seen.clone());
+        vault.watch_known_hosts(move || {
+            let vault: Weak<Vault> = reader.clone();
+            let count = vault
+                .upgrade()
+                .map_or(0, |v| v.snapshot().known_hosts.len());
+            record.lock().unwrap().push(count);
+        });
+        let calls = || seen.lock().unwrap().len();
+
+        vault
+            .add_known_host("h", 22, "ssh-ed25519".into(), "SHA256:a".into(), "a".into())
+            .unwrap();
+        assert_eq!(calls(), 1, "a key trusted");
+        let id = vault.known_hosts_for("h", 22)[0].id;
+        vault.known_host_matched(id);
+        assert_eq!(calls(), 2, "a key checked");
+        vault.known_host_changed(id);
+        assert_eq!(calls(), 3, "a key found changed");
+        vault
+            .replace_known_host(id, "SHA256:b".into(), "b".into())
+            .unwrap();
+        assert_eq!(calls(), 4, "a key replaced");
+
+        let learnt = |host: &str| crate::known_hosts_import::LearntKey {
+            host: host.into(),
+            port: 22,
+            algorithm: "ssh-ed25519".into(),
+            fingerprint: "SHA256:c".into(),
+            public_key: "c".into(),
+        };
+        assert_eq!(vault.add_known_hosts(vec![learnt("h")]).unwrap(), 0);
+        assert_eq!(calls(), 4, "an import that adds nothing changes nothing");
+        assert_eq!(vault.add_known_hosts(vec![learnt("g")]).unwrap(), 1);
+        assert_eq!(calls(), 5, "keys imported");
+        vault.delete_known_host(id).unwrap();
+        assert_eq!(calls(), 6, "a key forgotten");
+        assert_eq!(*seen.lock().unwrap(), vec![1, 1, 1, 1, 2, 1]);
+
+        // Nothing that fails, or finds nothing to change, is told.
+        vault.known_host_matched(id);
+        vault.known_host_changed(id);
+        assert!(vault.delete_known_host(id).is_err());
+        assert!(
+            vault
+                .replace_known_host(id, "SHA256:d".into(), String::new())
+                .is_err()
+        );
+        assert_eq!(calls(), 6);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -123,6 +123,12 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
         }),
     })
     .map_err(|e| e.describe())?;
+    // A key trusted, checked, replaced or imported shows in an open Known
+    // Hosts list at once, wherever the change came from.
+    let events = app.clone();
+    core.vault.watch_known_hosts(move || {
+        let _ = events.emit("known-hosts-changed", ());
+    });
     Ok(Arc::new(core))
 }
 
