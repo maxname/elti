@@ -176,6 +176,7 @@ pub fn run() {
             commands::settings_get,
             commands::settings_set,
             commands::settings_open,
+            commands::app_quit,
             commands::tray_update,
             commands::vault_location,
             commands::vault_snapshot,

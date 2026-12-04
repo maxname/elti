@@ -140,7 +140,10 @@ describe("errors from the core", () => {
     applyLanguageSetting("ru");
     expect(errorMessage({ code: "invalid", args: {}, message: "SOCKS5: bad request" })).toBe("SOCKS5: bad request");
     expect(errorMessage({ code: "noSuchCode", args: {}, message: "the English" })).toBe("the English");
-    expect(errorMessage({ code: "ssh.other", args: { detail: "Wrong packet" }, message: "Wrong packet" })).toBe("Wrong packet");
+    // A library's own words, framed in the language spoken.
+    expect(errorMessage({ code: "ssh.other", args: { detail: "Wrong packet" }, message: "Wrong packet" })).toBe(
+      "сбой SSH-соединения: Wrong packet",
+    );
     expect(errorMessage("a plain message")).toBe("a plain message");
     expect(errorMessage(new Error("thrown"))).toBe("thrown");
   });

@@ -12,9 +12,10 @@ import { CliInstall } from "./components/CliInstall";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
 import { Button, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
-import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api, errorMessage } from "./lib/api";
+import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
+import { errorText } from "./lib/errors";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
-import { HOME, type Section, tabTitle, useStore } from "./lib/store";
+import { HOME, type Section, notifyError, tabTitle, useStore } from "./lib/store";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
@@ -155,7 +156,7 @@ export function App() {
           await startLaunchRules(() => cancelled);
         }
       } catch (error) {
-        setStartError(errorMessage(error));
+        setStartError(errorText(error));
       }
     })();
 
@@ -199,7 +200,8 @@ export function App() {
       if (isLockShortcut(event, mac)) {
         event.preventDefault();
         event.stopPropagation();
-        void api.vaultLock().catch((error) => useStore.getState().notify(errorMessage(error), "error"));
+        const lockNow = () => void api.vaultLock().catch((error) => notifyError(error, { tryAgain: lockNow }));
+        lockNow();
         return;
       }
       // A locked vault takes no shortcuts: there is nothing to go to.
@@ -245,7 +247,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const failure = startError ?? (info?.vaultError ? errorMessage(info.vaultError) : null);
+  const failure = startError ?? (info?.vaultError ? errorText(info.vaultError) : null);
   // Until the core has answered, the bar is laid out for the platform this was most likely built for.
   const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
 
@@ -253,8 +255,9 @@ export function App() {
     <div className="window flex h-full flex-col overflow-hidden">
       <div className="sand" />
       <WindowChrome mac={mac}>
+        {/* A start that failed on the way can be run again; a vault that would not open needs Elti opened again. */}
         {failure ? (
-          <VaultFailure error={failure} />
+          <VaultFailure error={failure} onTryAgain={startError ? () => window.location.reload() : undefined} />
         ) : (
           info && (
             <div className="relative flex min-h-0 flex-1 flex-col">
@@ -417,7 +420,7 @@ export function LockScreen() {
   );
 }
 
-function VaultFailure({ error }: { error: string }) {
+function VaultFailure({ error, onTryAgain }: { error: string; onTryAgain?: () => void }) {
   const { t } = useTranslation();
   return (
     <>
@@ -428,6 +431,16 @@ function VaultFailure({ error }: { error: string }) {
           {error}
         </p>
         <Para className="mt-3 max-w-[460px]">{t("app.vaultFailedText")}</Para>
+        <div className="mt-4 flex gap-2">
+          {onTryAgain && (
+            <Button kind="primary" onClick={onTryAgain}>
+              {t("common.tryAgain")}
+            </Button>
+          )}
+          <Button kind={onTryAgain ? "secondary" : "primary"} onClick={() => void api.appQuit()}>
+            {t("app.quit")}
+          </Button>
+        </div>
       </div>
     </>
   );

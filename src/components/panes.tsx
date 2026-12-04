@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { useStore } from "../lib/store";
-import { AppMark, cx } from "./ui";
+import { AppMark, Button, cx } from "./ui";
 
 // ---- tables ------------------------------------------------------------------
 
@@ -450,6 +450,18 @@ export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: Rea
         >
           {notice.tone === "error" && <TriangleAlert size={12} style={{ strokeWidth: 2 }} />}
           <span className="selectable truncate">{notice.text}</span>
+          {notice.action && (
+            <Button
+              size="xs"
+              className="flex-none"
+              onClick={() => {
+                dismiss(notice.id);
+                notice.action?.run();
+              }}
+            >
+              {notice.action.label}
+            </Button>
+          )}
           <button type="button" aria-label={t("common.dismiss")} className="flex-none text-ink3 hover:text-ink" onClick={() => dismiss(notice.id)}>
             <X size={11} style={{ strokeWidth: 2 }} />
           </button>

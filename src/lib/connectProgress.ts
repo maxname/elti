@@ -4,6 +4,7 @@
 
 import type { ConnectEvent, ConnectLogLine, ConnectStep, CoreError } from "./api";
 import { errorMessage } from "./api";
+import { errorText } from "./errors";
 import { formatAlgorithm, shortFingerprint } from "./format";
 import { locale, t } from "./i18n";
 
@@ -99,10 +100,13 @@ export function stepLabel(step: ConnectStep, steps: ConnectStep[]): string {
 }
 
 /**
- * Why a jump host would not open a channel, as the library names the
- * server's reason ("Failed to open channel (ConnectFailed)").
+ * Why a jump host would not open a channel: by its code from the core, or, from
+ * an older core, as the library names the server's reason ("Failed to open
+ * channel (ConnectFailed)").
  */
 function channelRefusal(error: CoreError | null): "refused" | "prohibited" | null {
+  if (error?.code === "ssh.channelRefused") return "refused";
+  if (error?.code === "ssh.channelProhibited") return "prohibited";
   if (error?.code !== "ssh.other") return null;
   const detail = error.args.detail ?? error.message;
   if (detail.includes("ConnectFailed")) return "refused";
@@ -136,6 +140,8 @@ export function stepDetail(step: ConnectStep): string | null {
         return t("connect.detail.notTrusted");
       case "cancelled":
         return t("connect.detail.cancelled");
+      case "ssh.channelRefused":
+      case "ssh.channelProhibited":
       case "ssh.other": {
         const refusal = channelRefusal(step.error);
         return refusal === "refused" ? t("connect.detail.refused") : refusal === "prohibited" ? t("connect.detail.notAllowed") : null;
@@ -165,7 +171,7 @@ const DROPPED = new Set(["ssh.disconnected", "io.connectionReset"]);
 export function failureText(step: ConnectStep | null, error: CoreError | null): string {
   if (!error) return "";
   const reason = errorMessage(error);
-  if (!step) return reason;
+  if (!step) return errorText(error);
   const values = {
     host: step.host,
     address: step.address,

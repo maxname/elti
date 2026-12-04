@@ -3,7 +3,7 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { AppInfo, CoreError, ForwardStatus, Host, PortForward, Vault } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
@@ -135,6 +135,16 @@ describe("a running tunnel", () => {
   });
 });
 
+describe("a tunnel that dropped", () => {
+  it("offers Try Again but no change of the rule", () => {
+    show({ state: "failed", error: LOST });
+    const row = rowAlert().parentElement as HTMLElement;
+    expect(rowAlert()).toHaveTextContent("The connection to deploy@198.51.100.31 was lost.");
+    expect(within(row).getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Edit Rule…" })).not.toBeInTheDocument();
+  });
+});
+
 describe("a port in use", () => {
   it("is said in words, on the rule's row and in the inspector", () => {
     const inspector = show({ state: "failed", error: PORT_IN_USE });
@@ -150,6 +160,17 @@ describe("a port in use", () => {
     expect(rowAlert()).toHaveTextContent(
       "127.0.0.1:3000 на этом Mac уже занят. Остановите то, что там слушает, или смените порт.",
     );
+  });
+
+  it("offers to change the rule beside Try Again, on its row", () => {
+    // Sheets are put in the window's overlay layer.
+    const overlay = document.body.appendChild(Object.assign(document.createElement("div"), { id: "overlay" }));
+    onTestFinished(() => overlay.remove());
+    show({ state: "failed", error: PORT_IN_USE });
+    const row = rowAlert().parentElement as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Edit Rule…" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("names this computer off a Mac", () => {

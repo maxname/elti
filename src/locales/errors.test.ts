@@ -1,10 +1,13 @@
 // Every code the Rust side gives an error (sshterm_core::Error::describe and
-// Error::coded, the shell's own refusals) has words in the catalogue, so that
-// none falls back to English by mistake.
+// Error::coded, the shell's own refusals) has words in both catalogues, so that
+// none falls back to English or to the system's raw text by mistake, and an
+// answer to what can be done about it (src/lib/errors.ts, ui-rules §10).
 
 import { describe, expect, it } from "vitest";
 
+import { ERROR_ACTIONS, remedyOf } from "../lib/errors";
 import en from "./en.json";
+import ru from "./ru.json";
 
 const SOURCES = import.meta.glob(["/crates/*/src/**/*.rs", "/src-tauri/src/**/*.rs"], {
   query: "?raw",
@@ -12,11 +15,32 @@ const SOURCES = import.meta.glob(["/crates/*/src/**/*.rs", "/src-tauri/src/**/*.
   eager: true,
 }) as Record<string, string>;
 
+/** Said in its own words, on purpose: "invalid" has no code, its message is all there is. */
+const UNTRANSLATED = new Set(["invalid"]);
+
 /**
- * Said in the library's or the server's own words, on purpose: "invalid" has
- * no code, the rest carry text that only the library or the server knows.
+ * The failures R2-12 names, which must never show without a way out beside
+ * them: each has at least one action.
  */
-const UNTRANSLATED = new Set(["invalid", "ssh.other", "io.other", "key", "sftp", "json"]);
+const MUST_ACT = [
+  "authFailed",
+  "timeout",
+  "io.connectionRefused",
+  "io.hostUnreachable",
+  "ssh.channelRefused",
+  "io.addressInUse",
+  "portInUse",
+  "portInUseMac",
+  "cannotListen",
+  "hostKeyChanged",
+  "io.diskFull",
+  "io.quotaExceeded",
+  "io.permissionDenied",
+  "sftp.permissionDenied",
+  "sftp.failure",
+  "connectionLost",
+  "locked",
+];
 
 /** "port forwarding rule" -> "portForwardingRule", as `Error::describe` names it. */
 function camel(words: string): string {
@@ -48,14 +72,14 @@ function codes(): Set<string> {
     if (file.endsWith("sshterm-core/src/error.rs")) {
       // The codes `describe` gives the variants, and the library errors it sorts.
       add(/\(\s*"([A-Za-z][\w.]*)"\.into\(\)/g, text);
-      add(/=>\s*"([a-z]+\.[A-Za-z.]+)"/g, text);
+      add(/=>\s*\{?\s*"([a-z]+\.[A-Za-z.]+)"/g, text);
     }
   }
   return found;
 }
 
-function has(key: string): boolean {
-  let node: unknown = en.errors;
+function has(key: string, catalogue: { errors: unknown } = en): boolean {
+  let node: unknown = catalogue.errors;
   for (const part of key.split(".")) {
     if (typeof node !== "object" || node === null || !(part in node)) return false;
     node = (node as Record<string, unknown>)[part];
@@ -68,7 +92,18 @@ describe("error codes", () => {
 
   it("are found in the Rust sources", () => {
     // A guard against the patterns above going stale: these are known to exist.
-    for (const code of ["authFailed", "hostKeyChanged", "portInUse", "io.connectionRefused", "notFound.host", "cli.noHome"]) {
+    for (const code of [
+      "authFailed",
+      "hostKeyChanged",
+      "portInUse",
+      "io.connectionRefused",
+      "notFound.host",
+      "cli.noHome",
+      "ssh.integrity",
+      "sftp.other",
+      "vaultUnreadable",
+      "keyStoreFailed",
+    ]) {
       expect(all.has(code), code).toBe(true);
     }
   });
@@ -76,5 +111,52 @@ describe("error codes", () => {
   it("have words in the catalogue", () => {
     const missing = [...all].filter((code) => !UNTRANSLATED.has(code) && !has(code)).sort();
     expect(missing).toEqual([]);
+    const missingRu = [...all].filter((code) => !UNTRANSLATED.has(code) && !has(code, ru)).sort();
+    expect(missingRu).toEqual([]);
+  });
+
+  it("are never only the system's own words", () => {
+    // "{{detail}}" alone would show "Connection refused (os error 111)" as it came.
+    const bare = (catalogue: { errors: unknown }) =>
+      [...all]
+        .filter((code) => has(code, catalogue))
+        .filter((code) => /^\s*\{\{\s*(detail|reason)\s*\}\}\s*$/.test(text(code, catalogue)))
+        .sort();
+    expect(bare(en)).toEqual([]);
+    expect(bare(ru)).toEqual([]);
+  });
+
+  it("are given by the core's own failures too, not only by the library's", () => {
+    // `Error::Vault` puts its whole text in `{{detail}}`: the vault's failures are coded instead.
+    const uncoded = Object.entries(SOURCES)
+      .filter(([file]) => !file.endsWith("sshterm-core/src/error.rs"))
+      .filter(([, source]) => /\bError::Vault\(/.test(source.split(/#\[cfg\(test\)\]\s*mod tests/)[0]))
+      .map(([file]) => file);
+    expect(uncoded).toEqual([]);
+  });
+
+  it("each have their actions decided", () => {
+    const undecided = [...all].filter((code) => remedyOf(code) === undefined).sort();
+    expect(undecided).toEqual([]);
+  });
+
+  it("that the task names have an action beside them", () => {
+    for (const code of MUST_ACT) {
+      expect(all.has(code), `${code} is given by the core`).toBe(true);
+      expect(remedyOf(code)?.length ?? 0, `${code} has an action`).toBeGreaterThan(0);
+    }
+  });
+
+  it("have actions with names in both languages", () => {
+    for (const action of ERROR_ACTIONS) {
+      expect(en.errorActions[action], action).toBeTruthy();
+      expect(ru.errorActions[action], action).toBeTruthy();
+    }
   });
 });
+
+function text(key: string, catalogue: { errors: unknown }): string {
+  let node: unknown = catalogue.errors;
+  for (const part of key.split(".")) node = (node as Record<string, unknown>)[part];
+  return node as string;
+}

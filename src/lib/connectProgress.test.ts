@@ -138,9 +138,10 @@ describe("the steps of connecting", () => {
     expect(stepDetail(step({ kind: "hostKey", state: "failed", error: changed }))).toBe("key changed");
     // No step to pin it on (the host is gone from the vault): the error as it is.
     const missing = { code: "notFound.host", args: {}, message: "host not found" };
-    expect(failureText(null, missing)).toBe("host not found");
+    // Said on its own, as a sentence.
+    expect(failureText(null, missing)).toBe("Host not found.");
     // A code nobody has words for: its English message.
-    const odd = { code: "ssh.other", args: { detail: "Channel open failure" }, message: "Channel open failure" };
+    const odd = { code: "ssh.fromANewerCore", args: { detail: "Channel open failure" }, message: "Channel open failure" };
     expect(failureText(step({ kind: "shell", state: "failed", error: odd }), odd)).toBe(
       "web-01 let you sign in but did not open a shell: Channel open failure",
     );

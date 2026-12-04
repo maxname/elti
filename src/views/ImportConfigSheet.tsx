@@ -6,7 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, Popup, Refusal, Sheet, SheetFooter, SheetTitle, Spinner, cx } from "../components/ui";
-import { type ImportCandidate, type ImportReport, api, errorMessage } from "../lib/api";
+import { type ImportCandidate, type ImportReport, api } from "../lib/api";
+import { errorText, remedies } from "../lib/errors";
 import { useStore } from "../lib/store";
 
 /** Why a row cannot be ticked, or is not ticked to begin with. */
@@ -23,6 +24,8 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
   const [newGroupName] = useState(() => t("importConfig.newGroup"));
   const [candidates, setCandidates] = useState<ImportCandidate[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Reading the file again, after it failed for a reason that may pass.
+  const [reading, setReading] = useState<{ attempt: number; again: boolean }>({ attempt: 0, again: false });
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [copyKeys, setCopyKeys] = useState(true);
   // A group for what comes in, so that it can be looked over and moved in one go.
@@ -37,12 +40,16 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
         setCandidates(found);
         setTicked(new Set(found.filter((c) => c.state === "ready").map((c) => c.alias)));
       },
-      (error) => !cancelled && setFailure(errorMessage(error)),
+      (error) => {
+        if (cancelled) return;
+        setFailure(errorText(error));
+        setReading((last) => ({ ...last, again: remedies(error).includes("tryAgain") }));
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reading.attempt]);
 
   const chosen = useMemo(() => (candidates ?? []).filter((c) => ticked.has(c.alias)), [candidates, ticked]);
   const keyFiles = useMemo(() => new Set(chosen.map((c) => c.keyFile).filter((file): file is string => !!file)), [chosen]);
@@ -68,7 +75,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
       onClose();
       onImported(report);
     } catch (error) {
-      setFailure(errorMessage(error));
+      setFailure(errorText(error));
       setImporting(false);
     }
   };
@@ -80,7 +87,20 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
       <div className="flex min-h-0 flex-col gap-3 px-6 pb-5">
         {!candidates ? (
           failure ? (
-            <Refusal className="flex-none !basis-auto">{failure}</Refusal>
+            <div className="flex flex-col items-start gap-2.5">
+              <Refusal className="flex-none !basis-auto">{failure}</Refusal>
+              {reading.again && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setFailure(null);
+                    setReading((last) => ({ attempt: last.attempt + 1, again: false }));
+                  }}
+                >
+                  {t("common.tryAgain")}
+                </Button>
+              )}
+            </div>
           ) : (
             <p className="flex items-center gap-2 text-[13px] leading-[18px] text-ink2">
               <Spinner />

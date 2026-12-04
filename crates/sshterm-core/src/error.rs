@@ -163,8 +163,8 @@ impl Error {
             Error::Cancelled => ("cancelled".into(), vec![]),
             Error::Unsupported(what) => (format!("unsupported.{}", camel(what)), vec![]),
             Error::Ssh(error) => ssh_code(error),
-            Error::Key(error) => ("key".into(), vec![("detail", error.to_string())]),
-            Error::Sftp(_) => ("sftp".into(), vec![]),
+            Error::Key(error) => key_code(error),
+            Error::Sftp(error) => sftp_code(error),
             Error::Io(error) => io_code(error),
             Error::Json(error) => ("json".into(), vec![("detail", error.to_string())]),
         };
@@ -258,11 +258,22 @@ fn ssh_code(error: &russh::Error) -> (String, Vec<(&'static str, String)>) {
     use russh::Error as E;
     let code = match error {
         E::IO(io) => return io_code(io),
-        E::Disconnect | E::HUP => "ssh.disconnected",
+        E::Keys(key) => return key_code(key),
+        // A jump host that could not open the way on: why, as the server
+        // said it. "Connect failed" is the next host refusing or not answering.
+        E::ChannelOpenFailure(why) => match why {
+            russh::ChannelOpenFailure::ConnectFailed => "ssh.channelRefused",
+            russh::ChannelOpenFailure::AdministrativelyProhibited => "ssh.channelProhibited",
+            _ => "ssh.channelFailed",
+        },
+        E::Disconnect | E::HUP | E::SendError | E::RecvError => "ssh.disconnected",
         E::ConnectionTimeout | E::Elapsed(_) => "ssh.timeout",
         E::KeepaliveTimeout | E::InactivityTimeout => "ssh.keepalive",
         E::NoAuthMethod | E::UnsupportedAuthMethod => "ssh.noAuthMethod",
         E::Kex | E::KexInit | E::NoCommonAlgo { .. } | E::UnknownAlgo => "ssh.kex",
+        E::WrongServerSig | E::DecryptionError | E::StrictKeyExchangeViolation { .. } => {
+            "ssh.integrity"
+        }
         E::Version => "ssh.version",
         E::RequestDenied => "ssh.requestDenied",
         _ => "ssh.other",
@@ -283,9 +294,55 @@ fn io_code(error: &std::io::Error) -> (String, Vec<(&'static str, String)>) {
         K::PermissionDenied => "io.permissionDenied",
         K::NotFound => "io.notFound",
         K::AlreadyExists => "io.alreadyExists",
+        K::StorageFull => "io.diskFull",
+        K::QuotaExceeded => "io.quotaExceeded",
+        K::ReadOnlyFilesystem => "io.readOnlyFilesystem",
+        K::IsADirectory => "io.isDirectory",
+        K::NotADirectory => "io.notDirectory",
+        K::DirectoryNotEmpty => "io.directoryNotEmpty",
+        K::FileTooLarge => "io.fileTooLarge",
+        K::InvalidFilename => "io.invalidFilename",
+        K::UnexpectedEof => "io.unexpectedEof",
         _ => "io.other",
     };
     (code.into(), vec![("detail", error.to_string())])
+}
+
+/// Keys the library could not use, by what is wrong with them.
+fn key_code(error: &russh::keys::Error) -> (String, Vec<(&'static str, String)>) {
+    use russh::keys::Error as E;
+    let code = match error {
+        E::IO(io) => return io_code(io),
+        E::KeyIsEncrypted => "key.encrypted",
+        E::UnsupportedKeyType { .. } | E::UnknownAlgorithm(_) => "key.unsupported",
+        E::CouldNotReadKey | E::KeyIsCorrupt => "key.unreadable",
+        E::AgentProtocolError | E::AgentFailure | E::BadAuthSock => "key.agent",
+        _ => "key.other",
+    };
+    (code.into(), vec![("detail", error.to_string())])
+}
+
+/// A file request the server turned down, by the status it gave, with its
+/// own words beside: OpenSSH says "Failure" for a full disk or quota.
+fn sftp_code(error: &russh_sftp::client::error::Error) -> (String, Vec<(&'static str, String)>) {
+    use russh_sftp::client::error::Error as SftpError;
+    use russh_sftp::protocol::StatusCode as S;
+    let code = match error {
+        SftpError::Status(status) => match status.status_code {
+            S::NoSuchFile => "sftp.noSuchFile",
+            S::PermissionDenied => "sftp.permissionDenied",
+            S::OpUnsupported => "sftp.unsupported",
+            S::NoConnection | S::ConnectionLost => "sftp.connectionLost",
+            S::Eof => "sftp.endOfFile",
+            S::Failure | S::BadMessage | S::Ok => "sftp.failure",
+        },
+        SftpError::Timeout => "sftp.timeout",
+        SftpError::Limited(_) => "sftp.limited",
+        SftpError::IO(_) | SftpError::UnexpectedPacket | SftpError::UnexpectedBehavior(_) => {
+            "sftp.other"
+        }
+    };
+    (code.into(), vec![("detail", sftp_message(error))])
 }
 
 /// A request the server turned down is told in the server's own words
@@ -351,6 +408,86 @@ mod tests {
         assert_eq!(
             Error::Unsupported("a local terminal").describe().code,
             "unsupported.aLocalTerminal"
+        );
+    }
+
+    #[test]
+    fn library_errors_are_sorted_into_codes_with_the_detail_beside() {
+        use std::io::{Error as Io, ErrorKind as K};
+        let code = |error: Error| error.describe().code;
+
+        // A full disk and a used-up quota say so, not "os error 28".
+        assert_eq!(code(Io::from(K::StorageFull).into()), "io.diskFull");
+        assert_eq!(code(Io::from(K::QuotaExceeded).into()), "io.quotaExceeded");
+        assert_eq!(
+            code(Io::from(K::ReadOnlyFilesystem).into()),
+            "io.readOnlyFilesystem"
+        );
+        assert_eq!(code(Io::from(K::AddrInUse).into()), "io.addressInUse");
+        assert_eq!(code(Io::from(K::Unsupported).into()), "io.other");
+        // The system's own words stay beside, for the log and the command line.
+        #[cfg(unix)]
+        {
+            let described = Error::Io(Io::from_raw_os_error(13)).describe();
+            assert_eq!(described.code, "io.permissionDenied");
+            assert!(described.args["detail"].contains("os error 13"));
+        }
+
+        // A jump host that could not reach the next one, and why.
+        let channel = |why| code(Error::Ssh(russh::Error::ChannelOpenFailure(why)));
+        assert_eq!(
+            channel(russh::ChannelOpenFailure::ConnectFailed),
+            "ssh.channelRefused"
+        );
+        assert_eq!(
+            channel(russh::ChannelOpenFailure::AdministrativelyProhibited),
+            "ssh.channelProhibited"
+        );
+        assert_eq!(
+            channel(russh::ChannelOpenFailure::ResourceShortage),
+            "ssh.channelFailed"
+        );
+        assert_eq!(code(Error::Ssh(russh::Error::HUP)), "ssh.disconnected");
+        assert_eq!(
+            code(Error::Ssh(russh::Error::WrongServerSig)),
+            "ssh.integrity"
+        );
+        // An I/O error underneath the library is told as one.
+        let refused = russh::Error::IO(Io::from(K::ConnectionRefused));
+        assert_eq!(code(Error::Ssh(refused)), "io.connectionRefused");
+
+        assert_eq!(
+            code(Error::Key(russh::keys::Error::KeyIsEncrypted)),
+            "key.encrypted"
+        );
+        assert_eq!(
+            code(Error::Key(russh::keys::Error::KeyIsCorrupt)),
+            "key.unreadable"
+        );
+        let unreadable = russh::keys::Error::IO(Io::from(K::NotFound));
+        assert_eq!(code(Error::Key(unreadable)), "io.notFound");
+    }
+
+    #[test]
+    fn a_file_request_turned_down_has_a_code_for_its_status() {
+        let described = status(StatusCode::PermissionDenied, "Permission denied").describe();
+        assert_eq!(described.code, "sftp.permissionDenied");
+        assert_eq!(described.args["detail"], "Permission denied");
+        assert_eq!(
+            status(StatusCode::NoSuchFile, "").describe().code,
+            "sftp.noSuchFile"
+        );
+        // OpenSSH answers a full disk or a used-up quota with "Failure".
+        let failure = status(StatusCode::Failure, "Failure").describe();
+        assert_eq!(failure.code, "sftp.failure");
+        assert_eq!(failure.args["detail"], "Failure");
+        assert_eq!(
+            status(StatusCode::ConnectionLost, "").describe().code,
+            "sftp.connectionLost"
+        );
+        assert_eq!(
+            Error::Sftp(SftpError::Timeout).describe().code,
+            "sftp.timeout"
         );
     }
 

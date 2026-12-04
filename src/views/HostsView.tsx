@@ -27,7 +27,8 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
-import { type Group, type Host, type Id, type ImportCandidate, type ImportReport, api, errorMessage } from "../lib/api";
+import { type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
+import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -132,7 +133,7 @@ export function HostsView() {
     const parts = [t("hosts.imported.hosts", { count: report.imported })];
     if (report.keys) parts.push(t("hosts.imported.keys", { count: report.keys }));
     if (report.skipped) parts.push(t("hosts.imported.skipped", { count: report.skipped }));
-    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${errorMessage(report.notes[0])}` : ""}`);
+    notify(`${parts.join(", ")}.${report.notes.length > 0 ? ` ${errorText(report.notes[0])}` : ""}`);
   };
 
   const toggle = (key: string) =>

@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import {
   type AppInfo,
+  type CoreError,
   DEFAULT_SETTINGS,
   type ForwardStatus,
   type Host,
@@ -17,6 +18,7 @@ import {
   errorMessage,
 } from "./api";
 import { hostColor } from "./colors";
+import { type ErrorHandlers, type OfferedAction, errorHost, errorText, offeredActions } from "./errors";
 import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
 
@@ -95,6 +97,8 @@ export interface Notice {
   id: number;
   tone: "info" | "error";
   text: string;
+  /** What to do about it, beside the words: `Try Again`, `Show in Known Hosts`. */
+  action?: Pick<OfferedAction, "label" | "run">;
 }
 
 export interface Transfer {
@@ -186,7 +190,7 @@ interface State {
   setForwardStatuses(all: Record<Id, ForwardStatus>): void;
   ask(question: Question): void;
   answered(id: Id): void;
-  notify(text: string, tone?: Notice["tone"]): void;
+  notify(text: string, tone?: Notice["tone"], action?: Notice["action"]): void;
   dismissNotice(id?: number): void;
   addTransfer(transfer: Transfer): void;
   updateTransfer(progress: TransferProgress): void;
@@ -240,7 +244,8 @@ export const useStore = create<State>((set, get) => ({
         // What the core kept (brought into range) shows once nothing newer is on the way.
         if (settingsInFlight === 1) get().setSettings(kept);
       } catch (error) {
-        get().notify(t("settings.notSaved", { reason: errorMessage(error) }), "error");
+        // Trying again saves the settings as they are by then, so a later change is not undone.
+        notifyError(error, { tryAgain: () => void get().saveSettings((now) => now) }, t("settings.notSaved", { reason: errorMessage(error) }));
         if (settingsInFlight === 1) get().setSettings(await api.settings().catch(() => get().settings));
       } finally {
         settingsInFlight -= 1;
@@ -253,7 +258,7 @@ export const useStore = create<State>((set, get) => ({
     try {
       set({ vault: await api.vault() });
     } catch (error) {
-      get().notify(errorMessage(error), "error");
+      notifyError(error, { tryAgain: () => void get().refreshVault() });
     }
   },
 
@@ -355,9 +360,9 @@ export const useStore = create<State>((set, get) => ({
   ask: (question) => set((state) => ({ questions: [...state.questions, question] })),
   answered: (id) => set((state) => ({ questions: state.questions.filter((q) => q.id !== id) })),
 
-  notify: (text, tone = "info") => {
+  notify: (text, tone = "info", action) => {
     const id = ++noticeCounter;
-    set({ notice: { id, tone, text } });
+    set({ notice: action ? { id, tone, text, action } : { id, tone, text } });
     setTimeout(() => get().dismissNotice(id), tone === "error" ? 12_000 : 6000);
   },
   dismissNotice: (id) =>
@@ -389,14 +394,41 @@ export async function mutate<T>(
   change: () => Promise<T>,
   onError?: (message: string) => void,
 ): Promise<T | undefined> {
-  const { refreshVault, notify } = useStore.getState();
+  const { refreshVault } = useStore.getState();
   try {
     const result = await change();
     await refreshVault();
     return result;
   } catch (error) {
-    if (onError) onError(errorMessage(error));
-    else notify(errorMessage(error), "error");
+    if (onError) onError(errorText(error));
+    else notifyError(error, { tryAgain: () => void mutate(change) });
     return undefined;
   }
+}
+
+/**
+ * What any window can do about an error, whatever screen it came from:
+ * `Show in Known Hosts` opens the list at the host the key is for.
+ */
+const everywhere: ErrorHandlers = {
+  showInKnownHosts: (error) => showInKnownHosts(error),
+};
+
+/** Opens Known Hosts, narrowed to the host the error is about. */
+export function showInKnownHosts(error: CoreError): void {
+  const { setSection, setQuery } = useStore.getState();
+  setSection("knownHosts");
+  const host = errorHost(error);
+  if (host) setQuery(host);
+}
+
+/**
+ * Says an error in the status bar with the first of its actions that `handlers`
+ * (or any window) can carry out beside it. `text` says it another way, when the
+ * screen has its own words around the reason.
+ */
+export function notifyError(error: unknown, handlers: ErrorHandlers = {}, text?: string): void {
+  const [first] = offeredActions(error, { ...everywhere, ...handlers });
+  const action = first ? { label: first.label, run: first.run } : undefined;
+  useStore.getState().notify(text ?? errorText(error), "error", action);
 }

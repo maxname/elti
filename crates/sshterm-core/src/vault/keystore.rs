@@ -49,11 +49,26 @@ pub trait KeyStore: Send + Sync {
 
 fn to_key(bytes: &[u8]) -> Result<MasterKey> {
     bytes.try_into().map_err(|_| {
-        Error::Vault(format!(
-            "master key has {} bytes, expected {KEY_LEN}",
-            bytes.len()
-        ))
+        Error::coded(
+            "masterKeyDamaged",
+            format!(
+                "vault: master key has {} bytes, expected {KEY_LEN}",
+                bytes.len()
+            ),
+            [],
+        )
     })
+}
+
+/// The system's credential store would not answer: its own words are all
+/// there is to say why.
+fn key_store_failed(error: keyring::Error) -> Error {
+    let detail = error.to_string();
+    Error::coded(
+        "keyStoreFailed",
+        format!("vault: system key store: {detail}"),
+        [("detail", detail)],
+    )
 }
 
 /// The operating system's credential store.
@@ -71,8 +86,7 @@ impl OsKeyStore {
     }
 
     fn entry(&self) -> Result<keyring::Entry> {
-        keyring::Entry::new(&self.service, &self.account)
-            .map_err(|e| Error::Vault(format!("system key store: {e}")))
+        keyring::Entry::new(&self.service, &self.account).map_err(key_store_failed)
     }
 }
 
@@ -81,14 +95,12 @@ impl KeyStore for OsKeyStore {
         match self.entry()?.get_secret() {
             Ok(bytes) => to_key(&bytes).map(Some),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(Error::Vault(format!("system key store: {e}"))),
+            Err(e) => Err(key_store_failed(e)),
         }
     }
 
     fn store(&self, key: &MasterKey) -> Result<()> {
-        self.entry()?
-            .set_secret(key)
-            .map_err(|e| Error::Vault(format!("system key store: {e}")))
+        self.entry()?.set_secret(key).map_err(key_store_failed)
     }
 }
 

@@ -5,7 +5,8 @@
 
 import { create } from "zustand";
 
-import { type ImportSummary, type VaultLock, api, errorMessage, isCancelled } from "./api";
+import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
+import { errorText } from "./errors";
 import { locale, t } from "./i18n";
 import { useStore } from "./store";
 
@@ -55,7 +56,7 @@ export async function unlock(password: string | null = null): Promise<string | n
     return null;
   } catch (error) {
     // Closing the system's dialog needs no word.
-    return isCancelled(error) ? null : errorMessage(error);
+    return isCancelled(error) ? null : errorText(error);
   }
 }
 

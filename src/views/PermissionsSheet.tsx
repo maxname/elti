@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { Button, Refusal, Sheet, SheetFooter, SheetTitle, TextField } from "../components/ui";
-import { type FileEntry, errorMessage } from "../lib/api";
+import type { FileEntry } from "../lib/api";
+import { errorText } from "../lib/errors";
 import { formatMode, parentPath } from "../lib/format";
 
 const WHO = [
@@ -64,7 +65,7 @@ export function PermissionsSheet({
       await onApply(typed);
       onClose();
     } catch (error) {
-      setRefusal(errorMessage(error));
+      setRefusal(errorText(error));
       setApplying(false);
     }
   };

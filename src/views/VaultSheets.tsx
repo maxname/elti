@@ -7,7 +7,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, FormRow, Hint, Para, Refusal, Sheet, SheetFooter, SheetForm, SheetTitle, TextField } from "../components/ui";
-import { type ImportSummary, api, errorMessage, isCancelled } from "../lib/api";
+import { type ImportSummary, api, isCancelled } from "../lib/api";
+import { errorText } from "../lib/errors";
 import { joinPath, tildePath } from "../lib/format";
 import { unlock } from "../lib/lock";
 import { useStore } from "../lib/store";
@@ -112,7 +113,7 @@ export function ExportSheet({ home, onDone, onClose }: { home: string; onDone(pa
       onDone(tildePath(path, home));
     } catch (error) {
       // The Mac asks who it is before the secrets leave; saying no needs no word.
-      if (!isCancelled(error)) setRefusal(errorMessage(error));
+      if (!isCancelled(error)) setRefusal(errorText(error));
     } finally {
       setBusy(false);
     }
@@ -178,7 +179,7 @@ export function ImportSheet({ path, onDone, onClose }: { path: string; onDone(su
     try {
       onDone(await api.vaultImport(path, password));
     } catch (error) {
-      setRefusal(errorMessage(error));
+      setRefusal(errorText(error));
     } finally {
       setBusy(false);
     }
@@ -239,7 +240,7 @@ export function PasswordSheet({ replacing, onClose }: { replacing: boolean; onCl
       await api.vaultUnlockPassword(password);
       onClose();
     } catch (error) {
-      setRefusal(errorMessage(error));
+      setRefusal(errorText(error));
     } finally {
       setBusy(false);
     }
