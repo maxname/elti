@@ -79,6 +79,7 @@ import {
 } from "../lib/format";
 import { t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
+import { onThisMachine, useOs } from "../lib/platform";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
 import { ConflictSheet } from "./ConflictSheet";
 import { PermissionsSheet } from "./PermissionsSheet";
@@ -100,7 +101,8 @@ const REMOTE_COLUMNS = [NAME, SIZE, MODIFIED, PERMISSIONS];
 
 export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const home = useStore((s) => s.info?.home ?? "/");
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
+  const mac = os === "macos";
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
   const openTerminal = useStore((s) => s.openTerminal);
   const { t } = useTranslation();
@@ -522,8 +524,8 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
       <div className="flex min-h-0 flex-1">
         <FilePane
-          label={mac ? t("files.onThisMac") : t("files.onThisComputer")}
-          caption={mac ? t("files.thisMac") : t("files.thisComputer")}
+          label={onThisMachine(os, { mac: t("files.onThisMac"), windows: t("files.onThisPc"), other: t("files.onThisComputer") })}
+          caption={onThisMachine(os, { mac: t("files.thisMac"), windows: t("files.thisPc"), other: t("files.thisComputer") })}
           mark={<Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />}
           columns={LOCAL_COLUMNS}
           pane={local}

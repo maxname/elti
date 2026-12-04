@@ -22,6 +22,7 @@ mod quit;
 mod settings_window;
 #[cfg(target_os = "macos")]
 mod tray;
+mod window_chrome;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -164,6 +165,7 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            window_chrome::create_main(&handle)?;
             let prompts = Arc::new(UiPrompts::new(handle.clone()));
             let core = start_core(&handle, prompts.clone());
             // The language is known before anything is put up: the settings
@@ -289,6 +291,7 @@ pub fn run() {
             commands::vault_export,
             commands::vault_import,
             commands::vault_erase,
+            commands::window_snap_layouts,
         ])
         .build(tauri::generate_context!())
         .expect("Elti could not start")

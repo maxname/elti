@@ -10,6 +10,7 @@ import type { FileEntry } from "../lib/api";
 import { type Answer, type Clash, newer } from "../lib/conflicts";
 import { formatBytes, formatDateTime, parentPath, tildePath } from "../lib/format";
 import { type Language, language, t } from "../lib/i18n";
+import { onThisMachine, useOs } from "../lib/platform";
 
 /** Wide enough for the four buttons on one line: the Russian names are longer. */
 const WIDTH: Record<Language, number> = { en: 600, ru: 680 };
@@ -34,6 +35,7 @@ export function ConflictSheet({
 }) {
   const { t } = useTranslation();
   const [same, setSame] = useState(false);
+  const os = useOs();
   if (clash.kind === "batch" && clash.file) {
     return <BatchSheet clash={clash} file={clash.file} rest={rest} host={host} color={color} mac={mac} home={home} onAnswer={onAnswer} />;
   }
@@ -91,7 +93,7 @@ export function ConflictSheet({
       <div className="flex min-h-0 flex-col gap-3 pr-6 pb-5 pl-[66px]">
         <div className="flex flex-wrap gap-2.5">
           <Copy
-            caption={mac ? t("files.thisMac") : t("files.thisComputer")}
+            caption={onThisMachine(os, { mac: t("files.thisMac"), windows: t("files.thisPc"), other: t("files.thisComputer") })}
             mark={<Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />}
             entry={here}
             newer={newest === "ours"}

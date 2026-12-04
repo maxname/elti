@@ -32,6 +32,7 @@ import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { t } from "../lib/i18n";
+import { type Os, onThisMachine } from "../lib/platform";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
 import { ImportConfigSheet } from "./ImportConfigSheet";
@@ -197,7 +198,7 @@ export function HostsView() {
                     found={offer}
                     importing={importing}
                     canImport={!!capabilities?.sshConfigImport}
-                    mac={capabilities?.os === "macos"}
+                    os={capabilities?.os ?? ""}
                     onImport={importConfig}
                     onNew={() => setEditing("new")}
                   />
@@ -389,20 +390,20 @@ function FirstLaunch({
   found,
   importing,
   canImport,
-  mac,
+  os,
   onImport,
   onNew,
 }: {
   found: number;
   importing: boolean;
   canImport: boolean;
-  mac: boolean;
+  os: Os;
   onImport(): void;
   onNew(): void;
 }) {
   const { t } = useTranslation();
   const plus = <Plus size={13} style={{ strokeWidth: 1.9 }} />;
-  const footnote = mac ? t("hosts.empty.footnoteMac") : t("hosts.empty.footnote");
+  const footnote = onThisMachine(os, { mac: t("hosts.empty.footnoteMac"), windows: t("hosts.empty.footnoteWindows"), other: t("hosts.empty.footnote") });
   if (found > 0) {
     return (
       <EmptyState

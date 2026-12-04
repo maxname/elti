@@ -27,7 +27,7 @@ use sshterm_core::vault::backup::ImportSummary;
 use sshterm_core::vault::lock::LockEvent;
 use sshterm_core::{Capabilities, Core};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -969,6 +969,13 @@ pub async fn exec_run(
 #[tauri::command]
 pub fn exec_stop(run: Uuid) {
     runs().stop(run);
+}
+
+/// Snap Layouts for the main window, from the Maximize button the page
+/// draws on Windows (window_chrome.rs); elsewhere nothing.
+#[tauri::command]
+pub fn window_snap_layouts(window: WebviewWindow) {
+    crate::window_chrome::snap_layouts(&window);
 }
 
 #[cfg(test)]

@@ -411,6 +411,12 @@
     "clearSearch": "Clear the search",
     "searchOrJump": "Search or jump to…"
   },
+  "window": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore Down",
+    "close": "Close"
+  },
   "sidebar": {
     "allHosts": "All Hosts",
     "forwards": "Port Forwarding",
@@ -426,6 +432,7 @@
   "status": {
     "vaultEncryptedMac": "Vault encrypted on this Mac",
     "vaultEncrypted": "Vault encrypted on this computer",
+    "vaultEncryptedWindows": "Vault encrypted on this PC",
     "sessionsOpen_one": "{{count}} session open",
     "sessionsOpen_other": "{{count}} sessions open",
     "tunnelsRunning_one": "{{count}} tunnel running",
@@ -699,6 +706,7 @@
       "import": "Import ~/.ssh/config",
       "footnoteMac": "Hosts, keys and passwords are kept in an encrypted vault on this Mac.",
       "footnote": "Hosts, keys and passwords are kept in an encrypted vault on this computer.",
+      "footnoteWindows": "Hosts, keys and passwords are kept in an encrypted vault on this PC.",
       "text": "Add a server to connect to, or bring over the hosts you already have in your OpenSSH configuration.",
       "found_one": "Elti found {{count}} host in ~/.ssh/config. Import it, or add a host by hand.",
       "found_other": "Elti found {{count}} hosts in ~/.ssh/config. Import them, or add a host by hand.",
@@ -1271,8 +1279,10 @@
     "openTerminal": "Open a terminal on {{host}}",
     "onThisMac": "Files on this Mac",
     "onThisComputer": "Files on this computer",
+    "onThisPc": "Files on this PC",
     "thisMac": "This Mac",
     "thisComputer": "This Computer",
+    "thisPc": "This PC",
     "uploadItems_one": "Upload {{count}} Item",
     "uploadItems_other": "Upload {{count}} Items",
     "upload": "Upload",
