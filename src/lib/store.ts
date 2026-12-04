@@ -9,6 +9,7 @@ import {
   DEFAULT_SETTINGS,
   type ForwardStatus,
   type Host,
+  type Collision,
   type Id,
   type OnExisting,
   type Question,
@@ -313,6 +314,10 @@ export interface Transfer {
   samples?: RateSample[];
   /** Transfers asked for together share this; the list keeps them together, in the order asked. */
   batch?: string;
+  /** A transfer of the same download that has to be done first: a file of this one lands on its name. */
+  after?: Id;
+  /** For a download: what to do with each file of it that lands on an earlier one's name, by its path on the server. */
+  collisions?: Record<string, Collision>;
 }
 
 const EMPTY_VAULT: Vault = {
@@ -416,7 +421,7 @@ interface State {
   removeTransfer(id: Id): void;
   clearTransfers(tabId: string): void;
   /** Changes a transfer that has not started: its place in the queue, or how it will start. */
-  patchTransfer(id: Id, patch: Partial<Pick<Transfer, "wait" | "onExisting" | "progress">>): void;
+  patchTransfer(id: Id, patch: Partial<Pick<Transfer, "wait" | "onExisting" | "progress" | "collisions">>): void;
   setPaletteOpen(open: boolean): void;
   requestVaultSheet(request: VaultRequest | null): void;
 }

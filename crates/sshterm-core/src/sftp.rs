@@ -26,7 +26,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt
 use uuid::Uuid;
 
 use crate::error::{Described, Error, Result};
-use crate::files::{self, FileEntry, FileKind};
+use crate::files::{self, FileEntry, FileKind, NameRules};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
 
@@ -86,6 +86,35 @@ pub enum OnExisting {
     /// Copies under the first free name of "name", "name 2", "name 3", …
     /// and refuses, rather than replace, a file that turns up there meanwhile.
     KeepBoth,
+}
+
+/// What a download does with a file that lands on the same name here as
+/// another file of the same download, on a disk that takes the two names as
+/// one (README and Readme, or one name in NFC and NFD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Collision {
+    /// Leaves it out.
+    Skip,
+    /// Copies it under the first free name of "name 2", "name 3", …
+    KeepBoth,
+    /// Copies it over the one before it.
+    Replace,
+}
+
+/// A file of a download that would land on the same name here as an
+/// earlier file of the same download.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchClash {
+    /// The later file, on the server.
+    pub path: String,
+    /// The earlier file it would land on, on the server.
+    pub lands_on: String,
+    /// Where the earlier file goes here.
+    pub target: String,
+    pub entry: FileEntry,
+    pub other: FileEntry,
 }
 
 /// How many numbered names [`OnExisting::KeepBoth`] tries before it gives up.
@@ -312,6 +341,35 @@ impl SftpManager {
         on_existing: OnExisting,
         sink: ProgressSink,
     ) -> Result<()> {
+        self.download_settled(
+            id,
+            transfer,
+            remote,
+            local_dir,
+            resume,
+            on_existing,
+            HashMap::new(),
+            sink,
+        )
+        .await
+    }
+
+    /// [`Self::download_with`], with what to do about each file that lands
+    /// on the same name here as an earlier one ([`Self::download_clashes`]),
+    /// by its path on the server. Files it does not name are copied as they
+    /// come, a later one over an earlier one.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn download_settled(
+        &self,
+        id: SftpId,
+        transfer: TransferId,
+        remote: String,
+        local_dir: PathBuf,
+        resume: Option<TransferId>,
+        on_existing: OnExisting,
+        collisions: HashMap<String, Collision>,
+        sink: ProgressSink,
+    ) -> Result<()> {
         let dest = Dest::Local {
             source: &remote,
             dir: &local_dir,
@@ -322,9 +380,60 @@ impl SftpManager {
         let Target::Local(target) = claim.target.clone() else {
             unreachable!("a download claims a path on this machine")
         };
-        let result =
-            download_tree(&session.sftp, &remote, &target, on_existing, &mut tracker).await;
+        let result = download_tree(
+            &session.sftp,
+            &remote,
+            &target,
+            on_existing,
+            &collisions,
+            &mut tracker,
+        )
+        .await;
         self.finish(tracker, result.map_err(|e| session.explain(e)))
+    }
+
+    /// The files of a download of `remotes` into `local_dir` that would land
+    /// on the same name here as an earlier one, by the rules the folder here
+    /// compares names by, in the order they would be copied. Asked before the
+    /// download starts, so that each can be settled ([`Collision`]).
+    pub async fn download_clashes(
+        &self,
+        id: SftpId,
+        remotes: &[String],
+        local_dir: &Path,
+    ) -> Result<Vec<BatchClash>> {
+        let session = self.session(id)?;
+        let mut files = Vec::new();
+        for remote in remotes {
+            let target = local_dir.join(remote_name(remote)?);
+            let plan = plan_download(&session.sftp, remote, target)
+                .await
+                .map_err(|e| session.explain(e))?;
+            files.extend(plan.files);
+        }
+        // Most downloads have no two names that any disk could take as one:
+        // then the folder here is not asked.
+        let mut seen = std::collections::HashSet::new();
+        if files
+            .iter()
+            .all(|(_, target, _)| seen.insert(files::fold_fully(&target.to_string_lossy())))
+        {
+            return Ok(Vec::new());
+        }
+        let dir = local_dir.to_path_buf();
+        let rules = tokio::task::spawn_blocking(move || files::local_rules(&dir))
+            .await
+            .map_err(|e| Error::invalid(format!("download: {e}")))??;
+        Ok(batch_clashes(&files, rules)
+            .into_iter()
+            .map(|(later, earlier)| BatchClash {
+                path: files[later].0.clone(),
+                lands_on: files[earlier].0.clone(),
+                target: files[earlier].1.to_string_lossy().into_owned(),
+                entry: remote_entry(&files[later]),
+                other: remote_entry(&files[earlier]),
+            })
+            .collect())
     }
 
     /// How many bytes the file system that holds `path` on the server has
@@ -1373,7 +1482,11 @@ async fn plan_download(
 
     let mut pending = vec![(remote.to_string(), local)];
     while let Some((dir, local_dir)) = pending.pop() {
-        for entry in sftp.read_dir(dir.as_str()).await? {
+        // In the order of the names, so that the clashes found before a
+        // download come in the order the download copies them.
+        let mut entries: Vec<_> = sftp.read_dir(dir.as_str()).await?.collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
             let name = entry.file_name();
             let source = join_remote(&dir, &name);
             let target = local_dir.join(&name);
@@ -1399,9 +1512,14 @@ async fn download_tree(
     remote: &str,
     local: &Path,
     on_existing: OnExisting,
+    collisions: &HashMap<String, Collision>,
     tracker: &mut Tracker,
 ) -> Result<()> {
     let plan = plan_download(sftp, remote, local.to_path_buf()).await?;
+    let plan = settle_plan(plan, collisions, |path| {
+        std::fs::symlink_metadata(path).is_ok()
+            || std::fs::symlink_metadata(local_part(path)).is_ok()
+    });
     tracker.total = plan.total;
 
     for dir in &plan.dirs {
@@ -1413,6 +1531,81 @@ async fn download_tree(
         download_file(sftp, source, target, *stamp, mode, tracker).await?;
     }
     Ok(())
+}
+
+/// Pairs of files (later, earlier) of a download, by their place in
+/// `files`, that land on one name here by `rules`.
+fn batch_clashes(files: &[(String, PathBuf, Stamp)], rules: NameRules) -> Vec<(usize, usize)> {
+    let mut first: HashMap<String, usize> = HashMap::new();
+    let mut pairs = Vec::new();
+    for (index, (_, target, _)) in files.iter().enumerate() {
+        match first.entry(rules.key(&target.to_string_lossy())) {
+            std::collections::hash_map::Entry::Occupied(earlier) => {
+                pairs.push((index, *earlier.get()))
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(index);
+            }
+        }
+    }
+    pairs
+}
+
+/// A file of a download plan as a list shows it.
+fn remote_entry((source, _, stamp): &(String, PathBuf, Stamp)) -> FileEntry {
+    FileEntry {
+        name: source.rsplit('/').next().unwrap_or(source).to_string(),
+        path: source.clone(),
+        kind: FileKind::File,
+        is_link: false,
+        size: stamp.size,
+        modified: stamp.modified,
+        permissions: None,
+    }
+}
+
+/// Applies what was decided about files that land on an earlier one's
+/// name: one left out goes from the plan, one kept as well gets the first
+/// numbered name that neither the plan (folded every way a disk might) nor
+/// the folder (`taken`) has.
+fn settle_plan(
+    mut plan: Plan<String, PathBuf>,
+    collisions: &HashMap<String, Collision>,
+    taken: impl Fn(&Path) -> bool,
+) -> Plan<String, PathBuf> {
+    if collisions.is_empty() {
+        return plan;
+    }
+    let mut keys: std::collections::HashSet<String> = plan
+        .files
+        .iter()
+        .map(|(_, target, _)| files::fold_fully(&target.to_string_lossy()))
+        .collect();
+    let mut settled = Vec::with_capacity(plan.files.len());
+    for (source, target, stamp) in std::mem::take(&mut plan.files) {
+        match collisions.get(&source) {
+            Some(Collision::Skip) => plan.total = plan.total.saturating_sub(stamp.size),
+            Some(Collision::KeepBoth) => {
+                let name = target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let parent = target.parent().map(Path::to_path_buf).unwrap_or_default();
+                let free = (2..=MAX_COPIES)
+                    .map(|n| parent.join(numbered_name(&name, n, false)))
+                    .find(|candidate| {
+                        !keys.contains(&files::fold_fully(&candidate.to_string_lossy()))
+                            && !taken(candidate)
+                    })
+                    .unwrap_or(target);
+                keys.insert(files::fold_fully(&free.to_string_lossy()));
+                settled.push((source, free, stamp));
+            }
+            Some(Collision::Replace) | None => settled.push((source, target, stamp)),
+        }
+    }
+    plan.files = settled;
+    plan
 }
 
 async fn local_size(path: &Path) -> Option<u64> {
@@ -1764,6 +1957,86 @@ mod tests {
         );
         assert_eq!(within_copy(OnExisting::Replace, true), OnExisting::Replace);
         assert_eq!(within_copy(OnExisting::Replace, false), OnExisting::Replace);
+    }
+
+    fn planned(names: &[&str]) -> Plan<String, PathBuf> {
+        let mut plan = Plan::default();
+        for name in names {
+            plan.total += 10;
+            plan.files.push((
+                format!("/srv/docs/{name}"),
+                PathBuf::from(format!("/here/docs/{name}")),
+                Stamp {
+                    size: 10,
+                    modified: None,
+                },
+            ));
+        }
+        plan
+    }
+
+    const APFS: NameRules = NameRules {
+        ignores_case: true,
+        ignores_normalization: true,
+    };
+
+    #[test]
+    fn files_of_one_download_clash_where_the_disk_takes_their_names_as_one() {
+        let plan = planned(&[
+            "README",
+            "Readme",
+            "Caf\u{e9}.md",
+            "Cafe\u{301}.md",
+            "notes",
+            "readme",
+        ]);
+        assert_eq!(batch_clashes(&plan.files, APFS), [(1, 0), (3, 2), (5, 0)]);
+        let ntfs = NameRules {
+            ignores_case: true,
+            ignores_normalization: false,
+        };
+        assert_eq!(batch_clashes(&plan.files, ntfs), [(1, 0), (5, 0)]);
+        // A disk that tells every name apart (ext4) has none.
+        assert_eq!(batch_clashes(&plan.files, NameRules::default()), []);
+    }
+
+    #[test]
+    fn a_settled_plan_leaves_out_skips_and_numbers_what_is_kept_as_well() {
+        let plan = planned(&["README", "Readme", "readme", "notes"]);
+        let collisions = HashMap::from([
+            ("/srv/docs/Readme".to_string(), Collision::KeepBoth),
+            ("/srv/docs/readme".to_string(), Collision::Skip),
+        ]);
+        // "Readme 2" is taken here already.
+        let settled = settle_plan(plan, &collisions, |path| path.ends_with("Readme 2"));
+        let targets: Vec<_> = settled
+            .files
+            .iter()
+            .map(|(_, t, _)| t.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(targets, ["README", "Readme 3", "notes"]);
+        assert_eq!(settled.total, 30);
+    }
+
+    #[test]
+    fn a_kept_copy_takes_no_name_another_file_of_the_plan_has() {
+        // "Readme 2" comes in the same download: the kept copy goes past it.
+        let plan = planned(&["README", "Readme", "README 2"]);
+        let collisions = HashMap::from([("/srv/docs/Readme".to_string(), Collision::KeepBoth)]);
+        let settled = settle_plan(plan, &collisions, |_| false);
+        assert_eq!(settled.files[1].1, PathBuf::from("/here/docs/Readme 3"));
+    }
+
+    #[test]
+    fn replace_and_nothing_said_copy_as_they_come() {
+        let plan = planned(&["README", "Readme"]);
+        let collisions = HashMap::from([("/srv/docs/Readme".to_string(), Collision::Replace)]);
+        let settled = settle_plan(plan, &collisions, |_| true);
+        assert_eq!(settled.files.len(), 2);
+        assert_eq!(settled.files[1].1, PathBuf::from("/here/docs/Readme"));
+        let read = |json: &str| serde_json::from_str::<Collision>(json).unwrap();
+        assert_eq!(read("\"keepBoth\""), Collision::KeepBoth);
+        assert_eq!(read("\"skip\""), Collision::Skip);
     }
 
     #[test]

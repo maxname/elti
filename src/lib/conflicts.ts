@@ -1,7 +1,7 @@
 // Names that are taken where a transfer goes: found before it starts, then
 // settled one at a time, each with its own question.
 
-import type { FileEntry, Id, OnExisting } from "./api";
+import type { BatchClash, Collision, FileEntry, Id, OnExisting } from "./api";
 
 /** Something to transfer: an entry of a list, or a file dropped from Finder. */
 export interface Source {
@@ -11,8 +11,18 @@ export interface Source {
   entry?: FileEntry;
 }
 
-/** A transfer waiting for an answer, because its name is taken where it goes. */
+/**
+ * A transfer waiting for an answer: its name is taken where it goes
+ * ("existing"), or a file of it lands on the same name as an earlier file of
+ * the same download ("batch": README and Readme on a disk that does not tell
+ * case apart).
+ */
 export interface Clash {
+  kind?: "existing" | "batch";
+  /** For "batch": the later file, which is the source itself or a file inside it. */
+  file?: FileEntry;
+  /** For "batch": the folder here both files land in. */
+  into?: string;
   /** The transfer's row, which waits in the queue meanwhile. */
   id: Id;
   /** The transfers started together; one answer can settle the rest of them. */
@@ -21,7 +31,7 @@ export interface Clash {
   source: Source;
   /** The folder it goes into. */
   to: string;
-  /** What has the name there now. */
+  /** What has the name there now; for "batch", the earlier file of the download. */
   existing: FileEntry;
   /** Its place among the clashes of its batch, from 0, and how many there are. */
   index: number;
@@ -68,6 +78,90 @@ export interface Settled {
   queue: Clash[];
   start: { clash: Clash; onExisting: OnExisting }[];
   drop: Clash[];
+}
+
+/**
+ * The source of `sources` a file of a download belongs to: the source
+ * itself, or the folder it is in.
+ */
+export function ownerOf<T extends Source>(sources: readonly T[], path: string): T | undefined {
+  return sources.find((source) => path === source.path || path.startsWith(`${source.path}/`));
+}
+
+/**
+ * The batch clashes the core found, by the source each later file belongs
+ * to, with the source its earlier file belongs to. A source already asked
+ * about because its name is taken here is not asked again: that answer
+ * holds once the earlier file is there.
+ */
+export function batchQuestions<T extends Source>(
+  sources: readonly T[],
+  found: readonly BatchClash[],
+  askedAlready: ReadonlySet<T>,
+): { source: T; clash: BatchClash; after: T | undefined }[] {
+  return found.flatMap((clash) => {
+    const source = ownerOf(sources, clash.path);
+    if (!source) return [];
+    const earlier = ownerOf(sources, clash.landsOn);
+    const after = earlier && earlier !== source ? earlier : undefined;
+    if (askedAlready.has(source) && clash.path === source.path) return [];
+    return [{ source, clash, after }];
+  });
+}
+
+/**
+ * What a row of the queue takes from answers: how it treats a taken name,
+ * and what it does with each file inside it that lands on an earlier one.
+ * Rows that are dropped go.
+ */
+export interface Decisions {
+  remove: Id[];
+  onExisting: Map<Id, OnExisting>;
+  collisions: Map<Id, Record<string, Collision>>;
+}
+
+/** Turns an answer to `decided` into what changes on their rows. */
+export function decide(decided: readonly Clash[], answer: Answer): Decisions {
+  const out: Decisions = { remove: [], onExisting: new Map(), collisions: new Map() };
+  for (const clash of decided) {
+    const inside = clash.kind === "batch" && clash.file && clash.file.path !== clash.source.path;
+    if (answer === "stop") {
+      out.remove.push(clash.id);
+    } else if (inside && clash.file) {
+      const mine = out.collisions.get(clash.id) ?? {};
+      mine[clash.file.path] = answer;
+      out.collisions.set(clash.id, mine);
+    } else if (answer === "skip") {
+      out.remove.push(clash.id);
+    } else {
+      out.onExisting.set(clash.id, answer);
+    }
+  }
+  return out;
+}
+
+/** A row that has not started, as far as starting it goes. */
+export interface Waiting {
+  id: Id;
+  wait?: "waiting" | "asking";
+  /** A row of the same download that has to be done first. */
+  after?: Id;
+  progress: { state: string } | null;
+}
+
+/**
+ * The waiting rows that can start: nothing about them is still to be asked,
+ * and the row each comes after has finished, or is gone.
+ */
+export function readyToStart<T extends Waiting>(rows: readonly T[], queue: readonly Clash[]): T[] {
+  const asked = new Set(queue.map((clash) => clash.id));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return rows.filter((row) => {
+    if (!row.wait || asked.has(row.id)) return false;
+    if (!row.after) return true;
+    const before = byId.get(row.after);
+    return !before || (!before.wait && before.progress !== null && before.progress.state !== "running");
+  });
 }
 
 /**

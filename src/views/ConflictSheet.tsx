@@ -8,8 +8,8 @@ import { useTranslation } from "react-i18next";
 import { Button, Checkbox, HostMark, Para, Sheet, SheetFooter, SheetQuestion, Tag } from "../components/ui";
 import type { FileEntry } from "../lib/api";
 import { type Answer, type Clash, newer } from "../lib/conflicts";
-import { formatBytes, formatDateTime, tildePath } from "../lib/format";
-import { type Language, language } from "../lib/i18n";
+import { formatBytes, formatDateTime, parentPath, tildePath } from "../lib/format";
+import { type Language, language, t } from "../lib/i18n";
 
 /** Wide enough for the four buttons on one line: the Russian names are longer. */
 const WIDTH: Record<Language, number> = { en: 600, ru: 680 };
@@ -34,6 +34,9 @@ export function ConflictSheet({
 }) {
   const { t } = useTranslation();
   const [same, setSame] = useState(false);
+  if (clash.kind === "batch" && clash.file) {
+    return <BatchSheet clash={clash} file={clash.file} rest={rest} host={host} color={color} mac={mac} home={home} onAnswer={onAnswer} />;
+  }
   const upload = clash.direction === "upload";
   const folder = clash.existing.kind === "dir";
   const title = t("files.conflict.title", {
@@ -66,21 +69,8 @@ export function ConflictSheet({
         : mac
           ? t("files.conflict.sameNameMac", { name: clash.existing.name })
           : t("files.conflict.sameName", { name: clash.existing.name });
-  const position =
-    clash.of < 2
-      ? ""
-      : clash.index === 0
-        ? t("files.conflict.first", { count: clash.of })
-        : t("files.conflict.later", { count: clash.of, position: clash.index + 1 });
-
-  const sameFor =
-    rest.length === 0
-      ? null
-      : rest.length > 1
-        ? t("files.conflict.sameForRest", { count: rest.length })
-        : clash.of === 2
-          ? t("files.conflict.sameForOther", { name: rest[0].source.name })
-          : t("files.conflict.sameForLast", { name: rest[0].source.name });
+  const sameFor = sameForText(clash, rest);
+  const position = positionText(clash);
 
   // The copy here always stands on the left, as its list does.
   const source = clash.source.entry ?? null;
@@ -110,24 +100,122 @@ export function ConflictSheet({
         </div>
         {sameFor && <Checkbox label={sameFor} checked={same} onChange={setSame} />}
       </div>
-      <SheetFooter
-        danger={
-          <Button size="lg" onClick={() => answer("stop")}>
-            {upload ? t("files.conflict.stopUpload") : t("files.conflict.stopDownload")}
-          </Button>
-        }
-      >
-        <Button size="lg" onClick={() => answer("skip")}>
-          {t("files.conflict.skip")}
-        </Button>
-        <Button size="lg" onClick={() => answer("keepBoth")}>
-          {t("files.conflict.keepBoth")}
-        </Button>
-        <Button kind="primary" size="lg" type="submit" keys="↵">
-          {t("files.conflict.replace")}
-        </Button>
-      </SheetFooter>
+      <Answers upload={upload} onAnswer={answer} />
     </Sheet>
+  );
+}
+
+/**
+ * Two files of one download that land on the same name here: README and
+ * Readme from a server that tells case apart, onto a disk that does not.
+ * The later one would replace the earlier.
+ */
+function BatchSheet({
+  clash,
+  file,
+  rest,
+  host,
+  color,
+  mac,
+  home,
+  onAnswer,
+}: {
+  clash: Clash;
+  file: FileEntry;
+  rest: readonly Clash[];
+  host: string;
+  color: string;
+  mac: boolean;
+  home: string;
+  onAnswer(answer: Answer, sameForRest: boolean): void;
+}) {
+  const { t } = useTranslation();
+  const [same, setSame] = useState(false);
+  const earlier = clash.existing;
+  const folder = tildePath(clash.into ?? clash.to, home);
+  // The same name in another normal form looks the same on screen, so it is said in words.
+  const otherForm = earlier.name.normalize("NFC") === file.name.normalize("NFC");
+  const title = otherForm
+    ? t("files.conflict.batchTitleForm", { name: file.name, folder })
+    : t("files.conflict.batchTitle", { name: file.name, other: earlier.name });
+  const what = otherForm
+    ? mac
+      ? t("files.conflict.batchFormMac")
+      : t("files.conflict.batchForm")
+    : mac
+      ? t("files.conflict.batchMac")
+      : t("files.conflict.batch");
+  const position = positionText(clash);
+  const sameFor = sameForText(clash, rest);
+  // Both are on the server: each is named by where it is in what is downloaded.
+  const base = parentPath(clash.source.path);
+  const shown = (entry: FileEntry) => (entry.path.startsWith(`${base}/`) ? entry.path.slice(base.length + 1) : entry.name);
+  const newest = newer(earlier.modified, file.modified);
+  const answer = (choice: Answer) => onAnswer(choice, same);
+
+  return (
+    <Sheet label={title} width={WIDTH[language()]} onClose={() => onAnswer("stop", false)} onSubmit={() => answer("replace")}>
+      <SheetQuestion
+        icon={<File size={28} style={{ strokeWidth: 1.5 }} />}
+        title={<span className="break-words [overflow-wrap:anywhere]">{title}</span>}
+      >
+        <Para>{[what, position].filter(Boolean).join(" ")}</Para>
+      </SheetQuestion>
+      <div className="flex min-h-0 flex-col gap-3 pr-6 pb-5 pl-[66px]">
+        <div className="flex flex-wrap gap-2.5">
+          <Copy caption={shown(earlier)} mark={<HostMark color={color} />} entry={earlier} newer={newest === "ours"} title={host} />
+          <Copy caption={shown(file)} mark={<HostMark color={color} />} entry={file} newer={newest === "theirs"} title={host} />
+        </div>
+        {sameFor && <Checkbox label={sameFor} checked={same} onChange={setSame} />}
+      </div>
+      <Answers upload={false} onAnswer={answer} />
+    </Sheet>
+  );
+}
+
+/** The name a question is about: the file inside a folder, or the source itself. */
+function nameOf(clash: Clash): string {
+  return clash.file?.name ?? clash.source.name;
+}
+
+/** "This is the first of 2 files with a name that is taken.", or nothing for a lone question. */
+function positionText(clash: Clash): string {
+  if (clash.of < 2) return "";
+  return clash.index === 0
+    ? t("files.conflict.first", { count: clash.of })
+    : t("files.conflict.later", { count: clash.of, position: clash.index + 1 });
+}
+
+/** The box that gives the answer to the rest of the batch, or `null` when there is no rest. */
+function sameForText(clash: Clash, rest: readonly Clash[]): string | null {
+  if (rest.length === 0) return null;
+  if (rest.length > 1) return t("files.conflict.sameForRest", { count: rest.length });
+  return clash.of === 2
+    ? t("files.conflict.sameForOther", { name: nameOf(rest[0]) })
+    : t("files.conflict.sameForLast", { name: nameOf(rest[0]) });
+}
+
+/** Stop on the left, apart; Skip, Keep Both and Replace, the default, on the right. */
+function Answers({ upload, onAnswer }: { upload: boolean; onAnswer(answer: Answer): void }) {
+  const { t } = useTranslation();
+  return (
+    <SheetFooter
+      danger={
+        <Button size="lg" onClick={() => onAnswer("stop")}>
+          {upload ? t("files.conflict.stopUpload") : t("files.conflict.stopDownload")}
+        </Button>
+      }
+    >
+      <Button size="lg" onClick={() => onAnswer("skip")}>
+        {t("files.conflict.skip")}
+      </Button>
+      <Button size="lg" onClick={() => onAnswer("keepBoth")}>
+        {t("files.conflict.keepBoth")}
+      </Button>
+      <Button kind="primary" size="lg" type="submit" keys="↵">
+        {t("files.conflict.replace")}
+      </Button>
+    </SheetFooter>
   );
 }
 
@@ -137,8 +225,11 @@ function Copy({
   mark,
   entry,
   newer,
+  title,
 }: {
   caption: string;
+  /** Where the copy is, when the caption is something else. */
+  title?: string;
   mark: ReactNode;
   /** `null` when nothing is known of it, as of a file dropped from Finder that could not be read. */
   entry: FileEntry | null;
@@ -149,7 +240,9 @@ function Copy({
     <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-1.5 rounded-[6px] bg-well px-[11px] pt-[9px] pb-2.5 shadow-(--sunk)">
       <div className="flex min-w-0 items-center gap-[7px] text-[12px] leading-4 font-semibold">
         {mark}
-        <span className="min-w-0 flex-1 truncate">{caption}</span>
+        <span className="min-w-0 flex-1 truncate" title={title ?? caption}>
+          {caption}
+        </span>
         {newer && <Tag>{t("files.conflict.newer")}</Tag>}
       </div>
       <div className="flex flex-col gap-0.5 text-[12px] leading-4 text-ink2">

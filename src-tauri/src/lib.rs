@@ -254,6 +254,7 @@ pub fn run() {
             commands::sftp_cancel,
             commands::sftp_discard,
             commands::sftp_space,
+            commands::sftp_download_clashes,
             commands::forward_start,
             commands::forward_stop,
             commands::forward_statuses,

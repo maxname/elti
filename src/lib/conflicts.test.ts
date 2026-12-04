@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import type { FileEntry } from "./api";
-import { type Clash, clashesFound, findClashes, newer, restOfBatch, settle } from "./conflicts";
+import {
+  type Clash,
+  type Waiting,
+  batchQuestions,
+  clashesFound,
+  decide,
+  findClashes,
+  newer,
+  ownerOf,
+  readyToStart,
+  restOfBatch,
+  settle,
+} from "./conflicts";
 
 function entry(name: string, modified: number | null = 1_700_000_000): FileEntry {
   return { name, path: `/srv/${name}`, kind: "file", isLink: false, size: 10, modified, permissions: 0o644 };
@@ -114,5 +126,79 @@ describe("clashesFound", () => {
     const found = clashesFound(sources, [entry("Readme"), null]);
     expect(found.map((c) => [c.source.name, c.existing.name])).toEqual([["README", "Readme"]]);
     expect(clashesFound(sources, [])).toEqual([]);
+  });
+});
+
+describe("clashes inside one download", () => {
+  const docs = { name: "docs", path: "/srv/docs" };
+  const readme = { name: "README", path: "/srv/README" };
+  const lower = { name: "Readme", path: "/srv/Readme" };
+  const found = (path: string, landsOn: string) => ({
+    path,
+    landsOn,
+    target: `/here/${landsOn.slice(5)}`,
+    entry: entry(path.split("/").pop()!),
+    other: entry(landsOn.split("/").pop()!),
+  });
+
+  it("finds the source each file belongs to", () => {
+    expect(ownerOf([docs, readme], "/srv/docs/a/b")).toBe(docs);
+    expect(ownerOf([docs, readme], "/srv/README")).toBe(readme);
+    expect(ownerOf([docs], "/srv/docsy/x")).toBeUndefined();
+  });
+
+  it("asks about a later file, and has its source wait for the earlier one's", () => {
+    const qs = batchQuestions([readme, lower, docs], [found("/srv/Readme", "/srv/README"), found("/srv/docs/b", "/srv/docs/B")], new Set());
+    expect(qs.map((q) => [q.source.name, q.clash.path, q.after?.name])).toEqual([
+      ["Readme", "/srv/Readme", "README"],
+      ["docs", "/srv/docs/b", undefined],
+    ]);
+  });
+
+  it("does not ask twice about a source whose own name is taken here already", () => {
+    const qs = batchQuestions([readme, lower], [found("/srv/Readme", "/srv/README")], new Set([lower]));
+    expect(qs).toEqual([]);
+  });
+
+  const asked = (id: string, file: string, source = docs): Clash => ({
+    ...clash(id, "b1", 0, 1),
+    kind: "batch",
+    source,
+    file: { ...entry(file.split("/").pop()!), path: file },
+  });
+
+  it("turns answers into what each row does", () => {
+    const inside = decide([asked("d", "/srv/docs/Readme"), asked("d", "/srv/docs/readme")], "keepBoth");
+    expect(inside.collisions.get("d")).toEqual({ "/srv/docs/Readme": "keepBoth", "/srv/docs/readme": "keepBoth" });
+    expect(inside.remove).toEqual([]);
+
+    const skippedInside = decide([asked("d", "/srv/docs/Readme")], "skip");
+    expect(skippedInside.collisions.get("d")).toEqual({ "/srv/docs/Readme": "skip" });
+
+    // A top-level file that lands on another is the row itself.
+    const top = asked("r", "/srv/Readme", lower);
+    expect(decide([top], "skip").remove).toEqual(["r"]);
+    expect(decide([top], "replace").onExisting.get("r")).toBe("replace");
+    expect(decide([clash("x", "b1", 0, 1)], "keepBoth").onExisting.get("x")).toBe("keepBoth");
+    expect(decide([top, clash("x", "b1", 0, 1)], "stop").remove).toEqual(["r", "x"]);
+  });
+
+  it("starts a row once nothing is asked about it and the row before it is done", () => {
+    const row = (id: string, patch: Partial<Waiting> = {}): Waiting => ({ id, progress: null, ...patch });
+    const rows = [
+      row("first", { progress: { state: "running" } }),
+      row("second", { wait: "waiting", after: "first" }),
+      row("asked", { wait: "asking" }),
+      row("free", { wait: "waiting" }),
+      row("orphan", { wait: "waiting", after: "gone" }),
+    ];
+    const queue = [clash("asked", "b1", 0, 1)];
+    expect(readyToStart(rows, queue).map((r) => r.id)).toEqual(["free", "orphan"]);
+
+    rows[0] = row("first", { progress: { state: "done" } });
+    expect(readyToStart(rows, queue).map((r) => r.id)).toEqual(["second", "free", "orphan"]);
+    // A row before it that failed lets it go too: what it would land on is not there.
+    rows[0] = row("first", { progress: { state: "failed" } });
+    expect(readyToStart(rows, []).map((r) => r.id)).toContain("second");
   });
 });

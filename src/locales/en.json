@@ -1350,7 +1350,13 @@
       "sameNameMac": "Here it is called {{name}}: this Mac’s disk takes the two names as one.",
       "sameName": "Here it is called {{name}}: this computer’s disk takes the two names as one.",
       "sameFormMac": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes the two as one.",
-      "sameForm": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes the two as one."
+      "sameForm": "Here the same name is stored in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes the two as one.",
+      "batchTitle": "{{name}} would take the place of {{other}}",
+      "batchTitleForm": "Two files named {{name}} land in {{folder}}",
+      "batchMac": "Both are in this download, and this Mac’s disk takes the two names as one: the second would replace the first.",
+      "batch": "Both are in this download, and this computer’s disk takes the two names as one: the second would replace the first.",
+      "batchFormMac": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this Mac’s disk takes them as one: the second would replace the first.",
+      "batchForm": "Both are in this download under one name written in other Unicode characters (an accented letter as one character or as two), and this computer’s disk takes them as one: the second would replace the first."
     }
   },
   "terminal": {

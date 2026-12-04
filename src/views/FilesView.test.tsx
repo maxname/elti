@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WindowChrome } from "../components/chrome";
-import type { AppInfo, FileEntry, Host } from "../lib/api";
+import type { AppInfo, BatchClash, FileEntry, Host } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
 import { FilesView, newestFirst } from "./FilesView";
@@ -71,7 +71,7 @@ interface Upload {
 }
 
 let uploads: Upload[];
-let downloads: { remotePath: string; localDir: string; onExisting: string }[];
+let downloads: { remotePath: string; localDir: string; onExisting: string; collisions?: Record<string, string> }[];
 let space: number | null;
 let localFiles: FileEntry[];
 let remoteFiles: FileEntry[];
@@ -94,6 +94,43 @@ function foldingClashes(names: string[]): (FileEntry | null)[] {
   );
 }
 
+/** The folders under REMOTE, by path, for downloads of whole folders. */
+let remoteTree: Record<string, FileEntry[]>;
+
+function foldKey(name: string): string {
+  if (!disk) throw { code: "atPath", args: {}, message: "cannot look" };
+  const formed = disk.ignoresNormalization ? name.normalize("NFC") : name;
+  return disk.ignoresCase ? formed.toLowerCase() : formed;
+}
+
+/**
+ * A stand-in for the core's look at a download before it starts: its files
+ * in the order they are copied, and those that land on an earlier one's
+ * name by the folding rules of `disk`.
+ */
+function foldingBatch(paths: string[], localDir: string): BatchClash[] {
+  const files: { entry: FileEntry; target: string }[] = [];
+  const walk = (entry: FileEntry, target: string) => {
+    if (entry.kind !== "dir") return void files.push({ entry, target });
+    for (const child of [...(remoteTree[entry.path] ?? [])].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      walk(child, `${target}/${child.name}`);
+    }
+  };
+  for (const path of paths) {
+    const entry = [...remoteFiles, ...Object.values(remoteTree).flat()].find((e) => e.path === path)!;
+    walk(entry, `${localDir}/${entry.name}`);
+  }
+  const first = new Map<string, (typeof files)[number]>();
+  const found: BatchClash[] = [];
+  for (const file of files) {
+    const key = foldKey(file.target);
+    const earlier = first.get(key);
+    if (!earlier) first.set(key, file);
+    else found.push({ path: file.entry.path, landsOn: earlier.entry.path, target: earlier.target, entry: file.entry, other: earlier.entry });
+  }
+  return found;
+}
+
 function serve() {
   uploads = [];
   downloads = [];
@@ -107,8 +144,15 @@ function serve() {
       case "local_clashes":
         return foldingClashes(a.names as string[]);
       case "sftp_download":
-        downloads.push({ remotePath: a.remotePath as string, localDir: a.localDir as string, onExisting: a.onExisting as string });
+        downloads.push({
+          remotePath: a.remotePath as string,
+          localDir: a.localDir as string,
+          onExisting: a.onExisting as string,
+          collisions: a.collisions as Record<string, string>,
+        });
         return new Promise(() => {});
+      case "sftp_download_clashes":
+        return foldingBatch(a.remotePaths as string[], a.localDir as string);
       case "sftp_list":
         return a.path === REMOTE ? remoteFiles : [];
       case "sftp_space":
@@ -162,6 +206,7 @@ beforeEach(() => {
   localFiles = LOCAL_FILES;
   remoteFiles = REMOTE_FILES;
   disk = { ignoresCase: false, ignoresNormalization: false };
+  remoteTree = {};
   useStore.setState({
     info: {
       version: "0",
@@ -345,7 +390,7 @@ describe("the files window", () => {
       to: REMOTE,
       progress: null,
     };
-    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting" }] }));
+    act(() => useStore.setState({ transfers: [base, { ...base, id: "w1", name: "waiting.bin", wait: "waiting", after: "s1" }] }));
     expect(screen.getByRole("progressbar", { name: "starting.bin" })).toHaveClass("meter-sweep");
     const waiting = screen.getByRole("progressbar", { name: "waiting.bin" });
     expect(waiting).not.toHaveClass("meter-sweep");
@@ -409,7 +454,7 @@ describe("a download onto a name the disk takes as the same", () => {
 
     fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
     await waitFor(() => expect(downloads).toHaveLength(1));
-    expect(downloads[0]).toEqual({ remotePath: `${REMOTE}/README`, localDir: LOCAL, onExisting: "keepBoth" });
+    expect(downloads[0]).toMatchObject({ remotePath: `${REMOTE}/README`, localDir: LOCAL, onExisting: "keepBoth" });
   });
 
   it("asks when the same name is written in another Unicode form", async () => {
@@ -449,5 +494,151 @@ describe("a download onto a name the disk takes as the same", () => {
     fireEvent.click(screen.getByRole("button", { name: /Скачать 1 объект/ }));
     const sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveTextContent("Здесь имя записано как Readme: диск этого Mac не различает эти имена.");
+  });
+});
+
+describe("files of one download that land on one name here", () => {
+  const DOCS = `${REMOTE}/docs`;
+  const CAFE_NFC = "Caf\u00e9.md";
+  const CAFE_NFD = "Cafe\u0301.md";
+
+  beforeEach(() => {
+    // A server that tells case apart holds both.
+    remoteFiles = [
+      ...REMOTE_FILES,
+      file(REMOTE, "README", 1200, "2026-11-28T14:21:00Z"),
+      file(REMOTE, "Readme", 800, "2026-11-20T09:00:00Z"),
+      file(REMOTE, "docs", 0, "2026-11-28T14:21:00Z", "dir"),
+    ];
+    remoteTree = {
+      [DOCS]: [
+        file(DOCS, "README", 1200, "2026-11-28T14:21:00Z"),
+        file(DOCS, "Readme", 800, "2026-11-20T09:00:00Z"),
+        file(DOCS, CAFE_NFC, 10, "2026-11-20T09:00:00Z"),
+        file(DOCS, CAFE_NFD, 11, "2026-11-20T09:00:00Z"),
+        file(DOCS, "notes", 5, "2026-11-20T09:00:00Z"),
+      ],
+    };
+  });
+
+  async function pick(...names: string[]) {
+    const { remote } = await open();
+    names.forEach((name, index) => fireEvent.mouseDown(within(remote).getByText(name), { metaKey: index > 0 }));
+    fireEvent.click(screen.getByRole("button", { name: /Download \d+ Items?|Скачать/ }));
+  }
+
+  it("asks before Readme replaces README, and copies Readme only once README is done", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: true };
+    await pick("README", "Readme");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("Readme would take the place of README");
+    expect(sheet).toHaveTextContent(
+      "Both are in this download, and this Mac’s disk takes the two names as one: the second would replace the first.",
+    );
+    // Both cards are on the server, named as they are there; the later one is the older here.
+    expect(within(sheet).getByText("README").closest("div")?.parentElement).toHaveTextContent("newer");
+    // README is not asked about: it starts at once.
+    await waitFor(() => expect(downloads.map((d) => d.remotePath)).toEqual([`${REMOTE}/README`]));
+    expect(rows().find((r) => r.startsWith("Readme"))).toMatch(/Asking you$/);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // Readme waits for README, which is still copying.
+    expect(rows().find((r) => r.startsWith("Readme"))).toMatch(/Waiting$/);
+    expect(downloads).toHaveLength(1);
+
+    const first = useStore.getState().transfers.find((t) => t.name === "README")!;
+    act(() =>
+      useStore.getState().updateTransfer({ id: first.id, state: "done", transferred: 1200, total: 1200, current: "", error: null, partial: null }),
+    );
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(downloads[1]).toMatchObject({ remotePath: `${REMOTE}/Readme`, onExisting: "keepBoth" });
+  });
+
+  it("drops a skipped file of the download, and starts the other at once", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: false };
+    await pick("README", "Readme");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(downloads.map((d) => d.remotePath)).toEqual([`${REMOTE}/README`]);
+    expect(useStore.getState().transfers.some((t) => t.name === "Readme")).toBe(false);
+  });
+
+  it("settles the files inside a folder before it is copied, one question each", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: true };
+    await pick("docs");
+    // In the order the folder is copied, by name: the NFD form sorts first, so the NFC one is the later.
+    let sheet = await screen.findByRole("dialog");
+    // The same name in two Unicode forms is said in words.
+    expect(within(sheet).getByRole("heading")).toHaveTextContent(`Two files named ${CAFE_NFC} land in ~/docs`);
+    expect(sheet).toHaveTextContent("under one name written in other Unicode characters");
+    expect(sheet).toHaveTextContent("This is the first of 2 files with a name that is taken.");
+    expect(within(sheet).getByRole("checkbox", { name: "Do the same for Readme, the other file" })).toBeInTheDocument();
+    expect(downloads).toEqual([]);
+    expect(rows()[0]).toMatch(/^docs.*Asking you$/);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("heading")).toHaveTextContent("Readme would take"));
+    sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("Readme would take the place of README");
+    // Both cards are named as the files are in the folder.
+    expect(within(sheet).getByText("docs/Readme")).toBeInTheDocument();
+    expect(within(sheet).getByText("docs/README")).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0]).toMatchObject({
+      remotePath: DOCS,
+      onExisting: "replace",
+      collisions: { [`${DOCS}/Readme`]: "skip", [`${DOCS}/${CAFE_NFC}`]: "keepBoth" },
+    });
+  });
+
+  it("gives one answer to every file of the folder with the box ticked", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: true };
+    await pick("docs");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("checkbox"));
+    fireEvent.submit(sheet);
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    expect(downloads[0].collisions).toEqual({ [`${DOCS}/Readme`]: "replace", [`${DOCS}/${CAFE_NFC}`]: "replace" });
+  });
+
+  it("stops what of the download has not started, and lets the rest go on", async () => {
+    disk = { ignoresCase: true, ignoresNormalization: false };
+    remoteFiles = [...remoteFiles, file(REMOTE, "zeta", 1, "2026-11-20T09:00:00Z")];
+    await pick("Readme", "README", "zeta");
+    const sheet = await screen.findByRole("dialog");
+    // In the order of the list: README first, so Readme is the later one.
+    expect(within(sheet).getByRole("heading")).toHaveTextContent("Readme would take the place of README");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // README and zeta had nothing to ask and started at once; Readme never does.
+    expect(downloads.map((d) => d.remotePath).sort()).toEqual([`${REMOTE}/README`, `${REMOTE}/zeta`]);
+    const left = useStore.getState().transfers.filter((t) => t.tabId === TAB.id).map((t) => t.name);
+    expect(left).not.toContain("Readme");
+  });
+
+  it("asks nothing where the disk tells the names apart", async () => {
+    await pick("README", "Readme");
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says it in Russian", async () => {
+    applyLanguageSetting("ru");
+    disk = { ignoresCase: true, ignoresNormalization: true };
+    const { remote } = await open({ remote: "Файлы на db-primary", local: "Файлы на этом Mac" });
+    fireEvent.mouseDown(within(remote).getByText("docs"));
+    fireEvent.click(screen.getByRole("button", { name: /Скачать 1 объект/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading")).toHaveTextContent(`Два файла с именем ${CAFE_NFC} попадают в ~/docs`);
+    expect(sheet).toHaveTextContent("Оба есть в этом скачивании под одним именем, записанным разными символами Unicode");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Пропустить" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("heading")).toHaveTextContent("Readme займёт место README"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Оба есть в этом скачивании, а диск этого Mac считает их имена одним: второй заменит первый.",
+    );
   });
 });
