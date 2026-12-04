@@ -2394,6 +2394,22 @@ async fn round_trip(mut socket: TcpStream, message: &str) {
     assert_eq!(String::from_utf8_lossy(&reply), expected);
 }
 
+/// Waits until nothing answers on `port` any more. A listener the app has
+/// closed can still take connections for a moment: a process this test binary
+/// spawns at that instant (another test's sshd, ssh-keygen, a shell) got a copy
+/// of every descriptor, and the socket is released only once that child has
+/// run on past its exec, which under load can be milliseconds later.
+async fn wait_until_refused(port: u16, what: &str) {
+    let deadline = Instant::now() + WAIT;
+    while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "{what}: 127.0.0.1:{port} still answers after {WAIT:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 async fn wait_for_status(core: &Core, rule: Id, wanted: ForwardStatus) {
     for _ in 0..200 {
         if core.forwards.statuses().get(&rule) == Some(&wanted) {
@@ -2481,7 +2497,7 @@ async fn forwards_local_remote_and_dynamic_ports() {
     // Stopping frees the port.
     env.core.forwards.stop(local);
     wait_for_status(&env.core, local, ForwardStatus::Stopped).await;
-    assert!(TcpStream::connect(("127.0.0.1", local_port)).await.is_err());
+    wait_until_refused(local_port, "a stopped rule lets go of its port").await;
 
     // A port that is taken is reported, not silently ignored.
     let taken = rule(ForwardKind::Local, socks_port);
@@ -2601,10 +2617,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
         unreachable!()
     };
     assert_eq!(error.code, "connectionLost", "{error:?}");
-    assert!(
-        TcpStream::connect(("127.0.0.1", port)).await.is_err(),
-        "a failed tunnel lets go of its port"
-    );
+    wait_until_refused(port, "a failed tunnel lets go of its port").await;
 
     // Try Again once the network is back: running again, since the new start.
     relay.heal();
