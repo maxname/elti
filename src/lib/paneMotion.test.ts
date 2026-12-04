@@ -159,6 +159,17 @@ describe("slideOut", () => {
     off();
   });
 
+  it("keeps its own place when something else arrives beside it in the same moment", async () => {
+    const { row, inspector } = panes();
+    slideOut(inspector, "inspector", "right");
+    inspector.remove();
+    const other = document.createElement("section");
+    row.append(other);
+    await Promise.resolve();
+    expect([...row.children].map((child) => child.tagName)).toEqual(["MAIN", "ASIDE", "SECTION"]);
+    expect(row.children[1]).toHaveClass("leaving");
+  });
+
   it("turns round where it got to when shown again on its way out", async () => {
     const { row, inspector } = panes();
     slideOut(inspector, "inspector", "right");

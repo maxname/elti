@@ -127,6 +127,7 @@ export function slideIn(node: HTMLElement, name: string, side: PaneSide): void {
 export function slideOut(node: HTMLElement, name: string, side: PaneSide): void {
   const parent = node.parentNode;
   const next = node.nextSibling;
+  const previous = node.previousSibling;
   if (!parent || !animates() || !node.isConnected) return;
   const margin = marginOf(side);
   const width = node.offsetWidth;
@@ -145,7 +146,11 @@ export function slideOut(node: HTMLElement, name: string, side: PaneSide): void 
   queueMicrotask(() => {
     // Still there after all, or going with everything around it: nothing to show.
     if (node.isConnected || !parent.isConnected) return;
-    parent.insertBefore(copy, next && next.parentNode === parent ? next : null);
+    // In the pane's own place, as leaveAsGhost does: before the sibling that
+    // followed it, or after the one before it, or first of all.
+    const before =
+      next && next.parentNode === parent ? next : previous && previous.parentNode === parent ? previous.nextSibling : parent.firstChild;
+    parent.insertBefore(copy, before);
     const twins = copy.querySelectorAll("*");
     for (const [index, top] of scrolled) twins[index].scrollTop = top;
     if (ownScroll) copy.scrollTop = ownScroll;
