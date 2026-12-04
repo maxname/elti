@@ -541,7 +541,11 @@
       "import": "Import ~/.ssh/config",
       "footnoteMac": "Hosts, keys and passwords are kept in an encrypted vault on this Mac.",
       "footnote": "Hosts, keys and passwords are kept in an encrypted vault on this computer.",
-      "text": "Add a server to connect to, or bring over the hosts you already have in your OpenSSH configuration."
+      "text": "Add a server to connect to, or bring over the hosts you already have in your OpenSSH configuration.",
+      "found_one": "Elti found {{count}} host in ~/.ssh/config. Import it, or add a host by hand.",
+      "found_other": "Elti found {{count}} hosts in ~/.ssh/config. Import them, or add a host by hand.",
+      "importHosts_one": "Import {{count}} Host…",
+      "importHosts_other": "Import {{count}} Hosts…"
     },
     "noMatch": "No host matches “{{query}}”.",
     "noneHere": "No hosts here yet.",
@@ -550,9 +554,9 @@
     "removeLabel": "Delete host",
     "inThisGroup_one": "{{count}} host in this group",
     "inThisGroup_other": "{{count}} hosts in this group",
-    "detailsAppear": "Details of the selected host appear here.",
     "noneSelected": "No host selected",
     "none": "No hosts",
+    "foundInConfig": "{{count}} found in ~/.ssh/config",
     "count_one": "{{count}} host",
     "count_other": "{{count}} hosts",
     "shownOf_one": "{{shown}} of {{count}} host",

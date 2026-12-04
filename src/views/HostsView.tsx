@@ -27,7 +27,7 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
-import { type Group, type Host, type Id, type ImportReport, api, errorMessage } from "../lib/api";
+import { type Group, type Host, type Id, type ImportCandidate, type ImportReport, api, errorMessage } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -90,8 +90,8 @@ export function HostsView() {
     const hosts = vault.hosts.filter(matches).sort((a, b) => a.label.localeCompare(b.label));
     const known = new Set(vault.groups.map((group) => group.id));
     const narrowed = needle !== "" || filter.kind === "tag";
-    const list: Section[] = [...vault.groups]
-      .sort((a, b) => a.name.localeCompare(b.name))
+    // Groups stay in the order they were made: the vault keeps them that way.
+    const list: Section[] = vault.groups
       .filter((group) => filter.kind !== "group" || group.id === filter.id)
       .map((group) => ({ key: group.id, group, hosts: hosts.filter((host) => host.groupId === group.id) }))
       // While the list is narrowed, groups without a match are noise.
@@ -141,6 +141,8 @@ export function HostsView() {
   const filterGroup = filter.kind === "group" ? (vault.groups.find((group) => group.id === filter.id) ?? null) : null;
   const filterLabel = filter.kind === "group" ? filterGroup?.name : filter.kind === "tag" ? filter.tag : undefined;
   const empty = vault.hosts.length === 0;
+  // On first launch the hosts already in ~/.ssh/config are the quickest start.
+  const offer = useConfigOffer(empty && !!capabilities?.sshConfigImport, importing);
 
   let index = 0;
 
@@ -158,7 +160,12 @@ export function HostsView() {
             <Download size={16} />
           </ToolButton>
         )}
-        <ToolButton label={inspector.open ? t("common.hideDetails") : t("common.showDetails")} pressed={inspector.open} onClick={inspector.toggle}>
+        <ToolButton
+          label={inspector.open && !empty ? t("common.hideDetails") : t("common.showDetails")}
+          pressed={inspector.open && !empty}
+          disabled={empty}
+          onClick={inspector.toggle}
+        >
           <PanelRight size={16} />
         </ToolButton>
         <SearchField placeholder={t("hosts.search")} />
@@ -180,24 +187,16 @@ export function HostsView() {
             focusOnMount
             empty={
               empty ? (
-                <EmptyState
-                  title={t("hosts.empty.title")}
-                  actions={
-                    <>
-                      <Button kind="primary" size="lg" icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
-                        {t("hosts.newHost")}
-                      </Button>
-                      {capabilities?.sshConfigImport && (
-                        <Button size="lg" disabled={importing} onClick={importConfig}>
-                          {t("hosts.empty.import")}
-                        </Button>
-                      )}
-                    </>
-                  }
-                  footnote={capabilities?.os === "macos" ? t("hosts.empty.footnoteMac") : t("hosts.empty.footnote")}
-                >
-                  {t("hosts.empty.text")}
-                </EmptyState>
+                offer === null ? undefined : (
+                  <FirstLaunch
+                    found={offer}
+                    importing={importing}
+                    canImport={!!capabilities?.sshConfigImport}
+                    mac={capabilities?.os === "macos"}
+                    onImport={importConfig}
+                    onNew={() => setEditing("new")}
+                  />
+                )
               ) : shown === 0 ? (
                 <ListNote>{query.trim() ? t("hosts.noMatch", { query: query.trim() }) : t("hosts.noneHere")}</ListNote>
               ) : undefined
@@ -255,7 +254,8 @@ export function HostsView() {
           </PaneFooter>
         </main>
 
-        {inspector.open && (
+        {/* With nothing in the vault there is nothing to show details of. */}
+        {inspector.open && !empty && (
           <Inspector label={host ? t("common.detailsOf", { name: host.label }) : t("common.details")}>
             {host ? (
               <HostDetails
@@ -278,7 +278,7 @@ export function HostsView() {
                 </Button>
               </InspectorHead>
             ) : (
-              <InspectorEmpty>{empty ? t("hosts.detailsAppear") : t("hosts.noneSelected")}</InspectorEmpty>
+              <InspectorEmpty>{t("hosts.noneSelected")}</InspectorEmpty>
             )}
           </Inspector>
         )}
@@ -288,6 +288,7 @@ export function HostsView() {
         <StatusBar
           left={[
             <StatusItem>{vault.hosts.length === 0 ? t("hosts.none") : t("hosts.count", { count: vault.hosts.length })}</StatusItem>,
+            empty && offer ? <StatusItem>{t("hosts.foundInConfig", { count: offer })}</StatusItem> : null,
             sessionsItem(activity.sessions),
             tunnelsItem(activity.tunnels),
           ]}
@@ -339,6 +340,103 @@ export function HostsView() {
         </Confirm>
       )}
     </>
+  );
+}
+
+/**
+ * How many entries ~/.ssh/config holds, offered for import on first launch:
+ * all of them, as the import sheet counts them, or 0 when none could be
+ * ticked there (only patterns, say) and importing would bring nothing.
+ */
+export function configOffer(candidates: readonly ImportCandidate[]): number {
+  return candidates.some((c) => c.state === "ready" || c.state === "gitRemote") ? candidates.length : 0;
+}
+
+/**
+ * The entries ~/.ssh/config offers while `wanted`: null while the file is
+ * being read, 0 when it is missing, unreadable or has nothing to import. The
+ * file is read again whenever the import sheet closes, as it may have changed.
+ */
+function useConfigOffer(wanted: boolean, importing: boolean): number | null {
+  const [offer, setOffer] = useState<number | null>(null);
+  useEffect(() => {
+    // Forgotten while not wanted, so that a vault emptied later reads the file afresh.
+    if (!wanted) {
+      setOffer(null);
+      return;
+    }
+    if (importing) return;
+    let cancelled = false;
+    api.sshConfigPreview().then(
+      (found) => !cancelled && setOffer(configOffer(found)),
+      // No file, or one that cannot be read: the plain first launch, without the offer.
+      () => !cancelled && setOffer(0),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, importing]);
+  return wanted ? offer : 0;
+}
+
+/** The empty vault: import what ~/.ssh/config holds, or add a host by hand. */
+function FirstLaunch({
+  found,
+  importing,
+  canImport,
+  mac,
+  onImport,
+  onNew,
+}: {
+  found: number;
+  importing: boolean;
+  canImport: boolean;
+  mac: boolean;
+  onImport(): void;
+  onNew(): void;
+}) {
+  const { t } = useTranslation();
+  const plus = <Plus size={13} style={{ strokeWidth: 1.9 }} />;
+  const footnote = mac ? t("hosts.empty.footnoteMac") : t("hosts.empty.footnote");
+  if (found > 0) {
+    return (
+      <EmptyState
+        title={t("hosts.empty.title")}
+        actions={
+          <>
+            <Button kind="primary" size="lg" disabled={importing} onClick={onImport}>
+              {t("hosts.empty.importHosts", { count: found })}
+            </Button>
+            <Button size="lg" icon={plus} onClick={onNew}>
+              {t("hosts.newHost")}
+            </Button>
+          </>
+        }
+        footnote={footnote}
+      >
+        {t("hosts.empty.found", { count: found })}
+      </EmptyState>
+    );
+  }
+  return (
+    <EmptyState
+      title={t("hosts.empty.title")}
+      actions={
+        <>
+          <Button kind="primary" size="lg" icon={plus} onClick={onNew}>
+            {t("hosts.newHost")}
+          </Button>
+          {canImport && (
+            <Button size="lg" disabled={importing} onClick={onImport}>
+              {t("hosts.empty.import")}
+            </Button>
+          )}
+        </>
+      }
+      footnote={footnote}
+    >
+      {t("hosts.empty.text")}
+    </EmptyState>
   );
 }
 

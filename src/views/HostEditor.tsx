@@ -148,7 +148,7 @@ export function HostEditor({
           <TextField
             id="host-address"
             mono
-            data-autofocus={host ? undefined : true}
+            data-autofocus
             className="min-w-[160px] flex-1"
             style={{ width: "auto" }}
             value={address}
