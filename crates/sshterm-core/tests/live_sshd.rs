@@ -92,6 +92,8 @@ struct Auto {
     replies: std::sync::Mutex<std::collections::VecDeque<PromptReply>>,
     /// The sign-in questions, as they were asked.
     asked: std::sync::Mutex<Vec<AuthPrompt>>,
+    /// How long a sign-in question takes to answer, in milliseconds.
+    answer_after: AtomicU64,
 }
 
 /// Counts a question as withdrawn when its wait is dropped unanswered.
@@ -132,6 +134,10 @@ impl Interaction for Auto {
 
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
         self.asked.lock().unwrap().push(prompt);
+        let after = self.answer_after.load(Ordering::SeqCst);
+        if after > 0 {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+        }
         self.replies.lock().unwrap().pop_front()
     }
 }
@@ -165,6 +171,7 @@ impl Env {
             changed: std::sync::Mutex::default(),
             replies: std::sync::Mutex::default(),
             asked: std::sync::Mutex::default(),
+            answer_after: AtomicU64::new(0),
         });
         let core = Core::new(CoreConfig {
             data_dir: dir.join("data"),
@@ -2059,6 +2066,7 @@ async fn local_shell_runs_in_a_pty() {
             changed: std::sync::Mutex::default(),
             replies: std::sync::Mutex::default(),
             asked: std::sync::Mutex::default(),
+            answer_after: AtomicU64::new(0),
         }),
         on_forward_status: Arc::new(|_, _| {}),
     })
@@ -2368,15 +2376,10 @@ async fn imported_known_hosts_key_connects_without_asking() {
     assert!(known[0].last_checked_at.is_some());
 }
 
-/// A key that stays in its file, locked with a passphrase the vault does not
-/// keep: signing in asks for it (again after a wrong one), uses it once, and
-/// asks again next time; kept unlocked "until Elti quits", the next sign-in
-/// does not ask, until the vault is locked.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
-    let Some(env) = Env::start().await else {
-        return;
-    };
+/// A key that stays in its file, made by `ssh-keygen` with the passphrase
+/// "correct horse", which the vault does not keep, and authorized on the
+/// test's sshd.
+fn locked_key_in_a_file(env: &Env) -> Id {
     let file = env.dir.join("id_locked");
     let status = Command::new("ssh-keygen")
         .args([
@@ -2411,18 +2414,22 @@ async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
         .unwrap();
     writeln!(keys, "{}", key.public_key).unwrap();
 
+    key.id
+}
+
+/// A host of the test's sshd, under another name, that signs in with `key`.
+fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
     let host = env.core.vault.host(env.host).unwrap();
-    let host = env
-        .core
+    env.core
         .vault
         .save_host(HostInput {
             id: None,
-            label: "pi-hole".into(),
+            label: label.into(),
             address: host.address,
             port: host.port,
             username: host.username,
             password: SecretChange::Keep,
-            key_id: Some(key.id),
+            key_id: Some(key),
             group_id: None,
             jump_host_id: None,
             tags: vec![],
@@ -2430,7 +2437,20 @@ async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
             agent_access: false,
         })
         .unwrap()
-        .id;
+        .id
+}
+
+/// A key that stays in its file, locked with a passphrase the vault does not
+/// keep: signing in asks for it (again after a wrong one), uses it once, and
+/// asks again next time; kept unlocked "until Elti quits", the next sign-in
+/// does not ask, until the vault is locked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let key = locked_key_in_a_file(&env);
+    let host = host_signing_in_with(&env, "pi-hole", key);
     let answer = |passphrase: &str, keep: bool| PromptReply {
         values: vec![passphrase.into()],
         remember: false,
@@ -2485,10 +2505,66 @@ async fn a_key_from_a_file_signs_in_with_a_passphrase_asked_for() {
         kinds().is_empty(),
         "kept unlocked, the key is not asked for"
     );
-    assert!(!env.core.vault.key(key.id).unwrap().passphrase.is_some());
+    assert!(env.core.vault.key(key).unwrap().passphrase.is_none());
 
     env.core.vault.lock(LockEvent::Manual).unwrap();
     env.core.vault.unlock(LockEvent::Password).unwrap();
     assert!(sign_in().await.is_err());
     assert_eq!(kinds(), [AuthPromptKind::Passphrase]);
+}
+
+/// A snippet run on three hosts at once, all signing in with one locked key:
+/// the passphrase is asked for once, and all three sign in with the answer,
+/// though the key was not kept unlocked. A Cancel stops all three.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_connections_with_one_locked_key_ask_once() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let key = locked_key_in_a_file(&env);
+    let hosts = ["web-01", "web-02", "web-03"].map(|label| host_signing_in_with(&env, label, key));
+    // Slow enough an answer that all three come to the question first.
+    env.interaction.answer_after.store(1500, Ordering::SeqCst);
+    let run_on_all = || async {
+        let ctx = env.core.ssh();
+        let connect = |host| {
+            let ctx = ctx.clone();
+            async move {
+                let client = SshClient::connect(&ctx, host).await?;
+                let mut out = Vec::new();
+                exec::run(&client, "echo signed-in", Some(WAIT), |_, bytes| {
+                    out.extend_from_slice(bytes)
+                })
+                .await?;
+                client.disconnect().await;
+                Ok::<_, Error>(String::from_utf8_lossy(&out).into_owned())
+            }
+        };
+        let (a, b, c) = tokio::join!(connect(hosts[0]), connect(hosts[1]), connect(hosts[2]));
+        [a, b, c]
+    };
+    let asked = || std::mem::take(&mut *env.interaction.asked.lock().unwrap());
+
+    env.interaction
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(PromptReply {
+            values: vec!["correct horse".into()],
+            remember: false,
+            keep: false,
+        });
+    for result in run_on_all().await {
+        assert_eq!(result.unwrap(), "signed-in\n");
+    }
+    let questions = asked();
+    assert_eq!(questions.len(), 1, "one question for three sign-ins");
+    assert_eq!(questions[0].kind, AuthPromptKind::Passphrase);
+    assert!(env.core.vault.unlocked_key(key).is_none(), "used, not kept");
+
+    // Nobody answers: Cancel, and none of the three goes on.
+    for result in run_on_all().await {
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    }
+    assert_eq!(asked().len(), 1);
 }

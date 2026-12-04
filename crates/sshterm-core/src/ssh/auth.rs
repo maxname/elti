@@ -16,7 +16,7 @@ use super::handler::ClientHandler;
 use crate::error::{Error, Result};
 use crate::interaction::{AuthPrompt, AuthPromptKind, Interaction, PromptField, PromptReply};
 use crate::model::{Host, Id, SshKey};
-use crate::vault::{Vault, needs_passphrase};
+use crate::vault::{UnlockOutcome, Unlocking, Vault, needs_passphrase, wait_for_unlock};
 
 /// How many passwords the user may type before Elti gives up.
 pub(crate) const PASSWORD_ATTEMPTS: u32 = 3;
@@ -319,11 +319,58 @@ async fn unlock_key(
         }
     }
 
+    // One question for every sign-in that needs this key now.
+    loop {
+        match vault.unlocking(key.id) {
+            Unlocking::Unlocked(private) => return Ok(private),
+            Unlocking::Wait(answer) => match wait_for_unlock(answer).await {
+                Some(UnlockOutcome::Unlocked(private)) => return Ok(private),
+                Some(UnlockOutcome::Cancelled) => return Err(Error::Cancelled),
+                Some(UnlockOutcome::Failed(message)) => return Err(Error::Invalid(message)),
+                // The sign-in asking went away unanswered: ask in its place.
+                None => continue,
+            },
+            Unlocking::Ask(flight) => {
+                // Saved by a sign-in that asked while this one was on its way,
+                // after this one read the key: no need to ask again.
+                if let Some(saved) = vault.key(key.id).and_then(|k| k.passphrase)
+                    && key.passphrase.as_ref() != Some(&saved)
+                    && let Ok(private) = decode(&text, saved).await
+                {
+                    let private = checked(key, private)?;
+                    flight.finish(UnlockOutcome::Unlocked(private.clone()));
+                    return Ok(private);
+                }
+                let result = ask_passphrase(key, &text, vault, who, interaction).await;
+                match &result {
+                    Ok(private) => flight.finish(UnlockOutcome::Unlocked(private.clone())),
+                    Err(Error::Cancelled) => flight.finish(UnlockOutcome::Cancelled),
+                    Err(Error::Invalid(message)) => {
+                        flight.finish(UnlockOutcome::Failed(message.clone()))
+                    }
+                    // Nothing to hand on: the waiting sign-ins try for themselves.
+                    Err(_) => drop(flight),
+                }
+                return result;
+            }
+        }
+    }
+}
+
+/// Asks for the passphrase of `key` until it opens the key, and saves it or
+/// keeps the key unlocked as the user chose.
+async fn ask_passphrase(
+    key: &SshKey,
+    text: &str,
+    vault: &Vault,
+    who: &Who,
+    interaction: &dyn Interaction,
+) -> Result<Arc<PrivateKey>> {
     let mut question = PassphraseQuestion::new(interaction, who, key);
     loop {
         let reply = question.ask().await?;
         let passphrase = reply.values.into_iter().next().unwrap_or_default();
-        let private = match decode(&text, passphrase.clone()).await {
+        let private = match decode(text, passphrase.clone()).await {
             Ok(private) => checked(key, private)?,
             Err(_) => {
                 question.refused();
@@ -808,8 +855,12 @@ mod tests {
         }
 
         async fn unlock(&self, person: &Person) -> Result<Arc<PrivateKey>> {
+            self.unlock_with(person).await
+        }
+
+        async fn unlock_with(&self, interaction: &dyn Interaction) -> Result<Arc<PrivateKey>> {
             let key = self.vault.key(self.key).unwrap();
-            unlock_key(&key, &self.vault, &who(), person).await
+            unlock_key(&key, &self.vault, &who(), interaction).await
         }
 
         fn opens(&self, private: &PrivateKey) -> bool {
@@ -940,6 +991,175 @@ mod tests {
         let error = locked.unlock(&person).await.unwrap_err();
         assert_eq!(error.describe().code, "keyFileUnreadable");
         assert!(person.asked.lock().unwrap().is_empty());
+    }
+
+    // ---- several sign-ins with one locked key ------------------------------
+
+    /// A person who answers only once let to, so that every sign-in has
+    /// come to the question before the first answer.
+    struct Slow {
+        person: Person,
+        go: tokio::sync::Semaphore,
+    }
+
+    impl Slow {
+        fn new(person: Person) -> Self {
+            Self {
+                person,
+                go: tokio::sync::Semaphore::new(0),
+            }
+        }
+
+        /// Lets every question through, once the sign-ins are all waiting.
+        async fn answer(&self) {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            self.go.add_permits(100);
+        }
+    }
+
+    #[async_trait]
+    impl Interaction for Slow {
+        async fn confirm_host_key(&self, _: HostKeyRequest) -> HostKeyDecision {
+            HostKeyDecision::Reject
+        }
+        async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
+            self.go.acquire().await.unwrap().forget();
+            self.person.prompt(prompt).await
+        }
+        fn prompt_closed(&self, question: Id) {
+            self.person.prompt_closed(question);
+        }
+    }
+
+    #[tokio::test]
+    async fn three_sign_ins_with_one_locked_key_ask_once() {
+        let locked = Locked::new(true);
+        let slow = Slow::new(Person::replying(vec![reply("correct horse", false, false)]));
+        let (a, b, c, ()) = tokio::join!(
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            slow.answer(),
+        );
+        let (a, b, c) = (a.unwrap(), b.unwrap(), c.unwrap());
+        assert!(locked.opens(&a));
+        assert!(Arc::ptr_eq(&a, &b) && Arc::ptr_eq(&a, &c));
+        assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
+        assert_eq!(slow.person.closed.lock().unwrap().len(), 1);
+
+        // Not kept: the waiting sign-ins used it once, and the next one asks.
+        assert!(locked.vault.unlocked_key(locked.key).is_none());
+        let next = Person::replying(vec![reply("correct horse", false, false)]);
+        locked.unlock(&next).await.unwrap();
+        assert_eq!(next.kinds(), [AuthPromptKind::Passphrase]);
+    }
+
+    #[tokio::test]
+    async fn a_wrong_passphrase_is_asked_again_in_the_one_question_for_all() {
+        let locked = Locked::new(false);
+        let slow = Slow::new(Person::replying(vec![
+            reply("wrong", false, true),
+            reply("correct horse", false, true),
+        ]));
+        let (a, b, c, ()) = tokio::join!(
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            slow.answer(),
+        );
+        assert!(a.is_ok() && b.is_ok() && c.is_ok());
+        assert_eq!(
+            slow.person.kinds(),
+            [AuthPromptKind::Passphrase, AuthPromptKind::PassphraseAgain]
+        );
+        let asked = slow.person.asked.lock().unwrap().clone();
+        assert_eq!(asked[0].question, asked[1].question);
+        // Kept until Elti quits: the next sign-in does not ask.
+        let quiet = Person::default();
+        locked.unlock(&quiet).await.unwrap();
+        assert!(quiet.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancelling_the_one_question_stops_every_sign_in_waiting_for_it() {
+        let locked = Locked::new(true);
+        let slow = Slow::new(Person::replying(vec![None]));
+        let (a, b, c, ()) = tokio::join!(
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            slow.answer(),
+        );
+        for result in [a, b, c] {
+            assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        }
+        assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
+        assert_eq!(slow.person.closed.lock().unwrap().len(), 1);
+        // Over: the next sign-in asks anew.
+        let next = Person::replying(vec![reply("correct horse", false, false)]);
+        locked.unlock(&next).await.unwrap();
+        assert_eq!(next.kinds(), [AuthPromptKind::Passphrase]);
+    }
+
+    #[tokio::test]
+    async fn when_the_sign_in_asking_goes_away_another_asks_in_its_place() {
+        let locked = Locked::new(true);
+        let slow = Slow::new(Person::replying(vec![reply("correct horse", false, false)]));
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            slow.go.add_permits(100);
+        };
+        let (gone, b, c, ()) = tokio::join!(
+            tokio::time::timeout(
+                std::time::Duration::from_millis(50),
+                locked.unlock_with(&slow)
+            ),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            release,
+        );
+        assert!(gone.is_err(), "the first sign-in was given up on");
+        let (b, c) = (b.unwrap(), c.unwrap());
+        assert!(Arc::ptr_eq(&b, &c));
+        // The question of the one gone was withdrawn; one more was asked.
+        assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
+        assert_eq!(slow.person.closed.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_that_read_the_key_before_the_passphrase_was_saved_does_not_ask() {
+        let locked = Locked::new(true);
+        // Read before another sign-in asked and saved the passphrase.
+        let before = locked.vault.key(locked.key).unwrap();
+        let person = Person::replying(vec![reply("correct horse", true, false)]);
+        locked.unlock(&person).await.unwrap();
+        assert!(locked.vault.unlocked_key(locked.key).is_none());
+
+        let quiet = Person::default();
+        let private = unlock_key(&before, &locked.vault, &who(), &quiet)
+            .await
+            .unwrap();
+        assert!(locked.opens(&private));
+        assert!(quiet.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn three_sign_ins_that_save_the_passphrase_ask_once() {
+        let locked = Locked::new(true);
+        let slow = Slow::new(Person::replying(vec![reply("correct horse", true, false)]));
+        let (a, b, c, ()) = tokio::join!(
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            locked.unlock_with(&slow),
+            slow.answer(),
+        );
+        assert!(a.is_ok() && b.is_ok() && c.is_ok());
+        assert_eq!(slow.person.kinds(), [AuthPromptKind::Passphrase]);
+        let quiet = Person::default();
+        locked.unlock(&quiet).await.unwrap();
+        assert!(quiet.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
