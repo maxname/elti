@@ -15,9 +15,9 @@ const synopsis = commands.map((c) => c.usage).join("\n");
 const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
 // `code` in the words of the Rust doc comments.
 const inline = (words: string) => words.split(/`([^`]+)`/);
-const rows = [...commands.flatMap((command) => command.args.map((arg) => ({ where: `elti ${command.name}`, arg }))), ...global.map((arg) => ({ where: ru ? "любая" : "any", arg }))];
+const rows = [...commands.flatMap((command) => command.args.map((arg) => ({ where: `elti ${command.name}`, arg }))), ...global.map((arg) => ({ where: ru ? "любая команда" : "any command", arg }))];
 const commandHead = ru ? ["Команда", "Что делает"] : ["Command", "What it does"];
-const argHead = ru ? ["Команда", "Аргумент", "Что значит"] : ["Command", "Argument", "What it means"];
+const argHead = ru ? ["Аргумент", "Что значит"] : ["Argument", "What it means"];
 ---
 
 <Code code={synopsis} lang="text" />
@@ -49,8 +49,10 @@ const argHead = ru ? ["Команда", "Аргумент", "Что значит
     {
       rows.map(({ where, arg }) => (
         <tr>
-          <td><code>{where}</code></td>
-          <td><code>{arg.usage}</code></td>
+          <td>
+            <code>{arg.usage}</code>
+            <span class="ref-note">{where}</span>
+          </td>
           <td>
             {inline(sentence(translate(arg.help, lang))).map((part, at) => (at % 2 ? <code>{part}</code> : part))}
             {arg.default !== null && <span class="ref-muted"> {ru ? "По умолчанию" : "Default"}: <code>{arg.default}</code>.</span>}

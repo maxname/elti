@@ -210,11 +210,15 @@ header.header {
 .sl-markdown-content .ref-params li + li {
   margin-top: 0.25rem;
 }
-.sl-markdown-content .ref-cli td:not(:last-child) {
-  white-space: nowrap;
+@media (min-width: 50rem) {
+  .sl-markdown-content .ref-cli td:not(:last-child) code {
+    white-space: nowrap;
+  }
 }
-.sl-markdown-content .ref-errors td:first-child {
-  white-space: nowrap;
+@media (min-width: 50rem) {
+  .sl-markdown-content .ref-errors td:first-child {
+    white-space: nowrap;
+  }
 }
 .sl-markdown-content var {
   color: var(--ink);
