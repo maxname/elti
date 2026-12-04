@@ -256,6 +256,20 @@ describe("the Snippets screen", () => {
     await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Restart Postgres", [id("db-primary")]));
   });
 
+  it("leaves out a host deleted while the question was up", async () => {
+    const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(SNIPPETS[1]);
+    useStore.setState({ vault: vaultWith([{ ...SNIPPETS[1], askBeforeRunning: true }]) });
+    renderSnippets();
+    fireEvent.mouseDown(row("Disk usage"));
+    fireEvent.click(screen.getByRole("button", { name: /Run on 6 Hosts/ }));
+    const question = screen.getByRole("dialog", { name: "Run “Disk usage” on 6 hosts?" });
+    act(() => useStore.setState({ vault: vaultWith([{ ...SNIPPETS[1], askBeforeRunning: true }], HOSTS.filter((h) => h.label !== "web-02")) }));
+    fireEvent.submit(question);
+    const five = SIX.filter((h) => h !== id("web-02"));
+    expect(openedOn()).toEqual(five);
+    await waitFor(() => expect(ran).toHaveBeenCalledWith("s-Disk usage", five));
+  });
+
   it("asks where to run a snippet for the current terminal, then asks first if it should", async () => {
     const ran = vi.spyOn(api, "snippetRan").mockResolvedValue(SNIPPETS[3]);
     useStore.setState({ vault: vaultWith([{ ...SNIPPETS[3], askBeforeRunning: true }]) });

@@ -60,12 +60,22 @@ const COLUMNS = {
 /** Where a run goes: these hosts, or a shell on this machine. */
 type Where = Host[] | "local";
 
-/** Opens a session wherever the snippet runs and notes the run in the vault. */
+/**
+ * Opens a session wherever the snippet runs and notes the run in the vault.
+ * Hosts are looked up again first: one deleted while a question was up is
+ * left out, and with none left nothing runs.
+ */
 function runSnippet(snippet: Snippet, where: Where) {
-  const { openTerminal } = useStore.getState();
-  if (where === "local") openTerminal(null, snippet.script);
-  else for (const host of where) openTerminal(host, snippet.script);
-  void mutate(() => api.snippetRan(snippet.id, where === "local" ? [] : where.map((host) => host.id)));
+  const { openTerminal, vault } = useStore.getState();
+  if (where === "local") {
+    openTerminal(null, snippet.script);
+    void mutate(() => api.snippetRan(snippet.id, []));
+    return;
+  }
+  const hosts = chosenHosts({ hostIds: where.map((host) => host.id) }, vault.hosts);
+  if (hosts.length === 0) return;
+  for (const host of hosts) openTerminal(host, snippet.script);
+  void mutate(() => api.snippetRan(snippet.id, hosts.map((host) => host.id)));
 }
 
 export function SnippetsView() {
