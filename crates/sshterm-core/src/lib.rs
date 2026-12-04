@@ -72,11 +72,16 @@ impl Core {
     pub async fn end_sessions(&self, within: std::time::Duration) -> bool {
         self.forwards.stop_all();
         self.terminals.close_all();
-        let files = tokio::time::timeout(within, self.sftp.close_all())
-            .await
-            .is_ok();
-        let shells = self.terminals.wait_closed(within).await;
-        files && shells
+        // One deadline for all three, waited on side by side.
+        let all = async {
+            let ((), shells, tunnels) = tokio::join!(
+                self.sftp.close_all(),
+                self.terminals.wait_closed(within),
+                self.forwards.wait_stopped(within),
+            );
+            shells && tunnels
+        };
+        tokio::time::timeout(within, all).await.unwrap_or(false)
     }
 
     pub fn new(config: CoreConfig) -> Result<Self> {

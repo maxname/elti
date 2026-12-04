@@ -153,47 +153,39 @@ pub fn end_sessions(app: &AppHandle) {
 }
 
 /// The process is told to end (SIGTERM, SIGHUP, SIGINT): as for a computer
-/// shutting down, Elti closes its sessions and goes, asking nothing.
+/// shutting down, Elti closes its sessions and goes, asking nothing. A
+/// second signal while it is going ends the process at once, so that it can
+/// always be stopped.
 #[cfg(unix)]
 pub fn watch_signals(app: &AppHandle) {
     use tokio::signal::unix::{SignalKind, signal};
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let kinds = [
-            SignalKind::terminate(),
-            SignalKind::hangup(),
-            SignalKind::interrupt(),
-        ];
-        let mut streams = Vec::new();
-        for kind in kinds {
-            match signal(kind) {
-                Ok(stream) => streams.push(stream),
-                Err(e) => log::warn!("signal {kind:?} cannot be watched: {e}"),
-            }
-        }
-        if streams.is_empty() {
+        let (Ok(mut term), Ok(mut hup), Ok(mut int)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+            signal(SignalKind::interrupt()),
+        ) else {
+            log::warn!("the signals to end Elti cannot be watched");
             return;
-        }
-        let any = futures_any(&mut streams);
-        any.await;
-        if handle(&app, Path::SystemEnding) == Verdict::Quit {
-            app.exit(0);
+        };
+        let mut first = true;
+        loop {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = hup.recv() => {}
+                _ = int.recv() => {}
+            }
+            if !first {
+                log::warn!("told to end again while going: ending now");
+                std::process::exit(1);
+            }
+            first = false;
+            if handle(&app, Path::SystemEnding) == Verdict::Quit {
+                app.exit(0);
+            }
         }
     });
-}
-
-/// Waits for the first of the signals.
-#[cfg(unix)]
-async fn futures_any(streams: &mut [tokio::signal::unix::Signal]) {
-    std::future::poll_fn(|cx| {
-        for stream in streams.iter_mut() {
-            if stream.poll_recv(cx).is_ready() {
-                return std::task::Poll::Ready(());
-            }
-        }
-        std::task::Poll::Pending
-    })
-    .await
 }
 
 #[cfg(test)]

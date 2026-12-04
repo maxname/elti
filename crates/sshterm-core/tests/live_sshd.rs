@@ -3967,4 +3967,51 @@ async fn ending_every_session_says_goodbye_to_each_server_in_time() {
     let started = Instant::now();
     assert!(env.core.end_sessions(Duration::from_secs(5)).await);
     assert!(started.elapsed() < Duration::from_millis(500));
+
+    // A server that stops answering does not hold Elti up: closing only
+    // says goodbye, it does not wait for one. The connection goes through a
+    // relay that, once told to, passes nothing back.
+    let silent = Arc::new(AtomicBool::new(false));
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = relay.local_addr().unwrap().port();
+    let (sshd_port, quiet) = (env.port, silent.clone());
+    tokio::spawn(async move {
+        while let Ok((client, _)) = relay.accept().await {
+            let server = TcpStream::connect(("127.0.0.1", sshd_port)).await.unwrap();
+            let (mut client_read, mut client_write) = client.into_split();
+            let (mut server_read, mut server_write) = server.into_split();
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
+            });
+            let quiet = quiet.clone();
+            tokio::spawn(async move {
+                let mut buffer = vec![0u8; 16 * 1024];
+                while let Ok(n) = server_read.read(&mut buffer).await {
+                    if n == 0 || quiet.load(Ordering::SeqCst) {
+                        // Silent: hold the connection, pass nothing on.
+                        if n > 0 {
+                            std::future::pending::<()>().await;
+                        }
+                        return;
+                    }
+                    if client_write.write_all(&buffer[..n]).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let mut through = forwarding(&env.core, env.host, false);
+    through.id = None;
+    through.label = "through".into();
+    through.port = relay_port;
+    let through = env.core.vault.save_host(through).unwrap().id;
+    env.core.sftp.open(&ctx, through).await.unwrap();
+    silent.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    let ended = env.core.end_sessions(Duration::from_millis(500)).await;
+    let took = started.elapsed();
+    let _ = ended;
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert_eq!(terminals.count(), 0);
 }

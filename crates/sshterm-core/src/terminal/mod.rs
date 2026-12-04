@@ -177,3 +177,33 @@ impl TerminalManager {
         self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn waiting_for_sessions_to_close_ends_at_its_deadline() {
+        let manager = TerminalManager::default();
+        assert!(
+            manager.wait_closed(Duration::from_secs(5)).await,
+            "none open"
+        );
+
+        // A session that never ends, as one whose server does not answer.
+        let (id, mut commands) = manager.register();
+        assert_eq!(manager.count(), 1);
+        manager.close_all();
+        assert!(matches!(commands.recv().await, Some(Command::Close)));
+        let started = Instant::now();
+        assert!(!manager.wait_closed(Duration::from_millis(100)).await);
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        // Once it is gone, the wait ends.
+        manager.forget(id);
+        assert!(manager.wait_closed(Duration::from_secs(5)).await);
+        assert_eq!(manager.count(), 0);
+    }
+}
