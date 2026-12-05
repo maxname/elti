@@ -196,7 +196,7 @@ function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; c
   const Label = htmlFor ? "label" : "span";
   return (
     <div className="flex items-start gap-3">
-      <Label htmlFor={htmlFor} className="flex-[0_0_196px] text-right text-[13px] leading-6 text-ink2">
+      <Label htmlFor={htmlFor} className="flex-[0_0_196px] text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
         {label}
       </Label>
       <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">

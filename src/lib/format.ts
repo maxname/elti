@@ -105,6 +105,25 @@ export function formatDateTime(timestamp: number): string {
   return t("when.dateTime", { date: formatDate(timestamp), time: clock(new Date(timestamp)) });
 }
 
+/**
+ * The date of a record in a narrow table column, as short as the language
+ * writes it in full: English keeps its three-letter month ("14 Sep 2026"),
+ * Russian and Chinese write numbers ("14.09.2026", "2026/9/14"), where the
+ * month in words ("14 сент. 2026 г.", "2026年9月14日") would not fit. The
+ * inspector and the tooltip have the long form.
+ */
+export function formatDateCompact(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (language() === "en") return dayMonth(date, true);
+  const digits = language() === "ru" ? "2-digit" : "numeric";
+  return date.toLocaleDateString(locale(), { day: digits, month: digits, year: "numeric" });
+}
+
+/** [formatDateCompact] with the time: "28 Nov 2026, 14:20", "28.11.2026, 14:20", "2026/11/28 14:20". */
+export function formatDateTimeCompact(timestamp: number): string {
+  return t("when.dateTime", { date: formatDateCompact(timestamp), time: clock(new Date(timestamp)) });
+}
+
 /** `user@address`, with the port only when it is not 22. */
 export function hostTarget(host: { username: string; address: string; port: number }): string {
   const port = host.port === 22 ? "" : `:${host.port}`;

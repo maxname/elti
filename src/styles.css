@@ -93,6 +93,15 @@
 
   --bevel-lit: rgba(255, 255, 255, 0.13);
   --drop: 0 1px 2px rgba(0, 0, 0, 0.45);
+
+  /*
+    The columns of names in front of values: a fact in the inspector, a field
+    of a sheet. The mockups give English 86 and 104; a language with longer
+    words gets a wider column below rather than names cut or broken in two.
+    The names stay on one line (`pnpm fit` checks that they fit).
+  */
+  --fact-label: 86px;
+  --form-label: 104px;
   --sink: inset 0 1px 2px rgba(0, 0, 0, 0.6);
   --lip: rgba(255, 255, 255, 0.055);
   --bezel: inset 0 1px 0 var(--bevel-lit), 0 0 0 1px var(--color-edge), var(--drop);
@@ -257,6 +266,13 @@
 */
 :root[data-os="windows"] {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, sans-serif;
+}
+
+/* The columns of names in front of values, in Russian. */
+:root:lang(ru) {
+  /* "Последний сеанс", "Парольная фраза". */
+  --fact-label: 106px;
+  --form-label: 114px;
 }
 
 @layer base {

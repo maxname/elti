@@ -17,16 +17,16 @@
 // Needs the app's dependencies (`pnpm install` at the root); the site build
 // does not run this.
 
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import sharp from "sharp";
 
 import { launch } from "./cdp.mjs";
+import { findChrome } from "./chrome.mjs";
+import { startVite } from "./serve.mjs";
 import { THRESHOLD, changedShare, rgba } from "./compare.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,29 +63,7 @@ const threshold = Number(values.threshold);
 const wanted = positionals.length ? positionals : Object.keys(SCENES);
 for (const scene of wanted) if (!SCENES[scene]) throw new Error(`No scene ${scene}: ${Object.keys(SCENES).join(", ")}`);
 
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
-      if (existsSync(join(dir, name))) return join(dir, name);
-    }
-  }
-  const cache = join(homedir(), ".cache", "ms-playwright");
-  if (existsSync(cache)) {
-    for (const dir of readdirSync(cache).filter((d) => d.startsWith("chromium-")).sort().reverse()) {
-      const binary = join(cache, dir, "chrome-linux", "chrome");
-      if (existsSync(binary)) return binary;
-    }
-  }
-  throw new Error("No Chromium found: set CHROME to one");
-}
-
-const port = 4700 + Math.floor(Math.random() * 200);
-const vite = spawn(join(root, "node_modules", ".bin", "vite"), ["--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise((resolve, reject) => {
-  vite.stdout.on("data", (chunk) => String(chunk).includes("Local:") && resolve());
-  vite.on("exit", (code) => reject(new Error(`vite exited with ${code}`)));
-});
+const { port, stop } = await startVite(root);
 
 // The folder each language's pictures go in, and the language the app is set to.
 const LANGS = { en: "en", ru: "ru", zh: "zh-Hans" };
@@ -135,7 +113,7 @@ try {
   }
 } finally {
   await browser.close();
-  vite.kill();
+  stop();
 }
 
 if (values.report) writeFileSync(values.report, JSON.stringify({ threshold, shots: report }, null, 2) + "\n");

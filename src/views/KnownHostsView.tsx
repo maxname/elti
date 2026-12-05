@@ -27,7 +27,7 @@ import {
 import { Button, Confirm, HostMark, Lamp, Tag, ToolButton, cx } from "../components/ui";
 import { type Id, type KnownHost, type KnownHostsReport, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
-import { formatAlgorithm, formatDate, formatDateTime, formatWhen, shortFingerprint, whenStep } from "../lib/format";
+import { formatAlgorithm, formatDate, formatDateCompact, formatDateTime, formatWhen, shortFingerprint, whenStep } from "../lib/format";
 import { t as translate } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
 import { ImportKnownHostsSheet, importedText } from "./ImportKnownHostsSheet";
@@ -35,9 +35,10 @@ import { ImportKnownHostsSheet, importedText } from "./ImportKnownHostsSheet";
 const COLUMNS = {
   host: { label: "knownHosts.columns.host", flex: "1.4 1 220px", sorted: true },
   address: { label: "knownHosts.columns.address", flex: "1 1 150px" },
-  type: { label: "knownHosts.columns.type", width: 92 },
+  type: { label: "knownHosts.columns.type", width: 96 },
   fingerprint: { label: "knownHosts.columns.fingerprint", flex: "1 1 186px" },
-  trusted: { label: "knownHosts.columns.trusted", width: 98 },
+  // Wide enough for "30 Sep 2026" in English; Russian and Chinese write the date in numbers here (formatDateCompact).
+  trusted: { label: "knownHosts.columns.trusted", width: 106 },
   checked: { label: "knownHosts.columns.lastChecked", width: 168, align: "right" },
 } satisfies Record<string, Column>;
 
@@ -222,22 +223,22 @@ export function KnownHostsView() {
           >
             {rows.map(({ known, host, name }, index) => (
               <Row key={known.id} id={known.id} selected={known.id === selected} alt={index % 2 === 1} onSelect={() => setSelected(known.id)}>
-                <Cell column={COLUMNS.host} row>
+                <Cell column={COLUMNS.host} row clip>
                   {host ? <HostMark color={hostColor(host)} /> : <span className="w-[9px] flex-none" />}
                   <span className={cx("truncate font-medium", !host && "r2")}>{name}</span>
                   {!host && <Tag>{t("knownHosts.notInVault")}</Tag>}
                 </Cell>
-                <Cell column={COLUMNS.address} className="r2 font-mono text-[12px]">
+                <Cell column={COLUMNS.address} clip className="r2 font-mono text-[12px]">
                   {addressOf(known)}
                 </Cell>
                 <Cell column={COLUMNS.type} className="r2">
                   {formatAlgorithm(known.algorithm)}
                 </Cell>
-                <Cell column={COLUMNS.fingerprint} className="r2 font-mono text-[12px]" title={known.fingerprint}>
+                <Cell column={COLUMNS.fingerprint} clip className="r2 font-mono text-[12px]" title={known.fingerprint}>
                   {shortFingerprint(known.fingerprint)}
                 </Cell>
-                <Cell column={COLUMNS.trusted} className="r3">
-                  {formatDate(known.addedAt)}
+                <Cell column={COLUMNS.trusted} className="r3" title={formatDate(known.addedAt)}>
+                  {formatDateCompact(known.addedAt)}
                 </Cell>
                 <Cell column={COLUMNS.checked} className={cx("r3", known.changedAt != null && "flex items-center")}>
                   <LastChecked known={known} now={now} />

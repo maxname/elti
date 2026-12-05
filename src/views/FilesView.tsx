@@ -70,6 +70,7 @@ import { type Connecting, NOT_STARTED, applyConnectEvent } from "../lib/connectP
 import {
   formatBytes,
   formatDateTime,
+  formatDateTimeCompact,
   formatMode,
   formatSpace,
   joinPath,
@@ -1024,8 +1025,8 @@ function FilePane({
                   <Cell column={SIZE} role="gridcell" className="r2 font-mono text-[11.5px]">
                     {entry.kind === "dir" ? "–" : formatBytes(entry.size)}
                   </Cell>
-                  <Cell column={MODIFIED} role="gridcell" className="r2 text-[12px]">
-                    {entry.modified ? formatDateTime(entry.modified * 1000) : "–"}
+                  <Cell column={MODIFIED} role="gridcell" className="r2 text-[12px]" title={entry.modified ? formatDateTime(entry.modified * 1000) : undefined}>
+                    {entry.modified ? formatDateTimeCompact(entry.modified * 1000) : "–"}
                   </Cell>
                   {columns.includes(PERMISSIONS) && (
                     <Cell column={PERMISSIONS} role="gridcell" className="r2 font-mono text-[11.5px]">
@@ -1145,7 +1146,7 @@ const T = {
   to: { label: "files.transfers.columns.to", flex: "1 1 160px" },
   progress: { label: "files.transfers.columns.progress", width: 200 },
   size: { label: "files.transfers.columns.size", width: 150, align: "right" },
-  status: { label: "files.transfers.columns.status", width: 140 },
+  status: { label: "files.transfers.columns.status", width: 140, widths: { ru: 168 } },
 } satisfies Record<string, Column>;
 
 function Transfers({

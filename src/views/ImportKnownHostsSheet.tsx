@@ -177,16 +177,17 @@ export function ImportKnownHostsSheet({ onImported, onClose }: { onImported(repo
                       />
                     </div>
                     <div role="cell" style={COLUMNS.address} className="flex min-w-0 items-center gap-1.5" title={unnamed ? undefined : address}>
-                      <span className={cx("truncate", unnamed ? "text-[12px]" : "font-mono text-[12px]")}>{address}</span>
+                      <span data-clip className={cx("truncate", unnamed ? "text-[12px]" : "font-mono text-[12px]")}>{address}</span>
                       {c.hashed && c.host && <Tag>{t("importKnownHosts.hashed")}</Tag>}
                     </div>
                     <div role="cell" style={COLUMNS.type} className="truncate text-[12px]">
                       {c.algorithm ? formatAlgorithm(c.algorithm) : "–"}
                     </div>
-                    <div role="cell" style={COLUMNS.fingerprint} className="truncate font-mono text-[12px]" title={c.fingerprint || undefined}>
+                    <div role="cell" data-clip style={COLUMNS.fingerprint} className="truncate font-mono text-[12px]" title={c.fingerprint || undefined}>
                       {c.fingerprint ? shortFingerprint(c.fingerprint) : "–"}
                     </div>
-                    <div role="cell" style={COLUMNS.note} className="truncate text-[12px]" title={note}>
+                    {/* Two lines where a note is long (Russian), not cut off: the row's 28 px hold two lines of 14. */}
+                    <div role="cell" style={COLUMNS.note} className="line-clamp-2 !whitespace-normal text-[12px] leading-[14px]" title={note}>
                       {note}
                     </div>
                   </div>

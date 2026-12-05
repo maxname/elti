@@ -163,17 +163,18 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
                     <div role="cell" style={{ flex: "1.6 1 190px" }} className="font-mono text-[12px]">
                       {c.target || "–"}
                     </div>
-                    {note && c.state !== "exists" ? (
-                      <div role="cell" style={{ flex: "0 0 240px" }} className="text-[12px]">
+                    {note ? (
+                      // Across the jump and key columns, on two lines where it is long (Russian), not cut off.
+                      <div role="cell" style={{ flex: "0 0 240px" }} className="line-clamp-2 !whitespace-normal text-[12px] leading-[14px]">
                         {note}
                       </div>
                     ) : (
                       <>
-                        <div role="cell" style={{ flex: "0 0 110px" }} className="text-[12px]">
-                          {c.state === "exists" ? note : (c.jump ?? "–")}
+                        <div role="cell" data-clip style={{ flex: "0 0 110px" }} className="text-[12px]">
+                          {c.jump ?? "–"}
                         </div>
-                        <div role="cell" style={{ flex: "0 0 130px" }} className="font-mono text-[12px]">
-                          {c.state === "exists" ? "" : (c.keyFile ?? "–")}
+                        <div role="cell" data-clip style={{ flex: "0 0 130px" }} className="font-mono text-[12px]">
+                          {c.keyFile ?? "–"}
                         </div>
                       </>
                     )}

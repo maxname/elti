@@ -63,7 +63,7 @@ When a server answers with a different key than the one saved, Elti stops before
 
 ### The Known Hosts list
 
-Each saved key shows when it was trusted, when it was last checked and how many connections matched it, and when it was replaced. **Forget…** removes it, so the next connection shows the key and asks again.
+Each saved key shows when it was trusted, when it was last checked and how many connections matched it, and when it was replaced. In the list the date is short (in Russian and Chinese, in numbers: 14.09.2026, 2026/9/14); point at it, or select the key, for the full date. **Forget…** removes it, so the next connection shows the key and asks again.
 
 ### Import from ~/.ssh/known_hosts
 

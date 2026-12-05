@@ -540,7 +540,8 @@ export function FormRow({
 }) {
   return (
     <div className={cx("flex min-h-6 gap-2.5", top ? "items-start" : "items-center")}>
-      <label htmlFor={htmlFor} className="w-[104px] flex-none text-right text-[13px] leading-6 text-ink2">
+      {/* One line, in a column as wide as the language needs (--form-label in styles.css). */}
+      <label htmlFor={htmlFor} className="w-(--form-label) flex-none text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
         {label}
       </label>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>

@@ -51,6 +51,34 @@ jobs:
 
       - run: pnpm build
 
+  # Every screen in every language, at the window's default size, in
+  # Chromium: fails when a label, button, column heading or date is wider than
+  # its box (docs/ui-rules.md §11, "Подписи на всех языках").
+  label-fit:
+    name: Labels fit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The Chinese screens need a CJK face (Noto Sans CJK SC is in the
+      # interface's font stack); the runner has none of its own.
+      - name: Install a CJK font
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends fonts-noto-cjk
+
+      # Chrome comes with the runner (google-chrome on the PATH).
+      - run: pnpm fit
+        timeout-minutes: 10
+
   # The site (elti.sh): Astro + Starlight in site/, static files only. Built
   # the way Cloudflare Pages builds it, with no Rust and no system libraries.
   site:
