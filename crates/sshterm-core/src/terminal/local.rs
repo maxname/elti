@@ -110,6 +110,24 @@ pub(super) fn spawn(
     sink: TerminalSink,
     check: Option<EndCheck>,
 ) -> Result<TerminalId> {
+    spawn_with_goodbye(manager, size, launch, sink, check, None)
+}
+
+/// How long a program told `goodbye` has to end by itself before it is
+/// ended.
+const GOODBYE_WITHIN: Duration = Duration::from_millis(400);
+
+/// As [`spawn`], with `goodbye` typed into the program when the session is
+/// closed from here, before it is ended: `mosh-client` quits on Ctrl-^ `.`
+/// and tells its server to go too, which ending it would not.
+pub(super) fn spawn_with_goodbye(
+    manager: &Arc<TerminalManager>,
+    size: TerminalSize,
+    launch: Launch,
+    sink: TerminalSink,
+    check: Option<EndCheck>,
+    goodbye: Option<&'static [u8]>,
+) -> Result<TerminalId> {
     let pair = native_pty_system()
         .openpty(pty_size(size))
         .map_err(pty_error)?;
@@ -237,6 +255,14 @@ pub(super) fn spawn(
                     Command::Close => {
                         typed_in.store(true, Ordering::Relaxed);
                         closed_in.store(true, Ordering::Relaxed);
+                        if let Some(goodbye) = goodbye
+                            && writer
+                                .write_all(goodbye)
+                                .and_then(|_| writer.flush())
+                                .is_ok()
+                        {
+                            std::thread::sleep(GOODBYE_WITHIN);
+                        }
                         let _ = killer.kill();
                         break;
                     }

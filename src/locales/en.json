@@ -418,7 +418,21 @@
     "hostEngineNotRunning": "{{name}} is not running on {{host}}: start it with {{start}}",
     "hostSudoRefused": "sudo -n on {{host}} asks {{user}} for a password",
     "hostLookTimeout": "{{target}} did not list its containers in time",
-    "hostLookFailed": "{{target}} could not be asked for its containers: {{reason}}"
+    "hostLookFailed": "{{target}} could not be asked for its containers: {{reason}}",
+    "persistentNameInvalid": "“{{name}}” cannot be the name of a session: no control characters, and for tmux no “.” or “:”",
+    "persistentMissingOnHost": "{{tool}} is not installed on {{target}}: install it there, or choose another kind of session for the host",
+    "persistentListTimedOut": "{{target}} did not list its sessions in time",
+    "moshServerFailed": "mosh-server did not start on {{target}}: {{reason}}",
+    "moshMissing": "mosh-client is not installed: install the mosh package (sudo apt install mosh, sudo dnf install mosh)",
+    "moshMissingMac": "mosh-client is not installed on this Mac: install Mosh with Homebrew (brew install mosh) or from mosh.org",
+    "moshMissingWindows": "Mosh has no client for Windows that Elti can run: choose tmux or screen for this host",
+    "etMissing": "et is not installed: install Eternal Terminal from eternalterminal.dev",
+    "etMissingMac": "et is not installed on this Mac: install Eternal Terminal with Homebrew (brew install MisterTea/et/et)",
+    "etMissingWindows": "Eternal Terminal has no client for Windows that Elti can run: choose tmux or screen for this host",
+    "persistentThroughJump": "{{tool}} cannot reach {{host}} through a jump host: it connects directly",
+    "persistentResolve": "the address of {{host}} could not be found",
+    "persistentClientFailed": "{{tool}} ended as soon as it started, with code {{code}}",
+    "persistentNotHere": "{{tool}} does not run on this device: open the host in Elti on a computer, or choose tmux or screen for it"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1003,6 +1017,7 @@
       "port": "Port",
       "user": "User",
       "jump": "Jump host",
+      "session": "Session",
       "authentication": "Authentication",
       "key": "Key",
       "password": "Password",
@@ -1020,7 +1035,21 @@
       "showInForwards": "Show in Port Forwarding",
       "activity": "Activity",
       "lastSession": "Last session",
-      "openNow": "Open now"
+      "openNow": "Open now",
+      "sessions": {
+        "title": "{{tool}} sessions",
+        "show": "List Sessions",
+        "again": "Look Again",
+        "looking": "Looking…",
+        "none": "No {{tool}} sessions on this host.",
+        "hint": "Elti connects to the host to look.",
+        "windows_one": "{{count}} window",
+        "windows_other": "{{count}} windows",
+        "attached": "attached",
+        "detached": "detached",
+        "open": "Open",
+        "openSession": "Open the session {{name}}"
+      }
     }
   },
   "colors": {
@@ -1088,6 +1117,16 @@
     "forwardAgent": "Forward my SSH agent to this host",
     "forwardAgentHint": "Programs on {{host}} can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Turn it on only for hosts you trust.",
     "forwardAgentOff": "Agent forwarding is off for every host in Settings, Connections.",
+    "persistent": {
+      "label": "Session",
+      "off": "Plain shell",
+      "offHint": "A lost connection ends what runs in the shell. With tmux or screen on the host it goes on, and Elti attaches to it again; Mosh and Eternal Terminal also stay through sleep and a change of network.",
+      "onHostHint": "Each terminal on {{host}} opens a {{tool}} session of its own (elti, elti-2, …), starting it when it is not there. After a lost connection Elti attaches to it again, and what ran in it is still there. {{tool}} has to be installed on the host.",
+      "moshHint": "Elti starts mosh-server on {{host}} over SSH, then runs mosh-client here, which talks to it over UDP (ports 60000–61000 have to be open). The session stays through sleep and a change of network. Mosh has to be installed on both sides.",
+      "etHint": "Elti runs et here. It signs in with your own ssh and ~/.ssh/config, not with Elti’s keys, and reaches etserver on {{host}} at port 2022. The session stays through sleep and a change of network.",
+      "viaJump": "{{tool}} cannot go through a jump host: it connects to the host directly.",
+      "notHere": "{{tool}} runs only in Elti on a computer: on this phone a terminal on this host does not open."
+    },
     "containers": "Containers",
     "containersSudo": "Run docker and podman with sudo -n",
     "containersSudoHint": "For a user on {{host}} who is not in the docker group but may use sudo without a password. Elti never types a password for sudo.",
@@ -1853,7 +1892,8 @@
       "reconnectingAttempt_one": "Reconnecting, attempt {{attempt}} of {{count}}…",
       "reconnectingAttempt_other": "Reconnecting, attempt {{attempt}} of {{count}}…",
       "reconnecting": "Reconnecting…",
-      "note": "A new shell starts when the connection is back. Programs that ran outside tmux or screen have been stopped by the server."
+      "note": "A new shell starts when the connection is back. Programs that ran outside tmux or screen have been stopped by the server.",
+      "noteAttached": "When the connection is back, Elti attaches to the {{tool}} session {{name}} again: what ran in it goes on."
     },
     "reconnectNow": "Reconnect Now",
     "closeSession": "Close Session",

@@ -5,6 +5,7 @@
 
 #[cfg(not(target_os = "ios"))]
 mod local;
+pub mod persistent;
 mod remote;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod serial;
@@ -21,7 +22,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::error::{Described, Error, Result};
-use crate::model::Id;
+use crate::model::{Id, PersistentSession};
+
 use crate::ssh::{SshClient, SshContext};
 
 pub type TerminalId = Uuid;
@@ -108,9 +110,12 @@ impl TerminalManager {
         size: TerminalSize,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
-        self.open_ssh_recorded(ctx, host_id, size, sink, None).await
+        self.open_ssh_session(ctx, host_id, size, sink, None, None)
+            .await
     }
 
+    /// As [`Self::open_ssh`], recorded to an asciinema file in
+    /// `record_folder` from the first byte.
     pub async fn open_ssh_recorded(
         self: &Arc<Self>,
         ctx: &SshContext,
@@ -119,12 +124,149 @@ impl TerminalManager {
         sink: TerminalSink,
         record_folder: Option<PathBuf>,
     ) -> Result<TerminalId> {
-        let run = remote::Run {
-            command: None,
-            check: None,
-            record_folder,
+        self.open_ssh_session(ctx, host_id, size, sink, None, record_folder)
+            .await
+    }
+
+    /// As [`Self::open_ssh_recorded`], through the host's persistent
+    /// session when it has one (Host › Persistent session): attached to the
+    /// tmux or screen session `session` there (the default one when
+    /// `None`), created when it is not there; or through Mosh or Eternal
+    /// Terminal, run on this computer. Opened again after a drop with the
+    /// same `session`, the terminal comes back to what ran in it.
+    pub async fn open_ssh_session(
+        self: &Arc<Self>,
+        ctx: &SshContext,
+        host_id: Id,
+        size: TerminalSize,
+        sink: TerminalSink,
+        session: Option<String>,
+        record_folder: Option<PathBuf>,
+    ) -> Result<TerminalId> {
+        let host = ctx.vault.host(host_id);
+        let kind = host
+            .as_ref()
+            .map(|host| host.persistent_session)
+            .unwrap_or_default();
+        match (kind, host) {
+            (PersistentSession::Tmux | PersistentSession::Screen, _) => {
+                let name = session.unwrap_or_else(|| persistent::DEFAULT_NAME.to_owned());
+                persistent::check_name(kind, &name)?;
+                let run = remote::Run {
+                    command: persistent::attach_command(kind, &name),
+                    record_folder,
+                    check: None,
+                    login: true,
+                    needs: persistent::tool(kind),
+                };
+                remote::spawn(self, ctx, host_id, size, sink, run).await
+            }
+            (PersistentSession::Mosh | PersistentSession::EternalTerminal, Some(host)) => {
+                let id = self.open_roaming(ctx, &host, kind, size, sink).await?;
+                if let Some(folder) = record_folder
+                    && let Err(e) = self.start_recording(id, &folder, size, false)
+                {
+                    self.close(id);
+                    return Err(e);
+                }
+                Ok(id)
+            }
+            _ => {
+                let run = remote::Run {
+                    command: None,
+                    record_folder,
+                    check: None,
+                    login: true,
+                    needs: None,
+                };
+                remote::spawn(self, ctx, host_id, size, sink, run).await
+            }
+        }
+    }
+
+    /// Mosh or Eternal Terminal: neither has a client Elti could run on a
+    /// phone.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    async fn open_roaming(
+        self: &Arc<Self>,
+        _ctx: &SshContext,
+        host: &crate::model::Host,
+        kind: PersistentSession,
+        _size: TerminalSize,
+        _sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let _ = host;
+        let tool = match kind {
+            PersistentSession::Mosh => "Mosh",
+            _ => "Eternal Terminal",
         };
-        remote::spawn(self, ctx, host_id, size, sink, run).await
+        Err(Error::coded(
+            "persistentNotHere",
+            format!("{tool} does not run on this device"),
+            [("tool", tool.to_owned())],
+        ))
+    }
+
+    /// Mosh or Eternal Terminal, with its client on this computer in a
+    /// PTY. Mosh's server is started over Elti's own SSH connection, which
+    /// is closed once it answers; ET signs in with this computer's `ssh`.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    async fn open_roaming(
+        self: &Arc<Self>,
+        ctx: &SshContext,
+        host: &crate::model::Host,
+        kind: PersistentSession,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        persistent::refuse_jump(host, kind)?;
+        let tool = persistent::tool(kind).unwrap_or_default();
+        let program = persistent::find_local(tool, std::env::var_os("PATH"))
+            .ok_or_else(|| persistent::missing_here(tool))?;
+        let mut env = Vec::new();
+        let args = if kind == PersistentSession::Mosh {
+            let client = SshClient::connect(ctx, host.id).await?;
+            let started = persistent::start_mosh_server(&client).await;
+            client.disconnect().await;
+            let (port, key) = started?;
+            let ip = persistent::resolve(host).await?;
+            env.push(("MOSH_KEY".to_owned(), key));
+            vec![ip.to_string(), port.to_string()]
+        } else {
+            persistent::et_args(host)
+        };
+        // Both clients refuse to start without a UTF-8 locale.
+        let utf8 = |name: &str| {
+            std::env::var(name).is_ok_and(|v| {
+                let v = v.to_ascii_lowercase();
+                v.contains("utf-8") || v.contains("utf8")
+            })
+        };
+        if !utf8("LC_ALL") && !utf8("LC_CTYPE") && !utf8("LANG") {
+            let locale = if cfg!(target_os = "macos") {
+                "en_US.UTF-8"
+            } else {
+                "C.UTF-8"
+            };
+            env.push(("LC_ALL".to_owned(), locale.to_owned()));
+        }
+        let launch = crate::environments::Launch {
+            name: tool.to_owned(),
+            program,
+            args,
+            cwd: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_dir())
+                .unwrap_or_else(std::env::temp_dir),
+            env,
+        };
+        let begun = std::time::Instant::now();
+        let check: EndCheck = Box::new(move |code| {
+            code.filter(|code| *code != 0 && begun.elapsed() < persistent::ENDED_AT_ONCE)
+                .map(|code| persistent::client_failed(tool, code))
+        });
+        let goodbye = (kind == PersistentSession::Mosh).then_some(persistent::MOSH_QUIT);
+        local::spawn_with_goodbye(self, size, launch, sink, Some(check), goodbye)
     }
 
     /// Connects to a host and runs `command` there in a terminal, with
@@ -142,6 +284,8 @@ impl TerminalManager {
             command: Some(command),
             record_folder: None,
             check,
+            login: false,
+            needs: None,
         };
         remote::spawn(self, ctx, host_id, size, sink, run).await
     }

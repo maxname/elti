@@ -70,6 +70,7 @@ fn a_first_release_vault_opens_with_everything_in_it() {
     assert!(!bastion.has_password);
     // Added since: off, as every host starts.
     assert!(!bastion.forward_agent);
+    assert_eq!(bastion.persistent_session, PersistentSession::Off);
 
     let db = snapshot.hosts.iter().find(|h| h.id == id(3)).unwrap();
     assert!(db.has_password);
@@ -192,4 +193,19 @@ fn a_vault_from_a_newer_version_is_refused_and_left_alone() {
     );
     assert_eq!(std::fs::read(dir.join("vault.bin")).unwrap(), sealed);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn persistent_sessions_are_written_by_the_names_the_app_uses() {
+    for (kind, name) in [
+        (PersistentSession::Off, "off"),
+        (PersistentSession::Tmux, "tmux"),
+        (PersistentSession::Screen, "screen"),
+        (PersistentSession::Mosh, "mosh"),
+        (PersistentSession::EternalTerminal, "eternalTerminal"),
+    ] {
+        assert_eq!(serde_json::to_value(kind).unwrap(), Value::from(name));
+        let back: PersistentSession = serde_json::from_value(Value::from(name)).unwrap();
+        assert_eq!(back, kind);
+    }
 }

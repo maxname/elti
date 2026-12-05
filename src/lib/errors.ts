@@ -155,6 +155,22 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   folderMissing: ["tryAgain"],
   noEnvironment: [],
   profileNoCommand: [],
+  // Persistent sessions (Host › Session): the host editor is where the kind is
+  // changed or turned off; a tool installed meanwhile is tried again.
+  persistentNameInvalid: [],
+  persistentMissingOnHost: ["editHost", "tryAgain"],
+  persistentListTimedOut: ["tryAgain"],
+  moshServerFailed: ["tryAgain", "editHost"],
+  moshMissing: ["tryAgain", "editHost"],
+  moshMissingMac: ["tryAgain", "editHost"],
+  moshMissingWindows: ["editHost"],
+  etMissing: ["tryAgain", "editHost"],
+  etMissingMac: ["tryAgain", "editHost"],
+  etMissingWindows: ["editHost"],
+  persistentThroughJump: ["editHost"],
+  persistentResolve: ["tryAgain", "editHost"],
+  persistentClientFailed: ["tryAgain", "editHost"],
+  persistentNotHere: ["editHost"],
   // Containers: the banner of a stopped one carries Start and Reopen; an
   // engine's note carries its own actions (Open Docker Desktop, Copy Command).
   containerNotRunning: [],

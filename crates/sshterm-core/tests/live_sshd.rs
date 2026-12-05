@@ -63,6 +63,10 @@ mod shell_end;
 #[path = "live_sshd/containers.rs"]
 mod containers;
 
+// Persistent sessions: tmux and screen through a dropped connection, Mosh.
+#[path = "live_sshd/persistent.rs"]
+mod persistent;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
@@ -259,6 +263,7 @@ impl Env {
                 containers_sudo: None,
                 monitor_off: None,
                 transport: None,
+                persistent_session: None,
             })
             .unwrap()
             .id;
@@ -728,6 +733,7 @@ async fn connects_through_a_jump_host() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -800,6 +806,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id
@@ -952,6 +959,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -997,6 +1005,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -1047,6 +1056,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id
@@ -1244,6 +1254,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -2064,6 +2075,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -2636,6 +2648,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id;
@@ -3167,6 +3180,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap();
     let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
@@ -3319,6 +3333,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         })
         .unwrap()
         .id
@@ -3833,6 +3848,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         containers_sudo: None,
         monitor_off: None,
         transport: None,
+        persistent_session: None,
     }
 }
 
