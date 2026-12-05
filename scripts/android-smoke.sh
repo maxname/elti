@@ -16,6 +16,9 @@ app=sh.elti.app
 
 adb wait-for-device
 adb install -r "$apk"
+# Elti asks for notifications when the first session opens (the background
+# service); the system's dialog would take the keyboard from the e2e.
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 adb shell am start -W -n "$app/.MainActivity"
 

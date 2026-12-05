@@ -12,6 +12,9 @@
 //   4. `sleep 60` is run and stopped with ctrl from the key row and c from
 //      the keyboard (Ctrl+C), which the next command proves by running.
 //
+// What ran is checked on the server (`docker exec sshd`): xterm draws with
+// WebGL on a phone, so the screen's text cannot be read from the page.
+//
 // Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png).
 //
 //   node scripts/android-e2e.mjs <pid of sh.elti.app>
@@ -32,6 +35,26 @@ mkdirSync(out, { recursive: true });
 const adb = (...args) => execFileSync("adb", args, { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const shot = (name) => writeFileSync(join(out, name), adb("exec-out", "screencap", "-p"));
+/** Whether `path` is on the test server. */
+const onServer = (path) => {
+  try {
+    execFileSync("docker", ["exec", "sshd", "test", "-e", path]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Waits until `path` is on the server. */
+async function untilOnServer(what, path, seconds) {
+  const end = Date.now() + seconds * 1000;
+  while (!onServer(path)) {
+    if (Date.now() > end) {
+      shot("android-failed.png");
+      throw new Error(`${what}: no ${path} on the server in ${seconds} s`);
+    }
+    await sleep(500);
+  }
+}
 
 // ---- the web view's DevTools ----------------------------------------------
 
@@ -128,12 +151,12 @@ await tap(row);
 await until("the host key question", `return !!${buttonWith("Trust and Connect")}`);
 await page(`${buttonWith("Trust and Connect")}.click(); return true;`);
 await until("Connected in the session's bar", `return document.querySelector("[data-session] [role=status]")?.textContent.startsWith("Connected")`, 60);
-await until("the shell's prompt", `return /[$#] ?$/m.test(document.querySelector("[data-session] .xterm-rows")?.innerText.trim() ?? "")`, 30);
+// The shell's prompt comes a moment after Connected.
+await sleep(2000);
 
 console.log("running a command");
-// The output, not the command line: $((1+1)) is 2 only once the shell ran it.
-await typeLine("touch /tmp/elti-e2e && echo made-$((1+1))");
-await until("the command's output", `return (document.querySelector("[data-session] .xterm-rows")?.innerText ?? "").includes("made-2")`, 20);
+await typeLine("touch /tmp/elti-e2e");
+await untilOnServer("the command typed in Elti", "/tmp/elti-e2e", 20);
 
 console.log("Ctrl+C from the key row");
 await typeLine("sleep 60");
@@ -142,8 +165,9 @@ await tap('[role="toolbar"] button[aria-label="ctrl"]');
 await page(`document.querySelector("[data-session] .xterm-helper-textarea").focus(); return true;`);
 await call("Input.insertText", { text: "c" });
 await sleep(500);
-await typeLine("echo after-$((40+2))");
-await until("a command after Ctrl+C", `return (document.querySelector("[data-session] .xterm-rows")?.innerText ?? "").includes("after-42")`, 15);
+// Runs only once sleep is gone: well before its 60 s if Ctrl+C stopped it.
+await typeLine("touch /tmp/elti-after-ctrl-c");
+await untilOnServer("a command after Ctrl+C", "/tmp/elti-after-ctrl-c", 15);
 shot("android-terminal.png");
 
 socket.close();

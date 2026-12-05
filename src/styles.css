@@ -582,9 +582,11 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
+  /* As wide as the screen shares out, down to 30 px: all eight keys on a 320 pt phone. */
   .phone-key {
     display: flex;
-    flex: 1 0 40px;
+    flex: 1 1 40px;
+    min-width: 30px;
     align-items: center;
     justify-content: center;
     height: 40px;
