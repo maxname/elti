@@ -12,6 +12,7 @@
 //! tells the UI what is available.
 
 pub mod authorized_keys;
+pub mod client_import;
 pub mod containers;
 pub mod environments;
 pub mod error;

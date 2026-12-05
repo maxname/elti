@@ -61,6 +61,13 @@
     }
   },
   "errors": {
+    "clientImportFormat": "无法将此文件读取为所选客户端的导出文件。",
+    "clientImportLimit": "来源太大，无法一次导入。请选择至多 5000 个条目或小于 8 MiB 的导出文件。",
+    "clientImportRegistry": "PuTTY 注册表仅在 Windows 上可用。请在此电脑上选择 .reg 导出文件。",
+    "clientImportChanged": "来源在读取后发生了变化。请重新读取后再导入。",
+    "clientImportJump": "请选择 {{host}} 的跳板主机，或取消选择该主机。",
+    "clientImportKey": "无法读取密钥 {{key}}。请检查文件，或在导入时取消复制密钥。",
+    "clientImportPhrase": "请输入 {{key}} 的正确密钥口令。",
     "unknown": "出了点问题",
     "notFound": {
       "host": "找不到主机",
@@ -857,6 +864,43 @@
     "containersSudo": "使用 sudo -n 运行 docker 和 podman",
     "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
     "thisHost": "此主机"
+  },
+  "clientImport": {
+    "sources": {
+      "sshConfig": "~/.ssh/config",
+      "termius": "Termius",
+      "putty": "PuTTY",
+      "mobaXterm": "MobaXterm",
+      "secureCrt": "SecureCRT",
+      "royalTsx": "Royal TSX",
+      "iTerm2": "iTerm2"
+    },
+    "title": "导入主机…",
+    "source": "来源",
+    "preview": "从 {{source}} 导入",
+    "location": "读取位置",
+    "file": "导出文件",
+    "folder": "Sessions 文件夹",
+    "registry": "Windows 注册表",
+    "continue": "继续",
+    "choose": "选择文件或文件夹…",
+    "termiusHelp": "请选择导出的 CSV 或 JSON 文件。请先从加密的 Termius 桌面数据库导出数据。",
+    "empty": "找不到支持的条目。",
+    "review": "请选择要添加到保管库的条目。",
+    "name": "名称",
+    "group": "分组",
+    "snippet": "代码片段",
+    "copyKeys": "将私钥复制到保管库",
+    "passphrase": "{{key}} 的密钥口令",
+    "saving": "正在导入…",
+    "back": "返回",
+    "previous": "上一页",
+    "next": "下一页",
+    "page": "第 {{page}} 页，共 {{total}} 页",
+    "selected_other": "已选 {{count}} 项",
+    "snippets_other": "{{count}} 个代码片段",
+    "forwards_other": "{{count}} 条转发规则",
+    "skipped_other": "无法读取 {{count}} 个条目"
   },
   "importConfig": {
     "notes": {

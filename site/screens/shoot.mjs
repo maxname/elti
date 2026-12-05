@@ -41,6 +41,7 @@ const PHONE = { width: 390, height: 844, mobile: true };
 const MENU_BAR = { width: 330, height: 449 };
 const SCENES = {
   hosts: MAIN,
+  clientImport: MAIN,
   split: MAIN,
   terminal: MAIN,
   files: MAIN,

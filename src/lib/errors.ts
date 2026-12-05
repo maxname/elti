@@ -22,6 +22,13 @@ export const ERROR_ACTIONS: readonly ErrorAction[] = ["tryAgain", "editHost", "s
  * own choosing. `family.*` stands for every code of a family without its own entry.
  */
 export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
+  clientImportFormat: [],
+  clientImportLimit: [],
+  clientImportRegistry: [],
+  clientImportChanged: ["tryAgain"],
+  clientImportJump: [],
+  clientImportKey: [],
+  clientImportPhrase: [],
   // Reaching the host. The address, the port or the jump host may be wrong.
   timeout: ["tryAgain", "editHost"],
   "io.connectionRefused": ["tryAgain", "editHost"],

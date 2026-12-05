@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VanDyke version="9.6">
+  <key name="Sessions">
+    <key name="Prod">
+      <key name="Database">
+        <string name="Protocol Name">SSH2</string>
+        <string name="Hostname">db.example.test</string>
+        <string name="Username">deploy</string>
+        <dword name="[SSH2] Port">00000898</dword>
+        <string name="Identity Filename V2">db.pem</string>
+      </key>
+    </key>
+  </key>
+</VanDyke>

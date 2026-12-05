@@ -4201,3 +4201,89 @@ async fn ending_every_session_says_goodbye_to_each_server_in_time() {
     assert!(took < Duration::from_millis(1500), "{took:?}");
     assert_eq!(terminals.count(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn imports_an_encrypted_ppk_and_signs_in_with_the_openssh_copy() {
+    use sshterm_core::client_import::{self, Choice, Location};
+
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let ppk = include_str!("fixtures/client_import/fixture.ppk");
+    let public = include_str!("fixtures/client_import/fixture.pub");
+    let key_path = env.dir.join("fixture.ppk");
+    std::fs::write(&key_path, ppk).unwrap();
+
+    let user = env.core.vault.host(env.host).unwrap().username;
+    let export = include_str!("fixtures/client_import/putty.reg")
+        .replace("db.example.test", "localhost")
+        .replace("00000898", &format!("{:08x}", env.port))
+        .replace("\"deploy\"", &format!("\"{user}\""));
+    let path = env.dir.join("putty.reg");
+    std::fs::write(&path, &export).unwrap();
+    let location: Location =
+        serde_json::from_value(serde_json::json!({ "source": "putty", "path": path })).unwrap();
+    let preview = client_import::preview(&env.core.vault, &location, &user).unwrap();
+    let choice = |phrase| -> Choice {
+        serde_json::from_value(serde_json::json!({
+            "revision": preview.revision,
+            "hosts": [0],
+            "snippets": [],
+            "copyKeys": true,
+            "passphrases": { "fixture.ppk": phrase }
+        }))
+        .unwrap()
+    };
+    for phrase in ["", "wrong"] {
+        let error =
+            client_import::apply(&env.core.vault, &location, &user, &env.dir, choice(phrase))
+                .unwrap_err();
+        assert_eq!(error.describe().code, "clientImportPhrase");
+        assert_eq!(env.core.vault.snapshot().hosts.len(), 1);
+    }
+    let report = client_import::apply(
+        &env.core.vault,
+        &location,
+        &user,
+        &env.dir,
+        choice("fixture passphrase"),
+    )
+    .unwrap();
+    assert_eq!((report.imported, report.keys), (1, 1));
+    let host = env
+        .core
+        .vault
+        .hosts()
+        .into_iter()
+        .find(|h| h.address == "localhost")
+        .unwrap();
+    let key = env.core.vault.key(host.key_id.unwrap()).unwrap();
+    assert!(
+        key.private_key
+            .starts_with("-----BEGIN OPENSSH PRIVATE KEY-----")
+    );
+    assert!(key.encrypted && key.passphrase.is_none());
+    assert_eq!(std::fs::read_to_string(&key_path).unwrap(), ppk);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), export);
+    std::fs::write(env.dir.join("authorized_keys"), public).unwrap();
+    std::fs::remove_file(key_path).unwrap();
+    env.interaction
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(PromptReply {
+            values: vec!["fixture passphrase".into()],
+            remember: false,
+            keep: false,
+        });
+    let client = SshClient::connect(&env.core.ssh(), host.id).await.unwrap();
+    let mut out = Vec::new();
+    let result = exec::run(&client, "echo signed-in", Some(WAIT), |_, bytes| {
+        out.extend_from_slice(bytes)
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.exit_code, Some(0));
+    assert_eq!(out, b"signed-in\n");
+    client.disconnect().await;
+}

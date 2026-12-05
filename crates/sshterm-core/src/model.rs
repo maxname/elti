@@ -402,6 +402,7 @@ pub struct Profile {
 /// Everything that is persisted, in the shape it is encrypted in.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Clone)]
 pub(crate) struct VaultData {
     pub version: u32,
     pub groups: Vec<Group>,

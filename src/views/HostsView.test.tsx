@@ -134,10 +134,14 @@ describe("HostsView on first launch", () => {
 
   it("falls back to the plain first launch when the file is missing", async () => {
     vi.spyOn(api, "sshConfigPreview").mockRejectedValue({ code: "sshConfigMissing", args: {}, message: "missing" });
+    const overlay = document.body.appendChild(Object.assign(document.createElement("div"), { id: "overlay" }));
+    onTestFinished(() => overlay.remove());
     renderHosts();
     await settle();
     expect(screen.getByText(/Add a server to connect to/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import ~/.ssh/config" })).toBeInTheDocument();
+    const state = screen.getByRole("heading", { name: "No hosts yet" }).parentElement!;
+    fireEvent.click(within(state).getByRole("button", { name: "Import Hosts…" }));
+    expect(screen.getByRole("dialog", { name: "Import Hosts…" })).toBeInTheDocument();
     expect(screen.queryByText(/found in ~\/\.ssh\/config/)).not.toBeInTheDocument();
   });
 
@@ -156,7 +160,7 @@ describe("HostsView on first launch", () => {
     await settle();
     expect(preview).not.toHaveBeenCalled();
     expect(screen.getByText(/Add a server to connect to/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Import ~/.ssh/config" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import Hosts…" })).not.toBeInTheDocument();
   });
 
   it("keeps the inspector closed while the vault is empty, even if it was left open", async () => {

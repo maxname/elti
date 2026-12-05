@@ -1,0 +1,1 @@
+{"Profiles":[{"Name":"Database","Tags":["Prod","DB"],"Custom Command":"Yes","Command":"ssh -p2200 -J jump@edge.example.test -i '~/.ssh/db.pem' -L 15432:db.internal:5432 -D1080 deploy@db.example.test uptime"},{"Name":"Local","Custom Command":"No","Command":"ssh ignored.example.test"}]}

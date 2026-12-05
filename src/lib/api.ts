@@ -539,6 +539,47 @@ export interface ImportReport {
   notes: CoreError[];
 }
 
+export type ClientImportSource = "termius" | "putty" | "mobaXterm" | "secureCrt" | "royalTsx" | "iTerm2";
+export interface ClientImportLocation {
+  source: ClientImportSource;
+  path: string | null;
+}
+
+export interface ClientImportRow {
+  name: string;
+  address: string;
+  user: string;
+  port: number;
+  group: string;
+  jump: string;
+  key: string | null;
+  forwards: number;
+  duplicate: boolean;
+}
+
+export interface ClientImportPreview {
+  revision: string;
+  hosts: ClientImportRow[];
+  snippets: { name: string; duplicate: boolean }[];
+  skipped: number;
+}
+
+export interface ClientImportChoice {
+  revision: string;
+  hosts: number[];
+  snippets: number[];
+  copyKeys: boolean;
+  passphrases: Record<string, string>;
+}
+
+export interface ClientImportReport {
+  imported: number;
+  keys: number;
+  snippets: number;
+  forwards: number;
+  skipped: number;
+}
+
 /** One entry of `~/.ssh/known_hosts`, as the import would take it. */
 export interface KnownHostCandidate {
   /** Line in the file, from 1. */
@@ -908,6 +949,9 @@ export const api = {
   forwardDelete: (id: Id) => invoke<void>("forward_delete", { id }),
   knownHostDelete: (id: Id) => invoke<void>("known_host_delete", { id }),
   /** Imports everything, or with `choice` only the hosts picked from the preview. */
+  clientImportPreview: (location: ClientImportLocation) => invoke<ClientImportPreview>("client_import_preview", { location }),
+  clientImportApply: (location: ClientImportLocation, choice: ClientImportChoice) =>
+    invoke<ClientImportReport>("client_import_apply", { location, choice }),
   sshConfigImport: (choice?: ImportChoice) => invoke<ImportReport>("ssh_config_import", { choice: choice ?? null }),
   sshConfigPreview: () => invoke<ImportCandidate[]>("ssh_config_preview"),
   /** What `~/.ssh/known_hosts` holds; the file is only read. */
