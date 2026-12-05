@@ -108,9 +108,9 @@ function Find-Named($root, $controlType, [scriptblock]$match) {
 # Presses an element: its Invoke pattern, or a click in its middle. An
 # element that goes as it is pressed (a menu item closes its menu) has done
 # its work: what it did is checked next.
-function Press($element, [string]$what) {
+function Press($element, [string]$what, [switch]$Click) {
   $pattern = $null
-  if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+  if (-not $Click -and $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
     try {
       $pattern.Invoke()
     } catch [System.Windows.Automation.ElementNotAvailableException] {
@@ -123,7 +123,7 @@ function Press($element, [string]$what) {
     [Smoke.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # left down
     [Smoke.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # left up
   }
-  Say "pressed $what"
+  Say "pressed $what$(if ($Click) { ' (a click)' })"
 }
 
 function Get-Shell {
@@ -188,15 +188,35 @@ Save-Screen "1-started"
 # ---- a local PowerShell -------------------------------------------------------
 
 $script:Step = "PowerShell"
-Press $plus "the + in the tab bar"
-$item = Wait-For 20 "the menu of the + offered no PowerShell" {
-  Assert-Running
+function Find-PowerShellItem {
   Find-Named $window ($Type::MenuItem) { param($name) $name -like "*PowerShell*" -and $name -notlike "*Developer*" }
 }
-Say "the menu offers: $($item.Current.Name)"
-Press $item "PowerShell in the menu"
-
-$shell = Wait-For 30 "no PowerShell started under Elti" { Assert-Running; Get-Shell | Select-Object -First 1 }
+# The menu is drawn again while the shells on this PC are still being found,
+# and an item pressed just then may be gone: each try finds the + and the item
+# afresh. The first tries press through UI Automation, the later ones click.
+$shell = $null
+for ($try = 1; $try -le 4 -and -not $shell; $try++) {
+  Assert-Running
+  $item = Find-PowerShellItem
+  if (-not $item) {
+    $plus = Find-Named $window ($Type::Button) { param($name) $name -eq "New local terminal" }
+    if (-not $plus) { Fail "the New local terminal button went away" }
+    Press $plus "the + in the tab bar"
+    $item = Wait-For 20 "the menu of the + offered no PowerShell" { Assert-Running; Find-PowerShellItem }
+    Start-Sleep -Milliseconds 500
+    $item = Find-PowerShellItem
+    if (-not $item) { Say "try ${try}: the menu closed by itself"; continue }
+  }
+  Say "try ${try}: the menu offers $($item.Current.Name)"
+  Press $item "PowerShell in the menu" -Click:($try -gt 2)
+  $deadline = (Get-Date).AddSeconds(10)
+  do {
+    $shell = Get-Shell | Select-Object -First 1
+    if (-not $shell) { Start-Sleep -Milliseconds 500 }
+  } while (-not $shell -and (Get-Date) -lt $deadline)
+  if (-not $shell) { Save-Screen "try-$try" }
+}
+if (-not $shell) { Fail "no PowerShell started under Elti after 4 tries" }
 Say "PowerShell is running in Elti: $($shell.Name) ($($shell.ProcessId))"
 Start-Sleep -Seconds 3
 if (-not (Get-Process -Id $shell.ProcessId -ErrorAction SilentlyContinue)) { Fail "PowerShell exited right after starting" }
