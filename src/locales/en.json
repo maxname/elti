@@ -430,6 +430,7 @@
     "containerStartTimeout": "{{name}} did not start in time",
     "containerGone": "there is no container for {{name}} any more",
     "noBash": "bash is not in {{name}}, so Elti opened sh",
+    "shellIntegrationDidNotStart": "Shell integration did not start on {{target}}: reconnect for the plain shell",
     "dockerDesktopNotOpened": "Docker Desktop could not be opened: {{reason}}",
     "dockerDesktopNotRunning": "{{name}} is not running",
     "engineNotRunning": "{{name}} is not running",
@@ -517,7 +518,13 @@
     "hosts": "Hosts",
     "files": "{{title}} — Files",
     "close": "Close {{label}}",
-    "newLocalTerminal": "New local terminal"
+    "newLocalTerminal": "New local terminal",
+    "name": {
+      "folder": "Folder: {{folder}}",
+      "running": "Running: {{command}}",
+      "branch": "Branch: {{branch}}",
+      "detached": "Detached at {{commit}}"
+    }
   },
   "modernKeys": {
     "touch": "Touch your security key",
@@ -1155,7 +1162,11 @@
     "containers": "Containers",
     "containersSudo": "Run docker and podman with sudo -n",
     "containersSudoHint": "For a user on {{host}} who is not in the docker group but may use sudo without a password. Elti never types a password for sudo.",
-    "thisHost": "this host"
+    "thisHost": "this host",
+    "shellIntegration": "Shell",
+    "shellIntegrationHint": "Bash, zsh and fish on {{host}} tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed.",
+    "shellIntegrationOff": "Shell integration is off for every host in Settings, Terminal.",
+    "shellIntegrationOn": "Shell integration"
   },
   "clientImport": {
     "discovery": {
@@ -1389,7 +1400,16 @@
       "ligatures": "Ligatures",
       "bell": "Bell",
       "bellFlash": "Flash the tab",
-      "bellOff": "Do nothing"
+      "bellOff": "Do nothing",
+      "tabName": "Tab name",
+      "tabFolder": "Folder",
+      "tabProgram": "Program",
+      "tabBranch": "Git branch",
+      "tabEnvironment": "Host or environment",
+      "tabNameNote": "The program running, or else the folder, then the rest as room allows. The tooltip has all of it.",
+      "shellIntegration": "Shell integration",
+      "shellIntegrationOn": "Start bash, zsh and fish on hosts with it",
+      "shellIntegrationNote": "The shell then tells the folder, the command and the Git branch. Nothing on the host is changed, and a host can turn it off in its settings."
     },
     "connections": {
       "keepAlive": "Keep-alive",
@@ -2053,7 +2073,8 @@
     "onPc": "this PC",
     "onPhone": "this phone",
     "notes": {
-      "noBash": "bash is not in this container, so Elti opened sh."
+      "noBash": "bash is not in this container, so Elti opened sh.",
+      "shellIntegrationDidNotStart": "Shell integration did not start on this host. Reconnect to open the plain shell."
     },
     "container": {
       "stoppedTitle": "The container {{name}} stopped at {{time}}.",
@@ -2076,7 +2097,8 @@
       "engineLostTitle": "{{engine}} stopped answering, and the shell in {{name}} ended with it.",
       "engineLostNote": "Once {{engine}} is running again, Reopen opens the shell anew.",
       "reopen": "Reopen"
-    }
+    },
+    "gitBranch": "Git branch"
   },
   "connect": {
     "title": "Connecting to {{host}}",

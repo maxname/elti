@@ -2,7 +2,7 @@
 // first version (R3-5): each is there as in the mockups, and each change is
 // kept at once.
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, DEFAULT_SETTINGS, type Settings, api } from "../lib/api";
@@ -154,9 +154,9 @@ describe("Settings › General", () => {
 });
 
 describe("Settings › Terminal", () => {
-  it("has Ligatures beside the size, and the Bell last", async () => {
+  it("has Ligatures beside the size, and the Bell before what names the tab", async () => {
     const { container } = render(<TerminalPane />);
-    expect(labels(container).at(-1)).toBe("Bell");
+    expect(labels(container).slice(-3)).toEqual(["Bell", "Tab name", "Shell integration"]);
     const bell = screen.getByRole("combobox", { name: "Bell" });
     expect(bell).toHaveValue("flash");
     expect([...bell.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["Flash the tab", "Do nothing"]);
@@ -171,6 +171,23 @@ describe("Settings › Terminal", () => {
     expect(saved().terminal.ligatures).toBe(true);
     // The sample joins them too.
     expect(screen.getByRole("img", { name: /sample of terminal text/ }).style.fontVariantLigatures).toBe("normal");
+  });
+
+  it("chooses what a tab's name shows, and whether shells on hosts start with Elti's hooks", async () => {
+    render(<TerminalPane />);
+    const group = screen.getByRole("group", { name: "Tab name" });
+    const boxes = within(group).getAllByRole("checkbox");
+    expect(boxes.map((box) => box.getAttribute("aria-label") ?? box.closest("label")?.textContent)).toEqual(["Folder", "Program", "Git branch", "Host or environment"]);
+    for (const box of boxes) expect(box).toBeChecked();
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Git branch" }));
+    await settle();
+    expect(saved().terminal.tabShows).toEqual({ folder: true, program: true, branch: false, environment: true });
+
+    const hooks = screen.getByRole("checkbox", { name: "Start bash, zsh and fish on hosts with it" });
+    expect(hooks).toBeChecked();
+    fireEvent.click(hooks);
+    await settle();
+    expect(saved().terminal.shellIntegration).toBe(false);
   });
 });
 

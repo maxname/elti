@@ -18,7 +18,7 @@ use tokio::time::timeout;
 
 pub use agent_forward::{agent_running, forward_agent_at, known_agent_sockets};
 pub use auth::SignedIn;
-pub use handler::{AgentGate, ClientHandler, RemoteForwards};
+pub use handler::{AgentGate, ClientHandler, RemoteForwards, ServerId};
 pub use progress::{Progress, ProgressEvent, StepKind};
 
 use crate::error::{Error, Result};
@@ -68,8 +68,13 @@ pub struct SshClient {
     /// Whether a terminal on this connection forwards the SSH agent: the
     /// host turned it on and the settings allow it.
     pub forward_agent: bool,
+    /// Whether a terminal on this connection may start the user's shell with
+    /// Elti's hooks: the host has not turned it off.
+    pub shell_integration: bool,
     /// Lets the server reach the agent once a session asked for it.
     agent: AgentGate,
+    /// How the server named itself.
+    pub server: ServerId,
     /// Outermost first. Never read, but dropping them would cut the tunnel.
     upstream: Vec<client::Handle<ClientHandler>>,
 }
@@ -164,6 +169,7 @@ impl SshClient {
         let forward_agent = chain
             .last()
             .is_some_and(|target| forwards_agent(settings, target));
+        let shell_integration = chain.last().is_some_and(|target| target.shell_integration);
 
         let mut upstream = Vec::new();
         let mut current: Option<(
@@ -171,6 +177,7 @@ impl SshClient {
             RemoteForwards,
             String,
             AgentGate,
+            ServerId,
         )> = None;
         let mut previous_label: Option<String> = None;
 
@@ -179,6 +186,7 @@ impl SshClient {
             let forwards = RemoteForwards::default();
             let mut agent = AgentGate::default();
             agent.1.clone_from(&host.agent_socket);
+            let server = ServerId::default();
             // The questions of this hop pass through the progress on their
             // way to the user: they say how far the connection got.
             let hop_ctx = match &progress {
@@ -201,12 +209,13 @@ impl SshClient {
                 forwards: forwards.clone(),
                 new_host_key: settings.new_host_key,
                 agent: agent.clone(),
+                server: server.clone(),
             };
             let port = host.port.to_string();
 
             report(&|p| p.begin(hop, StepKind::Reach));
             let stream: Box<dyn Stream> = match (&current, &previous_label) {
-                (Some((jump, _, _, _)), Some(via)) => {
+                (Some((jump, _, _, _, _)), Some(via)) => {
                     report(&|p| {
                         p.log(
                             "connectingVia",
@@ -273,12 +282,15 @@ impl SshClient {
             ctx.vault.mark_connected(host.id);
 
             previous_label = Some(host.label.clone());
-            if let Some((previous, _, _, _)) = current.replace((handle, forwards, target, agent)) {
+            if let Some((previous, _, _, _, _)) =
+                current.replace((handle, forwards, target, agent, server))
+            {
                 upstream.push(previous);
             }
         }
 
-        let (handle, remote_forwards, target, agent) = current.ok_or(Error::NotFound("host"))?;
+        let (handle, remote_forwards, target, agent, server) =
+            current.ok_or(Error::NotFound("host"))?;
         if let Some(progress) = &progress {
             let last = progress.steps().last().map(|s| (s.hop, s.kind));
             if let Some((hop, kind)) = last {
@@ -298,7 +310,9 @@ impl SshClient {
             remote_forwards,
             target,
             forward_agent,
+            shell_integration,
             agent,
+            server,
             upstream,
         })
     }

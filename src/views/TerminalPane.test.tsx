@@ -7,7 +7,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { WindowChrome } from "../components/chrome";
+import { TabStrip, WindowChrome } from "../components/chrome";
 import { asTyped, cwdOfOsc7, pastedLines } from "../components/terminal/Screen";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
 import { assistant } from "../lib/assistant";
@@ -24,6 +24,7 @@ interface FakeScreen {
   data: ((data: string) => void) | null;
   focused: boolean;
   modes: { bracketedPasteMode: boolean };
+  title: ((title: string) => void) | null;
 }
 
 const fake = vi.hoisted(() => ({
@@ -101,9 +102,21 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    title: ((title: string) => void) | null = null;
+    onTitleChange(handler: (title: string) => void) {
+      this.title = handler;
+      return { dispose() {} };
+    }
     parser = {
       registerOscHandler(code: number, handler: (data: string) => boolean) {
-        fake.osc.set(code, handler);
+        // Every handler of a code, called newest first until one takes the
+        // sequence, as xterm does; `osc.get(code)` runs them.
+        type Chain = ((data: string) => boolean) & { handlers?: ((data: string) => boolean)[] };
+        const handlers = (fake.osc.get(code) as Chain | undefined)?.handlers ?? [];
+        handlers.push(handler);
+        const run: Chain = (data: string) => [...handlers].reverse().some((each) => each(data));
+        run.handlers = handlers;
+        fake.osc.set(code, run);
         return { dispose() {} };
       },
     };
@@ -313,12 +326,12 @@ describe("a local tab", () => {
     expect(writes).toEqual(["\x1b[1;1R"]);
   });
 
-  it("takes no folder from a remote shell's OSC 7", async () => {
+  it("takes the folder from a remote shell's OSC 7 as well", async () => {
     await openOn(DB);
     act(() => {
       fake.osc.get(7)!("file://db/srv");
     });
-    expect((useStore.getState().tabs[0] as TerminalTab).panes[0].cwd).toBeUndefined();
+    expect((useStore.getState().tabs[0] as TerminalTab).panes[0].cwd).toBe("/srv");
   });
 
   it("only pre-fills the failed command's reported output for the assistant", async () => {
@@ -666,6 +679,85 @@ describe("a shell in a container", () => {
     act(() => local!.onmessage({ type: "closed", exitCode: null, error: { code: "containerRemoved", args: { name: "postgres-16" }, message: "removed" } }));
     const banner = screen.getByText("The container postgres-16 was removed.").closest("[role=status]") as HTMLElement;
     expect(within(banner).getAllByRole("button").map((b) => b.textContent)).toEqual(["Close Tab"]);
+  });
+});
+
+describe("the tab's name", () => {
+  const osc = (code: number, data: string) => act(() => void fake.osc.get(code)!(data));
+  const theTab = () => screen.getByRole("navigation", { name: "Tabs" }).querySelector<HTMLButtonElement>(".tab:not(:first-child) > button:first-child")!;
+  const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  async function openWithTabs(open: () => void) {
+    open();
+    render(
+      <WindowChrome mac>
+        <TabStrip />
+        <Live />
+        <div id="overlay" />
+      </WindowChrome>,
+    );
+    await tick();
+  }
+
+  it("on a host, is the folder its shell is in, then the branch and the host, and the program while one runs", async () => {
+    await openWithTabs(() => useStore.getState().openTerminal(DB));
+    expect(theTab()).toHaveTextContent(/^db-primary$/);
+    act(() => channel!.onmessage(new TextEncoder().encode("$ ") as unknown as TerminalMessage));
+    // What Elti's hooks say at a prompt.
+    osc(7, "file://db/home/deploy/projects/acme-api");
+    osc(1337, "SetUserVar=gitBranch=bWFpbg==");
+    osc(133, "A");
+    expect(theTab()).toHaveTextContent("~/projects/acme-api · main · db-primary");
+    expect(theTab()).toHaveAccessibleName("~/projects/acme-api · main · db-primary");
+    expect(theTab().title).toBe("~/projects/acme-api\nBranch: main\ndb-primary (deploy@10.0.4.12)");
+    // The title bar and the status bar say the same.
+    expect(screen.getByRole("banner")).toHaveTextContent("db-primary~/projects/acme-api · main");
+    expect(screen.getByTitle("Git branch")).toHaveTextContent("main");
+
+    // A command that is over at once never shows; one that goes on does, with its icon.
+    osc(133, "C;cmdline_url=ls");
+    osc(133, "D;0");
+    await wait(350);
+    expect(theTab()).toHaveTextContent(/^~\/projects/);
+    osc(133, "C;cmdline_url=sudo vim%20%2Fetc%2Fhosts");
+    await wait(350);
+    expect(theTab()).toHaveTextContent("vim · main · db-primary");
+    expect(theTab().querySelector("svg.lucide-file-pen")).not.toBeNull();
+    expect(theTab().title).toBe("vim\nFolder: ~/projects/acme-api\nRunning: sudo vim /etc/hosts\nBranch: main\ndb-primary (deploy@10.0.4.12)");
+    osc(133, "D;0");
+    expect(theTab()).toHaveTextContent("~/projects/acme-api · main · db-primary");
+  });
+
+  it("on a host without hooks, takes the folder from the prompt's title", async () => {
+    await openWithTabs(() => useStore.getState().openTerminal(DB));
+    act(() => theScreen().title?.("deploy@db-primary: /var/log"));
+    expect(theTab()).toHaveTextContent("/var/log · db-primary");
+  });
+
+  it("here, is the program in the terminal's foreground, or the folder and the branch read from it", async () => {
+    vi.mocked(api.terminalOpenLocal).mockImplementation(async (_profile, _cols, _rows, events) => {
+      channel = events as unknown as typeof channel;
+      return "s-local";
+    });
+    const heads = vi.spyOn(api, "gitHead").mockResolvedValue({ name: "feature/tabs", detached: false });
+    useStore.setState({ environments: macList() });
+    await openWithTabs(() => useStore.getState().openEnvironment("p-zsh"));
+    act(() => channel!.onmessage({ type: "process", program: null, cwd: "/Users/test/code/api" }));
+    await tick();
+    expect(heads).toHaveBeenCalledWith("/Users/test/code/api");
+    expect(theTab()).toHaveTextContent("~/code/api · feature/tabs · zsh");
+    act(() => channel!.onmessage({ type: "process", program: "sleep", cwd: "/Users/test/code/api" }));
+    expect(theTab()).toHaveTextContent("sleep · feature/tabs · zsh");
+    act(() => channel!.onmessage({ type: "process", program: null, cwd: "/Users/test/code/api" }));
+    expect(theTab()).toHaveTextContent("~/code/api · feature/tabs · zsh");
+  });
+
+  it("shows only what the settings ask for", async () => {
+    useStore.setState({ settings: settingsWith({ tabShows: { folder: true, program: true, branch: false, environment: false } }) });
+    await openWithTabs(() => useStore.getState().openTerminal(DB));
+    osc(7, "file://db/srv/app");
+    osc(1337, "SetUserVar=gitBranch=bWFpbg==");
+    expect(theTab()).toHaveTextContent(/^\/srv\/app$/);
   });
 });
 

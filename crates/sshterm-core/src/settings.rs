@@ -321,6 +321,35 @@ pub struct TerminalSettings {
     /// How the screen is drawn. Not in the Settings window: for support, to
     /// force one where the app's own choice goes wrong (src/lib/renderer.ts).
     pub renderer: Renderer,
+    /// What a terminal tab's name is made of, besides the host or profile.
+    pub tab_shows: TabShows,
+    /// Whether a terminal on a host starts the user's bash, zsh or fish with
+    /// Elti's hooks, which tell the folder, the command and the Git branch
+    /// (`terminal::integration`). Each host can turn it off for itself.
+    pub shell_integration: bool,
+}
+
+/// What a terminal tab's name shows, each where it is known: the folder the
+/// shell is in, the program running, the Git branch, and the environment
+/// (the host or the profile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TabShows {
+    pub folder: bool,
+    pub program: bool,
+    pub branch: bool,
+    pub environment: bool,
+}
+
+impl Default for TabShows {
+    fn default() -> Self {
+        Self {
+            folder: true,
+            program: true,
+            branch: true,
+            environment: true,
+        }
+    }
 }
 
 impl Default for TerminalSettings {
@@ -340,6 +369,8 @@ impl Default for TerminalSettings {
             ligatures: false,
             bell: Bell::Flash,
             renderer: Renderer::Auto,
+            tab_shows: TabShows::default(),
+            shell_integration: true,
         }
     }
 }

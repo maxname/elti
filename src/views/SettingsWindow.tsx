@@ -15,6 +15,7 @@ import { AssistantSettings } from "../components/terminal/Assistant";
 import { WindowButtons, useSystemMenu } from "../components/chrome";
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
 import {
+  ALL_OF_IT,
   type AgentForwardingSetting,
   type BellSetting,
   type EnvironmentList,
@@ -544,6 +545,7 @@ export function TerminalPane() {
   const { settings, terminal } = useSettings();
   const os = useStore((s) => s.info?.capabilities.os);
   const look = settings.terminal;
+  const shows = look.tabShows ?? ALL_OF_IT;
   const fonts = fontsFor(os);
   const fontKnown = fonts.some(([key]) => key === look.font);
   const { t } = useTranslation();
@@ -657,6 +659,28 @@ export function TerminalPane() {
           <option value="flash">{t("settings.terminal.bellFlash")}</option>
           <option value="off">{t("settings.terminal.bellOff")}</option>
         </Popup>
+      </Row>
+      <Rule />
+      <Row label={t("settings.terminal.tabName")}>
+        <div role="group" aria-label={t("settings.terminal.tabName")} className="flex flex-wrap gap-x-4 gap-y-1">
+          {(["folder", "program", "branch", "environment"] as const).map((part) => (
+            <Checkbox
+              key={part}
+              label={t(`settings.terminal.tab${part[0].toUpperCase()}${part.slice(1)}` as "settings.terminal.tabFolder")}
+              checked={shows[part]}
+              onChange={(on) => terminal({ tabShows: { ...shows, [part]: on } })}
+            />
+          ))}
+        </div>
+        <Note>{t("settings.terminal.tabNameNote")}</Note>
+      </Row>
+      <Row label={t("settings.terminal.shellIntegration")}>
+        <Checkbox
+          label={t("settings.terminal.shellIntegrationOn")}
+          checked={look.shellIntegration ?? true}
+          onChange={(shellIntegration) => terminal({ shellIntegration })}
+        />
+        <Note>{t("settings.terminal.shellIntegrationNote")}</Note>
       </Row>
       {editingAssistant && <AssistantSettings onClose={() => setEditingAssistant(false)} />}
     </>

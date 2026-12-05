@@ -60,6 +60,9 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    onTitleChange() {
+      return { dispose() {} };
+    }
     parser = {
       registerOscHandler(_code: number, handler: (data: string) => boolean) {
         void handler;

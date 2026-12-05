@@ -86,6 +86,12 @@ pub struct Host {
     /// until the user turns it on for the host.
     #[serde(default)]
     pub containers_sudo: bool,
+    /// Whether a terminal on the host starts the user's bash, zsh or fish
+    /// with Elti's shell integration (`terminal::integration`), where the
+    /// settings allow it at all. On until the user turns it off for the
+    /// host.
+    #[serde(default = "yes")]
+    pub shell_integration: bool,
     /// Keeps the remote shell alive across network interruptions.
     #[serde(default)]
     pub persistent_session: PersistentSession,
@@ -118,6 +124,7 @@ pub struct HostView {
     #[serde(default)]
     pub agent_socket: Option<String>,
     pub containers_sudo: bool,
+    pub shell_integration: bool,
     #[serde(default)]
     pub monitor_off: bool,
     #[serde(default)]
@@ -146,6 +153,7 @@ impl From<&Host> for HostView {
             forward_agent: h.forward_agent,
             agent_socket: h.agent_socket.clone(),
             containers_sudo: h.containers_sudo,
+            shell_integration: h.shell_integration,
             monitor_off: h.monitor_off,
             transport: h.transport.clone(),
             persistent_session: h.persistent_session,
@@ -626,6 +634,9 @@ pub struct HostInput {
     /// As `forward_agent`: `None` keeps what the host had.
     #[serde(default)]
     pub containers_sudo: Option<bool>,
+    /// `None` keeps what the host had (on for a new one).
+    #[serde(default)]
+    pub shell_integration: Option<bool>,
     #[serde(default)]
     pub monitor_off: Option<bool>,
     #[serde(default)]

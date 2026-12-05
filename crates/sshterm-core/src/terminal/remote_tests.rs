@@ -34,7 +34,7 @@ async fn until_closed(
         loop {
             match events.recv().await.expect("no Closed event") {
                 TerminalEvent::Output(bytes) => output.push_str(&String::from_utf8_lossy(&bytes)),
-                TerminalEvent::Note(_) => {}
+                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
                 TerminalEvent::Closed {
                     exit_code,
                     error,
@@ -82,7 +82,7 @@ async fn shell(size: TerminalSize) -> Shell {
     let manager = Arc::new(TerminalManager::default());
     let (sink, events) = collector();
     let id = manager
-        .open_ssh(&client.ctx, host, size, sink)
+        .open_ssh(&client.ctx, host, size, sink, false)
         .await
         .unwrap();
     Shell {

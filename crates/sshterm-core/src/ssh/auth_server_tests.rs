@@ -29,6 +29,7 @@ async fn sign_in(client: &Client, host_id: Id) -> Result<SignedIn> {
         forwards: RemoteForwards::default(),
         new_host_key: client.ctx.settings.new_host_key,
         agent: AgentGate::default(),
+        server: Default::default(),
     };
     let socket = TcpStream::connect(("127.0.0.1", host.port)).await?;
     let mut handle =

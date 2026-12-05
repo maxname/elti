@@ -530,8 +530,12 @@ export function InspectorEmpty({ children }: { children: ReactNode }) {
 
 // ---- status bar --------------------------------------------------------------
 
-export function StatusItem({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cx("flex min-w-0 items-center gap-1.5 whitespace-nowrap", className)}>{children}</span>;
+export function StatusItem({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
+  return (
+    <span className={cx("flex min-w-0 items-center gap-1.5 whitespace-nowrap", className)} title={title}>
+      {children}
+    </span>
+  );
 }
 
 function joined(items: ReactNode[]): ReactNode[] {

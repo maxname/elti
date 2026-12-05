@@ -83,6 +83,8 @@ export function HostEditor({
   const [castFolder,setCastFolder] = useState(host ? localStorage.getItem(`elti.cast.host.${host.id}`) : null);
   const [monitorOff, setMonitorOff] = useState(host?.monitorOff ?? false);
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
+  const [shellIntegration, setShellIntegration] = useState(host?.shellIntegration ?? true);
+  const integrationAllowed = useStore((s) => s.settings.terminal.shellIntegration ?? true);
   const [persistentSession, setPersistentSession] = useState<PersistentSession>(host?.persistentSession ?? "off");
   // Whether Mosh's and ET's clients are on this computer, to say so under the choice.
   const [tools, setTools] = useState<PersistentTools | null>(null);
@@ -157,6 +159,7 @@ export function HostEditor({
       forwardAgent,
       ...(monitorOff !== (host?.monitorOff ?? false) ? { monitorOff } : {}),
       containersSudo,
+      shellIntegration,
       // Telnet and serial have no shell on the host to keep: their terminals are plain.
       persistentSession: kind === "ssh" ? persistentSession : "off",
     };
@@ -403,6 +406,14 @@ export function HostEditor({
         <FormRow label={t("hostEditor.containers")} top>
           <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
           <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
+        </FormRow>
+        <FormRow label={t("hostEditor.shellIntegration")} top>
+          <Checkbox label={t("hostEditor.shellIntegrationOn")} checked={shellIntegration} onChange={setShellIntegration} className="h-6" />
+          <Hint>
+            {integrationAllowed
+              ? t("hostEditor.shellIntegrationHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+              : t("hostEditor.shellIntegrationOff")}
+          </Hint>
         </FormRow>
 
         </>}

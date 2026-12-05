@@ -63,6 +63,10 @@ mod shell_end;
 #[path = "live_sshd/containers.rs"]
 mod containers;
 
+// What a terminal tells its tab: folder, branch and command over SSH with
+// the shell's hooks, the program in the foreground on this computer.
+#[path = "live_sshd/integration.rs"]
+mod integration;
 // Persistent sessions: tmux and screen through a dropped connection, Mosh.
 #[path = "live_sshd/persistent.rs"]
 mod persistent;
@@ -261,6 +265,7 @@ impl Env {
                 forward_agent: None,
                 agent_socket: None,
                 containers_sudo: None,
+                shell_integration: None,
                 monitor_off: None,
                 transport: None,
                 persistent_session: None,
@@ -281,6 +286,15 @@ impl Env {
 
     fn prompts(&self) -> usize {
         self.interaction.host_key_prompts.load(Ordering::SeqCst)
+    }
+
+    /// Starts the server again with `extra` lines of configuration.
+    async fn restart_with(&mut self, extra: &str) {
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        self.sshd = spawn_sshd_with(&self.dir, self.port, &self.authorized_key, extra)
+            .await
+            .unwrap_or_else(|log| panic!("sshd did not start again:\n{log}"));
     }
 
     /// Replaces the server with one that has a different host key.
@@ -436,7 +450,7 @@ async fn expect_output(events: &mut mpsc::UnboundedReceiver<TerminalEvent>, need
                     }
                 }
                 TerminalEvent::Closed { .. } => return false,
-                TerminalEvent::Note(_) => {}
+                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
             }
         }
         false
@@ -459,7 +473,11 @@ async fn expect_closed(
                 }) => {
                     return (exit_code, error.map(|e| e.message));
                 }
-                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
+                Some(
+                    TerminalEvent::Output(_)
+                    | TerminalEvent::Note(_)
+                    | TerminalEvent::Process { .. },
+                ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }
@@ -478,7 +496,7 @@ async fn shell_runs_commands_resizes_and_reports_exit() {
 
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     assert_eq!(env.prompts(), 1, "an unknown host key must be confirmed");
@@ -511,7 +529,7 @@ async fn shell_runs_commands_resizes_and_reports_exit() {
     // The key is remembered: a second connection asks nothing.
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     assert_eq!(env.prompts(), 1);
@@ -539,15 +557,15 @@ async fn shells_side_by_side_on_one_host_keep_to_themselves() {
 
     let (sink, mut first_events) = collector();
     let first = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     // Split: two more on the same host, opened together.
     let (sink, mut second_events) = collector();
     let (third_sink, mut third_events) = collector();
     let (second, third) = tokio::join!(
-        terminals.open_ssh(&ctx, env.host, SIZE, sink),
-        terminals.open_ssh(&ctx, env.host, SIZE, third_sink),
+        terminals.open_ssh(&ctx, env.host, SIZE, sink, false),
+        terminals.open_ssh(&ctx, env.host, SIZE, third_sink, false),
     );
     let (second, third) = (second.unwrap(), third.unwrap());
     assert_eq!(env.prompts(), 1, "the host key is asked about once");
@@ -604,7 +622,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
 
     env.interaction.accept.store(false, Ordering::SeqCst);
     let (sink, _events) = collector();
-    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink, false).await;
     assert!(
         matches!(refused, Err(Error::HostKeyRejected { .. })),
         "{refused:?}"
@@ -617,7 +635,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     let asked = env.prompts();
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.close(id);
@@ -629,7 +647,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     env.interaction.once.store(false, Ordering::SeqCst);
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.close(id);
@@ -650,7 +668,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     env.swap_host_key().await;
     let prompts = env.prompts();
     let (sink, _events) = collector();
-    let changed = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    let changed = terminals.open_ssh(&ctx, env.host, SIZE, sink, false).await;
     assert!(
         matches!(changed, Err(Error::HostKeyChanged { .. })),
         "{changed:?}"
@@ -678,7 +696,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
     env.interaction.replace.store(true, Ordering::SeqCst);
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.close(id);
@@ -693,7 +711,7 @@ async fn host_key_must_be_accepted_and_a_changed_one_is_asked_about() {
 
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.close(id);
@@ -731,6 +749,7 @@ async fn connects_through_a_jump_host() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -742,7 +761,7 @@ async fn connects_through_a_jump_host() {
     let id = env
         .core
         .terminals
-        .open_ssh(&env.core.ssh(), behind_jump, SIZE, sink)
+        .open_ssh(&env.core.ssh(), behind_jump, SIZE, sink, false)
         .await
         .unwrap();
     assert_eq!(env.prompts(), 2, "both hops verify their host key");
@@ -804,6 +823,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -825,7 +845,7 @@ async fn reports_every_step_through_a_jump_host_then_the_latency() {
     let ctx = env.core.ssh().with_progress(progress.clone());
     let (sink, mut output) = collector();
     let id = progress
-        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink, false))
         .await
         .unwrap();
 
@@ -890,7 +910,7 @@ async fn reports_every_step_through_a_jump_host_then_the_latency() {
     let ctx = env.core.ssh().with_progress(progress.clone());
     let (sink, mut output) = collector();
     let id = progress
-        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink))
+        .watch(env.core.terminals.open_ssh(&ctx, behind, SIZE, sink, false))
         .await
         .unwrap();
     assert_eq!(progress.steps()[4].outcome, Some(Outcome::Matched));
@@ -914,7 +934,11 @@ async fn reports_the_step_a_connection_stopped_at() {
     let ctx = env.core.ssh().with_progress(progress.clone());
     let (sink, _output) = collector();
     let failed = progress
-        .watch(env.core.terminals.open_ssh(&ctx, nowhere, SIZE, sink))
+        .watch(
+            env.core
+                .terminals
+                .open_ssh(&ctx, nowhere, SIZE, sink, false),
+        )
         .await;
     assert!(failed.is_err());
     let steps = progress.steps();
@@ -957,6 +981,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1003,6 +1028,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1014,7 +1040,7 @@ async fn reports_the_step_a_connection_stopped_at() {
     let ctx = env.core.ssh().with_progress(progress.clone());
     let (sink, _output) = collector();
     let refused = progress
-        .watch(env.core.terminals.open_ssh(&ctx, fresh, SIZE, sink))
+        .watch(env.core.terminals.open_ssh(&ctx, fresh, SIZE, sink, false))
         .await;
     assert!(
         matches!(refused, Err(Error::HostKeyRejected { .. })),
@@ -1054,6 +1080,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1084,7 +1111,7 @@ fn open_cancellable(
         tokio::spawn(async move {
             let _guard = attempts.begin(id, &progress);
             progress
-                .watch(terminals.open_ssh(&ctx, host, SIZE, sink))
+                .watch(terminals.open_ssh(&ctx, host, SIZE, sink, false))
                 .await
         })
     };
@@ -1168,7 +1195,7 @@ async fn cancel_stops_an_attempt_to_a_host_that_never_answers() {
     let _guard = attempts.begin(early, &progress);
     let ended = timeout(
         Duration::from_secs(1),
-        progress.watch(env.core.terminals.open_ssh(&ctx, host, SIZE, sink)),
+        progress.watch(env.core.terminals.open_ssh(&ctx, host, SIZE, sink, false)),
     )
     .await
     .expect("an attempt cancelled in advance ran");
@@ -1217,7 +1244,7 @@ async fn cancel_withdraws_a_host_key_question_nobody_answers() {
     let id = env
         .core
         .terminals
-        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink, false)
         .await
         .unwrap();
     env.core.terminals.close(id);
@@ -1252,6 +1279,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1264,7 +1292,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
     let error = env
         .core
         .terminals
-        .open_ssh(&ctx, refused, SIZE, sink)
+        .open_ssh(&ctx, refused, SIZE, sink, false)
         .await
         .unwrap_err()
         .describe();
@@ -2073,6 +2101,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -2646,6 +2675,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -2729,7 +2759,7 @@ async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
 
     let (sink, mut events) = collector();
     let shell = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     let tunnel_port = free_port();
@@ -2768,7 +2798,7 @@ async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
 
     // Nothing new starts, and each refusal says why.
     let (sink, _events) = collector();
-    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink).await;
+    let refused = terminals.open_ssh(&ctx, env.host, SIZE, sink, false).await;
     assert!(matches!(refused, Err(Error::Locked)), "{refused:?}");
     let refused = env.core.sftp.open(&ctx, env.host).await;
     assert!(matches!(refused, Err(Error::Locked)), "{:?}", refused.err());
@@ -2784,7 +2814,7 @@ async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
     env.core.forwards.start(&ctx, tunnel).await.unwrap();
     let (sink, mut events) = collector();
     let again = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals
@@ -2849,7 +2879,11 @@ async fn closed_with(
                 }) => {
                     return (exit_code, error.map(|e| e.code));
                 }
-                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
+                Some(
+                    TerminalEvent::Output(_)
+                    | TerminalEvent::Note(_)
+                    | TerminalEvent::Process { .. },
+                ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }
@@ -3184,6 +3218,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -3262,7 +3297,7 @@ async fn imported_known_hosts_key_connects_without_asking() {
     let terminals = env.core.terminals.clone();
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.close(id);
@@ -3337,6 +3372,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -3852,6 +3888,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         forward_agent: Some(on),
         agent_socket: None,
         containers_sudo: None,
+        shell_integration: None,
         monitor_off: None,
         transport: None,
         persistent_session: None,
@@ -3870,7 +3907,7 @@ async fn shell_says(
     let (sink, mut events) = collector();
     let id = core
         .terminals
-        .open_ssh(ctx, host, SIZE, sink)
+        .open_ssh(ctx, host, SIZE, sink, false)
         .await
         .unwrap();
     core.terminals
@@ -4064,7 +4101,7 @@ async fn a_new_host_key_is_asked_about_trusted_or_refused_as_set() {
     let error = env
         .core
         .terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap_err()
         .describe();
@@ -4145,7 +4182,7 @@ async fn ending_every_session_says_goodbye_to_each_server_in_time() {
     for _ in 0..2 {
         let (sink, events) = collector();
         terminals
-            .open_ssh(&ctx, env.host, SIZE, sink)
+            .open_ssh(&ctx, env.host, SIZE, sink, false)
             .await
             .unwrap();
         shells.push(events);
@@ -4477,7 +4514,7 @@ async fn monitoring_polls_only_an_existing_enabled_shell() {
     let id = env
         .core
         .terminals
-        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink, false)
         .await
         .unwrap();
     let sample = env
@@ -4512,7 +4549,14 @@ async fn records_ssh_output_without_input_events() {
     let id = env
         .core
         .terminals
-        .open_ssh_recorded(&env.core.ssh(), env.host, SIZE, sink, Some(env.dir.clone()))
+        .open_ssh_recorded(
+            &env.core.ssh(),
+            env.host,
+            SIZE,
+            sink,
+            false,
+            Some(env.dir.clone()),
+        )
         .await
         .unwrap();
     env.core

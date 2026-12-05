@@ -14,6 +14,7 @@ use crate::environments::Launch;
 
 use super::{
     Command, EndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize,
+    foreground,
 };
 use crate::error::{Error, Result};
 
@@ -150,6 +151,18 @@ pub(super) fn spawn_with_goodbye(
     let started = Instant::now();
     let name = launch.name.clone();
     drop(pair.slave);
+    // What runs in it from now on, for the tab's name.
+    let watched = child.process_id().and_then(|pid| {
+        #[cfg(unix)]
+        {
+            foreground::Watched::new(pid, &launch.program, pair.master.as_raw_fd()?)
+        }
+        #[cfg(windows)]
+        {
+            foreground::Watched::new(pid, &launch.program)
+        }
+    });
+    let ended = Arc::new(AtomicBool::new(false));
     let mut killer = child.clone_killer();
     let mut reader = pair.master.try_clone_reader().map_err(pty_error)?;
     let mut writer = pair.master.take_writer().map_err(pty_error)?;
@@ -171,6 +184,12 @@ pub(super) fn spawn_with_goodbye(
     #[cfg(unix)]
     let input_manager = manager.clone();
     let manager = manager.clone();
+    if let Some(watched) = watched {
+        let (sink, ended) = (sink.clone(), ended.clone());
+        std::thread::Builder::new()
+            .name("pty-foreground".into())
+            .spawn(move || watch(&watched, &sink, &ended))?;
+    }
     std::thread::Builder::new()
         .name("pty-reader".into())
         .spawn(move || {
@@ -184,6 +203,7 @@ pub(super) fn spawn_with_goodbye(
                     }
                 }
             }
+            ended.store(true, Ordering::Relaxed);
             let exit_code = child.wait().ok().map(|status| status.exit_code());
             let closed_here = closed.load(Ordering::Relaxed);
             // What it ran in may have ended under it (a container that
@@ -271,6 +291,26 @@ pub(super) fn spawn_with_goodbye(
         })?;
 
     Ok(id)
+}
+
+/// How often a local terminal is asked what runs in it: soon enough that a
+/// program shows in the tab as it starts, and next to nothing to ask.
+const WATCH_EVERY: Duration = Duration::from_millis(400);
+
+/// Tells what runs in a terminal whenever it changes, until it ends.
+fn watch(watched: &foreground::Watched, sink: &TerminalSink, ended: &AtomicBool) {
+    let mut last = None;
+    while !ended.load(Ordering::Relaxed) {
+        let seen = watched.look();
+        if last.as_ref() != Some(&seen) {
+            sink(TerminalEvent::Process {
+                program: seen.program.clone(),
+                cwd: seen.cwd.clone(),
+            });
+            last = Some(seen);
+        }
+        std::thread::sleep(WATCH_EVERY);
+    }
 }
 
 /// Whether a shell that ended with `exit_code` after `ran`, with nothing

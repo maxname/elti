@@ -4,6 +4,9 @@
 //! [`TerminalSink`], input and resizes go in through the [`TerminalManager`].
 
 #[cfg(not(target_os = "ios"))]
+mod foreground;
+pub mod integration;
+#[cfg(not(target_os = "ios"))]
 mod local;
 pub mod persistent;
 mod remote;
@@ -12,6 +15,9 @@ mod serial;
 mod telnet;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub use serial::ports as serial_ports;
+
+#[cfg(not(target_os = "ios"))]
+pub use foreground::program_name;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -48,6 +54,13 @@ pub enum TerminalEvent {
     /// A line of Elti's own to show before the output, worded by the app
     /// from its code: `noBash` when a container had only sh.
     Note(Described),
+    /// What runs in a local terminal changed: the program in its
+    /// foreground (`None` while the shell waits at its prompt), and the
+    /// folder it is in, where that can be known.
+    Process {
+        program: Option<String>,
+        cwd: Option<PathBuf>,
+    },
 }
 
 pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
@@ -84,7 +97,8 @@ pub(crate) enum Command {
 }
 
 /// The connection of a session on a host: the host, the client, and
-/// whether it runs the user's shell there.
+/// whether it runs the user's shell there, as far as Elti knows: other
+/// commands for the host go over it only then.
 type Connection = (Id, Arc<SshClient>, bool);
 
 #[derive(Default)]
@@ -97,20 +111,26 @@ pub struct TerminalManager {
     connections: Mutex<HashMap<TerminalId, Connection>>,
     recordings: Mutex<HashMap<TerminalId, crate::recording::Writer>>,
     on_connected: Mutex<Option<OnConnected>>,
+    /// Hosts whose session ran something else in place of Elti's launcher
+    /// (a command of the server's own): plain shells there while the app
+    /// runs.
+    plain_shell: Mutex<std::collections::HashSet<Id>>,
 }
 
 impl TerminalManager {
     /// Connects to a host and starts its login shell. Returns once the shell
     /// is running; connection problems are returned, later ones arrive as
-    /// [`TerminalEvent::Closed`].
+    /// [`TerminalEvent::Closed`]. `integrate`: the settings let the shell
+    /// start with Elti's hooks ([`integration`]), where the host allows it.
     pub async fn open_ssh(
         self: &Arc<Self>,
         ctx: &SshContext,
         host_id: Id,
         size: TerminalSize,
         sink: TerminalSink,
+        integrate: bool,
     ) -> Result<TerminalId> {
-        self.open_ssh_session(ctx, host_id, size, sink, None, None)
+        self.open_ssh_session(ctx, host_id, size, sink, integrate, None, None)
             .await
     }
 
@@ -122,9 +142,10 @@ impl TerminalManager {
         host_id: Id,
         size: TerminalSize,
         sink: TerminalSink,
+        integrate: bool,
         record_folder: Option<PathBuf>,
     ) -> Result<TerminalId> {
-        self.open_ssh_session(ctx, host_id, size, sink, None, record_folder)
+        self.open_ssh_session(ctx, host_id, size, sink, integrate, None, record_folder)
             .await
     }
 
@@ -134,12 +155,16 @@ impl TerminalManager {
     /// `None`), created when it is not there; or through Mosh or Eternal
     /// Terminal, run on this computer. Opened again after a drop with the
     /// same `session`, the terminal comes back to what ran in it.
+    /// `integrate` is for the login shell only: tmux and screen start
+    /// their own shells.
+    #[allow(clippy::too_many_arguments)]
     pub async fn open_ssh_session(
         self: &Arc<Self>,
         ctx: &SshContext,
         host_id: Id,
         size: TerminalSize,
         sink: TerminalSink,
+        integrate: bool,
         session: Option<String>,
         record_folder: Option<PathBuf>,
     ) -> Result<TerminalId> {
@@ -154,6 +179,7 @@ impl TerminalManager {
                 persistent::check_name(kind, &name)?;
                 let run = remote::Run {
                     command: persistent::attach_command(kind, &name),
+                    integrate: false,
                     record_folder,
                     check: None,
                     login: true,
@@ -174,6 +200,7 @@ impl TerminalManager {
             _ => {
                 let run = remote::Run {
                     command: None,
+                    integrate,
                     record_folder,
                     check: None,
                     login: true,
@@ -282,6 +309,7 @@ impl TerminalManager {
     ) -> Result<TerminalId> {
         let run = remote::Run {
             command: Some(command),
+            integrate: false,
             record_folder: None,
             check,
             login: false,
@@ -315,10 +343,46 @@ impl TerminalManager {
         hosts
     }
 
-    fn connected(&self, id: TerminalId, host: Id, client: Arc<SshClient>, shell: bool) {
-        lock(&self.connections).insert(id, (host, client, shell));
+    /// Whether sessions to `host` open the plain shell, without the hooks.
+    fn plain_on(&self, host: Id) -> bool {
+        lock(&self.plain_shell).contains(&host)
+    }
+
+    fn mark_plain(&self, host: Id) {
+        lock(&self.plain_shell).insert(host);
+    }
+
+    /// `known`: the session is known to run the user's shell. Else it may
+    /// run a command the server put in its place, which would run again
+    /// for every command sent over the connection (its containers looked
+    /// at, the host monitored): the connection is offered for those only
+    /// once the session shows it runs Elti's ([`Self::known_shell`]).
+    fn connected(
+        &self,
+        id: TerminalId,
+        host: Id,
+        client: Arc<SshClient>,
+        shell: bool,
+        known: bool,
+    ) {
+        lock(&self.connections).insert(id, (host, client, shell && known));
+        if shell && known {
+            self.announce(host);
+        }
+    }
+
+    /// The session `id` on `host` showed it runs the user's shell.
+    fn known_shell(&self, id: TerminalId, host: Id) {
+        if let Some(connection) = lock(&self.connections).get_mut(&id) {
+            connection.2 = true;
+        }
+        self.announce(host);
+    }
+
+    /// A shell session to `host` is open.
+    fn announce(&self, host: Id) {
         let notify = lock(&self.on_connected).clone();
-        if let Some(notify) = notify.filter(|_| shell) {
+        if let Some(notify) = notify {
             notify(host);
         }
     }

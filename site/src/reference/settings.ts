@@ -93,6 +93,16 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
   "terminal.copyOnSelect": { pane: "terminal", row: "settings.terminal.selecting", label: "settings.terminal.copyOnSelect" },
   "terminal.renderer": { pane: "terminal", label: lit("Renderer"), hidden: true },
   "terminal.bell": { pane: "terminal", label: "settings.terminal.bell", choices: { flash: "settings.terminal.bellFlash", off: "settings.terminal.bellOff" } },
+  "terminal.tabShows.folder": { pane: "terminal", row: "settings.terminal.tabName", label: "settings.terminal.tabFolder" },
+  "terminal.tabShows.program": { pane: "terminal", row: "settings.terminal.tabName", label: "settings.terminal.tabProgram" },
+  "terminal.tabShows.branch": { pane: "terminal", row: "settings.terminal.tabName", label: "settings.terminal.tabBranch" },
+  "terminal.tabShows.environment": { pane: "terminal", row: "settings.terminal.tabName", label: "settings.terminal.tabEnvironment", note: "settings.terminal.tabNameNote" },
+  "terminal.shellIntegration": {
+    pane: "terminal",
+    row: "settings.terminal.shellIntegration",
+    label: "settings.terminal.shellIntegrationOn",
+    note: "settings.terminal.shellIntegrationNote",
+  },
 
   "connections.keepAlive": { pane: "connections", row: "settings.connections.keepAlive", label: ["settings.connections.keepAliveBefore", "settings.connections.keepAliveAfter"] },
   "connections.keepAliveSeconds": { pane: "connections", row: "settings.connections.keepAlive", label: "settings.connections.keepAliveSeconds", unit: "units.seconds" },
@@ -156,7 +166,7 @@ function objectLiteral(source: string, name: string): string {
  */
 export function parseDefaults(apiTs: string): Defaults {
   const literal = objectLiteral(apiTs, "DEFAULT_SETTINGS");
-  let object: Record<string, Record<string, Value>>;
+  let object: Record<string, Record<string, Value | Record<string, Value>>>;
   try {
     // Our own source, and a literal of values only: a name in it fails here.
     object = new Function(`"use strict"; return (${literal});`)() as typeof object;
@@ -165,7 +175,12 @@ export function parseDefaults(apiTs: string): Defaults {
   }
   const out: Defaults = {};
   for (const [section, values] of Object.entries(object)) {
-    for (const [key, value] of Object.entries(values)) out[`${section}.${key}`] = value;
+    for (const [key, value] of Object.entries(values)) {
+      // A group of switches (what a tab's name shows) is one setting each.
+      if (value !== null && typeof value === "object") {
+        for (const [part, each] of Object.entries(value)) out[`${section}.${key}.${part}`] = each;
+      } else out[`${section}.${key}`] = value;
+    }
   }
   if (Object.keys(out).length === 0) throw new Error("DEFAULT_SETTINGS is empty");
   return out;

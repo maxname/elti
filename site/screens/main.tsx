@@ -152,6 +152,25 @@ OUTPUT.stg =
 OUTPUT.bastion = `${D}Last login: Wed Dec  2 23:01:44 2026 from 203.0.113.7${Z}\r\n${prompt("deploy", "bastion")}`;
 OUTPUT.local = `${C}~${Z} ❯ `;
 
+// The tabs' names (tabNames): what the shells tell the terminal (OSC 7 for the folder, OSC 1337 for the
+// Git branch, OSC 133 for the command), as Elti's shell integration has them do on a host.
+const osc = (body: string) => `\x1b]${body}\x07`;
+const here = (h: string, path: string) => osc(`7;file://${h}${path}`);
+const branch = (name: string) => osc(`1337;SetUserVar=gitBranch=${btoa(name)}`);
+if (scene === "tabNames") {
+  const at = (h: string, folder: string) => `${G}deploy@${h}${Z}:${B}${folder}${Z}$ `;
+  OUTPUT.web1 =
+    `${here("web-01", "/home/deploy")}${osc("133;A")}${at("web-01", "~")}cd app/current\r\n` +
+    `${here("web-01", "/home/deploy/app/current")}${branch("release/1.8")}${osc("133;A")}${at("web-01", "~/app/current")}git log --oneline -3\r\n` +
+    `${Y}9f3c2e1${Z} Orders: retry the payment webhook once\r\n${Y}41d07b8${Z} Bump nginx to 1.27\r\n${Y}c2a9e55${Z} Release 1.8.2\r\n` +
+    `${osc("133;A")}${at("web-01", "~/app/current")}`;
+  OUTPUT.stg =
+    `${here("staging-api", "/etc/nginx")}${osc("133;A")}${at("staging-api", "/etc/nginx")}${osc("133;C;cmdline_url=sudo vim nginx.conf")}sudo vim nginx.conf\r\n` +
+    `\x1b[2J\x1b[H${B}user${Z} www-data;\r\n${B}worker_processes${Z} auto;\r\n\r\n${B}events${Z} {\r\n    ${B}worker_connections${Z} 1024;\r\n}\r\n${D}~\r\n~\r\n~${Z}\r\n"nginx.conf" 42L, 1187B`;
+  OUTPUT.local = `${C}~/Projects/northwind/orders-api${Z} on ${Y}main${Z} ❯ git status -sb\r\n## main...origin/main\r\n${G}M${Z}  src/webhooks.ts\r\n${C}~/Projects/northwind/orders-api${Z} on ${Y}main${Z} ❯ `;
+  OUTPUT.box = `root@4b1d9a0c3e72:/srv/api# `;
+}
+
 // ---- files ------------------------------------------------------------------
 
 const file = (dir: string, name: string, size: number, ago: number, mode = 0o644): FileEntry => ({
@@ -225,7 +244,7 @@ mockIPC(
             systemLanguages: [lang],
           };
         }
-        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "account_status":
         return { profile: null, signed_in: false, connection: "online", grants: [], refresh_due: false };
       case "ai_status":
@@ -298,6 +317,10 @@ mockIPC(
             found("env-zsh", "zsh", "/bin/zsh", "5.9", "$SHELL", true),
             found("env-bash", "bash", "/bin/bash", "3.2.57", "/etc/shells"),
             found("env-fish", "fish", "/opt/homebrew/bin/fish", "3.7.1", "/etc/shells"),
+            // A container of Docker Desktop's (tabNames).
+            ...(scene === "tabNames"
+              ? [{ ...found("c-api", "orders-api", "docker", "", "Docker"), group: "container", groupLabel: "Docker", foundKey: "container:docker/name:orders-api", engine: "docker" }]
+              : []),
           ],
           defaultProfile: "env-zsh",
           checkedAt: Date.now() - 3 * 60_000,
@@ -392,9 +415,14 @@ mockIPC(
       case "terminal_open_local": {
         const id = `l${++sessions}`;
         const events = a.events as { onmessage(m: unknown): void };
-        setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT.local)), 60);
+        const box = a.profile === "c-api";
+        setTimeout(() => events.onmessage(new TextEncoder().encode(box ? OUTPUT.box : OUTPUT.local)), 60);
+        // What the core sees in the terminal: zsh at its prompt in a repository (tabNames).
+        if (scene === "tabNames" && !box) setTimeout(() => events.onmessage({ type: "process", program: null, cwd: `${LOCAL_HOME}/Projects/northwind/orders-api` }), 80);
         return id;
       }
+      case "git_head":
+        return scene === "tabNames" && String(a.path).includes("orders-api") ? { name: "main", detached: false } : null;
       case "recipe_run": {
         const events = a.events as { onmessage(m: unknown): void };
         setTimeout(() => {
@@ -634,6 +662,19 @@ async function main() {
       await wait(300);
       const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t("terminal.find.label")}"]`);
       if (input) type(input, "orders");
+      break;
+    }
+    case "tabNames": {
+      // A tab of each kind: zsh here in a repository, a host in a repository, vim on a host, a container.
+      store.openTerminal(null);
+      store.openTerminal(HOSTS[1]);
+      const repo = useStore.getState().tabs.at(-1)!.id;
+      store.openTerminal(HOSTS[4]);
+      void store.refreshEnvironments();
+      await until(() => useStore.getState().environments?.profiles.some((p) => p.id === "c-api") ?? false);
+      store.openEnvironment("c-api");
+      store.activate(repo);
+      await wait(900);
       break;
     }
     case "terminal-ai":

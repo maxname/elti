@@ -113,6 +113,7 @@ fn saved_host(sudo: bool) -> Host {
         forward_agent: false,
         agent_socket: None,
         containers_sudo: sudo,
+        shell_integration: true,
         monitor_off: false,
         transport: Default::default(),
         persistent_session: Default::default(),
@@ -425,6 +426,7 @@ exec "$@"
                     forward_agent: None,
                     agent_socket: None,
                     containers_sudo: Some(on),
+                    shell_integration: None,
                     monitor_off: None,
                     transport: None,
                     persistent_session: None,
@@ -468,7 +470,7 @@ exec "$@"
         let (sink, _events) = sink();
         let _shell = s
             .terminals
-            .open_ssh(&s.client.ctx, s.host, SIZE, sink)
+            .open_ssh(&s.client.ctx, s.host, SIZE, sink, false)
             .await
             .unwrap();
         let look = s.looked().await;

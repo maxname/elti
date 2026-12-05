@@ -16,6 +16,7 @@ import { i18n, locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { rendererFor, webglFailed } from "../../lib/renderer";
 import { isShortcut } from "../../lib/shortcuts";
+import { listenToShell, patchPane } from "./shellReports";
 import { clientFailed, onHost, sessionFor } from "../../lib/persistent";
 import { type TerminalPane, allPanes, useStore } from "../../lib/store";
 import { chosenTheme, findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
@@ -86,23 +87,9 @@ export function clock(time: number): string {
   return new Date(time).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
-/** The lines a paste would type, without the empty one after a final line break. */
-/**
- * The folder in an OSC 7 report (`file://host/Users/dev/x%20y`), decoded;
- * `null` for what is not one. On Windows a path comes as `/C:/Users/dev`.
- */
-export function cwdOfOsc7(data: string): string | null {
-  const match = /^file:\/\/[^/]*(\/.*)$/.exec(data.trim());
-  if (!match) return null;
-  let path: string;
-  try {
-    path = decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-  return /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
-}
+export { cwdOfOsc7 } from "../../lib/osc";
 
+/** The lines a paste would type, without the empty one after a final line break. */
 export function pastedLines(text: string): string[] {
   const lines = text.split(/\r\n|\r|\n/);
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
@@ -398,12 +385,11 @@ export function Screen({
     });
     // The bell flashes the tab, as the settings say.
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
-    // A shell here that says where it is (OSC 7) has its folder in the title and status bars.
-    const onCwd = term.parser.registerOscHandler(7, (data) => {
-      const cwd = cwdOfOsc7(data);
-      if (cwd !== null && pane.hostId === null) useStore.getState().updateTerminal(pane.id, { cwd });
-      return true;
-    });
+    // What the shell says of itself (folder, command, branch, title) names the tab.
+    const offShell = listenToShell(term, pane.id, pane.hostId !== null);
+    // A failed command's output, for the assistant. Registered after the
+    // tab's handlers: xterm asks the newest first, and this one passes each
+    // mark on to them.
     const onCommand = term.parser.registerOscHandler(133, (data) => {
       if (data === "C" || data.startsWith("C;")) {
         commandStart?.dispose();
@@ -504,7 +490,7 @@ export function Screen({
     return () => {
       disposed = true;
       onBell.dispose();
-      onCwd.dispose();
+      offShell();
       onCommand.dispose();
       commandStart?.dispose();
       observer.disconnect();
@@ -537,6 +523,15 @@ export function Screen({
     const remote = pane.hostId !== null;
     // A shell that comes back says so, under the output of the one before.
     const again = pane.opened;
+    // A new shell has said nothing of itself yet: what the one before said goes with it. A host's
+    // folder and branch go too, as its shell may not say them again; here the core tells anew.
+    patchPane(pane.id, {
+      program: null,
+      command: null,
+      hooked: false,
+      shellTitle: null,
+      ...(remote ? { cwd: null, branch: null, detached: false } : { seenCwd: null }),
+    });
 
     let session: Id | null = null;
     let disposed = false;
@@ -607,6 +602,11 @@ export function Screen({
           sawOutput = true;
           sendPending();
         }
+        return;
+      }
+      if (typeof message === "object" && "type" in message && message.type === "process") {
+        // What runs in a terminal here, as the core sees it.
+        patchPane(pane.id, { program: message.program, seenCwd: message.cwd, ...(message.program ? {} : { command: null }) });
         return;
       }
       if (typeof message === "object" && "type" in message && message.type === "note") {

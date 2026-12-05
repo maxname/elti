@@ -32,6 +32,36 @@ pub struct ClientHandler {
     /// Whether the server may open channels to the SSH agent of this
     /// computer: only once a session asked for the agent to be forwarded.
     pub(super) agent: AgentGate,
+    /// How the server named itself (`SSH-2.0-OpenSSH_9.6p1 …`), once a
+    /// channel opened.
+    pub(super) server: ServerId,
+}
+
+/// The identification the server sent when the connection began, as russh
+/// hands it to the callbacks of a session: there by the time a channel is
+/// open, or a moment after (russh tells the channel first).
+#[derive(Clone, Default)]
+pub struct ServerId(Arc<(std::sync::OnceLock<String>, tokio::sync::Notify)>);
+
+impl ServerId {
+    fn set(&self, identification: &[u8]) {
+        let text = String::from_utf8_lossy(identification).trim().to_owned();
+        if self.0.0.set(text).is_ok() {
+            self.0.1.notify_waiters();
+        }
+    }
+
+    /// The identification, waiting up to `within` for it.
+    pub async fn get(&self, within: std::time::Duration) -> Option<String> {
+        let notified = self.0.1.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if let Some(known) = self.0.0.get() {
+            return Some(known.clone());
+        }
+        tokio::time::timeout(within, notified).await.ok()?;
+        self.0.0.get().cloned()
+    }
 }
 
 /// Opened when a session on the connection asks the server to forward the
@@ -52,6 +82,17 @@ impl AgentGate {
 
 impl client::Handler for ClientHandler {
     type Error = Error;
+
+    async fn channel_open_confirmation(
+        &mut self,
+        _id: russh::ChannelId,
+        _max_packet_size: u32,
+        _window_size: u32,
+        session: &mut client::Session,
+    ) -> Result<(), Error> {
+        self.server.set(session.remote_sshid());
+        Ok(())
+    }
 
     /// Trust on first use, backed by the vault's known hosts: a known key
     /// passes silently, an unknown one is put to the user, and a key that

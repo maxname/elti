@@ -26,6 +26,7 @@ description: "Elti 中的主机包含哪些内容、如何登录，以及跳板�
 | SSH 代理 | **将我的 SSH 代理转发到此主机**：连接期间，主机上的程序可以用你的密钥登录其他服务器，拥有该主机 root 权限的任何人也可以。默认关闭；“设置 › 连接”可以对所有主机关闭此项。 |
 | 会话 | **普通 shell**，或能在断线后保留的会话：主机上的 **tmux** 或 **screen**、**Mosh** 或 **Eternal Terminal**。参见[持久会话](/zh/docs/terminal/#持久会话)。 |
 | 容器 | **使用 sudo -n 运行 docker 和 podman**：适用于主机上不在 `docker` 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。默认关闭。参见[你的主机上的容器](/zh/docs/environments/#你的主机上的容器)。 |
+| Shell | **Shell 集成**：主机上的 bash、zsh 和 fish 会将文件夹、命令和 Git 分支告知 Elti，用于标签页名称。主机上的任何内容都不会被更改。默认开启；“设置 › 终端”可以对所有主机关闭此项。参见[标签页的名称](/zh/docs/terminal/#标签页的名称)。 |
 
 ## Elti 如何登录
 

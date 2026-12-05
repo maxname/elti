@@ -438,6 +438,7 @@
     "containerStartTimeout": "{{name}} не запустился вовремя",
     "containerGone": "контейнера для {{name}} больше нет",
     "noBash": "в {{name}} нет bash, поэтому Elti открыл sh",
+    "shellIntegrationDidNotStart": "Интеграция оболочки не запустилась на {{target}}: подключитесь снова, чтобы открыть обычную оболочку",
     "dockerDesktopNotOpened": "Docker Desktop не открылся: {{reason}}",
     "dockerDesktopNotRunning": "{{name}} не запущен",
     "engineNotRunning": "{{name}} не запущен",
@@ -525,7 +526,13 @@
     "hosts": "Хосты",
     "files": "{{title}} — Файлы",
     "close": "Закрыть «{{label}}»",
-    "newLocalTerminal": "Новый локальный терминал"
+    "newLocalTerminal": "Новый локальный терминал",
+    "name": {
+      "folder": "Папка: {{folder}}",
+      "running": "Выполняется: {{command}}",
+      "branch": "Ветка: {{branch}}",
+      "detached": "Без ветки, коммит {{commit}}"
+    }
   },
   "modernKeys": {
     "touch": "Коснитесь ключа",
@@ -1223,7 +1230,11 @@
     "containers": "Контейнеры",
     "containersSudo": "Запускать docker и podman через sudo -n",
     "containersSudoHint": "Для пользователя на {{host}}, который не в группе docker, но может запускать sudo без пароля. Elti никогда не вводит пароль для sudo.",
-    "thisHost": "этом хосте"
+    "thisHost": "этом хосте",
+    "shellIntegration": "Оболочка",
+    "shellIntegrationHint": "Bash, zsh и fish на {{host}} сообщают Elti папку, команду и ветку Git для вкладки. На хосте ничего не меняется.",
+    "shellIntegrationOff": "Интеграция оболочки выключена для всех хостов в Настройках, раздел «Терминал».",
+    "shellIntegrationOn": "Интеграция оболочки"
   },
   "clientImport": {
     "discovery": {
@@ -1487,7 +1498,16 @@
       "ligatures": "Лигатуры",
       "bell": "Звонок",
       "bellFlash": "Мигнуть вкладкой",
-      "bellOff": "Ничего не делать"
+      "bellOff": "Ничего не делать",
+      "tabName": "Имя вкладки",
+      "tabFolder": "Папка",
+      "tabProgram": "Программа",
+      "tabBranch": "Ветка Git",
+      "tabEnvironment": "Хост или окружение",
+      "tabNameNote": "Запущенная программа, иначе папка, а остальное — сколько поместится. Во всплывающей подсказке всё целиком.",
+      "shellIntegration": "Интеграция оболочки",
+      "shellIntegrationOn": "Запускать с ней bash, zsh и fish на хостах",
+      "shellIntegrationNote": "Тогда оболочка сообщает папку, команду и ветку Git. На хосте ничего не меняется, а у каждого хоста её можно выключить в его настройках."
     },
     "connections": {
       "keepAlive": "Поддержание связи",
@@ -2245,7 +2265,8 @@
     "onPc": "этот компьютер",
     "onPhone": "этот телефон",
     "notes": {
-      "noBash": "В этом контейнере нет bash, поэтому Elti открыл sh."
+      "noBash": "В этом контейнере нет bash, поэтому Elti открыл sh.",
+      "shellIntegrationDidNotStart": "Интеграция оболочки не запустилась на этом хосте. Подключитесь снова, чтобы открыть обычную оболочку."
     },
     "container": {
       "stoppedTitle": "Контейнер {{name}} остановился в {{time}}.",
@@ -2268,7 +2289,8 @@
       "engineLostTitle": "{{engine}} перестал отвечать, и оболочка в {{name}} завершилась.",
       "engineLostNote": "Когда {{engine}} снова заработает, «Открыть снова» откроет оболочку заново.",
       "reopen": "Открыть снова"
-    }
+    },
+    "gitBranch": "Ветка Git"
   },
   "connect": {
     "title": "Подключение к {{host}}",

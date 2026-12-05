@@ -163,6 +163,7 @@ describe("a new host", () => {
         agentAccess: true,
         forwardAgent: false,
         containersSudo: false,
+        shellIntegration: true,
         persistentSession: "off",
       },
     ]);

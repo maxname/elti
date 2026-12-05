@@ -6,9 +6,10 @@ use std::sync::Arc;
 use russh::ChannelMsg;
 
 use super::{
-    Command, RemoteEndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize,
+    Command, RemoteEndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink,
+    TerminalSize, integration,
 };
-use crate::error::{Described, Result};
+use crate::error::{Described, Error, Result};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
 
@@ -16,6 +17,9 @@ use crate::ssh::{SshClient, SshContext};
 pub(super) struct Run {
     /// `None`: the login shell.
     pub command: Option<String>,
+    /// For the login shell: whether the settings let it start with Elti's
+    /// hooks ([`integration`]), where the host allows it too.
+    pub integrate: bool,
     pub record_folder: Option<std::path::PathBuf>,
     /// Asked when the command ends by itself, while the connection is
     /// still there.
@@ -64,8 +68,25 @@ pub(super) async fn spawn(
         )
         .await?;
     let shell = run.login;
+    // The host's server ran a command of its own in place of Elti's once:
+    // it does so for every session (ForceCommand), and every command Elti
+    // runs there would run it again.
+    let forced = manager.plain_on(host_id);
+    // The login shell with Elti's hooks: one command in its place, on a
+    // server with a Unix shell behind it. Nothing else is run for it.
+    let integrate = shell
+        && run.command.is_none()
+        && run.integrate
+        && client.shell_integration
+        && !forced
+        && client
+            .server
+            .get(SERVER_NAMED_WITHIN)
+            .await
+            .is_some_and(|named| integration::server_runs_it(&named));
     match &run.command {
         Some(command) => channel.exec(false, command.as_str()).await?,
+        None if integrate => channel.exec(false, integration::launcher()).await?,
         None => channel.request_shell(false).await?,
     }
 
@@ -76,7 +97,12 @@ pub(super) async fn spawn(
         manager.forget(id);
         return Err(e);
     }
-    manager.connected(id, host_id, client.clone(), shell);
+    // Other commands for the host (its containers looked at, the host
+    // monitored) go over a session's connection, and the rest of Elti hears
+    // of the session, once it shows it runs Elti's command: a server that
+    // runs one of its own in place of every session's would run that again
+    // for each of them. Never for a host known to do so.
+    manager.connected(id, host_id, client.clone(), shell, !integrate && !forced);
     let check = run.check;
     let manager = manager.clone();
     let (mut reader, writer) = channel.split();
@@ -91,11 +117,28 @@ pub(super) async fn spawn(
         let mut signal = None;
         // How quickly the server answers, for the status bar.
         let mut latency = std::pin::pin!(client.watch_latency(&ctx));
+        // Whether the launcher has said it runs, and the output until then.
+        let mut started = !integrate;
+        let mut head: Vec<u8> = Vec::new();
         loop {
             tokio::select! {
                 () = &mut latency => {}
                 message = reader.wait() => match message {
-                    Some(ChannelMsg::Data { data }) => {manager.record(id, |w| w.output(&data));sink(TerminalEvent::Output(data.to_vec()));},
+                    Some(ChannelMsg::Data { data }) => {
+                        if !started {
+                            head.extend_from_slice(&data);
+                            if head.windows(integration::STARTED.len()).any(|w| w == integration::STARTED) {
+                                started = true;
+                                head = Vec::new();
+                                manager.known_shell(id, host_id);
+                            } else {
+                                let keep = head.len().saturating_sub(integration::STARTED.len());
+                                head.drain(..keep);
+                            }
+                        }
+                        manager.record(id, |w| w.output(&data));
+                        sink(TerminalEvent::Output(data.to_vec()));
+                    }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
                         manager.record(id, |w| w.output(&data));
                         sink(TerminalEvent::Output(data.to_vec()));
@@ -133,6 +176,26 @@ pub(super) async fn spawn(
         }
 
         manager.forget(id);
+        // Something else ran in place of the launcher: the server's own
+        // command, or a shell that could not read it. The next session to
+        // the host opens the plain shell; this one is not tried again, as
+        // that would run the server's command once more.
+        if !started && !closed_by_user {
+            manager.mark_plain(host_id);
+            if exit_code.is_some_and(|code| code != 0) {
+                sink(TerminalEvent::Note(
+                    Error::coded(
+                        "shellIntegrationDidNotStart",
+                        format!(
+                            "Shell integration did not start on {}: reconnect for the plain shell",
+                            client.target
+                        ),
+                        [("target", client.target.clone())],
+                    )
+                    .describe(),
+                ));
+            }
+        }
         // A command that ended by itself, on a connection still there, may
         // have ended because of what it ran in (its container stopped).
         let underneath = match check {
@@ -175,6 +238,10 @@ pub(super) async fn spawn(
 
     Ok(id)
 }
+
+/// How long to wait for the server's identification, which russh tells a
+/// moment after the channel opened.
+const SERVER_NAMED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How long a server that closed a session without an exit status has to
 /// answer a ping before the connection counts as lost.

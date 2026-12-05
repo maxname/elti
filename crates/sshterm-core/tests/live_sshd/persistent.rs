@@ -49,6 +49,7 @@ fn persistent_host(env: &Env, label: &str, port: u16, kind: PersistentSession) -
             forward_agent: None,
             containers_sudo: None,
             persistent_session: Some(kind),
+            shell_integration: None,
             agent_socket: None,
             monitor_off: None,
             transport: None,
@@ -116,7 +117,7 @@ async fn goes_on_through_a_dropped_connection(kind: PersistentSession, program: 
 
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh_session(&ctx, host, SIZE, sink, Some(name.clone()), None)
+        .open_ssh_session(&ctx, host, SIZE, sink, false, Some(name.clone()), None)
         .await
         .unwrap();
     terminals
@@ -147,7 +148,7 @@ async fn goes_on_through_a_dropped_connection(kind: PersistentSession, program: 
 
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh_session(&ctx, host, SIZE, sink, Some(name.clone()), None)
+        .open_ssh_session(&ctx, host, SIZE, sink, false, Some(name.clone()), None)
         .await
         .unwrap();
     expect_output(&mut events, "before-42").await;
@@ -195,7 +196,7 @@ async fn mosh_starts_its_server_over_ssh_and_talks_to_it_over_udp() {
     std::fs::create_dir(&casts).unwrap();
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh_session(&ctx, host, SIZE, sink, None, Some(casts.clone()))
+        .open_ssh_session(&ctx, host, SIZE, sink, false, None, Some(casts.clone()))
         .await
         .unwrap();
     terminals
@@ -216,7 +217,7 @@ async fn mosh_starts_its_server_over_ssh_and_talks_to_it_over_udp() {
     // Closed from here, the server is told to go rather than left waiting.
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh_session(&ctx, host, SIZE, sink, None, None)
+        .open_ssh_session(&ctx, host, SIZE, sink, false, None, None)
         .await
         .unwrap();
     let saved = env.dir.join("ppid");
@@ -264,7 +265,7 @@ async fn persistent_sessions_that_cannot_work_say_why() {
     let tmux = persistent_host(&env, "tmux", env.port, PersistentSession::Tmux);
     let (sink, _events) = collector();
     let refused = terminals
-        .open_ssh_session(&ctx, tmux, SIZE, sink, Some("a.b".into()), None)
+        .open_ssh_session(&ctx, tmux, SIZE, sink, false, Some("a.b".into()), None)
         .await;
     assert_eq!(code(refused), "persistentNameInvalid");
 
@@ -292,6 +293,7 @@ async fn persistent_sessions_that_cannot_work_say_why() {
         forward_agent: None,
         containers_sudo: None,
         persistent_session: None,
+        shell_integration: None,
         agent_socket: None,
         monitor_off: None,
         transport: None,
@@ -299,7 +301,7 @@ async fn persistent_sessions_that_cannot_work_say_why() {
     env.core.vault.save_host(input.clone()).unwrap();
     let (sink, _events) = collector();
     let refused = terminals
-        .open_ssh_session(&ctx, behind, SIZE, sink, None, None)
+        .open_ssh_session(&ctx, behind, SIZE, sink, false, None, None)
         .await;
     assert_eq!(code(refused), "persistentThroughJump");
 
@@ -319,7 +321,7 @@ async fn persistent_sessions_that_cannot_work_say_why() {
         let et = persistent_host(&env, "et", env.port, PersistentSession::EternalTerminal);
         let (sink, _events) = collector();
         let refused = terminals
-            .open_ssh_session(&ctx, et, SIZE, sink, None, None)
+            .open_ssh_session(&ctx, et, SIZE, sink, false, None, None)
             .await;
         // Said with how to get it on this kind of computer.
         let said = code(refused);

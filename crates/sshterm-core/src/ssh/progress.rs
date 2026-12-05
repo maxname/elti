@@ -862,6 +862,7 @@ mod tests {
             forward_agent: false,
             agent_socket: None,
             containers_sudo: false,
+            shell_integration: true,
             monitor_off: false,
             transport: Default::default(),
             persistent_session: Default::default(),

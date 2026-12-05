@@ -648,6 +648,9 @@ impl Vault {
                 containers_sudo: input
                     .containers_sudo
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.containers_sudo)),
+                shell_integration: input
+                    .shell_integration
+                    .unwrap_or_else(|| existing.as_ref().is_none_or(|h| h.shell_integration)),
                 persistent_session: input.persistent_session.unwrap_or_else(|| {
                     existing
                         .as_ref()
@@ -1578,6 +1581,7 @@ mod tests {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            shell_integration: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,

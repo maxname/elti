@@ -20,6 +20,15 @@ Switch tabs with <kbd>⌘</kbd> <kbd>1</kbd>…<kbd>9</kbd> or <kbd>⇧</kbd> <k
 
 When Elti starts again, the tabs of last time come back, split as they were. A program that rings the terminal bell makes its tab flash once (Settings › Terminal › Bell).
 
+## What a tab is called
+
+A terminal tab is named after what is going on in it: the program running (`vim`, `htop`, `psql`), or else the folder its shell is in, then quieter the Git branch and the host or environment, as in `~/projects/acme-api · main · db-primary`. A program Elti knows has its icon in place of the shell's; a host keeps its colour mark. A long folder is shortened in the middle (`~/p/…/api`) and, where room is short, the branch and the host give way first. Point at the tab for all of it; the title bar and the status bar say the same.
+
+- **On this Mac** Elti asks the terminal itself which program is in front and which folder it is in, and reads the branch from the repository's `.git` (a worktree and a detached commit too), without running `git`.
+- **On a host** the shell says it. Elti starts your own bash, zsh or fish there with a few hooks of its own (**Shell integration**), which tell the folder, the command and the branch at each prompt. Nothing on the host is changed: the hooks live in a private temporary folder, read once by the shell as it starts and then removed, after your own startup files, and the message of the day is shown as at a login. With any other shell, or a server that runs something else, the session opens as before and the tab makes do with the window title the shell sets (`deploy@web-01: ~/app` on Debian and Ubuntu).
+
+Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone. Elti runs nothing else on the host for this: the session runs one short command in place of the bare login shell, which starts your shell with the hooks, or as it is if Elti has none for it. A server that runs a command of its own for every session (`ForceCommand`, or `command=` on the key in `authorized_keys`) runs it once, as for a plain shell; Elti then opens the plain shell on that host from then on and looks at its containers only when you ask. Servers that may have no Unix shell behind them (Windows, network devices) get the plain shell: the hooks go only to OpenSSH and Dropbear on Unix. A host with a persistent session (tmux, screen, Mosh or Eternal Terminal) starts its shell without the hooks.
+
 ## Split panes
 
 **Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac.

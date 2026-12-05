@@ -70,8 +70,21 @@ export interface TerminalPane {
    * for the one new local tabs open (as it was when the pane opened).
    */
   profileId?: Id | null;
-  /** The folder the shell says it is in (OSC 7), for a shell on this machine. */
+  /** The folder the shell says it is in (OSC 7, OSC 9;9). */
   cwd?: string | null;
+  /** On this machine: the folder of the process in the terminal's foreground, as the core sees it. */
+  seenCwd?: string | null;
+  /** The program running in the shell, `null` at its prompt: the terminal's foreground here, the shell's hooks on a host. */
+  program?: string | null;
+  /** The command line it runs, where the shell said (OSC 133). */
+  command?: string | null;
+  /** The Git branch of the folder, or the short commit of a detached HEAD. */
+  branch?: string | null;
+  detached?: boolean;
+  /** The window title the shell or a program set (OSC 0/2). */
+  shellTitle?: string | null;
+  /** The shell marks its prompts (OSC 133): Elti's hooks, or the user's own. */
+  hooked?: boolean;
   /** The host's label; empty for the local shell, which `paneTitle` names. */
   title: string;
   /** `user@host`; empty for the local shell. */

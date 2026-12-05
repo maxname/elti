@@ -18,7 +18,11 @@ async fn ending(
                     without_status,
                     signal,
                 }) => return (exit_code, error.map(|e| e.code), without_status, signal),
-                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
+                Some(
+                    TerminalEvent::Output(_)
+                    | TerminalEvent::Note(_)
+                    | TerminalEvent::Process { .. },
+                ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }
@@ -37,7 +41,7 @@ async fn a_shell_killed_by_a_signal_ended_without_an_exit_code_not_lost() {
 
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals
@@ -55,7 +59,7 @@ async fn a_shell_killed_by_a_signal_ended_without_an_exit_code_not_lost() {
     // An exit with a code is still an exit with a code.
     let (sink, mut events) = collector();
     let id = terminals
-        .open_ssh(&ctx, env.host, SIZE, sink)
+        .open_ssh(&ctx, env.host, SIZE, sink, false)
         .await
         .unwrap();
     terminals.write(id, b"exit 4\n".to_vec()).unwrap();
