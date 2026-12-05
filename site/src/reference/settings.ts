@@ -33,6 +33,8 @@ export interface SettingDoc {
   only?: "mac" | "other";
   /** Not in the window any more: kept so that an old choice is carried over once. */
   retired?: true;
+  /** Never in the window: set by hand in settings.json, for support; the page says so in words of its own. */
+  hidden?: true;
 }
 
 /** Literal words rather than a key into the catalogue. */
@@ -89,6 +91,7 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
     note: "settings.terminal.askBeforePasteNote",
   },
   "terminal.copyOnSelect": { pane: "terminal", row: "settings.terminal.selecting", label: "settings.terminal.copyOnSelect" },
+  "terminal.renderer": { pane: "terminal", label: lit("Renderer"), hidden: true },
   "terminal.bell": { pane: "terminal", label: "settings.terminal.bell", choices: { flash: "settings.terminal.bellFlash", off: "settings.terminal.bellOff" } },
 
   "connections.keepAlive": { pane: "connections", row: "settings.connections.keepAlive", label: ["settings.connections.keepAliveBefore", "settings.connections.keepAliveAfter"] },
@@ -339,7 +342,7 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
 
   for (const path of [...described, ...undescribed]) {
     const doc = docs[path];
-    if (doc?.retired || (doc?.only && doc.only !== (mac ? "mac" : "other"))) continue;
+    if (doc?.retired || doc?.hidden || (doc?.only && doc.only !== (mac ? "mac" : "other"))) continue;
     const value = defaults[path];
     const range = ranges[path];
     // A number with its unit: "30 s", "10,000 lines for each session", "13 pt".

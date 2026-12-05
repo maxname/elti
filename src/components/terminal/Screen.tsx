@@ -9,11 +9,12 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalAddon, type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
-import { Channel, type ConnectEvent, type CoreError, type Id, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
+import { Channel, type ConnectEvent, type CoreError, type Id, type RendererSetting, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { i18n, locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
+import { rendererFor, webglFailed } from "../../lib/renderer";
 import { isShortcut } from "../../lib/shortcuts";
 import { type TerminalPane, useStore } from "../../lib/store";
 import { findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
@@ -210,19 +211,37 @@ export function Screen({
       }),
     );
     term.open(element);
+    // WebGL where it draws right on this device, the browser's own text
+    // (xterm's DOM renderer) elsewhere, and from the moment WebGL fails
+    // (src/lib/renderer.ts). The screen says which it is, for support and
+    // the tests: `data-renderer`.
     let webgl: WebglAddon | null = null;
+    const markRenderer = () => (element.dataset.renderer = webgl ? "webgl" : "dom");
     const loadWebgl = () => {
       try {
         const addon = new WebglAddon();
         addon.onContextLoss(() => {
           addon.dispose();
-          if (webgl === addon) webgl = null;
+          if (webgl !== addon) return;
+          webgl = null;
+          webglFailed("contextLost");
+          markRenderer();
         });
         term.loadAddon(addon);
         webgl = addon;
       } catch {
-        // No WebGL: xterm falls back to its DOM renderer.
+        webglFailed("noContext");
       }
+      markRenderer();
+    };
+    const useRenderer = (setting: RendererSetting | undefined) => {
+      const wanted = rendererFor(setting).renderer === "webgl";
+      if (wanted && !webgl) loadWebgl();
+      else if (!wanted && webgl) {
+        webgl.dispose();
+        webgl = null;
+      }
+      markRenderer();
     };
     // Ligatures (Settings › Terminal): the addon is fetched the first time
     // they are turned on. WebGL draws from glyphs it made earlier, so it is
@@ -263,7 +282,7 @@ export function Screen({
         () => undefined,
       );
     };
-    loadWebgl();
+    useRenderer(useStore.getState().settings.terminal.renderer);
     setLigatures(useStore.getState().settings.terminal.ligatures);
     fit.fit();
     callbacks.current.onSize({ cols: term.cols, rows: term.rows });
@@ -344,9 +363,11 @@ export function Screen({
     };
     const offSettings = useStore.subscribe((state) => {
       if (state.settings.terminal === look) return;
+      const renderer = look.renderer;
       look = state.settings.terminal;
       restyle();
       setLigatures(look.ligatures);
+      if (look.renderer !== renderer) useRenderer(look.renderer);
     });
     // The bell flashes the tab, as the settings say.
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
@@ -545,11 +566,8 @@ export function Screen({
         if (message.error?.code === "containerStopped") {
           const at = Number(message.error.args.at) || now;
           const code = message.error.args.code;
-          term.write(
-            `
-${notice(code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) }))}
-`,
-          );
+          const said = code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) });
+          term.write(`\r\n${notice(said)}\r\n`);
         }
         if (message.withoutStatus) {
           // Over without a word on how the shell ended, on a connection that held: nothing was lost, so nothing

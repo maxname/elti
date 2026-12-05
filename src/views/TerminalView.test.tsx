@@ -5,6 +5,7 @@ import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type Host, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { panesMoving } from "../lib/paneMotion";
+import { forgetRendererChoice } from "../lib/renderer";
 import { TERMINAL_COLOURS } from "../lib/terminalLook";
 import { applyAppearanceSetting } from "../lib/theme";
 import { type TerminalPane, type TerminalTab, singlePaneTab, useStore } from "../lib/store";
@@ -85,9 +86,21 @@ vi.mock("@xterm/addon-search", () => ({
   },
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+/** The WebGL renderers loaded, newest last: the screen's context can be lost through them. */
+const webgls = vi.hoisted(() => [] as { lose(): void; disposed: boolean }[]);
 vi.mock("@xterm/addon-webgl", () => ({
   WebglAddon: class {
-    onContextLoss() {}
+    disposed = false;
+    lose = () => {};
+    constructor() {
+      webgls.push(this);
+    }
+    onContextLoss(handler: () => void) {
+      this.lose = handler;
+    }
+    dispose() {
+      this.disposed = true;
+    }
   },
 }));
 
@@ -215,6 +228,62 @@ function renderTerminal(at: TerminalTab = tab()) {
     </WindowChrome>,
   );
 }
+
+describe("TerminalView: how the screen is drawn", () => {
+  /** WebGL 2 on a device whose renderer is `gpu`. */
+  function withWebgl(gpu: string) {
+    const gl = {
+      RENDERER: 0x1f01,
+      getExtension: (name: string) => (name === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null),
+      getParameter: () => gpu,
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((kind: string) => (kind === "webgl2" ? gl : null)) as never);
+  }
+  const drawnWith = (container: HTMLElement) => container.querySelector("[data-renderer]")?.getAttribute("data-renderer");
+
+  beforeEach(() => {
+    webgls.length = 0;
+    localStorage.clear();
+    forgetRendererChoice();
+  });
+  afterEach(() => {
+    localStorage.clear();
+    forgetRendererChoice();
+    useStore.setState((s) => ({ settings: { ...s.settings, terminal: { ...s.settings.terminal, renderer: "auto" } } }));
+  });
+
+  it("is WebGL on a GPU, and the browser's text from the moment its context is lost", () => {
+    withWebgl("Adreno (TM) 740");
+    const first = renderTerminal();
+    expect(drawnWith(first.container)).toBe("webgl");
+    expect(webgls).toHaveLength(1);
+    act(() => webgls[0].lose());
+    expect(webgls[0].disposed).toBe(true);
+    expect(drawnWith(first.container)).toBe("dom");
+    first.unmount();
+    // The next screen does not try WebGL again.
+    const second = renderTerminal();
+    expect(drawnWith(second.container)).toBe("dom");
+    expect(webgls).toHaveLength(1);
+  });
+
+  it("is the browser's text under SwiftShader, which draws the glyphs wrong", () => {
+    withWebgl("Google SwiftShader");
+    const { container } = renderTerminal();
+    expect(drawnWith(container)).toBe("dom");
+    expect(webgls).toHaveLength(0);
+  });
+
+  it("follows the hidden setting, there and then", () => {
+    withWebgl("Google SwiftShader");
+    const { container } = renderTerminal();
+    act(() => useStore.setState((s) => ({ settings: { ...s.settings, terminal: { ...s.settings.terminal, renderer: "webgl" } } })));
+    expect(drawnWith(container)).toBe("webgl");
+    act(() => useStore.setState((s) => ({ settings: { ...s.settings, terminal: { ...s.settings.terminal, renderer: "dom" } } })));
+    expect(drawnWith(container)).toBe("dom");
+    expect(webgls[0].disposed).toBe(true);
+  });
+});
 
 describe("TerminalView: title bar", () => {
   it("puts Files, the splits and Snippets first and the search field last, as in the mockup", () => {
