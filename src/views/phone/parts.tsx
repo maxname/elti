@@ -65,16 +65,16 @@ export function PhoneSearch({ value, label, onChange }: { value: string; label: 
 }
 
 /** The bar of a page opened from another: Back to it, this page's name, its tools. */
-export function PhoneNav({ back, onBack, title, children }: { back: string; onBack(): void; title?: ReactNode; children?: ReactNode }) {
+export function PhoneNav({ back, onBack, title, children, compact }: { back: string; onBack(): void; title?: ReactNode; children?: ReactNode; compact?: boolean }) {
   const { t } = useTranslation();
   return (
-    <header className="phone-nav">
+    <header className={cx("phone-nav", compact && "max-[360px]:gap-1!")}>
       <button type="button" className="phone-back" aria-label={t("phone.backTo", { page: back })} onClick={onBack}>
         <ChevronLeft size={24} className="-ml-1 flex-none" style={{ strokeWidth: 2.2 }} />
         <span className="truncate">{back}</span>
       </button>
       <div className="flex min-w-0 flex-col items-center">{title}</div>
-      <div className="flex items-center justify-end gap-1">{children}</div>
+      <div className={cx("flex items-center justify-end gap-1", compact && "max-[360px]:gap-0")}>{children}</div>
     </header>
   );
 }

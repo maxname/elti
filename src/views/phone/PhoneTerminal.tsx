@@ -83,6 +83,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
     <div className="flex min-h-0 flex-1 flex-col" data-session={pane.id}>
       <div className="bar">
         <PhoneNav
+          compact
           back={pane.hostId ? t("phone.hosts") : t("phone.environments")}
           onBack={() => activate(HOME)}
           title={
@@ -91,9 +92,9 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
                 {pane.color ? <HostMark color={pane.color} size={12} /> : <SquareTerminal size={15} className="flex-none text-ink2" />}
                 <span className="truncate text-[17px] leading-[22px] font-semibold" data-clip>{title}</span>
               </span>
-              <span role="status" className={cx("flex items-center gap-1.5 text-[13px] leading-4", tone)}>
+              <span role="status" className={cx("flex max-w-full min-w-0 items-center gap-1.5 text-[13px] leading-4", tone)}>
                 <Lamp tone={state.lamp.tone} hollow={state.lamp.hollow} />
-                <span className="truncate">{status}</span>
+                <span className="min-w-0 wrap-anywhere">{status}</span>
                 {open && pane.recording && <span className="text-bad" aria-label={t("terminal.cast.active")}>●</span>}
               </span>
             </>
