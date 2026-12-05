@@ -40,6 +40,7 @@ fn device(name: &str) -> Device {
         vault: vault.clone(),
         settings: settings.clone(),
         default_name: name.to_owned(),
+        interaction: None,
     });
     engine
         .lookup_for
@@ -674,6 +675,7 @@ async fn the_status_names_the_folder_and_the_device() {
         vault: a.vault.clone(),
         settings: a.settings.clone(),
         default_name: "ignored".into(),
+        interaction: None,
     });
     assert_eq!(again.status().device_name, "Work Mac");
     assert_eq!(again.status().device, on.device);
@@ -755,4 +757,238 @@ async fn a_snapshot_in_another_devices_place_is_skipped() {
     std::fs::rename(&own, devices.join(format!("{}.snap", Uuid::new_v4()))).unwrap();
     synced(&a).await;
     assert_eq!(labels(&a.vault), ["web-01"]);
+}
+
+/// Whether the device still keeps the record, deleted or not.
+fn keeps(d: &Device, id: Uuid) -> bool {
+    d.engine
+        .read_local()
+        .unwrap()
+        .replica
+        .objects
+        .contains_key(&id)
+}
+
+#[tokio::test]
+async fn a_deletion_is_forgotten_once_every_device_has_seen_it() {
+    let cloud = Cloud::new();
+    let a = device("MacBook");
+    let b = device("Pixel");
+    let c = device("Old laptop");
+    let web = a.vault.save_host(host("web-01", 22)).unwrap().id;
+    a.vault.save_host(host("db-01", 5432)).unwrap();
+    let words = started(&a, &cloud).await;
+    for (d, name) in [(&b, "Pixel"), (&c, "Old laptop")] {
+        d.engine
+            .join_with_phrase(cloud.storage(), name, &words.join(" "))
+            .await
+            .unwrap();
+    }
+    for d in [&a, &b, &c] {
+        synced(d).await;
+    }
+
+    a.vault.delete_host(web).unwrap();
+    synced(&a).await;
+    synced(&b).await;
+    synced(&a).await;
+    // C has not seen the deletion: the others keep the tombstone, which
+    // keeps C's copy of the host from coming back.
+    assert!(keeps(&a, web) && keeps(&b, web));
+    synced(&c).await;
+    assert_eq!(labels(&c.vault), ["db-01"]);
+    // A reads that C has it now: forgotten. B's older snapshot still has
+    // the tombstone; taken in and forgotten again, it changes nothing.
+    synced(&a).await;
+    assert!(!keeps(&a, web));
+    synced(&b).await;
+    synced(&c).await;
+    synced(&a).await;
+    for d in [&a, &b, &c] {
+        assert!(!keeps(d, web), "{} keeps it", d.engine.status().device_name);
+        assert_eq!(labels(&d.vault), ["db-01"]);
+    }
+    // A new device never hears of it.
+    let d = device("New phone");
+    d.engine
+        .join_with_phrase(cloud.storage(), "New phone", &words.join(" "))
+        .await
+        .unwrap();
+    assert!(!keeps(&d, web));
+    assert_eq!(labels(&d.vault), ["db-01"]);
+}
+
+#[tokio::test]
+async fn a_device_never_heard_from_keeps_deletions_and_a_removed_one_does_not() {
+    let cloud = Cloud::new();
+    let a = device("MacBook");
+    let b = device("Pixel");
+    let web = a.vault.save_host(host("web-01", 22)).unwrap().id;
+    let words = started(&a, &cloud).await;
+    b.engine
+        .join_with_phrase(cloud.storage(), "Pixel", &words.join(" "))
+        .await
+        .unwrap();
+    // B's snapshot is there, A has not read it yet: A cannot know what B
+    // has seen, so it keeps the tombstone.
+    a.vault.delete_host(web).unwrap();
+    synced(&a).await;
+    assert!(keeps(&a, web));
+    synced(&b).await;
+    synced(&a).await;
+    assert!(!keeps(&a, web));
+
+    // A removed device that never saw a deletion does not hold it up.
+    let c = device("Old laptop");
+    c.engine
+        .join_with_phrase(cloud.storage(), "Old laptop", &words.join(" "))
+        .await
+        .unwrap();
+    synced(&a).await;
+    let db = a.vault.save_host(host("db-01", 5432)).unwrap().id;
+    synced(&a).await;
+    synced(&b).await;
+    synced(&c).await;
+    a.engine
+        .remove_device(c.engine.status().device)
+        .await
+        .unwrap();
+    a.vault.delete_host(db).unwrap();
+    synced(&a).await;
+    synced(&b).await;
+    synced(&a).await;
+    assert!(!keeps(&a, db));
+    assert!(labels(&a.vault).is_empty());
+}
+
+/// Sync through `storage` from start to removal: a device starts it, two
+/// join, they merge both ways, one is removed (the manifest written over
+/// the one read), and one turns off. Whatever the storage, the same must
+/// hold; `writes` is what it should promise.
+pub(super) async fn round_trip(storage: Storage, writes: Option<Writes>) {
+    let a = device("MacBook");
+    let b = device("Pixel");
+    let c = device("Old laptop");
+    a.vault.save_host(host("web-01", 22)).unwrap();
+    b.vault.save_host(host("db-01", 5432)).unwrap();
+
+    let found = a.engine.inspect(&storage).await.unwrap();
+    assert!(!found.in_use);
+    assert_eq!(found.writes, writes);
+    let words = a.engine.start(storage.clone(), "MacBook").await.unwrap();
+    let on = a.engine.status();
+    assert_eq!(on.writes, writes);
+    // The password is in the vault, never in sync.json or the status.
+    if let Some(secret) = storage.secret() {
+        let setup = std::fs::read_to_string(a.dir.join(SETUP_FILE)).unwrap();
+        assert!(!setup.contains(secret), "{setup}");
+        assert!(!serde_json::to_string(&on).unwrap().contains(secret));
+        assert_eq!(
+            a.vault
+                .sync_read(|d| d.sync_secret.clone())
+                .unwrap()
+                .as_deref(),
+            Some(secret)
+        );
+    }
+    assert!(b.engine.inspect(&storage).await.unwrap().in_use);
+    for (d, name) in [(&b, "Pixel"), (&c, "Old laptop")] {
+        d.engine
+            .join_with_phrase(storage.clone(), name, &words.join(" "))
+            .await
+            .unwrap();
+    }
+    synced(&a).await;
+    assert_eq!(labels(&a.vault), ["db-01", "web-01"]);
+    assert_eq!(labels(&b.vault), ["db-01", "web-01"]);
+
+    // Changes go both ways, from the storage written down without its
+    // secret: the vault's is used.
+    let web = a
+        .vault
+        .hosts()
+        .into_iter()
+        .find(|h| h.label == "web-01")
+        .unwrap()
+        .id;
+    edit(&b.vault, web, |h| h["port"] = json!(2222));
+    synced(&b).await;
+    synced(&a).await;
+    assert_eq!(a.vault.host(web).unwrap().port, 2222);
+
+    // A removal moves the sync to a new key over the manifest read.
+    let lost = c.engine.status().device;
+    let status = a.engine.remove_device(lost).await.unwrap();
+    assert_eq!(status.phase, Phase::Idle, "{:?}", status.error);
+    assert_eq!(c.engine.sync_now().await.phase, Phase::Removed);
+    b.vault.save_host(host("cache-01", 6379)).unwrap();
+    synced(&b).await;
+    synced(&a).await;
+    assert_eq!(labels(&a.vault), ["cache-01", "db-01", "web-01"]);
+
+    // Turned off: the storage's secret goes with the rest.
+    b.engine.turn_off().await.unwrap();
+    assert_eq!(b.vault.sync_read(|d| d.sync_secret.clone()).unwrap(), None);
+    synced(&a).await;
+}
+
+#[tokio::test]
+async fn sync_goes_through_a_git_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("sync.git");
+    git2::Repository::init_bare(&repo).unwrap();
+    round_trip(
+        Storage::Git {
+            repo: format!("file://{}", repo.display()),
+            host: None,
+            branch: String::new(),
+        },
+        Some(Writes::Checked),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sync_goes_through_a_webdav_server_that_checks_versions() {
+    let dav = webdav::test_server::start(true, 0).await;
+    round_trip(
+        Storage::WebDav {
+            url: dav.url(),
+            username: "elti".into(),
+            password: Some("webdav-pw".into()),
+        },
+        Some(Writes::Checked),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sync_goes_through_a_webdav_server_that_does_not_and_says_so() {
+    let dav = webdav::test_server::start(false, 0).await;
+    round_trip(
+        Storage::WebDav {
+            url: dav.url(),
+            username: "elti".into(),
+            password: Some("webdav-pw".into()),
+        },
+        Some(Writes::Unchecked),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_storage_that_needs_a_password_and_has_none_says_so() {
+    let dav = webdav::test_server::start(true, 0).await;
+    let a = device("MacBook");
+    let error = a
+        .engine
+        .inspect(&Storage::WebDav {
+            url: dav.url(),
+            username: "elti".into(),
+            password: None,
+        })
+        .await
+        .unwrap_err()
+        .describe();
+    assert_eq!(error.code, "syncSecretMissing");
 }

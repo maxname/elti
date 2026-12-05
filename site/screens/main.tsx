@@ -431,7 +431,7 @@ mockIPC(
           ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
           : VAULT;
       case "sync_status":
-        return SYNC;
+        return SYNC_SCENES[scene] ?? SYNC;
       case "sync_cloud_folders":
         return [];
       case "forward_statuses":
@@ -611,6 +611,26 @@ const SYNC = {
   ],
 };
 
+// Settings › Sync while it is off, with a storage besides a folder chosen:
+// what each kind asks for (the secret is never shown back, so it is empty).
+const SYNC_OFF = { ...SYNC, phase: "off", place: null, lastSyncAt: null, devices: [], conflicts: [] };
+const SYNC_SCENES: Record<string, unknown> = {
+  "settings-sync-webdav": { ...SYNC_OFF, storage: { kind: "webdav", url: "https://cloud.northwind.dev/remote.php/dav/files/anna/", username: "anna" } },
+  "settings-sync-s3": {
+    ...SYNC_OFF,
+    storage: { kind: "s3", endpoint: "https://s3.eu-central-003.backblazeb2.com", region: "eu-central-003", bucket: "northwind-elti", prefix: "", accessKey: "003a8f61c2e9d7b0000000004" },
+  },
+  "settings-sync-git": { ...SYNC_OFF, storage: { kind: "git", repo: "/srv/git/elti.git", host: "bastion", branch: "" } },
+  // On, through a server that does not check versions.
+  "settings-sync-unchecked": {
+    ...SYNC,
+    storage: { kind: "webdav", url: "http://nas.local:8080/", username: "anna" },
+    place: "http://nas.local:8080/Elti Sync/",
+    writes: "unchecked",
+    conflicts: [],
+  },
+};
+
 // ---- scenes -----------------------------------------------------------------
 
 function until(check: () => boolean): Promise<void> {
@@ -718,7 +738,7 @@ async function main() {
   }
 
   if (label === "settings") {
-    localStorage.setItem("settings-pane", scene.replace("settings-", "").replace(/-linux$/, ""));
+    localStorage.setItem("settings-pane", scene.replace("settings-", "").replace(/-linux$/, "").replace(/^sync-.*/, "sync"));
     root.render(<SettingsWindow />);
     await wait(500);
     return;

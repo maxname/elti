@@ -577,6 +577,10 @@ pub(crate) struct VaultData {
     pub(crate) agent_access_events: Vec<crate::agent_access::Event>,
     pub(crate) ai_config: Option<crate::ai::Config>,
     pub(crate) ai_disabled_hosts: std::collections::HashSet<Id>,
+    /// The password or secret key of the storage sync goes to (WebDAV, S3);
+    /// this device's own, never synced and never exported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sync_secret: Option<String>,
 }
 
 /// What the UI sees of the vault: no passwords, no private keys.

@@ -340,6 +340,20 @@ impl Replica {
     pub fn latest(&self) -> Option<Stamp> {
         self.objects.values().filter_map(Object::latest).max()
     }
+
+    /// Forgets the deleted records each of whose writes `everyone_saw`:
+    /// every device still in the sync has the deletion, so none can bring
+    /// the record back, and none needs the tombstone to keep it away. A
+    /// device that merges an older replica with the tombstone in takes it
+    /// in again, and forgets it again; the outcome is the same. Returns how
+    /// many were forgotten.
+    pub fn forget_deleted(&mut self, everyone_saw: impl Fn(&Stamp) -> bool) -> usize {
+        let before = self.objects.len();
+        self.objects.retain(|_, object| {
+            !(object.is_deleted() && object.fields.values().all(|f| everyone_saw(&f.stamp)))
+        });
+        before - self.objects.len()
+    }
 }
 
 #[cfg(test)]

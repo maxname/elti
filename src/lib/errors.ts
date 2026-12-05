@@ -249,6 +249,20 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   syncRemoved: [],
   syncStorageEmpty: [],
   syncNewer: [],
+  // Another device wrote the manifest first, a server that did not answer or
+  // did not take a request: worth another go. A refused password, an address
+  // or a branch Elti cannot use is fixed in the storage's own fields.
+  syncStorageChanged: ["tryAgain"],
+  syncSecretMissing: [],
+  syncWebdavUrl: [],
+  syncWebdavDenied: [],
+  syncWebdavFailed: ["tryAgain"],
+  syncS3Invalid: [],
+  syncS3Denied: [],
+  syncS3Failed: ["tryAgain"],
+  syncGitBranch: [],
+  syncGitRepo: [],
+  syncGitFailed: ["tryAgain"],
 
   // Shown under a field in a sheet: the sheet's own button tries again.
   portRange: [],
