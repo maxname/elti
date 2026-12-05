@@ -106,6 +106,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             crate::quit::request(app, crate::quit::Path::Menu);
             return;
         }
+        // Lock Vault is in the menu bar, a Mac's.
+        #[cfg(target_os = "macos")]
         if id == "lock-vault" {
             crate::lock::lock_now(app);
             return;

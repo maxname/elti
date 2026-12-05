@@ -90,6 +90,7 @@ Short, as macOS itself labels them. In Chinese, macOS's own words where it has t
 | Keychain | Связка ключей | 钥匙串 |
 | This PC (Windows) | Этот компьютер | 此电脑 (in a sentence: 这台电脑) |
 | Minimize / Maximize / Restore Down / Close (Windows) | Свернуть / Развернуть / Свернуть в окно / Закрыть | 最小化 / 最大化 / 向下还原 / 关闭 |
+| system tray (Windows) | область уведомлений | 系统托盘 | Where the menu bar item of a Mac is, on Windows |
 
 ## How Chinese is written
 
