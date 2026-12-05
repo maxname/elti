@@ -4,6 +4,7 @@ import {
   type Ctx, type Env,
 } from './common';
 import { localMessages } from './messages';
+import { sendMail } from './mail';
 import { newSession } from './session';
 
 function generateCode() {
@@ -13,23 +14,6 @@ function generateCode() {
     crypto.getRandomValues(random);
   } while (random[0] >= limit);
   return String(random[0] % 100_000_000).padStart(8, '0');
-}
-
-async function deliver(env: Env, email: string, code: string, language: string | undefined) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM) throw new ApiError(503, 'mail_unavailable');
-  const copy = localMessages(language);
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      redirect: 'error',
-      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [email], subject: copy.subject, text: copy.email(code) }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error('Rejected');
-  } catch {
-    throw new ApiError(503, 'mail_unavailable');
-  }
 }
 
 export async function startEmail(ctx: Ctx) {
@@ -56,7 +40,8 @@ export async function startEmail(ctx: Ctx) {
   `).bind(challenge, address, sealed, expected, time + 600).run();
 
   try {
-    await deliver(env, input.email, code, ctx.req.header('Accept-Language'));
+    const copy = localMessages(ctx.req.header('Accept-Language'));
+    await sendMail(env, { to: input.email, subject: copy.subject, text: copy.email(code) });
   } catch (error) {
     await env.DB.prepare("DELETE FROM email_challenges WHERE id = ? AND state = 'sending'").bind(challenge).run();
     throw error;
