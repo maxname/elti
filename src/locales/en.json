@@ -1189,9 +1189,10 @@
       "withFaceId": "With Face ID",
       "withFingerprint": "With a fingerprint",
       "otherwisePhone": "Otherwise with the phone’s passcode.",
-      "noFaceId": "This iPhone has no Face ID set up: the vault asks for its passcode.",
-      "noFingerprint": "This phone has no fingerprint set up: the vault asks for its screen lock.",
-      "eraseNotePhone": "Removes every host, key and snippet from this phone. Servers are not touched."
+      "eraseNotePhone": "Removes every host, key and snippet from this phone. Servers are not touched.",
+      "withFace": "With Face Unlock",
+      "noBiometryIphone": "This iPhone has no Face ID or Touch ID set up: the vault asks for its passcode.",
+      "noBiometryAndroid": "This phone has no fingerprint or face set up: the vault asks for its screen lock."
     }
   },
   "knownHosts": {
@@ -1784,7 +1785,8 @@
       "vaultPassword": "Unlocked with the vault password {{when}}",
       "faceId": "Unlocked with Face ID {{when}}",
       "fingerprint": "Unlocked with a fingerprint {{when}}",
-      "passcode": "Unlocked with the phone’s passcode {{when}}"
+      "passcode": "Unlocked with the phone’s passcode {{when}}",
+      "face": "Unlocked with Face Unlock {{when}}"
     },
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
@@ -2153,7 +2155,8 @@
     "lock": {
       "unlockFaceId": "Unlock with Face ID",
       "unlockFingerprint": "Unlock with Fingerprint",
-      "unlockPasscode": "Unlock with Passcode"
+      "unlockPasscode": "Unlock with Passcode",
+      "unlockFace": "Unlock with Face Unlock"
     }
   },
   "containers": {

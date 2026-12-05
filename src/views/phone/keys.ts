@@ -76,11 +76,21 @@ export function typedText(data: string, modifiers: Modifiers): string {
   return out + rest.join("");
 }
 
-function controlOf(char: string): string {
+/**
+ * The Russian keyboard's letters on the Latin keys they share (ЙЦУКЕН on
+ * QWERTY). A desktop terminal takes Ctrl+C by the key, whatever the layout;
+ * a phone's keyboard gives only the letter, so ctrl then «с» is Ctrl+C here.
+ */
+const ON_LATIN_KEY: Record<string, string> = Object.fromEntries(
+  [..."йцукенгшщзхъфывапролджэячсмитьбюё"].map((letter, i) => [letter, "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"[i]]),
+);
+
+function controlOf(typed: string): string {
+  const char = ON_LATIN_KEY[typed.toLowerCase()] ?? typed;
   if (char === "?") return "\x7f";
   if (char === " ") return "\x00";
   const code = char.toUpperCase().charCodeAt(0);
   // @ A–Z [ \ ] ^ _ are 64–95: their control characters are 0–31.
   if (code >= 64 && code <= 95) return String.fromCharCode(code - 64);
-  return char;
+  return typed;
 }

@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 
-import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
+import { type Biometry, type ImportSummary, type VaultLock, api, isCancelled } from "./api";
 import { errorText } from "./errors";
 import { isShortcut } from "./shortcuts";
 import { locale, sentences, t } from "./i18n";
@@ -96,13 +96,22 @@ export function lockLine(lock: VaultLock, now = Date.now(), os: Os = ""): string
   if (lock.locked) return t("lock.now.locked", { when });
   switch (lock.how) {
     case "touchId":
-      return t(os === "ios" ? "lock.now.faceId" : os === "android" ? "lock.now.fingerprint" : "lock.now.touchId", { when });
+      return t(`lock.now.${biometryOf(lock, os)}`, { when });
     case "password":
       if (lock.unlockWith !== "system") return t("lock.now.vaultPassword", { when });
       return t(isPhone(os) ? "lock.now.passcode" : "lock.now.accountPassword", { when });
     default:
       return t("lock.now.opened", { when });
   }
+}
+
+/**
+ * Which biometry the lock speaks of: what the core says is set up, or, when
+ * none is, what this kind of device usually has (Face ID on an iPhone, a
+ * fingerprint on Android, Touch ID on a Mac).
+ */
+export function biometryOf(lock: Pick<VaultLock, "biometry">, os: Os): Biometry {
+  return lock.biometry ?? (os === "ios" ? "faceId" : os === "android" ? "fingerprint" : "touchId");
 }
 
 /** Why the vault is locked, for the main window: "Locked after 15 minutes without use, today at 18:42." */

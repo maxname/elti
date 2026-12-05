@@ -64,6 +64,17 @@ describe("typed text", () => {
     expect(typedText("1", ctrl)).toBe("1");
   });
 
+  it("takes a Russian letter by the key it is on, as a desktop terminal does", () => {
+    // с is on C, ч on X, в on D, х on [.
+    expect(typedText("с", ctrl)).toBe("\x03");
+    expect(typedText("Ч", ctrl)).toBe("\x18");
+    expect(typedText("в", ctrl)).toBe("\x04");
+    expect(typedText("х", ctrl)).toBe("\x1b");
+    // Without ctrl, a letter is a letter.
+    expect(typedText("с", NO_MODIFIERS)).toBe("с");
+    expect(typedText("ж", ctrl)).toBe("ж");
+  });
+
   it("has ESC before it with Alt, and only its first character changes", () => {
     expect(typedText("b", alt)).toBe("\x1bb");
     expect(typedText("x", both)).toBe("\x1b\x18");

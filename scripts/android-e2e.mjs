@@ -132,6 +132,9 @@ async function typeLine(text) {
 const label = "e2e-sshd";
 await until("the phone shell", `return !!document.querySelector('[data-shell="phone"] [role="tablist"]')`, 90);
 
+// A container left from an earlier run would already have the files: start without them.
+execFileSync("docker", ["exec", "sshd", "rm", "-f", "/tmp/elti-e2e", "/tmp/elti-after-ctrl-c"]);
+
 console.log("saving the host");
 await page(`
   await window.__TAURI_INTERNALS__.invoke("host_save", { input: {
@@ -151,7 +154,9 @@ await tap(row);
 await until("the host key question", `return !!${buttonWith("Trust and Connect")}`);
 await page(`${buttonWith("Trust and Connect")}.click(); return true;`);
 await until("Connected in the session's bar", `return document.querySelector("[data-session] [role=status]")?.textContent.startsWith("Connected")`, 60);
-// The shell's prompt comes a moment after Connected.
+// Connected is the channel's; the shell prints its prompt a little later.
+// What is typed meanwhile waits in the pty, and every check below waits for
+// its file on the server, so a slow shell only takes longer.
 await sleep(2000);
 
 console.log("running a command");

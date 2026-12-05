@@ -33,7 +33,7 @@ use ios::passcode;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use sshterm_core::vault::keystore::KeyStore;
@@ -110,21 +110,49 @@ fn biometry_available(app: &AppHandle) -> bool {
         .is_some_and(|status| status.is_available)
 }
 
-/// The answer of [`biometry_available`] as last asked: when Elti started and
-/// each time it comes back to the screen (a face or finger may have been set
-/// up meanwhile). The lock's state is described often, and asking the
-/// system each time would wait on its main thread.
-static BIOMETRY: AtomicBool = AtomicBool::new(false);
+/// What biometry is set up and can be used now: 0 none, 1 a finger (Touch
+/// ID, a fingerprint), 2 a face (Face ID, Android's face unlock).
+fn biometry_now(app: &AppHandle) -> u8 {
+    use tauri_plugin_biometric::BiometryType;
+    match app
+        .try_state::<tauri_plugin_biometric::Biometric<Wry>>()
+        .and_then(|biometric| biometric.status().ok())
+    {
+        Some(status) if status.is_available => match status.biometry_type {
+            BiometryType::FaceID => 2,
+            // Available, of a kind the plugin does not name: a finger, the usual one.
+            _ => 1,
+        },
+        _ => 0,
+    }
+}
+
+/// The answer of [`biometry_now`] as last asked: when Elti started and each
+/// time it comes back to the screen (a face or finger may have been set up
+/// meanwhile). The lock's state is described often, and asking the system
+/// each time would wait on its main thread.
+static BIOMETRY: AtomicU8 = AtomicU8::new(0);
 
 pub fn biometry() -> bool {
-    BIOMETRY.load(Ordering::Relaxed)
+    BIOMETRY.load(Ordering::Relaxed) != 0
+}
+
+/// Which biometry, in the words the page uses (`VaultLock.biometry`):
+/// "faceId" or "touchId" on an iPhone, "face" or "fingerprint" on Android.
+pub fn biometry_kind() -> Option<&'static str> {
+    let ios = cfg!(target_os = "ios");
+    match BIOMETRY.load(Ordering::Relaxed) {
+        2 => Some(if ios { "faceId" } else { "face" }),
+        1 => Some(if ios { "touchId" } else { "fingerprint" }),
+        _ => None,
+    }
 }
 
 /// Asks again whether Face ID, Touch ID or a fingerprint is there, off the
 /// main thread.
 pub fn refresh_biometry(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || BIOMETRY.store(biometry_available(&app), Ordering::Relaxed));
+    std::thread::spawn(move || BIOMETRY.store(biometry_now(&app), Ordering::Relaxed));
 }
 
 /// Asks the person holding the phone to prove it is them, saying why
@@ -201,7 +229,7 @@ pub fn on_background(app: &AppHandle) {
 /// Elti is on the screen again: the page looks for sessions the system
 /// dropped meanwhile and reconnects them.
 pub fn on_foreground(app: &AppHandle) {
-    BIOMETRY.store(biometry_available(app), Ordering::Relaxed);
+    BIOMETRY.store(biometry_now(app), Ordering::Relaxed);
     let _ = app.emit("app-foreground", ());
 }
 

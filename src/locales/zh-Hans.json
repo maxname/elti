@@ -1138,9 +1138,10 @@
       "withFaceId": "使用面容 ID",
       "withFingerprint": "使用指纹",
       "otherwisePhone": "否则使用手机密码。",
-      "noFaceId": "这台 iPhone 尚未设置面容 ID：保管库会要求输入它的密码。",
-      "noFingerprint": "这部手机尚未设置指纹：保管库会要求解除屏幕锁定。",
-      "eraseNotePhone": "从这部手机上移除所有主机、密钥和代码片段。服务器不受影响。"
+      "eraseNotePhone": "从这部手机上移除所有主机、密钥和代码片段。服务器不受影响。",
+      "withFace": "使用人脸解锁",
+      "noBiometryIphone": "这台 iPhone 尚未设置面容 ID 或触控 ID：保管库会要求输入它的密码。",
+      "noBiometryAndroid": "这部手机尚未设置指纹或人脸：保管库会要求解除屏幕锁定。"
     }
   },
   "knownHosts": {
@@ -1690,7 +1691,8 @@
       "vaultPassword": "{{when}} 使用保管库密码解锁",
       "faceId": "{{when}} 使用面容 ID 解锁",
       "fingerprint": "{{when}} 使用指纹解锁",
-      "passcode": "{{when}} 使用手机密码解锁"
+      "passcode": "{{when}} 使用手机密码解锁",
+      "face": "{{when}} 使用人脸解锁"
     },
     "minutes_other": "{{count}} 分钟",
     "hours_other": "{{count}} 小时",
@@ -2032,7 +2034,8 @@
     "lock": {
       "unlockFaceId": "使用面容 ID 解锁",
       "unlockFingerprint": "使用指纹解锁",
-      "unlockPasscode": "使用密码解锁"
+      "unlockPasscode": "使用密码解锁",
+      "unlockFace": "使用人脸解锁"
     }
   },
   "containers": {

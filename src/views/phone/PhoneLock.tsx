@@ -8,14 +8,26 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Refusal, TextField } from "../../components/ui";
-import { lockReason, unlock, useLock } from "../../lib/lock";
+import type { VaultLock } from "../../lib/api";
+import { biometryOf, lockReason, unlock, useLock } from "../../lib/lock";
 import { useStore } from "../../lib/store";
 
-/** The words and icon of the unlock button: Face ID, a fingerprint, the passcode, the vault password. */
-export function unlockWay(os: string | undefined, lock: { unlockWith: "system" | "password"; touchId: boolean }, biometry: boolean) {
+const WAYS = {
+  faceId: { key: "phone.lock.unlockFaceId", Icon: ScanFace },
+  face: { key: "phone.lock.unlockFace", Icon: ScanFace },
+  touchId: { key: "lock.screen.unlockTouchId", Icon: Fingerprint },
+  fingerprint: { key: "phone.lock.unlockFingerprint", Icon: Fingerprint },
+} as const;
+
+/**
+ * The words and icon of the unlock button: Face ID, Touch ID, a fingerprint
+ * or face unlock as the phone has it; the passcode where none is set up or
+ * the setting (`enabled`, Settings › Vault) is off; the vault's password.
+ */
+export function unlockWay(os: string | undefined, lock: Pick<VaultLock, "unlockWith" | "touchId" | "biometry">, enabled: boolean) {
   if (lock.unlockWith === "password") return { key: "lock.screen.unlock", Icon: Lock } as const;
-  if (!lock.touchId || !biometry) return { key: "phone.lock.unlockPasscode", Icon: Lock } as const;
-  return os === "ios" ? ({ key: "phone.lock.unlockFaceId", Icon: ScanFace } as const) : ({ key: "phone.lock.unlockFingerprint", Icon: Fingerprint } as const);
+  if (!lock.touchId || !enabled) return { key: "phone.lock.unlockPasscode", Icon: Lock } as const;
+  return WAYS[biometryOf(lock, os ?? "")];
 }
 
 export function PhoneLock() {

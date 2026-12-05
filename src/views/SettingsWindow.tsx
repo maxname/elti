@@ -27,7 +27,7 @@ import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation, t as translate } from "../lib/i18n";
 import { currentOs, drawsWindowButtons, hasTray, isPhone, onThisMachine } from "../lib/platform";
-import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, lockMoment, unlock, useLock, watchUse } from "../lib/lock";
+import { applyLock, biometryOf, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, lockMoment, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
 import {
@@ -870,6 +870,14 @@ function UserField({ value, onCommit }: { value: string; onCommit(user: string):
 
 // ---- Vault --------------------------------------------------------------------------
 
+/** Unlock it: With Touch ID, With Face ID, With a fingerprint, With face unlock. */
+const BIOMETRY_SETTING = {
+  touchId: "settings.vault.withTouchId",
+  faceId: "settings.vault.withFaceId",
+  fingerprint: "settings.vault.withFingerprint",
+  face: "settings.vault.withFace",
+} as const;
+
 type VaultSheet = { kind: "export" } | { kind: "import"; path: string } | { kind: "erase" } | { kind: "password" } | { kind: "removePassword" } | { kind: "unlock" };
 
 export function VaultPane() {
@@ -973,7 +981,7 @@ export function VaultPane() {
         <>
           <Row label={t("settings.vault.unlockIt")}>
             <Checkbox
-              label={t(os === "ios" ? "settings.vault.withFaceId" : os === "android" ? "settings.vault.withFingerprint" : "settings.vault.withTouchId")}
+              label={t(BIOMETRY_SETTING[lock ? biometryOf(lock, os ?? "") : "touchId"])}
               checked={v.touchId && !!lock?.touchId}
               disabled={!lock?.touchId}
               onChange={(touchId) => change({ touchId })}
@@ -983,7 +991,7 @@ export function VaultPane() {
             <Words quiet>
               {lock?.touchId
                 ? here({ mac: t("settings.vault.otherwiseMac"), windows: t("settings.vault.otherwiseMac"), other: t("settings.vault.otherwiseMac"), phone: t("settings.vault.otherwisePhone") })
-                : t(os === "ios" ? "settings.vault.noFaceId" : os === "android" ? "settings.vault.noFingerprint" : "settings.vault.noTouchId")}
+                : t(os === "ios" ? "settings.vault.noBiometryIphone" : os === "android" ? "settings.vault.noBiometryAndroid" : "settings.vault.noTouchId")}
             </Words>
           </Row>
         </>

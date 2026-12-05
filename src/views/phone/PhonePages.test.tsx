@@ -295,6 +295,16 @@ describe("the lock on a phone", () => {
     expect(unlockWay("ios", { ...lock, unlockWith: "password" }, true).key).toBe("lock.screen.unlock");
   });
 
+  it("names what the phone has, as the core says: Touch ID on an iPhone with a home button, face unlock on Android", () => {
+    expect(unlockWay("ios", { ...lock, biometry: "touchId" }, true).key).toBe("lock.screen.unlockTouchId");
+    expect(unlockWay("ios", { ...lock, biometry: "faceId" }, true).key).toBe("phone.lock.unlockFaceId");
+    expect(unlockWay("android", { ...lock, biometry: "face" }, true).key).toBe("phone.lock.unlockFace");
+    const at = Date.now();
+    const unlocked = { locked: false, since: at, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false } as const;
+    expect(lockLine({ ...unlocked, biometry: "touchId" }, at, "ios")).toMatch(/^Unlocked with Touch ID/);
+    expect(lockLine({ ...unlocked, biometry: "face" }, at, "android")).toMatch(/^Unlocked with Face Unlock/);
+  });
+
   it("says in Settings how it was unlocked, in the phone's words", () => {
     const at = Date.now();
     const unlocked = { locked: false, since: at, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false } as const;
