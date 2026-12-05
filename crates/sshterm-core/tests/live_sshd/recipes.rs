@@ -12,28 +12,11 @@ async fn recipe_uses_the_previous_exit_per_host_and_keeps_each_result() {
     };
     let other = Env::start().await.unwrap();
     std::fs::write(other.dir.join("authorized_keys"), &env.authorized_key).unwrap();
-    let first = env.core.vault.host(env.host).unwrap();
-    let second = env
-        .core
-        .vault
-        .save_host(HostInput {
-            id: None,
-            label: "second".into(),
-            address: first.address,
-            port: other.port,
-            username: first.username,
-            password: SecretChange::Keep,
-            key_id: first.key_id,
-            group_id: None,
-            jump_host_id: None,
-            tags: Vec::new(),
-            color: None,
-            agent_access: false,
-            forward_agent: None,
-            agent_socket: None,
-            containers_sudo: None,
-        })
-        .unwrap();
+    let mut second = forwarding(&env.core, env.host, false);
+    second.id = None;
+    second.label = "second".into();
+    second.port = other.port;
+    let second = env.core.vault.save_host(second).unwrap();
     let snippet = env
         .core
         .vault
