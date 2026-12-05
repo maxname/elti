@@ -10,9 +10,11 @@ interface Props {
 const { lang, group } = Astro.props;
 const found = shortcuts(lang).find((g) => g.group === group);
 if (!found) throw new Error(`The app has no shortcuts in the group ${group}`);
-const head = lang === "ru" ? ["Клавиши", "Что делают"] : ["Keys", "What they do"];
-const or = lang === "ru" ? "или" : "or";
-const words: Record<string, string> = lang === "ru" ? { click: "щелчок" } : {};
+const { head, or, words } = {
+  en: { head: ["Keys", "What they do"], or: "or", words: {} as Record<string, string> },
+  ru: { head: ["Клавиши", "Что делают"], or: "или", words: { click: "щелчок" } as Record<string, string> },
+  zh: { head: ["按键", "作用"], or: "或", words: { click: "点按" } as Record<string, string> },
+}[lang];
 ---
 
 <table class="ref-table" data-generated="shortcuts">

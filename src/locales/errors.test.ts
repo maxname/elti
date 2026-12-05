@@ -1,5 +1,5 @@
 // Every code the Rust side gives an error (sshterm_core::Error::describe and
-// Error::coded, the shell's own refusals) has words in both catalogues, so that
+// Error::coded, the shell's own refusals) has words in every catalogue, so that
 // none falls back to English or to the system's raw text by mistake, and an
 // answer to what can be done about it (src/lib/errors.ts, ui-rules §10).
 
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { ERROR_ACTIONS, remedyOf } from "../lib/errors";
 import en from "./en.json";
 import ru from "./ru.json";
+import zhHans from "./zh-Hans.json";
 
 const SOURCES = import.meta.glob(["/crates/*/src/**/*.rs", "/src-tauri/src/**/*.rs"], {
   query: "?raw",
@@ -113,6 +114,8 @@ describe("error codes", () => {
     expect(missing).toEqual([]);
     const missingRu = [...all].filter((code) => !UNTRANSLATED.has(code) && !has(code, ru)).sort();
     expect(missingRu).toEqual([]);
+    const missingZh = [...all].filter((code) => !UNTRANSLATED.has(code) && !has(code, zhHans)).sort();
+    expect(missingZh).toEqual([]);
   });
 
   it("are never only the system's own words", () => {
@@ -124,6 +127,7 @@ describe("error codes", () => {
         .sort();
     expect(bare(en)).toEqual([]);
     expect(bare(ru)).toEqual([]);
+    expect(bare(zhHans)).toEqual([]);
   });
 
   it("are given by the core's own failures too, not only by the library's", () => {
@@ -147,10 +151,11 @@ describe("error codes", () => {
     }
   });
 
-  it("have actions with names in both languages", () => {
+  it("have actions with names in every language", () => {
     for (const action of ERROR_ACTIONS) {
       expect(en.errorActions[action], action).toBeTruthy();
       expect(ru.errorActions[action], action).toBeTruthy();
+      expect(zhHans.errorActions[action], action).toBeTruthy();
     }
   });
 });

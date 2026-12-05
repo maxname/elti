@@ -77,7 +77,7 @@ import {
   pathCrumbs,
   tildePath,
 } from "../lib/format";
-import { t } from "../lib/i18n";
+import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
 import { onThisMachine, useOs } from "../lib/platform";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
@@ -1082,7 +1082,7 @@ function summary(entries: FileEntry[], picked: FileEntry[], available?: number |
   const bytes = picked.reduce((sum, entry) => sum + (entry.kind === "dir" ? 0 : entry.size), 0);
   const files = picked.some((entry) => entry.kind !== "dir");
   const selected = t("files.selectedOf", { picked: picked.length, count });
-  return files ? `${selected}, ${formatBytes(bytes)}` : selected;
+  return files ? clauses([selected, formatBytes(bytes)]) : selected;
 }
 
 /** An entry of a list as something to transfer. */
@@ -1185,10 +1185,7 @@ function Transfers({
       <div className="bar flex h-[30px] flex-none items-center gap-2 pr-2 pl-2.5">
         <h2 className="text-[12px] leading-4 font-semibold">{t("files.transfers.title")}</h2>
         <span className={cx("tnum text-[11px]", stopped > 0 ? "text-bad" : "text-ink3")}>
-          {parts
-            .filter(([n]) => n > 0)
-            .map(([n, word]) => t(`files.transfers.counts.${word}`, { count: n }))
-            .join(", ")}
+          {clauses(parts.filter(([n]) => n > 0).map(([n, word]) => t(`files.transfers.counts.${word}`, { count: n })))}
         </span>
         <span className="flex-1" />
         <Button size="sm" disabled={!finished} onClick={() => clear(tabId)}>
@@ -1357,7 +1354,7 @@ function stoppedMessage(progress: TransferProgress | null): string {
       : progress?.error
         ? errorText(progress.error)
         : t("files.transfers.stoppedText");
-  const reason = /[.!?]$/.test(said) ? said : `${said}.`;
+  const reason = sentence(said);
   if (!progress?.partial) return reason;
-  return `${reason} ${t("files.transfers.partKept", { name: progress.partial.replace(/\.part$/, "") })}`;
+  return sentences(reason, t("files.transfers.partKept", { name: progress.partial.replace(/\.part$/, "") }));
 }

@@ -1,5 +1,5 @@
 // The error messages the docs list: every code of `errors` in the app's
-// catalogues (src/locales), in English and Russian, with the actions the
+// catalogues (src/locales), in English, Russian and Simplified Chinese, with the actions the
 // app offers beside each (REMEDIES of src/lib/errors.ts).
 
 import { type Tree, flatten, text } from "./repo.ts";
@@ -11,6 +11,7 @@ export interface ErrorEntry {
   family: string;
   en: string;
   ru: string;
+  zh: string;
   /** Keys of `errorActions`: what the app offers beside it. */
   actions: string[];
 }
@@ -35,8 +36,8 @@ function remedyOf(remedies: Record<string, string[]>, code: string): string[] {
   return (dot > 0 ? remedies[`${code.slice(0, dot)}.*`] : undefined) ?? ["tryAgain"];
 }
 
-/** Every error code, in the order of the catalogue, with its words in both languages. */
-export function errorEntries(en: Tree, ru: Tree, remedies: Record<string, string[]>): ErrorEntry[] {
+/** Every error code, in the order of the catalogue, with its words in each language (English where one has none). */
+export function errorEntries(en: Tree, ru: Tree, remedies: Record<string, string[]>, zh: Tree = en): ErrorEntry[] {
   const english = en.errors;
   if (typeof english !== "object") throw new Error("The catalogue has no errors");
   const seen = new Set<string>();
@@ -52,6 +53,7 @@ export function errorEntries(en: Tree, ru: Tree, remedies: Record<string, string
       family: dot > 0 ? code.slice(0, dot) : "",
       en: text(en, `errors.${code}`) ?? "",
       ru: text(ru, `errors.${code}`) ?? text(en, `errors.${code}`) ?? "",
+      zh: text(zh, `errors.${code}`) ?? text(en, `errors.${code}`) ?? "",
       actions: remedyOf(remedies, code),
     });
   }

@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 export const SOURCES = {
   en: "src/locales/en.json",
   ru: "src/locales/ru.json",
+  zh: "src/locales/zh-Hans.json",
   api: "src/lib/api.ts",
   errors: "src/lib/errors.ts",
   lock: "src/lib/lock.ts",
@@ -42,7 +43,7 @@ export function readSource(name: SourceName): string {
 }
 
 /** A catalogue of the app (src/locales), parsed. */
-export function readCatalogue(lang: "en" | "ru"): Tree {
+export function readCatalogue(lang: "en" | "ru" | "zh"): Tree {
   return JSON.parse(readSource(lang)) as Tree;
 }
 

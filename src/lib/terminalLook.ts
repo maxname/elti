@@ -16,16 +16,22 @@ export interface TerminalFont {
   os?: string[];
 }
 
+/**
+ * Chinese characters in the output (and in a Chinese interface's prompts) fall
+ * through to a CJK face that has them, in their Simplified forms.
+ */
+const CJK = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans Mono CJK SC", "Noto Sans CJK SC"';
+
 export const TERMINAL_FONTS: Record<string, TerminalFont> = {
   // Bundled with the app, so it is the same everywhere.
   "jetbrains-mono": {
     label: "JetBrains Mono",
-    family: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace',
+    family: `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, ${CJK}, monospace`,
   },
-  menlo: { label: "Menlo", family: "Menlo, monospace", os: ["macos"] },
-  "cascadia-mono": { label: "Cascadia Mono", family: '"Cascadia Mono", Consolas, monospace', os: ["windows"] },
-  consolas: { label: "Consolas", family: "Consolas, monospace", os: ["windows"] },
-  "dejavu-sans-mono": { label: "DejaVu Sans Mono", family: '"DejaVu Sans Mono", monospace', os: ["linux"] },
+  menlo: { label: "Menlo", family: `Menlo, ${CJK}, monospace`, os: ["macos"] },
+  "cascadia-mono": { label: "Cascadia Mono", family: `"Cascadia Mono", Consolas, ${CJK}, monospace`, os: ["windows"] },
+  consolas: { label: "Consolas", family: `Consolas, ${CJK}, monospace`, os: ["windows"] },
+  "dejavu-sans-mono": { label: "DejaVu Sans Mono", family: `"DejaVu Sans Mono", ${CJK}, monospace`, os: ["linux"] },
 };
 
 /** The faces offered on `os`. */

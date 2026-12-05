@@ -7,24 +7,24 @@ import "../styles/site.css";
 // there before the first paint ("optional" in fonts.css uses it only then).
 import interLatin from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import interCyrillic from "@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2?url";
+import { LANGS, OG, TAG, type Lang } from "../i18n/landing";
 
 interface Props {
-  lang: "en" | "ru";
+  lang: Lang;
   title: string;
   description: string;
-  /** This page in English and in Russian, as paths. */
-  en: string;
-  ru: string;
+  /** This page in each language, as paths. */
+  hrefs: Record<Lang, string>;
   noindex?: boolean;
 }
-const { lang, title, description, en, ru, noindex = false } = Astro.props;
+const { lang, title, description, hrefs, noindex = false } = Astro.props;
 const site = Astro.site ?? new URL("https://elti.sh");
-const canonical = new URL(lang === "ru" ? ru : en, site).href;
-const og = new URL(lang === "ru" ? "/og-ru.png" : "/og.png", site).href;
+const canonical = new URL(hrefs[lang], site).href;
+const og = new URL(OG[lang], site).href;
 ---
 
 <!doctype html>
-<html lang={lang} dir="ltr">
+<html lang={TAG[lang]} dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -34,9 +34,8 @@ const og = new URL(lang === "ru" ? "/og-ru.png" : "/og.png", site).href;
       !noindex && (
         <>
           <link rel="canonical" href={canonical} />
-          <link rel="alternate" hreflang="en" href={new URL(en, site).href} />
-          <link rel="alternate" hreflang="ru" href={new URL(ru, site).href} />
-          <link rel="alternate" hreflang="x-default" href={new URL(en, site).href} />
+          {LANGS.map((other) => <link rel="alternate" hreflang={TAG[other]} href={new URL(hrefs[other], site).href} />)}
+          <link rel="alternate" hreflang="x-default" href={new URL(hrefs.en, site).href} />
         </>
       )
     }
@@ -53,7 +52,7 @@ const og = new URL(lang === "ru" ? "/og-ru.png" : "/og.png", site).href;
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta property="og:locale" content={lang === "ru" ? "ru_RU" : "en_US"} />
+    <meta property="og:locale" content={{ en: "en_US", ru: "ru_RU", zh: "zh_CN" }[lang]} />
     <meta property="og:image" content={og} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />

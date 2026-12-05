@@ -1,10 +1,10 @@
 ---
 // Starlight's head, with the share picture and the alternate languages.
 import Default from "@astrojs/starlight/components/Head.astro";
+import { OG, langOf } from "../../i18n/landing";
 
-const locale = Astro.locals.starlightRoute.locale;
 const site = Astro.site ?? new URL("https://elti.sh");
-const og = new URL(locale === "ru" ? "/og-ru.png" : "/og.png", site).href;
+const og = new URL(OG[langOf(Astro.url.pathname)], site).href;
 ---
 
 <Default />

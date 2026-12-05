@@ -11,6 +11,7 @@ import { hostColor } from "../../lib/colors";
 import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from "../../lib/connectProgress";
 import { offeredActions } from "../../lib/errors";
 import { formatSeconds, hostTarget } from "../../lib/format";
+import { punctuation } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
 import { type TerminalPane, allPanes, mutate, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
 import { terminalColours, terminalGround } from "../../lib/terminalLook";
@@ -196,7 +197,8 @@ export function SessionPane({
           <TriangleAlert size={16} className="text-warn" />
           <div className="min-w-0 flex-1">
             <p className="text-[13px] leading-[18px]">
-              <strong className="font-semibold">{t("terminal.lost.title", { host: title, ago: formatSeconds(now - pane.lostAt) })}</strong>{" "}
+              <strong className="font-semibold">{t("terminal.lost.title", { host: title, ago: formatSeconds(now - pane.lostAt) })}</strong>
+              {punctuation().gap}
               {waiting && due !== null
                 ? t("terminal.lost.tryingIn", {
                     after: formatSeconds(Math.max(1000, due - now)),

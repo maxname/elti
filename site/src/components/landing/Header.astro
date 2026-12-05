@@ -3,17 +3,16 @@ import { Image } from "astro:assets";
 import icon from "../../assets/icon.webp";
 import Icon from "../Icon.astro";
 import LangSwitch from "../LangSwitch.astro";
-import { REPO, copy, docHref, type Lang } from "../../i18n/landing";
+import { REPO, copy, docHref, pathsOf, prefix, type Lang } from "../../i18n/landing";
 
 interface Props {
   lang: Lang;
   /** This page in each language; the landing page by default. */
-  en?: string;
-  ru?: string;
+  hrefs?: Record<Lang, string>;
 }
-const { lang, en = "/", ru = "/ru/" } = Astro.props;
+const { lang, hrefs = pathsOf("/") } = Astro.props;
 const c = copy[lang];
-const home = lang === "ru" ? "/ru/" : "/";
+const home = `${prefix(lang)}/`;
 ---
 
 <header class="top">
@@ -27,6 +26,6 @@ const home = lang === "ru" ? "/ru/" : "/";
       <a href={docHref(lang)}>{c.nav.docs}</a>
       <a href={REPO} class="top-github" aria-label={c.nav.github}><Icon name="github" size={18} /><span class="hide-narrow">{c.nav.github}</span></a>
     </nav>
-    <LangSwitch current={lang} en={en} ru={ru} label={c.footer.language} />
+    <LangSwitch current={lang} hrefs={hrefs} label={c.footer.language} />
   </div>
 </header>

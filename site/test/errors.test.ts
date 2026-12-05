@@ -34,6 +34,21 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
     );
   });
 
+  it("take Chinese where it has words, and English where it has none", () => {
+    const zh = { errors: { timeout: "连接 {{target}} 超时", files_other: "{{count}} 个文件" } };
+    const withZh = errorEntries(en, ru, remedies, zh);
+    assert.deepEqual(
+      withZh.map((e) => [e.code, e.zh]),
+      [
+        ["timeout", "连接 {{target}} 超时"],
+        ["portRange", "port must be between 1 and 65535"],
+        ["ssh.kex", "no method in common"],
+        ["ssh.disconnected", "closed"],
+        ["files", "{{count}} 个文件"],
+      ],
+    );
+  });
+
   it("group them by family, codes of their own first", () => {
     assert.deepEqual(
       byFamily(entries).map(([family, list]) => [family, list.length]),

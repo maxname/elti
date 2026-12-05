@@ -2,6 +2,7 @@
 // The app's icon and name, leading to the landing page of the language.
 import { Image } from "astro:assets";
 import icon from "../../assets/icon.webp";
+import { copy, langOf } from "../../i18n/landing";
 
 const { siteTitleHref } = Astro.locals.starlightRoute;
 ---
@@ -9,7 +10,7 @@ const { siteTitleHref } = Astro.locals.starlightRoute;
 <a href={siteTitleHref} class="elti-title">
   <Image src={icon} alt="" width={28} height={28} densities={[1, 2]} loading="eager" />
   <span translate="no">Elti</span>
-  <span class="elti-title-docs">{Astro.locals.starlightRoute.locale === "ru" ? "Документация" : "Docs"}</span>
+  <span class="elti-title-docs">{copy[langOf(Astro.url.pathname)].nav.docs}</span>
 </a>
 
 <style>

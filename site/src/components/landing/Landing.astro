@@ -5,7 +5,7 @@ import LangSwitch from "../LangSwitch.astro";
 import Shot from "../Shot.astro";
 import Header from "./Header.astro";
 import Footer from "./Footer.astro";
-import { MCP_TOOLS, RELEASES, REPO, copy, docHref, type Lang } from "../../i18n/landing";
+import { MCP_TOOLS, RELEASES, REPO, copy, docHref, pathsOf, type Lang } from "../../i18n/landing";
 
 interface Props {
   lang: Lang;
@@ -25,7 +25,7 @@ const widths = [0, 1, 2, 3].map((i) => Math.max(...table.map((row) => row[i].len
 const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()).join("\n");
 ---
 
-<Base lang={lang} title={c.meta.title} description={c.meta.description} en="/" ru="/ru/">
+<Base lang={lang} title={c.meta.title} description={c.meta.description} hrefs={pathsOf("/")}>
   <a class="skip" href="#main">{c.nav.skip}</a>
   <Header lang={lang} />
 
@@ -44,7 +44,7 @@ const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i]))
       </div>
     </section>
 
-    <ul class="facts wrap" aria-label={lang === "ru" ? "Коротко" : "In short"}>
+    <ul class="facts wrap" aria-label={c.labels.inShort}>
       {c.facts.map((fact) => (
         <li><span class="lamp" aria-hidden="true"></span>{fact}</li>
       ))}
@@ -82,7 +82,7 @@ const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i]))
         </ul>
         <a class="more-link" href={docHref(lang, c.agents.doc)}>{c.readMore}<span class="sr-only">: elti</span><Icon name="arrow-right" size={16} /></a>
       </div>
-      <div class="term" role="group" aria-label={lang === "ru" ? "Пример: elti в терминале" : "Example: elti in a terminal"}>
+      <div class="term" role="group" aria-label={c.labels.terminal}>
         <div class="term-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span>zsh</span></div>
 <pre class="term-body" tabindex="0"><code><span class="p">~ ❯</span> elti hosts
 {hostsOut}
@@ -115,7 +115,7 @@ active
       <img class="build-icon" src="/apple-touch-icon.png" alt="" width="72" height="72" loading="lazy" />
       <h2 id="build-title">{c.build.title}</h2>
       <p>{c.build.text}</p>
-<pre class="code" tabindex="0" role="region" aria-label={lang === "ru" ? "Команды сборки" : "Build commands"}><code>git clone https://github.com/maxname/elti.git && cd elti
+<pre class="code" tabindex="0" role="region" aria-label={c.labels.buildCommands}><code>git clone https://github.com/maxname/elti.git && cd elti
 pnpm install
 pnpm tauri build</code></pre>
       <p class="needs">{c.build.needs}</p>
@@ -126,5 +126,5 @@ pnpm tauri build</code></pre>
     </section>
   </main>
 
-  <Footer lang={lang} en="/" ru="/ru/" />
+  <Footer lang={lang} hrefs={pathsOf("/")} />
 </Base>

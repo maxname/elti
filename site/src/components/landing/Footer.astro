@@ -5,10 +5,10 @@ import { RELEASES, REPO, copy, docHref, type Lang } from "../../i18n/landing";
 
 interface Props {
   lang: Lang;
-  en: string;
-  ru: string;
+  /** This page in each language. */
+  hrefs: Record<Lang, string>;
 }
-const { lang, en, ru } = Astro.props;
+const { lang, hrefs } = Astro.props;
 const c = copy[lang];
 ---
 
@@ -19,11 +19,11 @@ const c = copy[lang];
       <span>Elti</span>
       <span class="foot-dim">{c.footer.licence}</span>
     </div>
-    <nav class="foot-nav" aria-label={lang === "ru" ? "Ссылки внизу страницы" : "Footer links"}>
+    <nav class="foot-nav" aria-label={c.footer.links}>
       <a href={docHref(lang)}>{c.footer.docs}</a>
       <a href={REPO}>{c.footer.source}</a>
       <a href={RELEASES}>{c.footer.releases}</a>
     </nav>
-    <LangSwitch current={lang} en={en} ru={ru} label={c.footer.language} landmark={false} />
+    <LangSwitch current={lang} hrefs={hrefs} label={c.footer.language} landmark={false} />
   </div>
 </footer>

@@ -52,7 +52,7 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
   "general.language": {
     pane: "general",
     label: "settings.general.language",
-    choices: { system: "settings.general.system", en: lit("English"), ru: lit("Русский") },
+    choices: { system: "settings.general.system", en: lit("English"), ru: lit("Русский"), "zh-Hans": lit("简体中文") },
     note: "settings.general.languageNote",
   },
   "general.reopenTabs": {
@@ -242,7 +242,10 @@ export interface Words {
   off: string;
   empty: string;
   none: string;
-  or: string;
+  /** "A, B or C". */
+  list: (items: string[]) => string;
+  /** Between a name and what it means: ": ". */
+  colon: string;
   upTo: (max: string) => string;
   between: (min: string, max: string) => string;
   /** A choice quoted, where a choice has a comma of its own. */
@@ -251,13 +254,20 @@ export interface Words {
   matching: (dark: string, light: string) => string;
 }
 
-export const WORDS: Record<"en" | "ru", Words> = {
+const joined = (items: string[], comma: string, or: string) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(comma)}${or}${items[items.length - 1]}`);
+
+// Chinese puts a space between its own characters and Latin letters or digits, and none between two of its own.
+const CJK = /[\u2e80-\u9fff\uff00-\uffef“”]/;
+const spaced = (left: string, word: string, right: string) => `${left}${CJK.test(left.slice(-1)) ? "" : " "}${word}${CJK.test(right.charAt(0)) ? "" : " "}${right}`;
+
+export const WORDS: Record<"en" | "ru" | "zh", Words> = {
   en: {
     on: "On",
     off: "Off",
     empty: "Empty",
     none: "None",
-    or: "or",
+    list: (items) => joined(items, ", ", " or "),
+    colon: ": ",
     upTo: (max) => `up to ${max}`,
     between: (min, max) => `${min} to ${max}`,
     quote: (words) => `“${words}”`,
@@ -268,11 +278,24 @@ export const WORDS: Record<"en" | "ru", Words> = {
     off: "Выкл.",
     empty: "Пусто",
     none: "Нет",
-    or: "или",
+    list: (items) => joined(items, ", ", " или "),
+    colon: ": ",
     upTo: (max) => `до ${max}`,
     between: (min, max) => `от ${min} до ${max}`,
     quote: (words) => `«${words}»`,
     matching: (dark, light) => `${dark} в тёмном, ${light} в светлом`,
+  },
+  zh: {
+    on: "开",
+    off: "关",
+    empty: "空",
+    none: "无",
+    list: (items) => (items.length < 2 ? items.join("") : spaced(items.slice(0, -1).join("、"), "或", items[items.length - 1])),
+    colon: "：",
+    upTo: (max) => `最多 ${max}`,
+    between: (min, max) => spaced(min, "到", max),
+    quote: (words) => `“${words}”`,
+    matching: (dark, light) => `深色时为 ${dark}，浅色时为 ${light}`,
   },
 };
 
@@ -287,15 +310,15 @@ function say(catalogue: Tree, key: string, count?: { n: number; lang: string; sh
 
 /** "A, B or C"; with the choices quoted where one has a comma of its own. */
 function list(items: string[], words: Words): string {
-  const shown = items.some((item) => /,\s/.test(item)) ? items.map(words.quote) : items;
-  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} ${words.or} ${shown[shown.length - 1]}`;
+  const shown = items.some((item) => /,\s|[，、]/.test(item)) ? items.map(words.quote) : items;
+  return words.list(shown);
 }
 
 export interface SettingsInput {
   defaults: Defaults;
   ranges: Record<string, Range>;
   catalogue: Tree;
-  lang: "en" | "ru";
+  lang: "en" | "ru" | "zh";
   look: Look;
   /** The values offered for a number, where the window offers a list. */
   presets?: Record<string, readonly number[]>;
@@ -307,7 +330,7 @@ export interface SettingsInput {
 /** Every setting with its words, values and default, in the order of the window. */
 export function settingRows({ defaults, ranges, catalogue, lang, look, presets = {}, mac, docs = SETTING_DOCS }: SettingsInput): SettingRow[] {
   const words = WORDS[lang];
-  const format = (n: number) => n.toLocaleString(lang === "ru" ? "ru-RU" : "en-US");
+  const format = (n: number) => n.toLocaleString({ en: "en-US", ru: "ru-RU", zh: "zh-CN" }[lang]);
   const os = mac ? "macos" : null;
   const rows: SettingRow[] = [];
   const described = Object.keys(docs).filter((path) => path in defaults);
@@ -337,7 +360,7 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
       values = list([match, ...Object.values(look.colours).map((c) => c.label)], words);
       shown =
         value === look.matchAppearance
-          ? `${match}: ${words.matching(look.colours[look.matching.dark]?.label ?? look.matching.dark, look.colours[look.matching.light]?.label ?? look.matching.light)}`
+          ? `${match}${words.colon}${words.matching(look.colours[look.matching.dark]?.label ?? look.matching.dark, look.colours[look.matching.light]?.label ?? look.matching.light)}`
           : (look.colours[String(value)]?.label ?? String(value));
     } else if (doc?.choices) {
       values = list(Object.values(doc.choices).map((key) => say(catalogue, key)), words);

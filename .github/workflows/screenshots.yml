@@ -51,6 +51,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The Chinese pictures need a CJK face: Inter (site/screens/index.html)
+      # has none, and the runner has no CJK fonts of its own. Noto Sans CJK SC
+      # is in the interface's font stack (src/styles.css).
+      - name: Install a CJK font
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends fonts-noto-cjk
+
       # Chrome comes with the runner (google-chrome on the PATH).
       - name: Shoot the scenes
         env:

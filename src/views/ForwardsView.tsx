@@ -48,7 +48,7 @@ import {
 import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatDateTime, hostTarget } from "../lib/format";
-import { locale, t } from "../lib/i18n";
+import { clauses, locale, t } from "../lib/i18n";
 import { actionLabel, errorText, remedies } from "../lib/errors";
 import { mutate, notifyError, useStore } from "../lib/store";
 
@@ -394,7 +394,7 @@ function footerText(total: number, running: number, failed: number): string {
   if (total === 0) return t("forwards.none");
   const parts = [t("forwards.runningOf", { running, count: total })];
   if (failed > 0) parts.push(t("forwards.failed", { count: failed }));
-  return parts.join(", ");
+  return clauses(parts);
 }
 
 // ---- inspector -------------------------------------------------------------

@@ -1,0 +1,77 @@
+---
+title: "elti 命令与 MCP"
+description: "在脚本中，以及通过 Model Context Protocol 在 AI 智能体中，对你共享的主机运行命令、读写文件和启动隧道。"
+---
+
+import CliCommands from "../../../../components/reference/CliCommands.astro";
+import McpTools from "../../../../components/reference/McpTools.astro";
+
+Elti 附带一个命令行工具 `elti`，用于你选择共享的主机。它与正在运行的应用并行工作，而不是取代应用：保管库归应用所有，`elti` 只以只读方式打开它。
+
+## 智能体可以做什么
+
+- **只限共享的主机。** 每台主机默认都不共享，直到你在其编辑器中开启 **将此主机共享给智能体**。访问共享主机途经的跳板机不需要单独开启。
+- **机密不会外泄。** `elti` 从不输出密码或密钥。
+- **不会询问任何人。** `elti` 会拒绝任何需要由人来决定的操作：尚未信任的主机密钥（请先在 Elti 中连接该主机一次），或保管库中没有保存的密码、验证码或密码短语。
+- **一切都有记录。** 每条命令、每次文件读写、每条隧道，以及每次被拒绝的尝试都会写入日志；`elti log` 可以查看。
+- **保管库锁定时停止工作。** 在 Elti 中锁定保管库期间，每条命令和每个 MCP 工具都会说明这一点，且不执行任何操作。
+- 每次操作前都会重新读取保管库，因此共享或取消共享主机会立即生效。`elti` 使用应用中的保持连接、超时和 SSH 代理设置进行连接。
+
+## 安装命令
+
+**Elti › 安装命令行工具…** 会在 `~/.local/bin` 中放置一个指向应用内 `elti` 的链接，因此它会随 Elti 一起保持最新；如果你移动了应用，请重新安装该命令。如果 `~/.local/bin` 不在你的 `PATH` 中，表单会给出需要添加到 shell 启动文件中的那一行，以及用于 Claude Code 和 Claude Desktop 的命令。
+
+## 命令
+
+<CliCommands lang="zh" />
+
+上面的列表和表格读取自命令本身的定义，因此与此版本的 `elti` 一致；`elti help <command>` 给出相同的说明，但用英文。
+
+被 `--timeout` 中断的命令可能仍在主机上运行：`elti` 只是不再等待它，并不会停止该命令。
+
+```console
+$ elti hosts
+LABEL        ADDRESS                       GROUP       TAGS
+web-01       deploy@10.0.4.21              Production  nginx
+web-02       deploy@10.0.4.22              Production  nginx
+staging-api  deploy@staging.northwind.dev  Staging     api
+
+5 more in Elti are not shared.
+To share a host, open it in Elti's host editor and turn on agent access.
+$ elti exec web-01 systemctl is-active nginx
+active
+```
+
+`elti` 的输出目前只有英文。
+
+## MCP 服务器
+
+`elti mcp` 在标准输入和输出上提供 Model Context Protocol 服务，包含以下工具：
+
+<McpTools lang="zh" />
+
+规则只能在 Elti 中创建和编辑，不能通过 MCP。5 分钟内无人使用的主机连接会被关闭。
+
+### 让客户端使用它
+
+对于 Claude Code：
+
+```bash
+claude mcp add elti -- ~/.local/bin/elti mcp
+```
+
+对于 Claude Desktop 及其他读取 `mcpServers` 列表的客户端：
+
+```json
+{
+  "mcpServers": {
+    "elti": { "command": "elti", "args": ["mcp"] }
+  }
+}
+```
+
+不是从 shell 启动的客户端可能需要写明完整路径 `~/.local/bin/elti`；安装表单中会显示该路径。
+
+## 日志
+
+日志是保管库旁的 `agent-log.jsonl`，每行一个 JSON 对象，只有你本人可以读取。每条记录包含时间、来自命令行还是 MCP、工具、主机、命令、路径或规则、结果以及耗时。文件内容永远不会被记录。

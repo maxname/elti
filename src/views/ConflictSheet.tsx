@@ -9,11 +9,11 @@ import { Button, Checkbox, HostMark, Para, Sheet, SheetFooter, SheetQuestion, Ta
 import type { FileEntry } from "../lib/api";
 import { type Answer, type Clash, newer } from "../lib/conflicts";
 import { formatBytes, formatDateTime, parentPath, tildePath } from "../lib/format";
-import { type Language, language, t } from "../lib/i18n";
+import { type Language, language, sentences, t } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
 
 /** Wide enough for the four buttons on one line: the Russian names are longer. */
-const WIDTH: Record<Language, number> = { en: 600, ru: 680 };
+const WIDTH: Record<Language, number> = { en: 600, ru: 680, "zh-Hans": 600 };
 
 export function ConflictSheet({
   clash,
@@ -88,7 +88,7 @@ export function ConflictSheet({
         icon={folder ? <Folder size={28} style={{ strokeWidth: 1.5 }} /> : <File size={28} style={{ strokeWidth: 1.5 }} />}
         title={<span className="break-words [overflow-wrap:anywhere]">{title}</span>}
       >
-        <Para>{[what, alias, position].filter(Boolean).join(" ")}</Para>
+        <Para>{sentences(what, alias, position)}</Para>
       </SheetQuestion>
       <div className="flex min-h-0 flex-col gap-3 pr-6 pb-5 pl-[66px]">
         <div className="flex flex-wrap gap-2.5">
@@ -161,7 +161,7 @@ function BatchSheet({
         icon={<File size={28} style={{ strokeWidth: 1.5 }} />}
         title={<span className="break-words [overflow-wrap:anywhere]">{title}</span>}
       >
-        <Para>{[what, position].filter(Boolean).join(" ")}</Para>
+        <Para>{sentences(what, position)}</Para>
       </SheetQuestion>
       <div className="flex min-h-0 flex-col gap-3 pr-6 pb-5 pl-[66px]">
         <div className="flex flex-wrap gap-2.5">

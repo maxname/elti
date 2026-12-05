@@ -1,11 +1,9 @@
 ---
-// English or Russian as two visible links, not a drop-down.
+// English, Russian or Chinese as visible links, not a drop-down.
 import LangSwitch from "../LangSwitch.astro";
+import { langOf, pathsOf } from "../../i18n/landing";
 
-const locale = Astro.locals.starlightRoute.locale;
-const path = Astro.url.pathname.replace(/^\/ru(?=\/|$)/, "") || "/";
-const en = path;
-const ru = `/ru${path === "/" ? "/" : path}`;
+const path = Astro.url.pathname;
 ---
 
-<LangSwitch current={locale === "ru" ? "ru" : "en"} en={en} ru={ru} label={Astro.locals.t("languageSelect.accessibleLabel")} />
+<LangSwitch current={langOf(path)} hrefs={pathsOf(path)} label={Astro.locals.t("languageSelect.accessibleLabel")} />

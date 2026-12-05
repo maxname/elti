@@ -6,10 +6,13 @@ import { describe, expect, it } from "vitest";
 
 import en from "./en.json";
 import ru from "./ru.json";
+import zhHans from "./zh-Hans.json";
 
 type Tree = { [key: string]: string | Tree };
 
-const CATALOGUES: Record<string, Tree> = { en, ru };
+const CATALOGUES: Record<string, Tree> = { en, ru, "zh-Hans": zhHans };
+/** The languages translated from English. */
+const TRANSLATIONS = Object.keys(CATALOGUES).filter((language) => language !== "en");
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 
 /** Every text by its full key ("hosts.count_one"). */
@@ -56,7 +59,7 @@ describe("the catalogues", () => {
   const all = Object.fromEntries(Object.entries(CATALOGUES).map(([language, tree]) => [language, entries(tree)]));
 
   it("have the same keys", () => {
-    expect(sorted(all.ru.keys())).toEqual(sorted(all.en.keys()));
+    for (const language of TRANSLATIONS) expect({ language, keys: sorted(all[language].keys()) }).toEqual({ language, keys: sorted(all.en.keys()) });
   });
 
   // `detail` is a library's or the system's own English words about an error
@@ -64,13 +67,15 @@ describe("the catalogues", () => {
   const OPTIONAL = new Set(["detail"]);
 
   it("put the same values and tags into each text", () => {
-    for (const [key, entry] of all.en) {
-      const other = all.ru.get(key);
-      if (!other) continue;
-      const needed = (values: Set<string>) => sorted([...values].filter((value) => !OPTIONAL.has(value)));
-      expect({ key, values: needed(other.values) }).toEqual({ key, values: needed(entry.values) });
-      for (const value of other.values) expect({ key, value, known: entry.values.has(value) }).toEqual({ key, value, known: true });
-      expect({ key, tags: sorted(other.tags) }).toEqual({ key, tags: sorted(entry.tags) });
+    const needed = (values: Set<string>) => sorted([...values].filter((value) => !OPTIONAL.has(value)));
+    for (const language of TRANSLATIONS) {
+      for (const [key, entry] of all.en) {
+        const other = all[language].get(key);
+        if (!other) continue;
+        expect({ language, key, values: needed(other.values) }).toEqual({ language, key, values: needed(entry.values) });
+        for (const value of other.values) expect({ language, key, value, known: entry.values.has(value) }).toEqual({ language, key, value, known: true });
+        expect({ language, key, tags: sorted(other.tags) }).toEqual({ language, key, tags: sorted(entry.tags) });
+      }
     }
   });
 
@@ -79,14 +84,25 @@ describe("the catalogues", () => {
       const needed = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
       for (const [key, entry] of map) {
         const other = all[language === "en" ? "ru" : "en"].get(key);
-        // A text with forms in one language has them in the other: code passes `count` to both.
+        // A text with forms in one language has them in every other: code passes `count` to all.
         expect({ key, plural: entry.forms !== null }).toEqual({ key, plural: other ? other.forms !== null : entry.forms !== null });
         if (!entry.forms) continue;
         for (const form of needed) {
           // "other" in Russian is for fractions, which no count here is; it is there all the same.
           expect({ key, language, has: entry.forms.has(form) }).toEqual({ key, language, has: true });
         }
+        // And no more: a form the language does not have is never shown (Chinese has only "other").
+        for (const form of entry.forms) expect({ key, language, form, used: needed.includes(form as Intl.LDMLPluralRule) }).toEqual({ key, language, form, used: true });
       }
+    }
+  });
+
+  it("write Chinese with Chinese punctuation", () => {
+    for (const [key, text] of flatten(zhHans)) {
+      // A full stop, comma or question mark after Chinese is the full-width one.
+      expect({ key, halfWidth: /\p{Script=Han}[,?!;]/u.test(text) }).toEqual({ key, halfWidth: false });
+      // No straight quotes around words: “” as in the rest of the text.
+      expect({ key, straight: /"/.test(text) }).toEqual({ key, straight: false });
     }
   });
 

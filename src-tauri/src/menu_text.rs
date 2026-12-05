@@ -302,7 +302,7 @@ mod tests {
 
     use super::*;
 
-    use Language::{English, Russian};
+    use Language::{ChineseSimplified, English, Russian};
 
     fn id(n: u128) -> Id {
         Id::from_u128(n)
@@ -447,6 +447,54 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_bar_item_speaks_chinese() {
+        let rules = rules();
+        let hosts = [HostEntry {
+            id: id(10),
+            label: "nas",
+            last_connected_at: None,
+        }];
+        let sessions = [Session {
+            tab_id: "t1".into(),
+            title: "nas".into(),
+        }];
+        let (lines, _) = lines(ChineseSimplified, &rules, &hosts, &sessions);
+        let shown = titles(&lines);
+        assert_eq!(
+            shown[..5],
+            [
+                "(1/4 个隧道正在运行)",
+                "[x] Staging database",
+                "[x] Browse from the bastion（正在启动…）",
+                "[ ] Preview",
+                "[ ] Grafana（失败）",
+            ]
+        );
+        assert!(
+            shown[5].starts_with("(    127.0.0.1:3000 在这台 Mac 上已被占用。"),
+            "{}",
+            shown[5]
+        );
+        assert_eq!(
+            shown[6..],
+            [
+                "---",
+                "(打开的会话)",
+                "nas",
+                "---",
+                "连接到 > nas",
+                "---",
+                "打开 Elti",
+                "端口转发…",
+                "---",
+                "退出 Elti",
+            ]
+        );
+        let (empty, _) = super::lines(ChineseSimplified, &[], &[], &[]);
+        assert_eq!(titles(&empty)[0], "(没有端口转发规则)");
+    }
+
+    #[test]
     fn a_failure_without_words_of_its_own_is_shown_in_english() {
         let rules = [Rule {
             id: id(1),
@@ -469,6 +517,9 @@ mod tests {
         assert_eq!(tooltip(Russian, 3), "Elti, запущено 3 туннеля");
         assert_eq!(tooltip(Russian, 5), "Elti, запущено 5 туннелей");
         assert_eq!(tooltip(Russian, 21), "Elti, запущен 21 туннель");
+        assert_eq!(tooltip(ChineseSimplified, 0), "Elti");
+        assert_eq!(tooltip(ChineseSimplified, 1), "Elti，1 个隧道正在运行");
+        assert_eq!(tooltip(ChineseSimplified, 5), "Elti，5 个隧道正在运行");
         assert_eq!(
             text_count(English, "native.tray.running", 1, &[("running", "1")]),
             "1 of 1 tunnel running"
@@ -520,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_bar_has_titles_in_both_languages() {
+    fn the_menu_bar_has_titles_in_every_language() {
         let english = app_menu(English);
         let russian = app_menu(Russian);
         assert_eq!(english.settings, "Settings…");
@@ -531,6 +582,15 @@ mod tests {
         assert_eq!(russian.quit, "Завершить Elti");
         assert_eq!(russian.close_tab, "Закрыть вкладку");
         let all = format!("{russian:?}");
+        assert!(!all.contains("native."), "a key was not found: {all}");
+
+        let chinese = app_menu(ChineseSimplified);
+        assert_eq!(chinese.settings, "设置…");
+        assert_eq!(chinese.edit, "编辑");
+        assert_eq!(chinese.copy, "拷贝");
+        assert_eq!(chinese.quit, "退出 Elti");
+        assert_eq!(chinese.full_screen, "进入全屏幕");
+        let all = format!("{chinese:?}");
         assert!(!all.contains("native."), "a key was not found: {all}");
     }
 

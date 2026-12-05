@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 
 import { type CliInstall as Result, api } from "../lib/api";
 import { errorText } from "../lib/errors";
+import { punctuation } from "../lib/i18n";
 import { Button, Para, Refusal, Sheet, SheetFooter, SheetQuestion } from "./ui";
 
 type Installed = Extract<Result, { state: "installed" }>;
@@ -85,7 +86,8 @@ function InstalledSheet({ result, onClose }: { result: Installed; onClose(): voi
 
         {hint && (
           <Snippet title={hint.checked ? t("cli.notOnPath", { dir: hint.dir }) : t("cli.pathUnchecked")} text={hint.line}>
-            {hint.checked ? t("cli.notFoundYet") : t("cli.ifNotFound", { dir: hint.dir })}{" "}
+            {hint.checked ? t("cli.notFoundYet") : t("cli.ifNotFound", { dir: hint.dir })}
+            {punctuation().gap}
             {hint.once
               ? t("cli.runOnce")
               : hint.file

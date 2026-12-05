@@ -1,13 +1,14 @@
 ---
-// Not found, in both languages: Cloudflare Pages serves this for any path
+// Not found, in every language: Cloudflare Pages serves this for any path
 // that has no page.
 import Base from "../layouts/Base.astro";
 import Header from "../components/landing/Header.astro";
 import Footer from "../components/landing/Footer.astro";
 import Icon from "../components/Icon.astro";
+import { pathsOf } from "../i18n/landing";
 ---
 
-<Base lang="en" title="Page not found · Elti" description="There is no page at this address." en="/404" ru="/404" noindex>
+<Base lang="en" title="Page not found · Elti" description="There is no page at this address." hrefs={{ en: "/404", ru: "/404", zh: "/404" }} noindex>
   <a class="skip" href="#main">Skip to content</a>
   <Header lang="en" />
   <main id="main" class="wrap missing">
@@ -18,7 +19,7 @@ import Icon from "../components/Icon.astro";
       <a class="btn btn-accent" href="/">Elti home<Icon name="arrow-right" size={16} /></a>
       <a class="btn" href="/docs/"><Icon name="book-open" size={16} />Documentation</a>
     </div>
-    <div lang="ru" class="missing-ru">
+    <div lang="ru" class="missing-other">
       <h2>Такой страницы нет.</h2>
       <p class="lead">Возможно, в адресе опечатка или страница переехала.</p>
       <div class="ctas">
@@ -26,8 +27,16 @@ import Icon from "../components/Icon.astro";
         <a class="btn" href="/ru/docs/"><Icon name="book-open" size={16} />Документация</a>
       </div>
     </div>
+    <div lang="zh-Hans" class="missing-other">
+      <h2>这里没有页面。</h2>
+      <p class="lead">地址可能有误，或页面已经移走。</p>
+      <div class="ctas">
+        <a class="btn" href="/zh/">中文首页<Icon name="arrow-right" size={16} /></a>
+        <a class="btn" href="/zh/docs/"><Icon name="book-open" size={16} />文档</a>
+      </div>
+    </div>
   </main>
-  <Footer lang="en" en="/" ru="/ru/" />
+  <Footer lang="en" hrefs={pathsOf("/")} />
 </Base>
 
 <style>
@@ -40,12 +49,12 @@ import Icon from "../components/Icon.astro";
     font-size: clamp(36px, 5vw, 56px);
     font-weight: 700;
   }
-  .missing-ru {
+  .missing-other {
     margin-top: 72px;
     padding-top: 56px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
-  .missing-ru h2 {
+  .missing-other h2 {
     font-size: clamp(26px, 3vw, 34px);
     font-weight: 680;
   }

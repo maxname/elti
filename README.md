@@ -88,7 +88,8 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `mai
 | `src-tauri` | The app shell: Tauri commands, menu, prompts, icons |
 | `src` | The interface: React, Tailwind, xterm.js |
 | `docs/ui-rules.md` | The interface rulebook: surfaces, colour, type, controls, motion (in Russian) |
-| `site` | elti.sh: the landing page and the documentation, in English and Russian (see [CONTRIBUTING.md](CONTRIBUTING.md#the-site)) |
+| `site` | elti.sh: the landing page and the documentation, in English, Russian and Simplified Chinese (see [CONTRIBUTING.md](CONTRIBUTING.md#the-site)) |
+| `docs/i18n-glossary.md` | The app's terms in English, Russian and Simplified Chinese |
 
 Some internal names still say `sshterm`, the working name: the two crates and the bundle identifier `dev.sshterm.app`. They are kept so that existing vaults stay where the app looks for them.
 

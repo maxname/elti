@@ -8,7 +8,7 @@
 // gets the first one), so a code says what helps and a screen says what it can.
 
 import { type CoreError, asCoreError, errorMessage } from "./api";
-import { t } from "./i18n";
+import { sentence, t } from "./i18n";
 
 /** Something the person can do about an error, named the same on every screen (ui-rules §11). */
 export type ErrorAction = "tryAgain" | "editHost" | "showInKnownHosts" | "unlock" | "editRule";
@@ -222,9 +222,7 @@ export function offeredActions(error: unknown, handlers: ErrorHandlers): Offered
 export function errorText(error: unknown): string {
   const text = errorMessage(error).trim();
   if (!text) return text;
-  const first = text.charAt(0).toLocaleUpperCase();
-  const ends = /[.!?…:]$/.test(text) ? "" : ".";
-  return `${first}${text.slice(1)}${ends}`;
+  return sentence(text.charAt(0).toLocaleUpperCase() + text.slice(1));
 }
 
 /** The host an error is about, when it names one (`hostKeyChanged`: the address of the key). */

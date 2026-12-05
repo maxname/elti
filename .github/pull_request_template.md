@@ -11,5 +11,5 @@
 <!-- Keep one. The Docs check comments on this pull request if it changes
      what users see without touching site/. See CONTRIBUTING.md. -->
 
-- [ ] The documentation is updated, in English and Russian: <!-- pages -->
+- [ ] The documentation is updated, in English, Russian and Simplified Chinese: <!-- pages -->
 - [ ] The documentation needs no change, because… <!-- and label the pull request `docs-not-needed` -->

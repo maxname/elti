@@ -1,0 +1,39 @@
+---
+title: "Elti 文档"
+description: "如何安装 Elti，以及如何使用主机、终端、文件、端口转发、代码片段、密钥、保管库和面向智能体的 elti 命令。"
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Elti 是 macOS 上的 SSH 客户端：保存的主机、终端标签页、SFTP 文件传输和端口转发，所有机密都保存在加密保管库中。内核用 Rust 编写，与界面完全分离；窗口基于 Tauri 2、React 和 xterm.js。
+
+Elti 目前为 0.1 版，尚无可下载的版本，因此目前需要从源代码构建。它运行在 macOS 上。Windows 和 iOS 版已在计划中，但目前都还没有构建和测试。
+
+## 从这里开始
+
+<CardGrid>
+  <LinkCard title="安装与首次启动" href="/zh/docs/install/" description="从源代码构建 Elti，打开它，并导入 ~/.ssh/config。" />
+  <LinkCard title="主机与分组" href="/zh/docs/hosts/" description="地址、用户、密钥、跳板机、分组、标签和颜色。" />
+</CardGrid>
+
+## 使用 Elti
+
+<CardGrid>
+  <LinkCard title="终端" href="/zh/docs/terminal/" description="标签页、分屏、同时向多个窗格输入、查找和粘贴。" />
+  <LinkCard title="文件" href="/zh/docs/files/" description="双窗格 SFTP、重名文件的处理、可续传的传输。" />
+  <LinkCard title="端口转发" href="/zh/docs/port-forwarding/" description="本地、远程和 SOCKS5 规则，以及菜单栏。" />
+  <LinkCard title="代码片段" href="/zh/docs/snippets/" description="保存的命令，可在会话中或多台主机上运行。" />
+  <LinkCard title="密钥与已知主机" href="/zh/docs/keys/" description="生成、导入和安装密钥；信任并核对主机密钥。" />
+  <LinkCard title="保管库" href="/zh/docs/vault/" description="锁定、触控 ID、导出与导入、抹掉。" />
+  <LinkCard title="设置" href="/zh/docs/settings/" description="语言、菜单栏、终端、连接。" />
+  <LinkCard title="elti 命令与 MCP" href="/zh/docs/cli/" description="在脚本和智能体中，对共享的主机运行命令和工具。" />
+</CardGrid>
+
+## 参考
+
+<CardGrid>
+  <LinkCard title="安全" href="/zh/docs/security/" description="什么保存在哪里、如何加密，以及窗口的 CSP。" />
+  <LinkCard title="键盘快捷键" href="/zh/docs/shortcuts/" description="应用响应的所有按键。" />
+  <LinkCard title="错误信息" href="/zh/docs/errors/" description="按代码列出的每条信息，以及 Elti 提供的操作。" />
+  <LinkCard title="常见问题" href="/zh/docs/faq/" description="常见问题的简短解答。" />
+</CardGrid>

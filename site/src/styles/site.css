@@ -753,3 +753,10 @@ p {
     transition: none !important;
   }
 }
+
+/* Chinese headings break after punctuation, not inside a phrase; a phrase
+   too long for the line still wraps rather than overflow. */
+:lang(zh) :is(h1, h2, h3) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

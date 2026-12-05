@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
 import { errorText } from "./errors";
 import { isShortcut } from "./shortcuts";
-import { locale, t } from "./i18n";
+import { locale, sentences, t } from "./i18n";
 import { useStore } from "./store";
 
 interface LockState {
@@ -146,10 +146,10 @@ export function importLine(summary: ImportSummary): string {
   )
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => t(`lock.backup.counts.${kind}`, { count }));
-  const conflicts = summary.knownHostConflicts > 0 ? ` ${t("lock.backup.conflicts", { count: summary.knownHostConflicts })}` : "";
-  if (parts.length === 0) return conflicts ? t("lock.backup.nothingImported") + conflicts : t("lock.backup.nothingNew");
+  const conflicts = summary.knownHostConflicts > 0 ? t("lock.backup.conflicts", { count: summary.knownHostConflicts }) : "";
+  if (parts.length === 0) return conflicts ? sentences(t("lock.backup.nothingImported"), conflicts) : t("lock.backup.nothingNew");
   const list = new Intl.ListFormat(locale(), { style: "long", type: "conjunction" }).format(parts);
-  return t("lock.backup.imported", { list }) + conflicts;
+  return sentences(t("lock.backup.imported", { list }), conflicts);
 }
 
 // ---- keys and use --------------------------------------------------------------
