@@ -388,6 +388,8 @@ describe("parameters and recipes", () => {
     const sheet = screen.getByRole("dialog");
     const input = within(sheet).getByRole("textbox", { name: /service/i });
     expect(input).toHaveValue("worker");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(within(sheet).getByText("echo 'api'")).toBeInTheDocument();
     expect(within(sheet).getByText("Service to inspect")).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "{{literal}}" } });
     expect(within(sheet).getByText("echo '{{literal}}'")).toBeInTheDocument();

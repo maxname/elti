@@ -97,16 +97,25 @@ pub(crate) fn checked_values(plan: Option<&SnippetPlan>, values: &Values) -> Res
             Err(parameter_error())
         };
     };
-    if values.len() != plan.parameters.len() {
-        return Err(parameter_error());
-    }
     if values
-        .iter()
-        .any(|(name, value)| !plan.parameters.contains_key(name) || !valid_value(value))
+        .keys()
+        .any(|name| !plan.parameters.contains_key(name))
     {
         return Err(parameter_error());
     }
-    Ok(values.clone())
+    plan.parameters
+        .iter()
+        .map(|(name, field)| {
+            let value = values
+                .get(name)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&field.default_value);
+            if value.is_empty() || !valid_value(value) {
+                return Err(parameter_error());
+            }
+            Ok((name.clone(), value.clone()))
+        })
+        .collect()
 }
 
 fn expand(script: &str, values: &Values) -> Result<String> {
@@ -203,6 +212,9 @@ pub async fn run_recipe(
     .map(|step| Ok((expand(&step.script, &values)?, step.requires_success)))
     .collect::<Result<_>>()?;
 
+    // Share a fixed retention budget between hosts and steps. The run tab
+    // receives the full bounded stream from the exec runner separately.
+    let tail_limit = (128 * 1024 / (targets.len() * rendered.len())).min(512);
     let started = Instant::now();
     let mut result = RecipeResult {
         id: request.run_id,
@@ -255,8 +267,8 @@ pub async fn run_recipe(
                             tail.clear();
                         }
                         tail.push_str(text);
-                        if tail.len() > 512 {
-                            let cut = tail.ceil_char_boundary(tail.len() - 512);
+                        if tail.len() > tail_limit {
+                            let cut = tail.ceil_char_boundary(tail.len() - tail_limit);
                             tail.drain(..cut);
                         }
                     }

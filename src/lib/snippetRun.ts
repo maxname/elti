@@ -9,7 +9,7 @@ import { create } from "zustand";
 
 import { type Host, type Id, type Snippet, api } from "./api";
 import { beginRun } from "./runs";
-import { fieldsFor, hasRecipe, preparedScripts, type SnippetValues } from "./snippetParameters";
+import { effectiveValues, fieldsFor, hasRecipe, preparedScripts, type SnippetValues } from "./snippetParameters";
 import { focusedPane, mutate, tabTitle, useStore } from "./store";
 import { askTerminal } from "./terminalRequests";
 
@@ -110,7 +110,7 @@ function execute(started: Snippet, original: RunTarget, values: SnippetValues = 
   if (!snippet) return;
   const target = targetFor(snippet, original);
   const fields = fieldsFor(snippet);
-  const args = Object.fromEntries(fields.filter((field) => Object.hasOwn(values, field.name)).map((field) => [field.name, values[field.name]]));
+  const args = effectiveValues(snippet, values);
   const scripts = fields.length > 0 || hasRecipe(snippet) ? preparedScripts(snippet, args) : [snippet.script];
   if (!scripts) return;
   if (hasRecipe(snippet) && target.kind === "exec") {

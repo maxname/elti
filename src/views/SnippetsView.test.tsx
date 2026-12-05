@@ -8,7 +8,7 @@ import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { onTerminalRequest, type TerminalRequest } from "../lib/terminalRequests";
 import { usePendingRun } from "../lib/snippetRun";
-import { PendingSnippetRun, RunQuestion, SnippetSheet, SnippetsView } from "./SnippetsView";
+import { PendingSnippetRun, RunQuestion, SnippetDetails, SnippetSheet, SnippetsView } from "./SnippetsView";
 import { SnippetPanel } from "./TerminalView";
 import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
@@ -549,5 +549,60 @@ describe("the Snippets table sorted by a header", () => {
     clickHeader("Имя");
     expect(names()).toEqual(["server-10", "server-2", "сервер", "ёлка"]);
     expect(sortState()).toEqual({ Имя: "descending" });
+  });
+});
+
+describe("recipe editor and results", () => {
+  it("edits parameter definitions and saves an ordered recipe for the checked host", async () => {
+    const saved = snippet("Check service");
+    const save = vi.spyOn(api, "snippetSave").mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    render(<SnippetSheet snippet={null} onClose={vi.fn()} onSaved={onSaved} />);
+    const sheet = screen.getByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText("Name"), { target: { value: saved.name } });
+    fireEvent.change(within(sheet).getByLabelText("Command"), { target: { value: "systemctl is-active '{{service}}'" } });
+    fireEvent.change(within(sheet).getByLabelText("Default for service"), { target: { value: "nginx" } });
+    fireEvent.change(within(sheet).getByLabelText("Hint for service"), { target: { value: "Unit name" } });
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Recipe" }));
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: /web-01/ }));
+    fireEvent.change(within(sheet).getByLabelText("Step 2"), { target: { value: "uptime" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add Step" }));
+    fireEvent.change(within(sheet).getByLabelText("Step 3"), { target: { value: "hostname" } });
+    fireEvent.click(within(sheet).getAllByRole("checkbox", { name: "Run only where the previous step succeeded" })[1]);
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "Move Up" })[1]);
+    expect(within(sheet).getByLabelText("Step 2")).toHaveValue("hostname");
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "Move Down" })[0]);
+    expect(within(sheet).getByLabelText("Step 3")).toHaveValue("hostname");
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "Move Up" })[1]);
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "Remove Step" })[1]);
+    fireEvent.submit(sheet);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      hostIds: [id("web-01")],
+      runsOn: "chosenHosts",
+      plan: { parameters: { service: { defaultValue: "nginx", hint: "Unit name" } }, steps: [{ script: "hostname", requiresSuccess: false }] },
+    }));
+  });
+
+  it("opens another run and step in saved results without opening a connection", () => {
+    const label = "web-01";
+    const hostId = id(label);
+    const saved = snippet("Check service", {
+      recipeHistory: [
+        { id: "new", startedAt: NOW, finishedAt: null, stopped: false, steps: [[{ hostId, label, state: "failed", exitCode: 3 }]] },
+        { id: "old", startedAt: NOW - 60_000, finishedAt: NOW - 20_000, stopped: true, steps: [
+          [{ hostId, label, state: "succeeded", exitCode: 0 }],
+          [{ hostId, label, state: "stopped", exitCode: null, outputTail: "\x1b[32mwaiting\x1b[0m\n" }],
+        ] },
+      ],
+    });
+    const onRun = vi.fn();
+    render(<SnippetDetails snippet={saved} hosts={HOSTS} onRun={onRun} onDuplicate={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByText("The recipe has no recorded finish yet.")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Previous runs" }), { target: { value: "old" } });
+    expect(screen.getByText("The recipe was stopped.")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Step" }), { target: { value: "1" } });
+    expect(screen.getByText("waiting")).toBeInTheDocument();
+    expect(onRun).not.toHaveBeenCalled();
   });
 });

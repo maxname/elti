@@ -62,3 +62,5 @@ Elti runs a step on its eligible hosts in parallel before starting the next step
 ![Recipe results showing one host succeeding and one skipped in the second step.](../../../assets/screens/en/snippetRecipe.webp)
 
 Choose a step in the run tab to see each host's result and output. The snippet inspector retains the last five recipe runs in the vault, including host results, exit codes and a short tail of output for each step. Live output and saved history have different limits. Use **Copy Results** in the run tab for a portable summary.
+
+Remembered parameters and retained output are included in encrypted vault backups. Leaving a field blank uses its default when one is set.

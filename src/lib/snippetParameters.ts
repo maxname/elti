@@ -33,6 +33,13 @@ export function initialValues(snippet: Snippet): SnippetValues {
   ]));
 }
 
+export function effectiveValues(snippet: Snippet, draft: SnippetValues): SnippetValues {
+  return Object.fromEntries(fieldsFor(snippet).map(({ name, defaultValue }) => [
+    name,
+    (Object.hasOwn(draft, name) ? draft[name] : "") || defaultValue,
+  ]));
+}
+
 export function validValue(value: string): boolean {
   return !/[\u0000-\u001f\u007f-\u009f]/.test(value) && encoder.encode(value).length <= MAX_VALUE_BYTES;
 }
@@ -41,9 +48,10 @@ export function interpolate(script: string, values: SnippetValues): string {
   return script.replace(TOKEN, (token, name: string) => Object.hasOwn(values, name) ? values[name] : token);
 }
 
-export function preparedScripts(snippet: Snippet, values: SnippetValues): string[] | null {
-  for (const { name, defaultValue } of fieldsFor(snippet)) {
-    if (!Object.hasOwn(values, name) || (!defaultValue && !values[name]) || !validValue(values[name])) return null;
+export function preparedScripts(snippet: Snippet, draft: SnippetValues): string[] | null {
+  const values = effectiveValues(snippet, draft);
+  for (const value of Object.values(values)) {
+    if (!value || !validValue(value)) return null;
   }
   const scripts = [snippet.script, ...(snippet.plan?.steps.map((step) => step.script) ?? [])].map((script) => interpolate(script, values));
   return scripts.every((script) => script.trim() && encoder.encode(script).length <= MAX_COMMAND_BYTES) ? scripts : null;
