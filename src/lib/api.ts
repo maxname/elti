@@ -940,6 +940,8 @@ export interface JournalEntry {
   journal: string;
   id: number;
   command: string;
+  /** The line was longer than the journal keeps: `command` is its start, ending in "…", and is never run again. */
+  truncated?: boolean;
   startedAt: number;
   endedAt: number | null;
   exitCode: number | null;

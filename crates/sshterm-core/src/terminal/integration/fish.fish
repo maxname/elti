@@ -4,10 +4,10 @@
 # SetUserVar).
 
 # This session's token, which the command marks carry so that Elti can tell
-# them from the same sequences in a program's output. Not passed on, whether
-# the shell is interactive or not.
-set -g __elti_mark "$ELTI_MARK"
-set -e ELTI_MARK
+# them from the same sequences in a program's output. Written into this text
+# by Elti, never in the environment: fish runs these hooks after config.fish,
+# and what that starts would have inherited it.
+set -g __elti_mark ELTI_MARK_TOKEN
 
 if status is-interactive; and not set -q ELTI_SHELL_INTEGRATION
     set -g ELTI_SHELL_INTEGRATION 1

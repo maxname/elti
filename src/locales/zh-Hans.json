@@ -2320,7 +2320,8 @@
         "off": "此主机不记录日志。可在主机设置的“日志”中开启。",
         "noIntegration": "日志需要 Shell 集成，而此主机已关闭它。",
         "persistent": "设置了持久会话的主机不记录命令日志：Elti 的 Shell 钩子不会在 tmux、screen、Mosh 或 Eternal Terminal 中运行。"
-      }
+      },
+      "truncated": "这条命令过长，只保存了开头部分，无法再次运行。"
     }
   },
   "connect": {

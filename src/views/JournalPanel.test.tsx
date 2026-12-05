@@ -146,6 +146,17 @@ describe("the journal pane", () => {
     expect(onRun).toHaveBeenCalledExactlyOnceWith("systemctl restart nginx");
   });
 
+  it("does not run again a command too long to have been kept whole, and says why", () => {
+    useJournal.getState().note("p1", entry(1, { command: "printf '%s' aaaa…", truncated: true }));
+    renderPanel();
+    fireEvent.mouseDown(rows()[0]);
+    expect(screen.getByRole("button", { name: "Run again" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled();
+    expect(screen.getByText("Only the start of this long command was kept: it cannot be run again.")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("listbox", { name: "Journal" }), { key: "Enter" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("does not offer to run anything while the session is not open", () => {
     useJournal.getState().note("p1", entry(1));
     renderPanel(thePane({ status: "failed" }));

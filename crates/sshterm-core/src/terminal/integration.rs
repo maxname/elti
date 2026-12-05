@@ -77,9 +77,10 @@ pub fn new_token() -> String {
 }
 
 /// What `/bin/sh` runs: the login shell (`$SHELL`) with Elti's hooks where
-/// it is bash, zsh or fish, else as it is. The hooks get `token` in
-/// `ELTI_MARK`, and take it out of the environment before anything else
-/// runs; a shell started without hooks never sees it.
+/// it is bash, zsh or fish, else as it is. bash's and zsh's hooks get
+/// `token` in `ELTI_MARK` and take it out of the environment before the
+/// user's startup files run; fish's have it written into their text, as fish
+/// reads them after its own. A shell started without hooks never sees it.
 fn script(token: &str) -> String {
     debug_assert!(token.chars().all(|c| c.is_ascii_alphanumeric()));
     let token: String = token.chars().filter(char::is_ascii_alphanumeric).collect();
@@ -108,10 +109,11 @@ fn script(token: &str) -> String {
     out += "  if [ -n \"${ZDOTDIR+x}\" ]; then export ELTI_USER_ZDOTDIR=\"$ZDOTDIR\"; fi\n";
     out += &format!("  ZDOTDIR=$__elti_dir ELTI_MARK={token} exec \"$__elti_shell\" -l\n  ;;\n");
     out += "fish)\n";
-    out += &format!("  __elti_hooks=$(cat <<'{END}'\n{FISH_HOOKS}\n{END}\n)\n");
-    out += &format!(
-        "  ELTI_MARK={token} exec \"$__elti_shell\" -l --init-command \"$__elti_hooks\"\n  ;;\nesac\n"
-    );
+    // fish reads the hooks after its config.fish: the token goes into their
+    // text, so that nothing config.fish starts inherits it.
+    let fish = FISH_HOOKS.replace("ELTI_MARK_TOKEN", &token);
+    out += &format!("  __elti_hooks=$(cat <<'{END}'\n{fish}\n{END}\n)\n");
+    out += "  exec \"$__elti_shell\" -l --init-command \"$__elti_hooks\"\n  ;;\nesac\n";
     out += "__elti_plain\n";
     out
 }
@@ -204,6 +206,32 @@ mod tests {
         for text in [BASH_RC, ZSH_HOOKS, FISH_HOOKS] {
             assert!(!text.lines().any(|line| line.trim() == END));
         }
+    }
+
+    /// fish reads its hooks after config.fish, so the token is in their
+    /// text and never in fish's environment; bash and zsh drop it from
+    /// theirs before the user's files run.
+    #[test]
+    fn the_token_reaches_the_hooks_and_nothing_the_user_runs() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let text = script(token);
+        let fish = &text[text.find("fish)\n").unwrap()..];
+        assert!(
+            fish.contains(&format!("set -g __elti_mark {token}\n")),
+            "{fish}"
+        );
+        assert!(!fish.contains("ELTI_MARK"), "{fish}");
+        assert!(!text.contains("ELTI_MARK_TOKEN"));
+        assert_eq!(text.matches(&format!("ELTI_MARK={token} exec")).count(), 2);
+        let zshenv = zsh_files()
+            .into_iter()
+            .find(|(name, _)| *name == ".zshenv")
+            .unwrap()
+            .1;
+        let take = zshenv.find("builtin unset ELTI_MARK").unwrap();
+        assert!(take < zshenv.find("builtin source").unwrap(), "{zshenv}");
+        let take = BASH_RC.find("builtin unset ELTI_MARK").unwrap();
+        assert!(take < BASH_RC.find("/etc/profile").unwrap());
     }
 
     /// What sh, bash, zsh, fish, ksh and csh would each read differently

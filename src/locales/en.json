@@ -2419,7 +2419,8 @@
         "off": "This host keeps no journal. Turn it on in the host's settings, under Journal.",
         "noIntegration": "The journal needs shell integration, which is off for this host.",
         "persistent": "Commands are not journaled on a host with a persistent session: Elti's shell hooks do not run in tmux, screen, Mosh or Eternal Terminal."
-      }
+      },
+      "truncated": "Only the start of this long command was kept: it cannot be run again."
     }
   },
   "connect": {

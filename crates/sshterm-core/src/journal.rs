@@ -56,6 +56,10 @@ pub struct Entry {
     /// Its place in the session, from 1.
     pub id: u64,
     pub command: String,
+    /// The command line was longer than the journal keeps ([`COMMAND_MAX`]):
+    /// `command` is its start, ending in `…`, and not to be run again.
+    #[serde(default)]
+    pub truncated: bool,
     /// Milliseconds since the epoch.
     pub started_at: i64,
     /// `None` while it runs.
@@ -290,10 +294,12 @@ impl Journal {
                 if self.file.is_none() && !self.failed {
                     self.open(recording.as_ref());
                 }
+                let command = percent_decoded(line);
                 let entry = Entry {
                     journal: self.name.clone(),
                     id: self.count,
-                    command: cut(percent_decoded(line), COMMAND_MAX),
+                    truncated: command.len() > COMMAND_MAX,
+                    command: cut(command, COMMAND_MAX),
                     started_at: now,
                     ended_at: None,
                     exit_code: None,
@@ -486,6 +492,9 @@ fn cell(text: &str) -> String {
 #[serde(rename_all = "camelCase")]
 struct Exported<'a> {
     command: &'a str,
+    /// `command` is only the start of a longer line.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    truncated: bool,
     started_at: String,
     ended_at: Option<String>,
     duration_ms: Option<i64>,
@@ -512,6 +521,7 @@ pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
                 "host",
                 "folder",
                 "command",
+                "truncated",
             ];
             out.write_record(header).map_err(|e| Error::Io(e.into()))?;
             for e in entries {
@@ -525,6 +535,7 @@ pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
                     cell(&e.host),
                     cell(e.folder.as_deref().unwrap_or("")),
                     cell(&e.command),
+                    e.truncated.to_string(),
                 ])
                 .map_err(|e| Error::Io(e.into()))?;
             }
@@ -535,6 +546,7 @@ pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
                 .iter()
                 .map(|e| Exported {
                     command: &e.command,
+                    truncated: e.truncated,
                     started_at: iso(e.started_at),
                     ended_at: e.ended_at.map(iso),
                     duration_ms: e.ended_at.map(|end| end - e.started_at),
@@ -705,6 +717,12 @@ mod tests {
         let entry = journal.feed(c(&line).as_bytes(), 1, none).remove(0);
         assert!(entry.command.len() <= COMMAND_MAX + '…'.len_utf8());
         assert!(entry.command.ends_with('…'));
+        assert!(entry.truncated);
+        // One just within what is kept stays whole.
+        let line = "a".repeat(COMMAND_MAX);
+        let entry = journal.feed(c(&line).as_bytes(), 2, none).remove(1);
+        assert_eq!(entry.command, line);
+        assert!(!entry.truncated);
     }
 
     #[test]
@@ -789,6 +807,7 @@ mod tests {
                 journal: "j".into(),
                 id: 1,
                 command: "=HYPERLINK(\"http://x\"), \"quoted\"".into(),
+                truncated: false,
                 started_at: 1_796_493_600_123,
                 ended_at: Some(1_796_493_601_000),
                 exit_code: Some(0),
@@ -804,6 +823,7 @@ mod tests {
                 journal: "j".into(),
                 id: 2,
                 command: "-rf".into(),
+                truncated: true,
                 started_at: 1_796_493_602_000,
                 ended_at: None,
                 exit_code: None,
@@ -833,7 +853,8 @@ mod tests {
                 "exit_code",
                 "host",
                 "folder",
-                "command"
+                "command",
+                "truncated"
             ]
         );
         let rows: Vec<Vec<String>> = rows
@@ -849,12 +870,22 @@ mod tests {
                 "0",
                 "web-01",
                 "/srv/app",
-                "'=HYPERLINK(\"http://x\"), \"quoted\""
+                "'=HYPERLINK(\"http://x\"), \"quoted\"",
+                "false"
             ]
         );
         assert_eq!(
             rows[1],
-            ["2026-12-05T18:00:02.000Z", "", "", "", "web-01", "", "'-rf"]
+            [
+                "2026-12-05T18:00:02.000Z",
+                "",
+                "",
+                "",
+                "web-01",
+                "",
+                "'-rf",
+                "true"
+            ]
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -872,6 +903,8 @@ mod tests {
         assert_eq!(value[0]["durationMs"], 877);
         assert_eq!(value[0]["recording"]["at"], 1.5);
         assert!(value[1]["endedAt"].is_null() && value[1]["exitCode"].is_null());
+        assert!(value[0].get("truncated").is_none());
+        assert_eq!(value[1]["truncated"], true);
         // Neither .csv nor .json: said, nothing written.
         let other = dir.join("journal.txt");
         assert_eq!(

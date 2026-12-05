@@ -177,7 +177,7 @@ export function JournalPanel({
                 event.preventDefault();
                 const next = Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
                 if (shown[next]) setSelected(keyOf(shown[next]));
-              } else if (event.key === "Enter" && entry && open) {
+              } else if (event.key === "Enter" && entry && open && !entry.truncated) {
                 event.preventDefault();
                 setAsking(entry);
               }
@@ -212,7 +212,7 @@ export function JournalPanel({
           </div>
           <div className="bar-foot flex h-9 flex-none items-center gap-1.5 pr-2 pl-2.5">
             <span className="line-clamp-2 min-w-0 flex-1 text-[11px] leading-[14px] text-ink2">
-              {entry ? (copied ? t("terminal.journal.copied") : "") : t("terminal.journal.select")}
+              {entry ? (copied ? t("terminal.journal.copied") : entry.truncated ? t("terminal.journal.truncated") : "") : t("terminal.journal.select")}
             </span>
             <Button size="sm" disabled={!entry} onClick={() => entry && copy(entry)}>
               {t("terminal.journal.copy")}
@@ -220,7 +220,7 @@ export function JournalPanel({
             <Button size="sm" disabled={!entry?.cast} onClick={() => entry?.cast && onOpenRecording(entry.cast)}>
               {t("terminal.journal.recording")}
             </Button>
-            <Button size="sm" kind="primary" disabled={!entry || !open} onClick={() => entry && setAsking(entry)}>
+            <Button size="sm" kind="primary" disabled={!entry || !open || entry.truncated} onClick={() => entry && setAsking(entry)}>
               {t("terminal.journal.rerun")}
             </Button>
           </div>
