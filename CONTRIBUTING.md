@@ -66,6 +66,8 @@ pnpm --dir site screenshots files keys   # some
 
 A picture is replaced only when more than 0.5 % of its pixels changed (`--threshold`), so that another machine's anti-aliasing does not churn the files; `--force` replaces them all. The **Screenshots** workflow does the same every Monday and on demand (Actions › Screenshots › Run workflow) and opens a pull request when pictures changed. Changing what a scene shows, or adding one, is done in `site/screens/main.tsx` and `site/screens/shoot.mjs`.
 
+The workflow uses GitHub's built-in token to publish screenshot changes and dispatch CI on the pull request's head branch. CI reports the required job results as commit statuses on that branch. Enable **Allow GitHub Actions to create and approve pull requests** in the repository's **Settings › Actions › General** so it can open the pull request.
+
 ### Labels that fit
 
 The same scenes, and more (sheets, questions, every Settings pane), are measured in every language at the window's default size: a label, button, column heading or date wider than its box fails the **Labels fit** job in CI.
