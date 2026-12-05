@@ -10,7 +10,10 @@ name: Release
 #   prepare  the version (from the tag; it has to be the one in package.json,
 #            tauri.conf.json, Cargo.toml and Cargo.lock) and, for a tag, the
 #            draft release
-#   desktop  one build per system, each leaving its files as an artifact
+#   desktop  one build per system, each leaving its files as an artifact;
+#            the Windows x64 installer is then installed and tried on the
+#            runner (scripts/release/windows-smoke.ps1), and a build that
+#            fails it is not released
 #   android  the signed APK, as an artifact the same way
 #   ios      (only with the repository variable IOS_RELEASE=true) the App
 #            Store build, uploaded to TestFlight for a tag; nothing joins
@@ -340,6 +343,30 @@ jobs:
           name: release-${{ matrix.target }}
           path: release/
           if-no-files-found: error
+          retention-days: 14
+
+      # Installed silently, started, a local PowerShell opened from the + in
+      # the tab bar, and quit, through UI Automation. Only the x64 build: an
+      # Arm build does not run on this runner. What a runner cannot see (the
+      # system menu, the tray, Snap Layouts) is docs/windows-checklist.md.
+      - name: Smoke test (Windows x64)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $installer = Get-ChildItem release\*_x64-setup.exe | Select-Object -First 1
+          if (-not $installer) { Write-Output "::error::No *_x64-setup.exe among the build's files"; exit 1 }
+          # Windows PowerShell 5.1: UI Automation is in its .NET Framework.
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release\windows-smoke.ps1 -Installer $installer.FullName -Shots smoke-shots
+          exit $LASTEXITCODE
+
+      - name: Pictures of the smoke test
+        if: always() && matrix.target == 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-windows-x64
+          path: smoke-shots/
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Remove the signing keychain

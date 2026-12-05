@@ -105,6 +105,7 @@ Repository secrets it uses, each optional: `TAURI_SIGNING_PRIVATE_KEY` and `TAUR
 | `docs/ui-rules.md` | The interface rulebook: surfaces, colour, type, controls, motion (in Russian) |
 | `site` | elti.sh: the landing page and the documentation, in English, Russian and Simplified Chinese (see [CONTRIBUTING.md](CONTRIBUTING.md#the-site)) |
 | `docs/i18n-glossary.md` | The app's terms in English, Russian and Simplified Chinese |
+| `docs/windows-checklist.md` | What to check by hand on a real Windows desktop before a release: the frame, Snap Layouts, the system menu, the tray |
 
 Some internal names still say `sshterm`, the working name: the two crates and the bundle identifier `dev.sshterm.app`. They are kept so that existing vaults stay where the app looks for them.
 
