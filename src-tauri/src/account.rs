@@ -670,15 +670,23 @@ pub async fn account_cancel(state: State<'_, AccountState>) -> Command<()> {
 pub async fn account_logout(app: AppHandle, state: State<'_, AccountState>) -> Command<()> {
     let mut account = state.0.lock().await;
     account.load(&app).map_err(|e| e.describe())?;
-    // A cached access token can be revoked after local credentials are gone.
-    // Where only a refresh token is present, let the server try the rotation.
     let saved = account.saved.as_ref().map(|saved| saved.refresh.clone());
     let access = account.access.clone();
     account.clear(&app).map_err(|e| e.describe())?;
-    let access = if let Some(access) = access {
-        Some(access)
-    } else if let Some(refresh) = saved {
+    if let Some(access) = access {
         match account
+            .call(Method::DELETE, "/auth/session", None, Some(&access), "en")
+            .await
+        {
+            Err(refusal) if refusal.describe().code == "accountSignInRequired" => {}
+            _ => return Ok(()),
+        }
+    }
+    // A cached access token can have expired while the device was offline.
+    // Use the refresh token once, without saving its replacement, to revoke
+    // the same family when the service can be reached.
+    if let Some(refresh) = saved
+        && let Ok(response) = account
             .call(
                 Method::POST,
                 "/auth/refresh",
@@ -687,19 +695,16 @@ pub async fn account_logout(app: AppHandle, state: State<'_, AccountState>) -> C
                 "en",
             )
             .await
-        {
-            Ok(response) => read::<Credentials>(response)
-                .await
-                .ok()
-                .map(|tokens| tokens.access_token),
-            Err(_) => None,
-        }
-    } else {
-        None
-    };
-    if let Some(access) = access {
+        && let Ok(tokens) = read::<Credentials>(response).await
+    {
         let _ = account
-            .call(Method::DELETE, "/auth/session", None, Some(&access), "en")
+            .call(
+                Method::DELETE,
+                "/auth/session",
+                None,
+                Some(&tokens.access_token),
+                "en",
+            )
             .await;
     }
     Ok(())
