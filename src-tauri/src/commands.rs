@@ -178,6 +178,27 @@ pub async fn container_start(state: State<'_, AppState>, profile: Id) -> Cmd<()>
         .map_err(message)
 }
 
+/// Looks for containers on one saved host (Look on <host>, Look Again):
+/// over an open session, or a connection of its own.
+#[tauri::command]
+pub fn container_look_host(state: State<'_, AppState>, host: Id) -> Cmd<()> {
+    core(&state)?.look_on_host(host).map_err(message)
+}
+
+/// Look on Hosts: every saved host, at most four at a time. How far it got
+/// comes with the list (`sweep`), announced as `environments-changed`.
+#[tauri::command]
+pub fn container_look_hosts(state: State<'_, AppState>) -> Cmd<()> {
+    core(&state)?.look_on_hosts().map_err(message)
+}
+
+/// Stops Look on Hosts (Cancel).
+#[tauri::command]
+pub fn container_look_cancel(state: State<'_, AppState>) -> Cmd<()> {
+    core(&state)?.cancel_look_on_hosts();
+    Ok(())
+}
+
 /// Opens Docker Desktop, from the note that says it is not running.
 #[tauri::command]
 pub fn docker_desktop_open() -> Cmd<()> {

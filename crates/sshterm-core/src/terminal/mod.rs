@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::error::{Described, Error, Result};
 use crate::model::Id;
-use crate::ssh::SshContext;
+use crate::ssh::{SshClient, SshContext};
 
 pub type TerminalId = Uuid;
 
@@ -50,6 +50,19 @@ pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
 /// `None`.
 pub type EndCheck = Box<dyn FnOnce(Option<u32>) -> Option<Described> + Send>;
 
+/// The same for a command in a terminal on a host, asked over the
+/// session's own connection before it closes.
+pub type RemoteEndCheck = Box<
+    dyn FnOnce(
+            Arc<SshClient>,
+            Option<u32>,
+        ) -> futures_util::future::BoxFuture<'static, Option<Described>>
+        + Send,
+>;
+
+/// Told of every new shell session on a host, by the host's id.
+pub type OnConnected = Arc<dyn Fn(Id) + Send + Sync>;
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct TerminalSize {
     pub cols: u16,
@@ -65,6 +78,10 @@ pub(crate) enum Command {
 #[derive(Default)]
 pub struct TerminalManager {
     sessions: Mutex<HashMap<TerminalId, mpsc::UnboundedSender<Command>>>,
+    /// The connections of the sessions on hosts, while they are open: what
+    /// else is asked of a host meanwhile (its containers) goes over one.
+    connections: Mutex<HashMap<TerminalId, (Id, Arc<SshClient>)>>,
+    on_connected: Mutex<Option<OnConnected>>,
 }
 
 impl TerminalManager {
@@ -78,7 +95,62 @@ impl TerminalManager {
         size: TerminalSize,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
-        remote::spawn(self, ctx, host_id, size, sink).await
+        let run = remote::Run {
+            command: None,
+            check: None,
+        };
+        remote::spawn(self, ctx, host_id, size, sink, run).await
+    }
+
+    /// Connects to a host and runs `command` there in a terminal, with
+    /// `check` asked when it ends by itself.
+    pub async fn open_ssh_command(
+        self: &Arc<Self>,
+        ctx: &SshContext,
+        host_id: Id,
+        size: TerminalSize,
+        sink: TerminalSink,
+        command: String,
+        check: Option<RemoteEndCheck>,
+    ) -> Result<TerminalId> {
+        let run = remote::Run {
+            command: Some(command),
+            check,
+        };
+        remote::spawn(self, ctx, host_id, size, sink, run).await
+    }
+
+    /// Called with the host of every shell session opened from now on.
+    pub fn on_connected(&self, notify: impl Fn(Id) + Send + Sync + 'static) {
+        *lock(&self.on_connected) = Some(Arc::new(notify));
+    }
+
+    /// An open connection of a session on `host`, if there is one.
+    pub fn connection(&self, host: Id) -> Option<Arc<SshClient>> {
+        lock(&self.connections)
+            .values()
+            .find(|(on, client)| *on == host && !client.is_closed())
+            .map(|(_, client)| client.clone())
+    }
+
+    /// The hosts with a session open.
+    pub fn hosts_open(&self) -> Vec<Id> {
+        let mut hosts: Vec<Id> = lock(&self.connections)
+            .values()
+            .filter(|(_, client)| !client.is_closed())
+            .map(|(host, _)| *host)
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts
+    }
+
+    fn connected(&self, id: TerminalId, host: Id, client: Arc<SshClient>, shell: bool) {
+        lock(&self.connections).insert(id, (host, client));
+        let notify = lock(&self.on_connected).clone();
+        if let Some(notify) = notify.filter(|_| shell) {
+            notify(host);
+        }
     }
 
     /// Starts the user's login shell on this machine, in `cwd`.
@@ -185,6 +257,7 @@ impl TerminalManager {
 
     fn forget(&self, id: TerminalId) {
         self.lock().remove(&id);
+        lock(&self.connections).remove(&id);
     }
 
     fn lock(
@@ -192,6 +265,10 @@ impl TerminalManager {
     ) -> std::sync::MutexGuard<'_, HashMap<TerminalId, mpsc::UnboundedSender<Command>>> {
         self.sessions.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

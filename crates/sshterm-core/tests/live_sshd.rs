@@ -243,6 +243,7 @@ impl Env {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                containers_sudo: None,
             })
             .unwrap()
             .id;
@@ -708,6 +709,7 @@ async fn connects_through_a_jump_host() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -776,6 +778,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id
@@ -924,6 +927,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -965,6 +969,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -1011,6 +1016,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id
@@ -1204,6 +1210,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -2020,6 +2027,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -2588,6 +2596,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id;
@@ -3115,6 +3124,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap();
     let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
@@ -3263,6 +3273,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })
         .unwrap()
         .id
@@ -3773,6 +3784,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         color: host.color,
         agent_access: host.agent_access,
         forward_agent: Some(on),
+        containers_sudo: None,
     }
 }
 

@@ -414,6 +414,11 @@ impl Vault {
         self.data().hosts.iter().find(|h| h.id == id).cloned()
     }
 
+    /// The saved hosts, in the order they were saved.
+    pub fn hosts(&self) -> Vec<Host> {
+        self.data().hosts.clone()
+    }
+
     pub fn save_host(&self, input: HostInput) -> Result<HostView> {
         let address = required(&input.address, "address", "required.address")?;
         let username = required(&input.username, "username", "required.username")?;
@@ -481,6 +486,9 @@ impl Vault {
                 forward_agent: input
                     .forward_agent
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.forward_agent)),
+                containers_sudo: input
+                    .containers_sudo
+                    .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.containers_sudo)),
                 last_connected_at: existing.and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
@@ -1304,6 +1312,7 @@ mod tests {
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         }
     }
 

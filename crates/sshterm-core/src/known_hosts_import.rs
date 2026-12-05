@@ -442,6 +442,7 @@ mod tests {
                     color: None,
                     agent_access: false,
                     forward_agent: None,
+                    containers_sudo: None,
                 })
                 .unwrap();
         }

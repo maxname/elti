@@ -1,13 +1,25 @@
-//! A shell on a remote host.
+//! A shell on a remote host, or a command in a terminal there (a shell in
+//! one of its containers: `docker exec -it`).
 
 use std::sync::Arc;
 
 use russh::ChannelMsg;
 
-use super::{Command, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize};
+use super::{
+    Command, RemoteEndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize,
+};
 use crate::error::{Described, Result};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
+
+/// What runs in the terminal: the login shell, or a command.
+pub(super) struct Run {
+    /// `None`: the login shell.
+    pub command: Option<String>,
+    /// Asked when the command ends by itself, while the connection is
+    /// still there.
+    pub check: Option<RemoteEndCheck>,
+}
 
 pub(super) async fn spawn(
     manager: &Arc<TerminalManager>,
@@ -15,10 +27,12 @@ pub(super) async fn spawn(
     host_id: Id,
     size: TerminalSize,
     sink: TerminalSink,
+    run: Run,
 ) -> Result<TerminalId> {
-    let client = SshClient::connect(ctx, host_id).await?;
+    let client = Arc::new(SshClient::connect(ctx, host_id).await?);
     let mut channel = client.handle.channel_open_session().await?;
-    if client.forward_agent {
+    // The agent goes with the login shell only, not into a container.
+    if client.forward_agent && run.command.is_none() {
         client
             .forward_agent_to(&mut channel, ctx.progress.as_deref())
             .await?;
@@ -34,9 +48,15 @@ pub(super) async fn spawn(
             &[],
         )
         .await?;
-    channel.request_shell(false).await?;
+    let shell = run.command.is_none();
+    match &run.command {
+        Some(command) => channel.exec(false, command.as_str()).await?,
+        None => channel.request_shell(false).await?,
+    }
 
     let (id, mut commands) = manager.register();
+    manager.connected(id, host_id, client.clone(), shell);
+    let check = run.check;
     let manager = manager.clone();
     let (mut reader, writer) = channel.split();
     let ctx = ctx.clone();
@@ -90,6 +110,18 @@ pub(super) async fn spawn(
         }
 
         manager.forget(id);
+        // A command that ended by itself, on a connection still there, may
+        // have ended because of what it ran in (its container stopped).
+        let underneath = match check {
+            Some(check) if !closed_by_user && (exit_code.is_some() || closed_by_server) => {
+                if client.still_answers(STILL_THERE_WITHIN).await {
+                    check(client.clone(), exit_code).await
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
         // A shell that exits reports a status first. A channel the server
         // closed without one, on a connection still up, ended without saying
         // how (some servers do so on logout, or when the shell is killed);
@@ -101,13 +133,15 @@ pub(super) async fn spawn(
             && closed_by_server
             && client.still_answers(STILL_THERE_WITHIN).await;
         client.disconnect().await;
-        let error =
+        let error = underneath.clone().or_else(|| {
             (exit_code.is_none() && !closed_by_user && !without_status).then(|| Described {
                 code: "terminalConnectionLost".into(),
                 args: [("target".to_owned(), client.target.clone())].into(),
                 message: format!("Connection to {} was lost", client.target),
                 cause: None,
-            });
+            })
+        });
+        let without_status = without_status && underneath.is_none();
         sink(TerminalEvent::Closed {
             exit_code,
             error,

@@ -343,7 +343,7 @@ impl RunStop {
     }
 
     /// A connection being made for the run: a stop cancels it.
-    fn connecting(&self, progress: &Arc<Progress>) {
+    pub(crate) fn connecting(&self, progress: &Arc<Progress>) {
         let mut state = self.lock();
         if state.stopped {
             drop(state);
@@ -1012,6 +1012,7 @@ mod tests {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                containers_sudo: None,
             })
             .unwrap()
             .id;
@@ -1071,6 +1072,7 @@ mod tests {
                         color: None,
                         agent_access: false,
                         forward_agent: None,
+                        containers_sudo: None,
                     })
                     .unwrap()
                     .id

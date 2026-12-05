@@ -26,7 +26,9 @@ mod api;
 mod cli;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod find;
+pub mod hosts;
 mod inspect;
+pub(crate) mod said;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -114,6 +116,11 @@ pub struct EngineSpec {
     pub start_with: Option<String>,
     /// It is Docker Desktop, which Elti can open.
     pub desktop: bool,
+    /// The saved host it runs on, reached over SSH; `None` on this computer.
+    pub host: Option<crate::model::Id>,
+    /// On a host: its command line runs with `sudo -n`, as the user allowed
+    /// for that host.
+    pub sudo: bool,
 }
 
 impl EngineSpec {
@@ -251,8 +258,24 @@ pub enum Failure {
     NoAccess,
     /// It did not answer in time.
     NotAnswering,
+    /// On a host: `sudo -n` was refused (it wants a password, or the user
+    /// may not use it).
+    SudoRefused,
     /// Anything else, in the engine's words.
     Failed(String),
+}
+
+impl Failure {
+    /// In a few words, for a message.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Failed(reason) => reason.clone(),
+            Self::NoAccess => "no access to the engine".into(),
+            Self::NotRunning => "the engine is not running".into(),
+            Self::NotAnswering => "the engine did not answer".into(),
+            Self::SudoRefused => "sudo asked for a password".into(),
+        }
+    }
 }
 
 /// Something the user can do about an engine that did not answer.
@@ -345,6 +368,14 @@ pub fn problem(engine: &EngineSpec, failure: &Failure) -> Problem {
                 "engineNotAnswering",
                 vec![],
                 format!("{name} did not answer in time"),
+            ),
+            actions: vec![EngineAction::TryAgain],
+        },
+        Failure::SudoRefused => Problem {
+            reason: coded(
+                "engineSudoRefused",
+                vec![],
+                format!("sudo -n was refused, so {name} could not be asked"),
             ),
             actions: vec![EngineAction::TryAgain],
         },
@@ -515,50 +546,6 @@ impl Engines for Local {
             Endpoint::Cli => cli::watch(engine).await,
         }
     }
-}
-
-/// What asks a container's `sh` whether there is a bash: it prints one of
-/// two words, as exit codes differ (busybox says 127 where bash says 1).
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) const BASH_PROBE: &str =
-    "if command -v bash >/dev/null 2>&1; then echo elti-bash-yes; else echo elti-bash-no; fi";
-
-/// What [`BASH_PROBE`] printed: `None` when it printed neither word (no
-/// `sh` to ask with).
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) fn bash_answer(printed: &str) -> Option<bool> {
-    if printed.contains("elti-bash-yes") {
-        Some(true)
-    } else if printed.contains("elti-bash-no") {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-/// Whether an event of an engine changes its list: a container made,
-/// started, stopped, renamed or removed; not what `exec` does inside one
-/// (asking for bash would otherwise list again, and again).
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) fn changes_list(action: &str) -> bool {
-    let action = action.split(':').next().unwrap_or(action).trim();
-    matches!(
-        action,
-        "create"
-            | "start"
-            | "restart"
-            | "die"
-            | "stop"
-            | "kill"
-            | "oom"
-            | "pause"
-            | "unpause"
-            | "rename"
-            | "destroy"
-            | "remove"
-            | "update"
-            | "cleanup"
-    )
 }
 
 type OnChange = Arc<dyn Fn() + Send + Sync>;

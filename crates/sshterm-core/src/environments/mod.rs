@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
+use crate::containers::hosts::{self, HostLook, HostState, Sweep};
 use crate::containers::{self, Container, EngineReport, Look};
 use crate::model::{ContainerShell, EnvVar, Id, Profile, ProfileSource, now_ms};
 
@@ -251,6 +252,18 @@ pub struct EnvironmentList {
     /// The first look for containers is still going.
     pub looking_for_containers: bool,
     pub containers_checked_at: Option<i64>,
+    /// The saved hosts whose containers are listed, or could be: looked
+    /// at, being looked at, or not yet. Their engines are in `engines`.
+    pub hosts: Vec<HostLook>,
+    /// Look on Hosts, while it is under way.
+    pub sweep: Option<Sweep>,
+}
+
+/// What is known of the containers on the saved hosts.
+#[derive(Debug, Clone, Default)]
+pub struct OnHosts {
+    pub hosts: Vec<HostLook>,
+    pub sweep: Option<Sweep>,
 }
 
 /// The found environments with what the user changed about them, then the
@@ -260,9 +273,32 @@ pub struct EnvironmentList {
 pub fn list(
     discovery: &Discovery,
     look: Option<&Look>,
+    on_hosts: &OnHosts,
     profiles: &[Profile],
     default: Option<Id>,
 ) -> EnvironmentList {
+    let looking_for_containers = look.is_none();
+    let containers_checked_at = look.map(|l| l.checked_at);
+    // The engines of the hosts go with those of this computer.
+    let merged;
+    let look = if on_hosts.hosts.iter().all(|h| h.engines.is_empty()) {
+        look
+    } else {
+        let mut engines = look.map(|l| l.engines.clone()).unwrap_or_default();
+        for host in &on_hosts.hosts {
+            engines.extend(host.engines.iter().map(|e| {
+                let mut e = e.clone();
+                e.spec.name.clone_from(&host.label);
+                e
+            }));
+        }
+        merged = Look {
+            engines,
+            checked_at: look.map_or(0, |l| l.checked_at),
+            ticket: 0,
+        };
+        Some(&merged)
+    };
     let mut out = Vec::new();
     for found in &discovery.found {
         let id = found_id(&found.key);
@@ -310,6 +346,7 @@ pub fn list(
                     engine,
                     target,
                     look,
+                    on_hosts,
                 ));
             }
             ProfileSource::Container { engine, target, .. } => {
@@ -328,7 +365,9 @@ pub fn list(
                         Some(profile),
                         false,
                     )),
-                    None => out.push(gone_container(profile, found, engine, target, look)),
+                    None => out.push(gone_container(
+                        profile, found, engine, target, look, on_hosts,
+                    )),
                 }
             }
             ProfileSource::Found { key } => {
@@ -395,8 +434,10 @@ pub fn list(
         checked_at: discovery.checked_at,
         login_missing: discovery.login_missing.clone(),
         engines,
-        looking_for_containers: look.is_none(),
-        containers_checked_at: look.map(|l| l.checked_at),
+        looking_for_containers,
+        containers_checked_at,
+        hosts: on_hosts.hosts.clone(),
+        sweep: on_hosts.sweep,
     }
 }
 
@@ -491,8 +532,11 @@ fn gone_container(
     engine: &str,
     target: &str,
     look: Option<&Look>,
+    on_hosts: &OnHosts,
 ) -> ProfileView {
     let report = look.and_then(|l| l.engine(engine));
+    let on_host = hosts::host_of_engine(engine);
+    let host = on_host.and_then(|(id, _)| on_hosts.hosts.iter().find(|h| h.host == id));
     let answered = report.is_some_and(|r| r.problem.is_none());
     let placeholder;
     let report = match report {
@@ -501,15 +545,20 @@ fn gone_container(
             placeholder = EngineReport {
                 spec: containers::EngineSpec {
                     id: engine.to_owned(),
-                    kind: if engine.starts_with("podman:") {
-                        containers::EngineKind::Podman
-                    } else {
-                        containers::EngineKind::Docker
+                    kind: match on_host {
+                        Some((_, kind)) => kind,
+                        None if engine.starts_with("podman:") => containers::EngineKind::Podman,
+                        None => containers::EngineKind::Docker,
                     },
-                    name: engine
-                        .split_once(':')
-                        .map_or(engine, |(_, name)| name)
-                        .to_owned(),
+                    name: match (host, on_host) {
+                        (Some(host), _) => host.label.clone(),
+                        // A host no longer saved.
+                        (None, Some((_, kind))) => kind.program().to_owned(),
+                        (None, None) => engine
+                            .split_once(':')
+                            .map_or(engine, |(_, name)| name)
+                            .to_owned(),
+                    },
                     context: None,
                     connection: None,
                     socket: None,
@@ -519,6 +568,8 @@ fn gone_container(
                     cli: None,
                     start_with: None,
                     desktop: false,
+                    host: on_host.map(|(id, _)| id),
+                    sudo: false,
                 },
                 version: None,
                 problem: None,
@@ -527,8 +578,23 @@ fn gone_container(
             &placeholder
         }
     };
-    // An engine no longer found at all: the profile's container is gone with it.
-    let missing = answered || (look.is_some() && look.and_then(|l| l.engine(engine)).is_none());
+    // An engine no longer found at all: the profile's container is gone with
+    // it. On a host, only once the host was looked at, and not for a host
+    // no longer saved (its profile says so of itself).
+    let not_found = look.and_then(|l| l.engine(engine)).is_none();
+    let missing = answered
+        || match on_host {
+            Some(_) => {
+                not_found
+                    && host.is_some_and(|h| {
+                        matches!(
+                            h.state,
+                            HostState::Looked { .. } | HostState::NoEngine { .. }
+                        )
+                    })
+            }
+            None => look.is_some() && not_found,
+        };
     container_view(
         profile.id,
         found_key,
@@ -730,7 +796,13 @@ mod tests {
             last_opened_at: None,
             updated_at: 2,
         };
-        let listed = list(&discovery, None, &[renamed, custom.clone()], None);
+        let listed = list(
+            &discovery,
+            None,
+            &OnHosts::default(),
+            &[renamed, custom.clone()],
+            None,
+        );
         let names: Vec<_> = listed.profiles.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["zsh", "Bash at work", "acme-api"]);
         let bash = &listed.profiles[1];
@@ -748,6 +820,7 @@ mod tests {
         let listed = list(
             &discovery,
             None,
+            &OnHosts::default(),
             std::slice::from_ref(&custom),
             Some(custom.id),
         );
@@ -758,7 +831,13 @@ mod tests {
     fn a_shell_removed_since_stays_listed_as_missing_and_is_not_the_default() {
         let discovery = found(vec![shell("/bin/zsh", true)]);
         let gone = kept("shell:/opt/homebrew/bin/fish");
-        let listed = list(&discovery, None, std::slice::from_ref(&gone), Some(gone.id));
+        let listed = list(
+            &discovery,
+            None,
+            &OnHosts::default(),
+            std::slice::from_ref(&gone),
+            Some(gone.id),
+        );
         let fish = &listed.profiles[1];
         assert!(fish.missing);
         assert_eq!(fish.name, "fish");
@@ -772,12 +851,15 @@ mod tests {
         distro.key = "wsl:docker-desktop".into();
         distro.hidden_why = Some("dockerDesktop".into());
         let discovery = found(vec![distro]);
-        assert!(list(&discovery, None, &[], None).profiles[0].hidden);
+        assert!(list(&discovery, None, &OnHosts::default(), &[], None).profiles[0].hidden);
         // Hidden ones are not opened by default either.
-        assert_eq!(list(&discovery, None, &[], None).default_profile, None);
+        assert_eq!(
+            list(&discovery, None, &OnHosts::default(), &[], None).default_profile,
+            None
+        );
         let mut shown = kept("wsl:docker-desktop");
         shown.hidden = Some(false);
-        assert!(!list(&discovery, None, &[shown], None).profiles[0].hidden);
+        assert!(!list(&discovery, None, &OnHosts::default(), &[shown], None).profiles[0].hidden);
     }
 
     #[test]

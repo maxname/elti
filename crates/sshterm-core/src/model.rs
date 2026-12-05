@@ -65,6 +65,12 @@ pub struct Host {
     /// the settings allow it at all. Never on the `elti` command line.
     #[serde(default)]
     pub forward_agent: bool,
+    /// Whether Elti runs `docker` and `podman` on the host with `sudo -n`
+    /// to list its containers and open a shell in one: for a user who is
+    /// not in the docker group but may use sudo without a password. Off
+    /// until the user turns it on for the host.
+    #[serde(default)]
+    pub containers_sudo: bool,
     #[serde(default)]
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
@@ -86,6 +92,7 @@ pub struct HostView {
     pub color: Option<String>,
     pub agent_access: bool,
     pub forward_agent: bool,
+    pub containers_sudo: bool,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -106,6 +113,7 @@ impl From<&Host> for HostView {
             color: h.color.clone(),
             agent_access: h.agent_access,
             forward_agent: h.forward_agent,
+            containers_sudo: h.containers_sudo,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -480,6 +488,9 @@ pub struct HostInput {
     /// does not show the setting does not turn it off.
     #[serde(default)]
     pub forward_agent: Option<bool>,
+    /// As `forward_agent`: `None` keeps what the host had.
+    #[serde(default)]
+    pub containers_sudo: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
