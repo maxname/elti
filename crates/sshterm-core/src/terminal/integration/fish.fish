@@ -54,7 +54,7 @@ if status is-interactive; and not set -q ELTI_SHELL_INTEGRATION
 
     function __elti_prompt --on-event fish_prompt
         set -l folder (string replace -a % %25 -- $PWD)
-        __elti_osc "7;file://$folder"
+        __elti_osc "7;file://$hostname$folder"
         __elti_branch
         __elti_osc "133;A"
     end

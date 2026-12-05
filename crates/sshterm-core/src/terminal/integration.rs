@@ -131,10 +131,10 @@ fn fish_quoted(text: &str) -> String {
 
 /// The startup files zsh reads from the hooks' folder (`ZDOTDIR`). Each
 /// reads the user's own file of that name, from where the user keeps them,
-/// as zsh would have; `.zshrc` adds the hooks after the user's, and
-/// `.zlogin`, read last, puts the user's ZDOTDIR back and removes the
-/// folder.
-fn zsh_files() -> [(&'static str, String); 4] {
+/// as zsh would have. `.zshrc` puts the user's ZDOTDIR back and removes the
+/// folder before it reads the user's `.zshrc` (which may end in `exec`),
+/// then adds the hooks; zsh then reads the user's `.zlogin` from its place.
+fn zsh_files() -> [(&'static str, String); 3] {
     // The user's file of this name, read with the user's ZDOTDIR in place.
     let user = |name: &str| {
         format!(
@@ -155,23 +155,17 @@ builtin unset ELTI_USER_ZDOTDIR
     );
     let zprofile = user(".zprofile");
     let zshrc = format!(
-        r#"# Read already: what is left goes, should the user's .zshrc end in exec.
-builtin command rm -f -- "$__elti_tmp/.zshenv" "$__elti_tmp/.zprofile" "$__elti_tmp/.zshrc"
-{}{ZSH_HOOKS}"#,
-        user(".zshrc")
-    );
-    let zlogin = format!(
-        r#"{}if [[ -n $__elti_user_set ]]; then ZDOTDIR=$__elti_user; else builtin unset ZDOTDIR; fi
+        r#"# The last file read from here: the user's ZDOTDIR goes back and the folder goes.
+if [[ -n $__elti_user_set ]]; then ZDOTDIR=$__elti_user; else builtin unset ZDOTDIR; fi
 builtin command rm -rf -- "$__elti_tmp"
 builtin unset __elti_tmp __elti_user __elti_user_set
-"#,
-        user(".zlogin")
+if [[ -r ${{ZDOTDIR:-$HOME}}/.zshrc ]]; then builtin source ${{ZDOTDIR:-$HOME}}/.zshrc; fi
+{ZSH_HOOKS}"#
     );
     [
         (".zshenv", zshenv),
         (".zprofile", zprofile),
         (".zshrc", zshrc),
-        (".zlogin", zlogin),
     ]
 }
 
@@ -229,6 +223,7 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/feature/tabs\n").unwrap();
         std::fs::write(home.join(".bash_profile"), "export FROM_PROFILE=yes\n").unwrap();
+        std::fs::write(home.join(".bash_logout"), "echo logged-out\n").unwrap();
         // bash -i without a terminal: the prompt hooks run all the same.
         let mut child = Command::new("/bin/bash")
             .arg("-c")
@@ -248,7 +243,8 @@ mod tests {
             let stdin = child.stdin.as_mut().unwrap();
             writeln!(stdin, "cd {}", repo.display()).unwrap();
             writeln!(stdin, "echo \"profile=$FROM_PROFILE\"").unwrap();
-            writeln!(stdin, "exit").unwrap();
+            writeln!(stdin, "true && echo both").unwrap();
+            writeln!(stdin, "logout").unwrap();
         }
         let out = child.wait_with_output().unwrap();
         let all = format!(
@@ -269,6 +265,13 @@ mod tests {
         assert!(all.contains("\x1b]133;A\x07"), "{all}");
         assert!(all.contains("\x1b]133;C;cmdline_url=cd "), "{all}");
         assert!(all.contains("\x1b]133;D;0\x07"), "{all}");
+        // The whole line, from history, not only its first command.
+        assert!(
+            all.contains("\x1b]133;C;cmdline_url=true && echo both\x07"),
+            "{all}"
+        );
+        // logout, and ~/.bash_logout read, as a login shell would.
+        assert!(all.contains("logged-out"), "{all}");
         assert_eq!(
             std::fs::read_dir(&tmp).unwrap().count(),
             0,

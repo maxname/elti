@@ -25,7 +25,7 @@ A terminal tab is named after what is going on in it: the program running (`vim`
 - **On this Mac** Elti asks the terminal itself which program is in front and which folder it is in, and reads the branch from the repository's `.git` (a worktree and a detached commit too), without running `git`.
 - **On a host** the shell says it. Elti starts your own bash, zsh or fish there with a few hooks of its own (**Shell integration**), which tell the folder, the command and the branch at each prompt. Nothing on the host is changed: the hooks live in a private temporary folder, read once by the shell as it starts and then removed, after your own startup files, and the message of the day is shown as at a login. With any other shell, or a server that runs something else, the session opens as before and the tab makes do with the window title the shell sets (`deploy@web-01: ~/app` on Debian and Ubuntu).
 
-Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone.
+Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone. To learn which shell you have, Elti first runs `echo "elti-shell:$SHELL"` on a channel of its own. Where the server runs a forced command instead (`ForceCommand`, or `command=` on the key in `authorized_keys`), that command runs once more for it: turn **Shell** off in such a host's settings before you connect.
 
 ## Split panes
 

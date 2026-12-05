@@ -16,6 +16,15 @@ elif [ -r ~/.profile ]; then
   . ~/.profile
 fi
 
+# What a login shell does at the end, which this one is not told to be:
+# ~/.bash_logout, unless the user's files set an exit trap of their own, and
+# `logout`, which bash refuses outside a login shell.
+__elti_logout() { if [ -r ~/.bash_logout ]; then . ~/.bash_logout; fi; }
+if [[ -z $(builtin trap -p EXIT) ]]; then builtin trap __elti_logout EXIT; fi
+if ! builtin declare -F logout >/dev/null && ! builtin alias logout >/dev/null 2>&1; then
+  logout() { builtin exit "$@"; }
+fi
+
 if [[ $- == *i* && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
   ELTI_SHELL_INTEGRATION=1
 
@@ -86,6 +95,21 @@ if [[ $- == *i* && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
     precmd_functions=(__elti_precmd "${precmd_functions[@]}")
     preexec_functions+=(__elti_preexec)
   else
+    # The line about to run: the newest history entry, when history took
+    # it (its number is new); else the first simple command of it, all the
+    # DEBUG trap knows (a line history leaves out, history turned off).
+    __elti_hist_seen=
+    __elti_newest() {
+      local entry
+      entry=$(HISTTIMEFORMAT= builtin history 1)
+      entry=${entry#"${entry%%[![:space:]]*}"}
+      __elti_num=${entry%%[!0-9]*}
+      # "  12  make && ./run", "  12* edited": the line after the number.
+      __elti_line=${entry#*[[:digit:]][* ] }
+    }
+    __elti_newest
+    __elti_hist_seen=$__elti_num
+
     # The first command after a prompt, from the DEBUG trap, unless one is
     # set already: then only the prompt is told.
     __elti_debug() {
@@ -93,7 +117,13 @@ if [[ $- == *i* && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
       __elti_ready=
       # An empty line: the prompt comes again, with nothing run.
       [[ $BASH_COMMAND == __elti_precmd* ]] && return 0
-      __elti_preexec "$BASH_COMMAND"
+      __elti_newest
+      if [[ -n $__elti_num && $__elti_num != "$__elti_hist_seen" ]]; then
+        __elti_hist_seen=$__elti_num
+        __elti_preexec "$__elti_line"
+      else
+        __elti_preexec "$BASH_COMMAND"
+      fi
     }
     if [[ -z $(builtin trap -p DEBUG) ]]; then
       builtin trap '__elti_debug' DEBUG
