@@ -52,6 +52,8 @@ const SCENES = {
   fileEditConflict: MAIN,
   fileCompare: MAIN,
   forwards: MAIN,
+  kubernetes: MAIN,
+  kubeLogs: MAIN,
   snippets: MAIN,
   snippetRun: MAIN,
   snippetParameters: MAIN,

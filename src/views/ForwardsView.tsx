@@ -1,6 +1,6 @@
 // Port forwarding: the rules as a table, the selected rule and its route on the right.
 
-import { Laptop, PanelRight, Plus, Server, TriangleAlert } from "lucide-react";
+import { Laptop, PanelRight, Plus, Server, ShipWheel, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -54,6 +54,7 @@ import { actionLabel, errorText, remedies } from "../lib/errors";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
+import { KubeForwardSheet } from "./KubeForwardSheet";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
@@ -136,7 +137,8 @@ function isOn(status: ForwardStatus): boolean {
 }
 
 function bindOf(forward: PortForward): string {
-  return `${forward.bindAddress}:${forward.bindPort}`;
+  const address = forward.bindAddress.includes(":") && !forward.bindAddress.startsWith("[") ? `[${forward.bindAddress}]` : forward.bindAddress;
+  return `${address}:${forward.bindPort}`;
 }
 
 function destinationOf(forward: PortForward): string {
@@ -166,7 +168,7 @@ export function ForwardsView() {
       name: ({ forward }) => forward.label,
       type: ({ forward }) => t(`forwards.kind.${forward.kind}`),
       listen: ({ forward }) => [forward.bindAddress, forward.bindPort],
-      through: ({ host }) => host?.label ?? null,
+      through: ({ forward, host }) => forward.kubernetes?.context ?? host?.label ?? null,
       to: ({ forward }) => (forward.kind === "dynamic" ? t("forwards.anyAddress") : [forward.destHost, forward.destPort]),
       status: ({ forward }) => STATE_RANK[(statuses[forward.id] ?? STOPPED).state],
     };
@@ -175,7 +177,7 @@ export function ForwardsView() {
       .filter(
         ({ forward, host }) =>
           !needle ||
-          [forward.label, bindOf(forward), destinationOf(forward), host?.label ?? ""].some((text) =>
+          [forward.label, bindOf(forward), destinationOf(forward), forward.kubernetes?.context ?? host?.label ?? ""].some((text) =>
             text.toLowerCase().includes(needle),
           ),
       );
@@ -211,9 +213,19 @@ export function ForwardsView() {
     </Button>
   );
 
+  const edited = editing && editing !== "new" ? ("copyOf" in editing ? editing.copyOf : editing) : null;
   const sheets = (
     <>
-      {editing && (
+      {editing && edited?.kubernetes && !phone && (
+        <KubeForwardSheet
+          target={edited.kubernetes}
+          forward={edited}
+          copy={editing !== "new" && "copyOf" in editing}
+          onSaved={(saved) => setSelected(saved.id)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing && !edited?.kubernetes && (
         <RuleSheet
           forward={editing === "new" || "copyOf" in editing ? null : editing}
           template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
@@ -377,13 +389,13 @@ export function ForwardsView() {
                     selected={forward.id === selected}
                     alt={alt}
                     onSelect={() => setSelected(forward.id)}
-                    onActivate={() => host && void turn(forward, !isOn(status))}
+                    onActivate={() => (host || forward.kubernetes) && void turn(forward, !isOn(status))}
                   >
                     <Cell column={COLUMNS.on} row>
                       <Switch
                         label={isOn(status) ? t("forwards.switchStop", { label: forward.label }) : t("forwards.switchStart", { label: forward.label })}
                         on={isOn(status)}
-                        disabled={!host}
+                        disabled={!host && !forward.kubernetes}
                         onChange={(on) => void turn(forward, on)}
                       />
                     </Cell>
@@ -396,7 +408,12 @@ export function ForwardsView() {
                     <Cell column={COLUMNS.listen} clip className="r2 font-mono text-[12px]">
                       {bindOf(forward)}
                     </Cell>
-                    {host ? (
+                    {forward.kubernetes ? (
+                      <Cell column={COLUMNS.through} row>
+                        <ShipWheel size={12} className="shrink-0 text-ink2" />
+                        <span data-clip className="truncate" title={forward.kubernetes.context}>{forward.kubernetes.context}</span>
+                      </Cell>
+                    ) : host ? (
                       <Cell column={COLUMNS.through} row>
                         <HostMark color={hostColor(host)} />
                         <span data-clip className="truncate">{host.label}</span>
@@ -571,7 +588,9 @@ function RuleDetails({
   const on = isOn(status);
   const live = status.state === "active";
   const here = onThisMachine(os, { mac: t("forwards.thisMac"), windows: t("forwards.thisPc"), other: t("forwards.thisComputer") });
-  const through = host?.label ?? t("forwards.deletedHost");
+  const pod = forward.kubernetes;
+  const desktop = os !== "android" && os !== "ios";
+  const through = pod?.context ?? host?.label ?? t("forwards.deletedHost");
   const laptop = <Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
   const server = <Server size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
   const hostMark = <HostMark color={host ? hostColor(host) : "var(--color-ink3)"} hollow={!host} />;
@@ -591,13 +610,13 @@ function RuleDetails({
           </span>
         }
       >
-        <Button kind={on ? "secondary" : "primary"} size="lg" className="flex-1" disabled={!host} onClick={() => onTurn(!on)}>
+        <Button kind={on ? "secondary" : "primary"} size="lg" className="flex-1" disabled={!host && !(desktop && pod)} onClick={() => onTurn(!on)}>
           {on ? t("forwards.stop") : status.state === "failed" ? t("common.tryAgain") : t("forwards.start")}
         </Button>
-        <Button size="lg" onClick={onEdit}>
+        <Button size="lg" disabled={!!pod && !desktop} onClick={onEdit}>
           {t("common.editEllipsis")}
         </Button>
-        <Button size="lg" onClick={onDuplicate}>
+        <Button size="lg" disabled={!!pod && !desktop} onClick={onDuplicate}>
           {t("forwards.duplicate")}
         </Button>
       </InspectorHead>
@@ -606,7 +625,15 @@ function RuleDetails({
 
       <InspectorSection title={t("forwards.route.title")}>
         <div className="flex flex-col px-3.5">
-          {forward.kind === "remote" ? (
+          {pod ? (
+            <>
+              <Stop mark={laptop} name={here} value={bindOf(forward)} />
+              <Leg live={live}>{t("kubernetes.forward.viaApi")}</Leg>
+              <Stop mark={<ShipWheel size={14} />} name={through} />
+              <Leg live={live}>{t("kubernetes.forward.podPort")}</Leg>
+              <Stop mark={server} name={t("kubernetes.pod")} value={destinationOf(forward)} />
+            </>
+          ) : forward.kind === "remote" ? (
             <>
               <Stop mark={hostMark} name={through} value={bindOf(forward)} />
               <Leg live={live}>{t("forwards.route.back")}</Leg>
@@ -635,7 +662,7 @@ function RuleDetails({
         <Fact label={t("forwards.rule.listensOn")} mono>
           {bindOf(forward)}
         </Fact>
-        <Fact label={t("forwards.rule.through")} faint={!host}>
+        <Fact label={t("forwards.rule.through")} faint={!host && !pod}>
           {through}
         </Fact>
         {forward.kind === "dynamic" ? (
@@ -680,7 +707,7 @@ function RuleSheet({
 
   const from = forward ?? template;
   const [label, setLabel] = useState(forward?.label ?? (template ? t("forwards.copyName", { name: template.label }) : ""));
-  const [kind, setKind] = useState<ForwardKind>(from?.kind ?? "local");
+  const [kind, setKind] = useState<Exclude<ForwardKind, "kubernetes">>(from?.kind === "kubernetes" ? "local" : from?.kind ?? "local");
   const [hostId, setHostId] = useState(from?.hostId ?? hosts[0]?.id ?? "");
   const [bindAddress, setBindAddress] = useState(from?.bindAddress ?? "127.0.0.1");
   const [bindPort, setBindPort] = useState(from ? String(from.bindPort) : "");
@@ -744,7 +771,7 @@ function RuleSheet({
           />
         </FormRow>
         <FormRow label={t("forwards.sheet.type")}>
-          <Segmented<ForwardKind>
+          <Segmented<Exclude<ForwardKind, "kubernetes">>
             label={t("forwards.sheet.type")}
             value={kind}
             onChange={setKind}

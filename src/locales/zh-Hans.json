@@ -170,6 +170,20 @@
   "errors": {
     "agentAccessDuration": "请选择一分钟至一天的有效期",
     "agentAccessSsh": "请选择已保存的 SSH 主机",
+    "kubeTargetInvalid": "请输入 Kubernetes 上下文、命名空间和 Pod 名称",
+    "kubeUnsupported": "Kubernetes 功能在桌面版可用",
+    "kubeConfig": "请检查所选上下文和 kubeconfig 文件",
+    "kubeUnreachable": "无法连接到 {{context}} 的集群。请检查网络和 API 地址",
+    "kubeCredentials": "{{context}} 的凭据遭拒绝或已过期。请重新登录或更新 kubeconfig 中的凭据",
+    "kubePluginMissing": "未找到 {{context}} 的凭据插件{{plugin}}",
+    "kubeAuthTimeout": "{{context}} 的登录未在 {{seconds}} 秒内完成",
+    "kubeNoShell": "{{name}} 中没有 Bash 或 sh",
+    "kubeCurrentLogs": "当前日志不可用。请选择「上一次运行」",
+    "kubeForbidden": "Kubernetes API 拒绝了 {{context}} 的访问请求。请检查 RBAC 权限",
+    "kubeNotFound": "{{context}} 中的资源已不可用",
+    "kubeRequest": "Kubernetes API 无法完成 {{context}} 的请求",
+    "kubePortFailed": "{{pod}} 未接受端口 {{port}} 上的连接",
+    "kubeForwardLoopback": "Kubernetes 转发只能监听回环地址",
     "aiInput": "请输入长度符合要求的文本",
     "aiResponse": "服务商返回了不受支持的响应",
     "aiProvider": "服务商无法完成请求",
@@ -836,6 +850,7 @@
     "switchStop": "{{label}}：停止",
     "switchStart": "{{label}}：启动",
     "kind": {
+      "kubernetes": "Pod",
       "local": "本地",
       "remote": "远程",
       "dynamic": "动态"
@@ -2763,6 +2778,56 @@
       "unlockPasscode": "使用密码解锁",
       "unlockFace": "使用人脸解锁"
     }
+  },
+  "kubernetes": {
+    "title": "Kubernetes",
+    "context": "上下文",
+    "namespace": "命名空间",
+    "pod": "Pod",
+    "pods": "Pod 列表",
+    "container": "容器",
+    "containers": "容器",
+    "search": "查找 Pod…",
+    "show": "显示 Pod",
+    "actions": "Pod 操作…",
+    "podTitle": "{{pod}}",
+    "problem": "无法加载 Pod 列表",
+    "namespaceProblem": "输入命名空间以查看其中的 Pod",
+    "loading": "正在加载 Pod…",
+    "noPods": "没有可显示的 Pod",
+    "empty": {
+      "title": "没有 Kubernetes 上下文",
+      "text": "在 ~/.kube/config 中添加上下文或设置 KUBECONFIG，然后刷新。"
+    },
+    "shell": "打开 Shell",
+    "phase": {
+      "running": "运行中",
+      "pending": "等待中",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "unknown": "未知"
+    },
+    "logs": {
+      "previous": "上一次运行",
+      "readingPrevious": "正在读取上一次运行的日志",
+      "open": "查看日志",
+      "tab": "{{name}} — 日志",
+      "restart": "重新连接日志流",
+      "output": "Pod 日志输出",
+      "connecting": "正在连接…",
+      "live": "正在接收日志",
+      "ended": "日志流已结束",
+      "failed": "日志流已停止"
+    },
+    "forward": {
+      "title": "转发端口…",
+      "edit": "编辑 Pod 转发",
+      "add": "添加规则",
+      "podPort": "Pod 端口",
+      "localPort": "本地端口",
+      "viaApi": "经由 Kubernetes API"
+    },
+    "count_other": "{{count}} 个 Pod"
   },
   "containers": {
     "title": "所有容器",

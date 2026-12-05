@@ -791,6 +791,7 @@ async fn mcp_session_runs_commands_handles_files_and_obeys_the_app() {
                 label: label.into(),
                 host_id,
                 kind: ForwardKind::Local,
+                kubernetes: None,
                 bind_address: "127.0.0.1".into(),
                 bind_port,
                 dest_host: "127.0.0.1".into(),

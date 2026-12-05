@@ -705,6 +705,7 @@ fn row(rule: &PortForward, host: &HostView, statuses: &HashMap<Id, ForwardStatus
             "SOCKS5 proxy on {listen} on this machine; connections come out of {}",
             host.label
         ),
+        ForwardKind::Kubernetes => format!("Kubernetes port forward {listen} to {destination}"),
     };
     ForwardRow {
         id: rule.id,

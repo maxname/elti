@@ -202,6 +202,23 @@ const REMOTE: FileEntry[] = [
   file(REMOTE_HOME, "dump-2026-12-01.sql.gz", 1_420_000_000, DAY),
 ];
 
+const KUBE_TARGET = { context: "northwind-staging", namespace: "orders", pod: "orders-api-6c47b4d69f-g6v2h" };
+const KUBE_PODS = [
+  { name: KUBE_TARGET.pod, phase: "Running", containers: [
+    { name: "api", image: "registry.northwind.dev/orders/api:1.8.2", running: true },
+    { name: "proxy", image: "nginx:1.27-alpine", running: true },
+  ], ports: [8080, 9090] },
+  { name: "orders-worker-7ddc5fd75c-cmd9z", phase: "Running", containers: [
+    { name: "worker", image: "registry.northwind.dev/orders/worker:1.8.2", running: true },
+  ], ports: [9090] },
+  { name: "orders-migration-4nzbh", phase: "Succeeded", containers: [
+    { name: "migrate", image: "registry.northwind.dev/orders/api:1.8.2", running: false },
+  ], ports: [] },
+  { name: "orders-reports-5d668d5cf5-qjsv2", phase: "Pending", containers: [
+    { name: "reports", image: "registry.northwind.dev/orders/reports:1.8.2", running: false },
+  ], ports: [8080] },
+];
+
 // ---- the stubbed API --------------------------------------------------------
 
 let sessions = 0;
@@ -244,7 +261,7 @@ mockIPC(
             systemLanguages: [lang],
           };
         }
-        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "account_status":
         return { profile: null, signed_in: false, connection: "online", grants: [], refresh_due: false };
       case "ai_status":
@@ -257,7 +274,36 @@ mockIPC(
       case "ai_cancel":
         return undefined;
       case "settings_get":
-        return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang } };
+        return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang, ...(scene.startsWith("kube") ? { reopenTabs: false } : {}) } };
+      case "kube_contexts":
+        return { current: KUBE_TARGET.context, contexts: [
+          { name: KUBE_TARGET.context, cluster: "northwind-staging", namespace: "orders" },
+          { name: "northwind-dev", cluster: "northwind-dev", namespace: "default" },
+        ] };
+      case "kube_watch": {
+        const events = a.events as { onmessage(event: object): void };
+        if (scene === "kubeDenied") {
+          events.onmessage({ type: "failure", scope: "pods", error: { code: "kubeForbidden", args: { context: KUBE_TARGET.context }, message: "" } });
+        } else {
+          events.onmessage({ type: "namespaces", change: { kind: "snapshot", items: ["default", "jobs", "orders", "observability"] } });
+          events.onmessage({ type: "pods", change: { kind: "snapshot", items: KUBE_PODS } });
+        }
+        return new Promise(() => {});
+      }
+      case "kube_logs": {
+        const events = a.events as { onmessage(event: object): void };
+        events.onmessage({ type: "ready" });
+        const lines = [
+          "10:28:01 INFO  orders.api    starting HTTP listener on :8080",
+          "10:28:01 INFO  orders.db     connected to reporting database",
+          "10:28:02 INFO  orders.api    readiness check passed",
+          "10:28:09 INFO  orders.http   GET /health → 200 (3 ms)",
+          "10:28:17 INFO  orders.http   GET /orders?page=1 → 200 (28 ms)",
+          "10:28:24 INFO  orders.http   GET /orders/418 → 200 (12 ms)",
+        ];
+        events.onmessage(new TextEncoder().encode(lines.join("\n") + "\n").buffer);
+        return new Promise(() => {});
+      }
       case "vault_lock_status":
         return lockStatus;
       case "local_shells":
@@ -325,6 +371,11 @@ mockIPC(
           defaultProfile: "env-zsh",
           checkedAt: Date.now() - 3 * 60_000,
           loginMissing: null,
+          engines: [],
+          hosts: [],
+          sweep: null,
+          lookingForContainers: false,
+          containersCheckedAt: null,
         };
       }
       case "plugin:dialog|open":
@@ -870,6 +921,31 @@ async function main() {
     case "environments":
       store.openEnvironment(null);
       await vaultScene("environments", "zsh");
+      break;
+    case "kubernetes":
+    case "kubePod":
+    case "kubeForward":
+    case "kubeDenied":
+      store.setEnvironmentFilter("kubernetes");
+      if (scene === "kubeDenied") {
+        await until(() => document.body.textContent?.includes(t("kubernetes.problem")) ?? false);
+        break;
+      }
+      await until(() => Boolean(document.querySelector(`[data-row="${KUBE_TARGET.pod}"]`)));
+      rowNamed(KUBE_TARGET.pod);
+      if (scene === "kubePod" || scene === "kubeForward") {
+        await wait(100);
+        press(t("kubernetes.actions"));
+      }
+      if (scene === "kubeForward") {
+        await wait(100);
+        press(t("kubernetes.forward.title"));
+      }
+      break;
+    case "kubeLogs":
+      await wait(250);
+      store.openKubernetes({ ...KUBE_TARGET, container: "api" }, "logs");
+      await until(() => document.body.textContent?.includes("readiness check passed") ?? false);
       break;
     // ---- the phone (390 × 844) ----
     case "phone-hosts":

@@ -34,6 +34,7 @@ fn rule(client: &Client, server: &TestServer) -> (Id, std::net::TcpListener) {
             label: "db".into(),
             host_id: host,
             kind: ForwardKind::Local,
+            kubernetes: None,
             bind_address: "127.0.0.1".into(),
             bind_port: port,
             dest_host: "127.0.0.1".into(),

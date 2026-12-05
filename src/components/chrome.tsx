@@ -7,10 +7,12 @@ import {
   Folder,
   KeyRound,
   Lock,
+  Logs,
   Plus,
   Search,
   Server,
   ShieldCheck,
+  ShipWheel,
   SquareTerminal,
   Tag as TagIcon,
   TriangleAlert,
@@ -386,6 +388,7 @@ export function PaletteButton() {
 
 /** A tab's name in the language spoken now; call it while rendering. */
 export function tabLabel(tab: Tab): string {
+  if (tab.kind === "kubeLogs") return t("kubernetes.logs.tab", { name: tab.title });
   if (tab.kind === "run") return t("snippetRun.tab", { name: tab.title, count: tab.hosts });
   if (tab.kind === "files") return t("tabs.files", { title: tabTitle(tab) });
   if (tab.kind === "terminal" && tab.panes.length > 1) {
@@ -412,6 +415,8 @@ function TabMark({ tab, active, kind }: { tab: Tab; active: boolean; kind?: Prog
   });
   const tone = active ? "text-ink2" : "text-ink3";
   if (tab.kind === "run") return <Braces size={13} className={tone} />;
+  if (tab.kind === "kubeLogs") return <Logs size={13} className={tone} />;
+  if (tab.kind === "terminal" && tab.panes.some((pane) => pane.kubernetes)) return <ShipWheel size={13} className={tone} />;
   const color = tabColor(tab);
   // A program with an icon of its own takes the place of the shell's; a host keeps its mark beside it.
   const program = kind ? <ProgramIcon kind={kind} className={tone} /> : null;
@@ -608,6 +613,7 @@ export function Sidebar() {
   const setEnvironmentFilter = useStore((s) => s.setEnvironmentFilter);
   const showEnvironments = useStore((s) => s.info?.capabilities.environments ?? false);
   const os = useStore((s) => s.info?.capabilities.os);
+  const showKubernetes = showEnvironments && os !== "ios" && os !== "android";
   const running = useStore((s) => Object.values(s.forwardStatus).filter((status) => status.state === "active").length);
   const { t } = useTranslation();
 
@@ -669,7 +675,7 @@ export function Sidebar() {
           onClick={() => setSection(item.id)}
         />
       ))}
-      {section === "environments" && sources.length > 0 && (
+      {section === "environments" && (sources.length > 0 || showKubernetes) && (
         <>
           <SideHeader>{t("sidebar.sources")}</SideHeader>
           {sources.map((source) => (
@@ -682,6 +688,15 @@ export function Sidebar() {
               onClick={() => setEnvironmentFilter(source.group)}
             />
           ))}
+          {showKubernetes && (
+            <SideItem
+              icon={<ShipWheel size={15} />}
+              label={t("kubernetes.title")}
+              count={0}
+              active={environmentFilter === "kubernetes"}
+              onClick={() => setEnvironmentFilter("kubernetes")}
+            />
+          )}
         </>
       )}
       {section === "environments" && ((environments?.engines.length ?? 0) > 0 || (environments?.hosts.length ?? 0) > 0) && (
