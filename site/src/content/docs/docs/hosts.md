@@ -48,6 +48,7 @@ In the list, the **Jump host** column shows the way, and connecting shows each h
 ## Groups, tags and colours
 
 - The sidebar lists **Groups** and **Tags**; clicking one narrows the list. Groups keep the order you made them in.
+- Hosts are listed in the order you made them. Click a column's header to sort by it: once for A to Z (or oldest first), again for the other way round, a third time for the order you made them in. Hosts are sorted within their group, numbers in names count as numbers (web-2 before web-10), and the list keeps its order the next time. The same goes for every list in Elti, which are by name until you click.
 - A group's row in the list folds away, and has **Rename…** and **Delete…**. Deleting a group keeps its hosts; they become ungrouped.
 - <kbd>⌘</kbd> <kbd>F</kbd> puts the keyboard in the search field, which narrows whatever list is in front.
 

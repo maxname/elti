@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { AppInfo, CoreError, ForwardStatus, Host, PortForward, Vault } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { clickHeader, columnText, hasArrow, header, pressHeader, sortState } from "../test/sorting";
 import { ForwardsView } from "./ForwardsView";
 
 const HOST: Host = {
@@ -237,5 +238,58 @@ describe("the lamp", () => {
     expect(pulsing()).toBe(2);
     setStatus({ state: "starting" });
     expect(pulsing()).toBe(0);
+  });
+});
+
+describe("sorted by a header", () => {
+  const rule = (id: string, label: string, bindPort: number): PortForward => ({ ...RULE, id, label, bindPort, destPort: bindPort });
+  const RULES = [rule("a", "web-10", 8080), rule("b", "web-2", 443), rule("c", "Admin", 3000)];
+  const names = () => columnText(1);
+
+  beforeEach(() => {
+    useStore.setState({ vault: { ...VAULT, forwards: RULES } });
+  });
+
+  it("is by name to begin with, numbers in names as numbers, and says so", () => {
+    render(<ForwardsView />);
+    expect(names()).toEqual(["Admin", "web-2", "web-10"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+    expect(hasArrow("Name")).toBe(true);
+    expect(hasArrow("Listens on")).toBe(false);
+  });
+
+  it("turns the order around on a click on Name, and back on the next", () => {
+    render(<ForwardsView />);
+    clickHeader("Name");
+    expect(names()).toEqual(["web-10", "web-2", "Admin"]);
+    expect(sortState()).toEqual({ Name: "descending" });
+    clickHeader("Name");
+    expect(names()).toEqual(["Admin", "web-2", "web-10"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+  });
+
+  it("sorts ports as numbers, and goes back to by name on the third click", () => {
+    render(<ForwardsView />);
+    clickHeader("Listens on");
+    expect(names()).toEqual(["web-2", "Admin", "web-10"]);
+    expect(sortState()).toEqual({ "Listens on": "ascending" });
+    clickHeader("Listens on");
+    expect(names()).toEqual(["web-10", "Admin", "web-2"]);
+    clickHeader("Listens on");
+    expect(names()).toEqual(["Admin", "web-2", "web-10"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+  });
+
+  it("puts the running tunnels first by Status", () => {
+    useStore.setState({ forwardStatus: { a: { state: "active", since: 0 } } });
+    render(<ForwardsView />);
+    pressHeader("Status", " ");
+    expect(names()[0]).toBe("web-10");
+    expect(sortState()).toEqual({ Status: "ascending" });
+  });
+
+  it("has no button on the switch's column", () => {
+    render(<ForwardsView />);
+    expect(within(header("On")).queryByRole("button")).toBeNull();
   });
 });

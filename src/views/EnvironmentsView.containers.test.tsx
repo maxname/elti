@@ -10,6 +10,7 @@ import { type AppInfo, type EnvironmentList, type ProfileInput, api } from "../l
 import { applyLanguageSetting } from "../lib/i18n";
 import { type EnvironmentFilter, useStore } from "../lib/store";
 import { SAVED_HOSTS, dockerList, engine, hostsList } from "../test/environments";
+import { clickHeader, pressHeader, sortState } from "../test/sorting";
 import { EnvironmentsView } from "./EnvironmentsView";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
@@ -378,5 +379,38 @@ describe("the sheet of a container profile", () => {
     await settle();
     expect(screen.getByRole("table", { name: "Все контейнеры" })).toBeInTheDocument();
     expect(screen.getByText(/2 работают/)).toBeInTheDocument();
+  });
+});
+
+describe("All Containers sorted by a header", () => {
+  const table = () => screen.getByRole("table", { name: "All Containers" });
+  const names = () =>
+    within(table())
+      .getAllByRole("row")
+      .filter((row) => row.getAttribute("aria-selected") !== null)
+      .map((row) => row.querySelector('[role="cell"] .truncate')!.textContent);
+
+  it("sorts each engine's containers by name, up, down, and back", async () => {
+    show();
+    await settle();
+    expect(names()).toEqual(["api-dev", "postgres-16", "migrate"]);
+    clickHeader("Name", table());
+    expect(names()).toEqual(["api-dev", "migrate", "postgres-16"]);
+    expect(sortState(table())).toEqual({ Name: "ascending" });
+    pressHeader("Name", "Enter", table());
+    expect(names()).toEqual(["postgres-16", "migrate", "api-dev"]);
+    pressHeader("Name", " ", table());
+    expect(names()).toEqual(["api-dev", "postgres-16", "migrate"]);
+    expect(sortState(table())).toEqual({});
+  });
+
+  it("puts the running ones first by Status, and keeps the order apart from the Environments table's", async () => {
+    show();
+    await settle();
+    clickHeader("Status", table());
+    clickHeader("Status", table());
+    expect(names()).toEqual(["migrate", "api-dev", "postgres-16"]);
+    expect(localStorage.getItem("elti.sort.environments")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("elti.sort.containers")!)).toEqual({ column: "status", direction: "descending" });
   });
 });
