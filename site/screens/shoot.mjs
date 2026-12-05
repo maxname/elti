@@ -67,6 +67,7 @@ const SCENES = {
   "settings-account": SETTINGS,
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,
+  "phone-journal": PHONE,
   "phone-files": PHONE,
   "phone-environments": PHONE,
   "phone-environments-ios": PHONE,

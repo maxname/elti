@@ -2963,6 +2963,15 @@
       "unlockFingerprint": "Unlock with Fingerprint",
       "unlockPasscode": "Unlock with Passcode",
       "unlockFace": "Unlock with Face Unlock"
+    },
+    "journal": {
+      "empty": "No commands yet",
+      "started": "Started",
+      "took": "Took",
+      "outcome": "Ended",
+      "folder": "Folder",
+      "exportTitle": "Export {{count}} commands",
+      "exportText": "Choose a format; your phone then asks where to save the file. Times are in UTC."
     }
   },
   "kubernetes": {

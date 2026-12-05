@@ -4,13 +4,14 @@
 // the keys it lacks. A dropped connection says so over the screen and comes
 // back by itself, as on the desktop (SessionPane).
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, Folder, Plus, SquareTerminal, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, Folder, History, Plus, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HostMark, Lamp, LayerProvider, cx } from "../../components/ui";
 import { AssistantButton } from "../../components/terminal/Assistant";
 import { type ScreenControl, asTyped } from "../../components/terminal/Screen";
+import type { CastMoment } from "../../lib/api";
 import { type PaneReport, SessionPane } from "../../components/terminal/SessionPane";
 import { NOTHING_HEARD, sessionState } from "../../components/terminal/session";
 import { pasteAction } from "../../components/terminal/typing";
@@ -20,6 +21,7 @@ import { PasteSheet } from "../TerminalView";
 import { CastSheet } from "../CastSheet";
 import { type Modifier, type Modifiers, NO_MODIFIERS, type RowKey, afterKey, anyHeld, rowKeyText, tapModifier, typedText } from "./keys";
 import { PhoneNav } from "./parts";
+import { PhoneJournal } from "./PhoneJournal";
 import { PhoneSnippetPicker } from "./PhoneSnippets";
 
 export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boolean }) {
@@ -30,6 +32,8 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
   const touch = useRef<{ x: number; y: number } | null>(null);
   const tabList = useRef<HTMLDivElement>(null);
   const store = useStore.getState;
+  // The pane whose journal is open over it, as a page of its own.
+  const [journalOf, setJournalOf] = useState<string | null>(null);
   useEffect(() => {
     tabList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [pane.id, active]);
@@ -49,6 +53,9 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
       {host && <>
         <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("phone.terminal.new")} onClick={() => store().splitPane(pane.id, "right", host)}><Plus size={19} /></button>
         <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("files.title")} onClick={() => store().openFiles(host, tab.id)}><Folder size={19} /></button>
+        {(!host.transport || host.transport.kind === "ssh") && (
+          <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("terminal.journal.title")} onClick={() => setJournalOf(pane.id)}><History size={19} /></button>
+        )}
       </>}
     </div>
   ) : null;
@@ -65,6 +72,8 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
                 pane={item}
                 active={shown}
                 strip={shown ? strip : null}
+                journal={journalOf === item.id}
+                onCloseJournal={() => setJournalOf(null)}
                 swipe={{
                   start: (x, y) => { touch.current = { x, y }; },
                   end: (x, y) => {
@@ -84,7 +93,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
   );
 }
 
-function PhoneTerminalPane({ tabId, pane, active, strip, swipe }: { tabId: string; pane: TerminalPane; active: boolean; strip: ReactNode; swipe: { start(x: number, y: number): void; end(x: number, y: number): void } }) {
+function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal, swipe }: { tabId: string; pane: TerminalPane; active: boolean; strip: ReactNode; journal: boolean; onCloseJournal(): void; swipe: { start(x: number, y: number): void; end(x: number, y: number): void } }) {
   const delays = reconnectDelays(useStore((s) => s.settings));
   const activate = useStore((s) => s.activate);
   const { t } = useTranslation();
@@ -94,6 +103,8 @@ function PhoneTerminalPane({ tabId, pane, active, strip, swipe }: { tabId: strin
   const [modifiers, setModifiers] = useState<Modifiers>(NO_MODIFIERS);
   const [picking, setPicking] = useState(false);
   const [recordings, setRecordings] = useState(false);
+  // The recording opened at a moment of the journal.
+  const [castAt, setCastAt] = useState<CastMoment | null>(null);
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
   const held = useRef(modifiers);
   held.current = modifiers;
@@ -141,7 +152,7 @@ function PhoneTerminalPane({ tabId, pane, active, strip, swipe }: { tabId: strin
   const tone = state.lamp.tone === "good" ? "text-good" : state.lamp.tone === "warn" ? "text-warn" : state.lamp.tone === "bad" ? "text-bad" : "text-ink3";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-session={pane.id}>
+    <div className="relative flex min-h-0 flex-1 flex-col" data-session={pane.id}>
       <div className="bar touch-pan-y" onTouchStart={(event) => {
         const point = event.touches[0];
         if (event.touches.length === 1 && point) swipe.start(point.clientX, point.clientY);
@@ -202,7 +213,36 @@ function PhoneTerminalPane({ tabId, pane, active, strip, swipe }: { tabId: strin
       <KeyRow modifiers={modifiers} enabled={open} onKey={pressKey} onModifier={(which) => setModifiers((now) => tapModifier(now, which))} />
 
       {picking && <PhoneSnippetPicker tabId={tabId} enabled={open} onClose={() => setPicking(false)} />}
-      {recordings && <CastSheet pane={pane} size={report.size} close={() => setRecordings(false)} />}
+      {journal && (
+        <PhoneJournal
+          pane={pane}
+          onBack={() => {
+            onCloseJournal();
+            control.current?.focus();
+          }}
+          onRun={(command) => {
+            // Back to the session, to see it run.
+            onCloseJournal();
+            control.current?.send(asTyped(command, true));
+            control.current?.focus();
+          }}
+          onOpenRecording={(moment) => {
+            setCastAt(moment);
+            setRecordings(true);
+          }}
+        />
+      )}
+      {recordings && (
+        <CastSheet
+          pane={pane}
+          size={report.size}
+          moment={castAt}
+          close={() => {
+            setRecordings(false);
+            setCastAt(null);
+          }}
+        />
+      )}
       {pasting && (
         <PasteSheet
           lines={pasting.lines}

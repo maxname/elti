@@ -2834,6 +2834,15 @@
       "unlockFingerprint": "使用指纹解锁",
       "unlockPasscode": "使用密码解锁",
       "unlockFace": "使用人脸解锁"
+    },
+    "journal": {
+      "empty": "还没有命令",
+      "started": "开始",
+      "took": "耗时",
+      "outcome": "结果",
+      "folder": "文件夹",
+      "exportTitle": "导出 {{count}} 条命令",
+      "exportText": "选择格式后，手机会询问文件的保存位置。时间为 UTC。"
     }
   },
   "kubernetes": {
