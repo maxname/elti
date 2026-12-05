@@ -1440,6 +1440,168 @@
     box-shadow: inset 0 0 0 1px var(--ember-line);
   }
 
+  /*
+    The menu bar item's panel (MenuBar.dc.html), a window of its own: the
+    floating surface, 330 wide, rows as a menu's. The window is the panel:
+    its page has the surface's colour, and its corners are cut by the system
+    (a Mac's layer, Windows 11's rounding).
+  */
+  :root[data-window="tray"] body {
+    background: var(--color-float);
+  }
+  .trayp {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-radius: 10px;
+    background: var(--color-float);
+    box-shadow:
+      inset 0 0 0 1px var(--color-edge),
+      inset 0 2px 0 -1px var(--bevel-lit);
+    transform-origin: top;
+  }
+  :root[data-os="windows"] .trayp {
+    border-radius: 8px;
+    transform-origin: bottom;
+  }
+  .trayp-in {
+    animation: tray-in var(--t-quick) var(--ease-arrive);
+  }
+  .trayp-content {
+    padding: 5px 0;
+  }
+  .trayp-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 12px 3px;
+    color: var(--color-ink3);
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .trayp-head h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .trayp-rule {
+    height: 1px;
+    margin: 5px 0;
+    background: var(--color-edge);
+    box-shadow: 0 1px 0 var(--color-lit);
+  }
+  .trayp-tunnel {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 3px 12px;
+  }
+  .trayp-route,
+  .trayp-time,
+  .trayp-target {
+    color: var(--color-ink3);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 14px;
+  }
+  /* Why a tunnel failed: two lines at most; the whole of it is in the tooltip and in Port Forwarding. */
+  .trayp-why {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--color-bad);
+    font-size: 11px;
+    line-height: 14px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .trayp-empty,
+  .trayp-note {
+    margin: 0;
+    padding: 4px 12px 6px;
+    color: var(--color-ink3);
+    font-size: 12px;
+  }
+  .trayp-note {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+  }
+  /* A row to choose: an open session, a host found, a place to go. */
+  .trayp-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: calc(100% - 12px);
+    height: 26px;
+    margin: 0 6px;
+    padding: 0 6px;
+    border-radius: 5px;
+    color: var(--color-ink);
+    font-size: 13px;
+    text-align: left;
+    cursor: default;
+  }
+  .trayp-item:hover,
+  .trayp-item:focus-visible,
+  .trayp-option-on {
+    background: var(--ember);
+    box-shadow: inset 0 0 0 1px var(--ember-line);
+    outline: none;
+  }
+  .trayp-local {
+    width: 9px;
+    height: 9px;
+    border-radius: 2.5px;
+    box-shadow: inset 0 0 0 1.5px var(--color-ink3);
+  }
+  .trayp-key {
+    color: var(--color-ink3);
+    font-size: 12px;
+  }
+  .trayp-search {
+    padding: 3px 0 4px;
+  }
+  .trayp-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    margin: 0 10px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+    color: var(--color-ink3);
+  }
+  .trayp-field:focus-within {
+    box-shadow: var(--focus);
+  }
+  .trayp-field input {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font-size: 13px;
+  }
+  .trayp-field input::placeholder {
+    color: var(--color-ink3);
+  }
+  .trayp-found {
+    padding-top: 4px;
+  }
+  .trayp-target {
+    max-width: 45%;
+  }
+
   /* Leaving layers (see leaveAsGhost in src/lib/motion.ts): an inert copy of what was just closed. Nothing inside it starts over. */
   .leaving,
   .leaving * {
@@ -1616,6 +1778,14 @@
   from {
     opacity: 0;
     transform: translateX(-50%) scale(0.97);
+  }
+}
+
+/* The panel grows from the bar it hangs from: down from the menu bar, up from the taskbar. */
+@keyframes tray-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
   }
 }
 
@@ -1852,7 +2022,8 @@
   .sheet-pos,
   .phone .sheet-pos,
   .palette,
-  .findbar {
+  .findbar,
+  .trayp-in {
     animation: fade-in 100ms linear;
   }
   .phone .leaving .sheet-pos {

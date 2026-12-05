@@ -37,6 +37,8 @@ const MAIN = { width: 1280, height: 800 };
 const SETTINGS = { width: 760, height: 640 };
 // A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
 const PHONE = { width: 390, height: 844, mobile: true };
+// The menu bar item's panel, as tall as it is with the demo's tunnels (fit.mjs).
+const MENU_BAR = { width: 330, height: 449 };
 const SCENES = {
   hosts: MAIN,
   split: MAIN,
@@ -56,6 +58,7 @@ const SCENES = {
   "phone-vault": PHONE,
   "settings-terminal": SETTINGS,
   "settings-general": SETTINGS,
+  menubar: MENU_BAR,
 };
 
 const { values, positionals } = parseArgs({

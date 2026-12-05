@@ -6,6 +6,7 @@ import "./styles.css";
 import { App } from "./App";
 import { osFromAgent, showOs } from "./lib/platform";
 import { startTheme } from "./lib/theme";
+import { MenuBarPanel } from "./views/MenuBarPanel";
 import { SettingsWindow } from "./views/SettingsWindow";
 
 // Dark or light from the first frame: the one last shown, until the settings are read.
@@ -25,7 +26,9 @@ void Promise.race([fonts, patience])
   .catch(() => undefined)
   .then(() => {
     // No StrictMode: its double-mounted effects would open every connection twice.
-    // The Settings window loads the same page; its label tells them apart.
-    const settings = getCurrentWindow().label === "settings";
-    createRoot(document.getElementById("root") as HTMLElement).render(settings ? <SettingsWindow /> : <App />);
+    // The Settings window and the menu bar item's panel load the same page; the label tells them apart.
+    const label = getCurrentWindow().label;
+    document.documentElement.dataset.window = label;
+    const page = label === "settings" ? <SettingsWindow /> : label === "tray" ? <MenuBarPanel /> : <App />;
+    createRoot(document.getElementById("root") as HTMLElement).render(page);
   });

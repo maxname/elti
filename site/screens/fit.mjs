@@ -33,6 +33,8 @@ const MAIN = { width: 1280, height: 820 };
 const SETTINGS = { width: 760, height: 640 };
 // A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
 const PHONE = { width: 390, height: 844, mobile: true };
+// The menu bar item's panel: as wide as its window (src-tauri/src/tray_panel.rs), as tall as it is with the demo's tunnels.
+const MENU_BAR = { width: 330, height: 449 };
 export const SCENES = {
   hosts: MAIN,
   hostEditor: MAIN,
@@ -62,6 +64,7 @@ export const SCENES = {
   "settings-terminal": SETTINGS,
   "settings-connections": SETTINGS,
   "settings-vault": SETTINGS,
+  menubar: MENU_BAR,
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,
   "phone-environments": PHONE,

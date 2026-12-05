@@ -24,6 +24,7 @@ import "../../src/styles.css";
 import { App } from "../../src/App";
 import { DEFAULT_SETTINGS, type FileEntry, type Host, type Vault } from "../../src/lib/api";
 import { useStore } from "../../src/lib/store";
+import { MenuBarPanel } from "../../src/views/MenuBarPanel";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
 import { beginRun } from "../../src/lib/runs";
 import { t } from "../../src/lib/i18n";
@@ -172,15 +173,27 @@ const REMOTE: FileEntry[] = [
 // ---- the stubbed API --------------------------------------------------------
 
 let sessions = 0;
-const label = new URLSearchParams(location.search).get("window") ?? (scene.startsWith("settings") ? "settings" : "main");
+const label = new URLSearchParams(location.search).get("window") ?? (scene.startsWith("settings") ? "settings" : scene === "menubar" ? "tray" : "main");
 mockWindows(label);
 
-const forwardStatus = {
-  "f-pg": { state: "active", since: NOW - 47 * MIN },
-  "f-graf": { state: "active", since: NOW - 12 * MIN },
-  "f-socks": { state: "stopped" },
-  "f-demo": { state: "stopped" },
-};
+const forwardStatus =
+  scene === "menubar"
+    ? // As MenuBar.dc.html has them: two running, one off, one that failed and says why.
+      {
+        "f-pg": { state: "active", since: NOW - 47 * MIN },
+        "f-graf": {
+          state: "failed",
+          error: { code: "portInUseMac", args: { address: "127.0.0.1:3000", reason: "Address already in use (os error 48)" }, message: "127.0.0.1:3000 is already in use on this Mac." },
+        },
+        "f-socks": { state: "active", since: NOW - 12 * MIN },
+        "f-demo": { state: "stopped" },
+      }
+    : {
+        "f-pg": { state: "active", since: NOW - 47 * MIN },
+        "f-graf": { state: "active", since: NOW - 12 * MIN },
+        "f-socks": { state: "stopped" },
+        "f-demo": { state: "stopped" },
+      };
 
 const lockStatus = { locked: scene === "phone-lock", since: NOW - 2 * 3600_000, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false };
 
@@ -274,6 +287,11 @@ mockIPC(
         return VAULT;
       case "forward_statuses":
         return forwardStatus;
+      case "tray_sessions":
+        return [
+          { tabId: "t-db", title: "db-primary", color: "#5B9DF5", since: NOW - 72 * MIN },
+          { tabId: "t-stg", title: "staging-api", color: "#3EBDB4", since: NOW - 38 * MIN },
+        ];
       case "ssh_config_preview":
         return [
           { alias: "web-03", target: "deploy@10.0.4.23", jump: "bastion", keyFile: "~/.ssh/id_ed25519", state: "ready" },
@@ -416,6 +434,14 @@ async function main() {
   // The face of the interface on any machine (screens/index.html), Latin and Cyrillic.
   for (const weight of ["400", "600"]) await document.fonts.load(`${weight} 13px Inter`, "Aa Яя").catch(() => undefined);
   const root = createRoot(document.getElementById("root")!);
+
+  if (label === "tray") {
+    document.documentElement.dataset.window = "tray";
+    root.render(<MenuBarPanel />);
+    await until(() => document.querySelectorAll('[role="switch"]').length > 0);
+    await wait(300);
+    return;
+  }
 
   if (label === "settings") {
     localStorage.setItem("settings-pane", scene.replace("settings-", ""));

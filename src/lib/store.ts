@@ -85,6 +85,12 @@ export interface TerminalPane {
   initialInput: string | null;
   /** Whether a shell was ever open in this pane: until then there is no output to keep. */
   opened: boolean;
+  /**
+   * When the session opened, in milliseconds since the epoch: the menu bar
+   * item's panel says how long it has been open. A connection that came
+   * back after a drop keeps it; one opened again starts it over.
+   */
+  openedAt?: number | null;
   /** When an open connection went away underneath the shell; `null` while it holds. */
   lostAt: number | null;
   /** When the last connection or attempt failed, to count the next try from. */
@@ -214,6 +220,13 @@ export function tabTarget(tab: Tab, os: Os): string {
 /** The colour label of the host a tab is on (of the pane with the keyboard); `null` for this computer. */
 export function tabColor(tab: Tab): string | null {
   return tab.kind === "terminal" ? focusedPane(tab).color : tab.color;
+}
+
+/** When the tab's oldest open session opened; `null` when none is open or none says. */
+export function openSince(tab: Tab): number | null {
+  if (tab.kind !== "terminal") return null;
+  const times = tab.panes.filter((pane) => pane.status === "open" && pane.openedAt).map((pane) => pane.openedAt as number);
+  return times.length ? Math.min(...times) : null;
 }
 
 /** A pane's name in the language spoken now: the host's label, or "Local". */
