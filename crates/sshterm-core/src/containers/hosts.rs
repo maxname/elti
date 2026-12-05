@@ -397,10 +397,20 @@ impl HostContainers {
         let mut connect = connect;
         loop {
             if !self.clone().look_once(host, connect, stop).await {
+                // Left for the look under way to take up, while it still is
+                // under way: it checks only once it is done. One done
+                // meanwhile has checked already, or will find nothing left
+                // for it; then this one looks itself.
                 let mut state = lock(&self.state);
-                let again = state.again.entry(host).or_insert(false);
-                *again |= connect;
-                return;
+                let under_way = state
+                    .looks
+                    .get(&host)
+                    .is_some_and(|l| l.state == HostState::Looking);
+                if under_way {
+                    *state.again.entry(host).or_insert(false) |= connect;
+                    return;
+                }
+                continue;
             }
             match lock(&self.state).again.remove(&host) {
                 Some(asked) => connect = asked,
