@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { type MouseEvent, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -439,17 +439,14 @@ function TabMark({ tab, active, kind }: { tab: Tab; active: boolean; kind?: Prog
 }
 
 /** A tab in the strip: its button, and the close button that shows on the active one and under the pointer. */
-function TabItem({ tab, active, children }: { tab: Tab; active: boolean; children(room: RefObject<HTMLButtonElement | null>): { label: string; title: string; body: ReactNode } }) {
+function TabItem({ tab, active, label, title, children }: { tab: Tab; active: boolean; label: string; title: string; children: ReactNode }) {
   const activate = useStore((s) => s.activate);
   const closeTab = useStore((s) => s.requestCloseTab);
   const bell = useStore((s) => s.bells[tab.id] !== undefined);
-  const room = useRef<HTMLButtonElement>(null);
   const { t } = useTranslation();
-  const { label, title, body } = children(room);
   return (
     <div className={cx("tab", active && "tab-active", bell && "tab-bell")}>
       <button
-        ref={room}
         type="button"
         aria-current={active ? "page" : undefined}
         aria-label={label}
@@ -458,7 +455,7 @@ function TabItem({ tab, active, children }: { tab: Tab; active: boolean; childre
         onClick={() => activate(tab.id)}
         onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
       >
-        {body}
+        {children}
       </button>
       <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>
         <X size={12} style={{ strokeWidth: 2 }} />
@@ -473,17 +470,9 @@ function PaneTab({ tab, active, os }: { tab: TerminalTab; active: boolean; os: O
   const parts = usePaneName(pane);
   const label = [parts.mains[0], ...parts.secondary].join(SEPARATOR);
   return (
-    <TabItem tab={tab} active={active}>
-      {(room) => ({
-        label,
-        title: nameLines(parts, tabTarget(tab, os)),
-        body: (
-          <>
-            <TabMark tab={tab} active={active} kind={parts.kind} />
-            <TabName parts={parts} room={room} />
-          </>
-        ),
-      })}
+    <TabItem tab={tab} active={active} label={label} title={nameLines(parts, tabTarget(tab, os))}>
+      <TabMark tab={tab} active={active} kind={parts.kind} />
+      <TabName parts={parts} />
     </TabItem>
   );
 }
@@ -517,17 +506,9 @@ export function TabStrip() {
         if (tab.kind === "terminal" && tab.panes.length === 1) return <PaneTab key={tab.id} tab={tab} active={active} os={os} />;
         const label = tabLabel(tab);
         return (
-          <TabItem key={tab.id} tab={tab} active={active}>
-            {() => ({
-              label,
-              title: `${label} (${tabTarget(tab, os)})`,
-              body: (
-                <>
-                  <TabMark tab={tab} active={active} />
-                  <span className="truncate">{label}</span>
-                </>
-              ),
-            })}
+          <TabItem key={tab.id} tab={tab} active={active} label={label} title={`${label} (${tabTarget(tab, os)})`}>
+            <TabMark tab={tab} active={active} />
+            <span className="truncate">{label}</span>
           </TabItem>
         );
       })}

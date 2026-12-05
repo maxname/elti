@@ -119,26 +119,36 @@ function textWidth(text: string, font: string): number {
  * Short of room the rest gives way from the end, then a folder is shortened
  * in the middle (`~/p/…/api`); the tooltip has all of it.
  */
-export function TabName({ parts, room }: { parts: NameParts; room: React.RefObject<HTMLElement | null> }) {
+export function TabName({ parts }: { parts: NameParts }) {
   const label = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
+  const [, setFonts] = useState(0);
   useLayoutEffect(() => {
-    const box = room.current;
+    // The tab's button: its own ref is not set yet while this runs (a child's effects come first).
+    const box = label.current?.parentElement;
     if (!box || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       const style = getComputedStyle(box);
       const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
       const gap = parseFloat(style.columnGap) || 0;
-      // What else is in the tab's button: its icon.
+      // What else is in the tab's button: its icon (an <svg>, which has no offsetWidth).
       let others = 0;
-      for (const child of Array.from(box.children)) if (child !== label.current) others += (child as HTMLElement).offsetWidth + gap;
+      for (const child of Array.from(box.children)) if (child !== label.current) others += child.getBoundingClientRect().width + gap;
       setWidth(Math.max(0, box.clientWidth - padding - others));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
-    return () => observer.disconnect();
-  }, [room]);
+    // The interface's font may come after the name was first fitted, in a fallback's widths.
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    const refit = () => setFonts((n) => n + 1);
+    fonts?.addEventListener?.("loadingdone", refit);
+    void fonts?.ready?.then(refit);
+    return () => {
+      observer.disconnect();
+      fonts?.removeEventListener?.("loadingdone", refit);
+    };
+  }, []);
   const font = () => {
     const element = label.current;
     if (!element) return "12px sans-serif";

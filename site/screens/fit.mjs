@@ -40,6 +40,7 @@ export const SCENES = {
   importConfig: MAIN,
   split: MAIN,
   terminal: MAIN,
+  tabNames: MAIN,
   connecting: MAIN,
   hostKey: MAIN,
   hostKeyChanged: MAIN,
