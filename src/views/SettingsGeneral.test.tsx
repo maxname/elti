@@ -67,11 +67,11 @@ describe("Settings › General › Appearance", () => {
 });
 
 describe("Settings › General › Closing", () => {
-  it("says on Linux, which has no tray icon, that closing the window quits, with no keep-running choice", () => {
+  it("describes how the Linux system tray keeps the app running", () => {
     useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "linux" } } });
     render(<GeneralPane />);
-    expect(screen.getByText(/^Closing the main window quits Elti, and open sessions and tunnels stop with it\./)).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /Keep the tunnels running/ })).toBeNull();
+    expect(screen.getByText(/^With a supported system tray/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Keep the tunnels running/ })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: /menu bar/ })).toBeNull();
   });
 

@@ -15,7 +15,7 @@ The tables on this page are made from the app itself, so the names, ranges and d
 
 <Settings lang="en" pane="general" />
 
-The General table shows the macOS controls. In Windows, **System tray** replaces **Menu Bar**. Mobile has no login or desktop updater controls.
+Windows and Linux use **System tray** in place of **Menu Bar**. Mobile has no login or desktop updater controls.
 
 - **Language**: System takes Simplified Chinese for zh-Hans, zh-CN and zh-SG; Traditional Chinese is not written yet and shows English.
 - **When Elti starts**: tabs come back split as they were, with nothing that was in them. A pane on a host that would ask something (a host key not yet known, a password) does not connect by itself: it shows its steps and waits for **Connect**.
@@ -26,7 +26,9 @@ The General table shows the macOS controls. In Windows, **System tray** replaces
 
 When the Mac logs out, restarts or shuts down, Elti does not hold it up and asks nothing. However it goes, it closes every session first, saying goodbye to each server, and gives them two seconds at most.
 
-On Linux there is no tray icon yet, so closing the main window quits Elti, and open sessions and tunnels stop with it. The pane says so under **Closing**.
+On Linux, a desktop with AppIndicator or StatusNotifierItem support shows Elti’s native tray menu. Use it to start or stop tunnels, switch to an open session, reopen Elti or quit. **Keep the tunnels running after the window is closed** hides the window while the tray is available. If the desktop has no tray host, closing the window follows the regular quit flow.
+
+![Linux General settings with the system tray and keep running options.](../../../assets/screens/en/settings-general-linux.webp)
 
 **Updates**: with **Check for updates automatically** on, Elti looks for a newer version a little after it starts and once a day, in the latest release on GitHub. The line below says which version this is and when it was last checked; **Check Now** looks at once. When there is a newer version, **Install and Restart** downloads it, checks its signature, installs it and opens Elti again. Nothing is installed without that click.
 

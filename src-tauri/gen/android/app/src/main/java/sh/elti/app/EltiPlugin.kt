@@ -8,6 +8,8 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -32,6 +34,11 @@ import javax.crypto.spec.GCMParameterSpec
 @InvokeArg
 class Bytes {
   lateinit var data: String
+}
+
+@InvokeArg
+class DocumentUri {
+  lateinit var uri: String
 }
 
 @InvokeArg
@@ -79,6 +86,22 @@ class EltiPlugin(private val activity: Activity) : Plugin(activity) {
   private var lifecycle: Channel? = null
   private var stopped = false
   private var askedForNotifications = false
+
+  @Command
+  fun documentName(invoke: Invoke) {
+    val uri = Uri.parse(invoke.parseArgs(DocumentUri::class.java).uri)
+    Thread {
+      try {
+        val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+        if (name.isNullOrEmpty()) invoke.reject("The document provider did not return a name")
+        else invoke.resolve(JSObject().apply { put("name", name) })
+      } catch (error: Exception) {
+        invoke.reject(error.message ?: "The document could not be opened")
+      }
+    }.start()
+  }
 
   companion object {
     private const val KEYSTORE = "AndroidKeyStore"

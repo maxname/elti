@@ -98,6 +98,7 @@ pub fn is_system_ending(reason: u32) -> bool {
 pub enum Desktop {
     Mac,
     Windows,
+    Linux,
     Other,
 }
 
@@ -106,6 +107,8 @@ impl Desktop {
         Desktop::Mac
     } else if cfg!(windows) {
         Desktop::Windows
+    } else if cfg!(target_os = "linux") {
+        Desktop::Linux
     } else {
         Desktop::Other
     };
@@ -120,7 +123,7 @@ pub fn keeps_running(desktop: Desktop, keep_running: bool, tray_shown: bool) -> 
     keep_running
         && match desktop {
             Desktop::Mac => true,
-            Desktop::Windows => tray_shown,
+            Desktop::Windows | Desktop::Linux => tray_shown,
             Desktop::Other => false,
         }
 }
@@ -132,9 +135,13 @@ fn situation(app: &AppHandle) -> Situation {
     let general = core.as_ref().map(|core| core.settings.get().general);
     Situation {
         ask_before_quitting: general.as_ref().is_some_and(|g| g.ask_before_quitting),
-        keep_running: general
-            .as_ref()
-            .is_some_and(|g| keeps_running(Desktop::THIS, g.keep_running, g.menu_bar)),
+        keep_running: general.as_ref().is_some_and(|g| {
+            #[cfg(target_os = "linux")]
+            let tray = g.keep_running && crate::tray::can_restore(app, g.menu_bar);
+            #[cfg(not(target_os = "linux"))]
+            let tray = g.menu_bar;
+            keeps_running(Desktop::THIS, g.keep_running, tray)
+        }),
         sessions_open: core.map_or(0, |core| core.terminals.count()),
         main_window: app.get_webview_window("main").is_some(),
     }
@@ -167,7 +174,7 @@ pub fn handle(app: &AppHandle, path: Path) -> Verdict {
 }
 
 /// Quits by `path` from a menu: at once, or after asking.
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn request(app: &AppHandle, path: Path) {
     if handle(app, path) == Verdict::Quit {
         app.exit(0);
@@ -287,13 +294,20 @@ mod tests {
         // A Mac has the Dock, with or without the menu bar item.
         assert!(keeps_running(Desktop::Mac, true, true));
         assert!(keeps_running(Desktop::Mac, true, false));
-        // Windows has only the icon in the system tray.
-        assert!(keeps_running(Desktop::Windows, true, true));
-        assert!(!keeps_running(Desktop::Windows, true, false));
+        // Windows and Linux need a working system tray icon.
+        for desktop in [Desktop::Windows, Desktop::Linux] {
+            assert!(keeps_running(desktop, true, true));
+            assert!(!keeps_running(desktop, true, false));
+        }
         // Elsewhere there is nothing to bring it back with.
         assert!(!keeps_running(Desktop::Other, true, true));
         // Turned off, closing the window quits everywhere.
-        for desktop in [Desktop::Mac, Desktop::Windows, Desktop::Other] {
+        for desktop in [
+            Desktop::Mac,
+            Desktop::Windows,
+            Desktop::Linux,
+            Desktop::Other,
+        ] {
             assert!(!keeps_running(desktop, false, true), "{desktop:?}");
         }
     }
@@ -304,6 +318,8 @@ mod tests {
             Desktop::Mac
         } else if cfg!(target_os = "windows") {
             Desktop::Windows
+        } else if cfg!(target_os = "linux") {
+            Desktop::Linux
         } else {
             Desktop::Other
         };

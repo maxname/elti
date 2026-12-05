@@ -261,7 +261,7 @@ mockIPC(
             systemLanguages: [lang],
           };
         }
-        return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+        return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "account_status":
         return { profile: null, signed_in: false, connection: "online", grants: [], refresh_due: false };
       case "ai_status":
@@ -517,6 +517,8 @@ mockIPC(
       }
       case "local_list":
         return LOCAL;
+      case "phone_files_root":
+        return `${LOCAL_HOME}/Downloads`;
       case "sftp_open":
         return { id: "sftp1", home: REMOTE_HOME };
       case "sftp_list":
@@ -657,7 +659,7 @@ async function main() {
   }
 
   if (label === "settings") {
-    localStorage.setItem("settings-pane", scene.replace("settings-", ""));
+    localStorage.setItem("settings-pane", scene.replace("settings-", "").replace(/-linux$/, ""));
     root.render(<SettingsWindow />);
     await wait(500);
     return;
@@ -953,9 +955,18 @@ async function main() {
       await wait(150);
       store.activate("home");
       break;
-    case "phone-terminal":
+    case "phone-terminal": {
       store.openTerminal(HOSTS[4]);
+      const tab = useStore.getState().tabs.at(-1);
+      if (tab?.kind === "terminal") store.splitPane(tab.focus, "right", HOSTS[4]);
       await wait(700);
+      break;
+    }
+    case "phone-files":
+      store.openTerminal(HOSTS[4]);
+      await until(() => Boolean(document.querySelector('[data-session]')));
+      press(t("files.title"));
+      await until(() => document.querySelector("[data-phone-files]")?.textContent?.includes("deploy.sh") ?? false);
       break;
     case "phone-environments":
     case "phone-environments-ios":

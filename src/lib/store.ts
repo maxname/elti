@@ -214,6 +214,7 @@ export function reconnectDelays(settings: Settings): number[] {
 export interface FilesTab extends TabBase {
   kind: "files";
   hostId: Id;
+  returnTo?: string;
 }
 
 /**
@@ -499,7 +500,7 @@ interface State {
   /** `session`: the tmux or screen session on the host to attach to (the inspector's list). */
   openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile, session?: string): void;
   openKubernetes(target: KubeTarget, mode: "shell" | "logs"): void;
-  openFiles(host: Host): void;
+  openFiles(host: Host, returnTo?: string): void;
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
   closeTab(id: string): void;
@@ -705,10 +706,13 @@ export const useStore = create<State>((set, get) => ({
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: id }));
   },
 
-  openFiles: (host) => {
+  openFiles: (host, returnTo) => {
     const existing = get().tabs.find((tab) => tab.kind === "files" && tab.hostId === host.id);
     if (existing) {
-      set({ activeTab: existing.id });
+      set((state) => ({
+        activeTab: existing.id,
+        tabs: returnTo ? state.tabs.map((tab) => tab.id === existing.id ? { ...existing, returnTo } : tab) : state.tabs,
+      }));
       return;
     }
     const tab: FilesTab = {
@@ -718,6 +722,7 @@ export const useStore = create<State>((set, get) => ({
       title: host.label,
       target: hostTarget(host),
       color: hostColor(host),
+      returnTo,
     };
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },

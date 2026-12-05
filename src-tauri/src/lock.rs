@@ -112,7 +112,7 @@ pub fn describe(core: &Core) -> VaultLock {
 
 fn tell(app: &AppHandle, lock: &VaultLock) {
     let _ = app.emit("vault-lock", lock);
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     crate::tray::refresh(app);
 }
 

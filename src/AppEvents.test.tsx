@@ -291,12 +291,14 @@ describe("the menu bar item", () => {
     );
   });
 
-  it("is not told anything where there is none", async () => {
+  it("keeps the Linux tray informed about open sessions", async () => {
     answers.app_info = LINUX;
     await start();
-    twoTabs();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(commands()).not.toContain("tray_update");
+    const [web] = twoTabs();
+    act(() => useStore.getState().updateTerminal(web, { status: "open" }));
+    await waitFor(() => expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([
+      { tabId: web, title: "web-01", color: expect.stringMatching(/./), since: null },
+    ]));
   });
 });
 
