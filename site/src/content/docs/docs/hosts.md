@@ -60,3 +60,18 @@ Selecting a host shows its connection, how it signs in (key, password, the finge
 ## Deleting a host
 
 **Delete Host…** in the editor removes the host, its saved password and its port forwarding rules from the vault. Keys stay.
+
+## Import hosts
+
+In Elti on desktop, click **Import Hosts…** in the Hosts toolbar and choose a source. Elti finds `~/.ssh/config` automatically. For other clients, select an export, a sessions folder or the Windows registry where supported.
+
+![MobaXterm import preview with new entries selected and the existing entry unavailable.](../../../assets/screens/en/clientImport.webp)
+
+Clear the checkboxes for entries you wish to leave behind. A host with the same address, port and username is already in the vault. Nested folders become groups named by their full path. Elti asks for host passwords when you connect. Copying private keys is optional. Imported snippets ask before running, and imported forwarding rules stay off until started manually. Your source files stay intact.
+
+- [Move from Termius](/docs/import-termius/)
+- [Move from PuTTY](/docs/import-putty/)
+- [Move from MobaXterm](/docs/import-mobaxterm/)
+- [Move from SecureCRT](/docs/import-securecrt/)
+- [Move from Royal TSX](/docs/import-royal-tsx/)
+- [Move from iTerm2](/docs/import-iterm2/)

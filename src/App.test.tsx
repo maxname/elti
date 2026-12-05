@@ -159,7 +159,7 @@ describe("an empty vault", () => {
     await start();
     const state = screen.getByRole("heading", { name: "No hosts yet" }).parentElement!;
     expect(within(state).getByRole("button", { name: "New Host" })).toBeInTheDocument();
-    expect(within(state).getByRole("button", { name: "Import ~/.ssh/config" })).toBeInTheDocument();
+    expect(within(state).getByRole("button", { name: "Import Hosts…" })).toBeInTheDocument();
     expect(screen.getByText("Hosts, keys and passwords are kept in an encrypted vault on this Mac.")).toBeInTheDocument();
   });
 

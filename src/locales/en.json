@@ -64,6 +64,13 @@
     }
   },
   "errors": {
+    "clientImportFormat": "This file could not be read as an export from the selected client.",
+    "clientImportLimit": "This source is too large to import at once. Choose up to 5,000 entries or an export under 8 MiB.",
+    "clientImportRegistry": "The PuTTY registry is available on Windows. Choose a .reg export instead.",
+    "clientImportChanged": "The source changed after it was read. Read it again before importing.",
+    "clientImportJump": "Select the jump host for {{host}} or clear that host from the selection.",
+    "clientImportKey": "Could not read the key {{key}}. Check the file or import without copying keys.",
+    "clientImportPhrase": "Enter the correct passphrase for {{key}}.",
     "unknown": "something went wrong",
     "notFound": {
       "host": "host not found",
@@ -900,6 +907,47 @@
     "shellIntegrationHint": "Bash, zsh and fish on {{host}} tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed.",
     "shellIntegrationOff": "Shell integration is off for every host in Settings, Terminal.",
     "shellIntegrationOn": "Shell integration"
+  },
+  "clientImport": {
+    "sources": {
+      "sshConfig": "~/.ssh/config",
+      "termius": "Termius",
+      "putty": "PuTTY",
+      "mobaXterm": "MobaXterm",
+      "secureCrt": "SecureCRT",
+      "royalTsx": "Royal TSX",
+      "iTerm2": "iTerm2"
+    },
+    "title": "Import Hosts…",
+    "source": "Source",
+    "preview": "From {{source}}",
+    "location": "Read from",
+    "file": "Export file",
+    "folder": "Sessions folder",
+    "registry": "Windows registry",
+    "continue": "Continue",
+    "choose": "Choose File or Folder…",
+    "termiusHelp": "Choose an exported CSV or JSON file. The encrypted Termius desktop database needs to be exported first.",
+    "empty": "No supported entries found.",
+    "review": "Choose the entries to add to your vault.",
+    "name": "Name",
+    "group": "Group",
+    "snippet": "Snippet",
+    "copyKeys": "Copy private keys into the vault",
+    "passphrase": "Passphrase for {{key}}",
+    "saving": "Importing…",
+    "back": "Back",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{page}} of {{total}}",
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "snippets_one": "{{count}} snippet",
+    "snippets_other": "{{count}} snippets",
+    "forwards_one": "{{count}} forwarding rule",
+    "forwards_other": "{{count}} forwarding rules",
+    "skipped_one": "{{count}} entry could not be read",
+    "skipped_other": "{{count}} entries could not be read"
   },
   "importConfig": {
     "notes": {

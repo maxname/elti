@@ -2,7 +2,7 @@
 // GitHub API when the site is built (no token, no script in the browser):
 // release.yml calls the site's deploy hook after each release, so the page is
 // rebuilt with it. Without an answer (no release yet, the API down or out of
-// requests) the page says the downloads are coming and points at GitHub.
+// requests) the page points at GitHub.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -78,7 +78,7 @@ export function classifyAsset(name: string): { os: Os; arch: Arch; kind: Kind } 
   if (!kind) return null;
   const stem = name.slice(0, -kind.suffix.length);
   const found = [...stem.matchAll(/(?<=^|[_.-])(universal|aarch64|arm64|x86_64|x64|amd64)(?=$|[_.-])/g)];
-  // The APK is one for every processor (Elti_0.2.0_android.apk).
+  // The APK combines the release ABIs (Elti_0.2.0_android.apk).
   const arch = found.at(-1)?.[1] ?? (kind.kind === "apk" ? "universal" : null);
   if (!arch) return null;
   return { os: kind.os, arch: ARCHES[arch], kind: kind.kind };
@@ -262,7 +262,7 @@ export async function loadLatestRelease({
     await writeCache(cacheFile, { at: now(), release });
     return release;
   } catch (error) {
-    log(`the latest release could not be read (${error}); ${cached ? "using the one read before" : "the page says the downloads are coming"}`);
+    log(`the latest release could not be read (${error}); ${cached ? "using the one read before" : "linking to GitHub Releases"}`);
     return cached?.release ?? null;
   }
 }

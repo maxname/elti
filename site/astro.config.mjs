@@ -15,7 +15,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Elti",
-      description: "An SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault.",
+      description: "Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.",
       logo: { src: "./src/assets/icon.webp", alt: "Elti" },
       favicon: "/favicon.png",
       defaultLocale: "root",

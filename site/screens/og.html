@@ -23,6 +23,7 @@
   .lamp { width: 10px; height: 10px; border-radius: 50%; background: #5fd08a; box-shadow: 0 0 8px rgba(95,208,138,.8); }
   .shot { position: absolute; left: 640px; top: 92px; width: 860px; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px #07060a, inset 0 0 0 1px rgba(255,255,255,.1), 0 40px 90px rgba(0,0,0,.7); }
   .shot img { display: block; width: 100%; }
+  #platforms { margin-top: 18px; font-size: 22px; color: #f1eff4; }
   .lights { position: absolute; top: 9.4px; left: 9.4px; display: flex; gap: 5.4px; }
   .lights i { width: 8px; height: 8px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
 </style>
@@ -32,6 +33,7 @@
   <div class="text">
     <div class="brand"><img src="../src/assets/icon.webp" alt=""><span>Elti</span></div>
     <h1 id="title"></h1>
+    <p id="platforms"></p>
     <p id="lead"></p>
   </div>
   <div class="url"><span class="lamp"></span>elti.sh</div>
@@ -40,12 +42,13 @@
     const asked = new URLSearchParams(location.search).get("lang");
     const lang = asked === "ru" || asked === "zh" ? asked : "en";
     const words = {
-      en: ["SSH for the Mac, with every secret in a vault.", "Hosts, tabs and split panes, SFTP with resume, tunnels in the menu bar, Touch ID."],
-      ru: ["SSH на Mac, и все секреты — в хранилище.", "Хосты, вкладки и панели, SFTP с докачкой, туннели в строке меню, Touch ID."],
-      zh: ["Mac 上的 SSH，\n机密尽在保管库。", "主机、标签页与分屏、断点续传的 SFTP、菜单栏中的隧道、触控 ID。"],
+      en: ["SSH with an encrypted vault", "macOS, Windows, Linux, iOS and Android", "Tabs and split panes, SFTP, port forwarding, local shells and Docker."],
+      ru: ["SSH с зашифрованным хранилищем", "macOS, Windows, Linux, iOS и Android", "Вкладки и панели, SFTP, проброс портов, локальные оболочки и Docker."],
+      zh: ["SSH 客户端\n内置加密保管库", "macOS、Windows、Linux、iOS 和 Android", "标签页与分屏、SFTP、端口转发、本地 Shell 和 Docker。"],
     }[lang];
     document.getElementById("title").textContent = words[0];
-    document.getElementById("lead").textContent = words[1];
+    document.getElementById("platforms").textContent = words[1];
+    document.getElementById("lead").textContent = words[2];
     document.getElementById("shot").src = `../src/assets/screens/${lang}/split.webp`;
     document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang;
   </script>

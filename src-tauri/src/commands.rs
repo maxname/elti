@@ -1213,3 +1213,33 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[tauri::command(async)]
+pub fn client_import_preview(
+    state: State<'_, AppState>,
+    location: sshterm_core::client_import::Location,
+) -> Cmd<sshterm_core::client_import::Preview> {
+    sshterm_core::client_import::preview(
+        &core(&state)?.vault,
+        &location,
+        &local_user(),
+        &state.home,
+    )
+    .map_err(message)
+}
+
+#[tauri::command(async)]
+pub fn client_import_apply(
+    state: State<'_, AppState>,
+    location: sshterm_core::client_import::Location,
+    choice: sshterm_core::client_import::Choice,
+) -> Cmd<sshterm_core::client_import::Report> {
+    sshterm_core::client_import::apply(
+        &core(&state)?.vault,
+        &location,
+        &local_user(),
+        &state.home,
+        choice,
+    )
+    .map_err(message)
+}

@@ -1,0 +1,1 @@
+{"hosts":[{"label":"First","address":"one.example.test","identity_file":"./fixture.ppk"},{"label":"Second","address":"two.example.test","identity_file":"C:\\Elti-test-missing-path\\fixture.ppk"}]}

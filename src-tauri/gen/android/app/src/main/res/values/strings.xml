@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">"Elti"</string>
     <string name="main_activity_title">"Elti"</string>
+    <string name="app_description">Open-source SSH client for Android with saved hosts, SFTP, port forwarding, and an encrypted vault.</string>
 </resources>

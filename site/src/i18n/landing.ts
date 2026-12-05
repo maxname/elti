@@ -49,7 +49,7 @@ interface Copy {
   meta: { title: string; description: string };
   nav: { features: string; download: string; docs: string; github: string; skip: string; menu: string };
   hero: {
-    eyebrow: (version: string) => string;
+    platforms: string;
     title: string;
     lead: string;
     github: string;
@@ -81,23 +81,21 @@ interface Copy {
 
 const en: Copy = {
   meta: {
-    title: "Elti: an SSH client for macOS",
-    description:
-      "Saved hosts, terminal tabs and split panes, files over SFTP with resume, port forwarding in the menu bar, snippets on several hosts, and every secret in an encrypted vault that unlocks with Touch ID.",
+    title: "Elti — Open-source SSH client",
+    description: "Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.",
   },
   nav: { features: "Features", download: "Download", docs: "Docs", github: "GitHub", skip: "Skip to content", menu: "Main" },
   hero: {
-    eyebrow: (version) => `Version ${version} · macOS · Windows · Linux · Android`,
-    title: "SSH for the Mac, with every secret in a vault.",
-    lead:
-      "Saved hosts, terminal tabs and split panes, files over SFTP and port forwarding in one window. Passwords and private keys stay in an encrypted vault that unlocks with Touch ID.",
+    platforms: "macOS, Windows, Linux, iOS and Android",
+    title: "SSH with an encrypted vault",
+    lead: "hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.",
     github: "View on GitHub",
     download: "Download",
-    note: "No release yet: the download page will have it. For now Elti is built from source.",
-    released: (version) => `Version ${version} for macOS, Windows, Linux and Android, with checksums and system requirements.`,
+    note: "See GitHub Releases for installers and checksums.",
+    released: (version) => `Download version ${version} for macOS, Windows, Linux or Android.`,
     alt: "Elti with one tab split into three panes: web-01 and web-02 receive the same typing, db-primary follows a Postgres log.",
   },
-  facts: ["Vault sealed with XChaCha20-Poly1305", "Its key kept in the Keychain", "Unlocks with Touch ID", "Rust core, Tauri 2 window"],
+  facts: ["Vault sealed with XChaCha20-Poly1305", "SSH jump hosts", "Local and remote containers", "Rust core, Tauri 2 interface"],
   features: [
     {
       id: "hosts",
@@ -140,7 +138,7 @@ const en: Copy = {
       label: "Files",
       title: "Files over SFTP that pick up where they stopped.",
       text:
-        "Two panes: this Mac and the server. A file is copied into name.part and renamed only when it is whole, so a transfer cut off by a lost connection carries on from where it ended.",
+        "On desktop, two panes show your computer and the server. A file is copied into name.part and renamed only when it is whole, so a transfer cut off by a lost connection carries on from where it ended.",
       points: [
         "One question for each name that is taken: Replace, Keep Both or Skip",
         "The queue, the speed and the free space on the server",
@@ -155,11 +153,11 @@ const en: Copy = {
       icon: "arrow-left-right",
       shot: "forwards",
       label: "Port forwarding",
-      title: "Tunnels you can see, from the menu bar too.",
+      title: "Manage SSH tunnels",
       text:
-        "Local, remote and dynamic (SOCKS5) rules, saved with their host and started by hand or when Elti opens. The menu bar shows how many are running and turns each on or off; closing the window leaves them running.",
+        "Local, remote and dynamic (SOCKS5) rules, saved with their host and started by hand or when Elti opens. On macOS and Windows, manage running tunnels from the menu bar or system tray.",
       points: [
-        "Each rule shows its route: this Mac, the host, the destination",
+        "Each rule shows its route: the local device, the host, the destination",
         "A port already in use is said plainly",
         "Duplicate a rule to make the next one",
       ],
@@ -189,7 +187,7 @@ const en: Copy = {
       label: "Vault",
       title: "Secrets in one sealed file, not scattered on disk.",
       text:
-        "Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305, and the key to it is kept in the macOS Keychain. The vault locks by hand, when the Mac sleeps, or after a time without use, and unlocks with Touch ID.",
+        "Elti encrypts hosts, passwords and private keys with XChaCha20-Poly1305 and stores the key separately in the operating system’s credential store. You can lock the vault by hand or after inactivity. Unlocking uses your device credentials, biometrics where available, or a vault password on Windows and Linux.",
       points: [
         "Export the whole vault to one file under a password you choose (Argon2id)",
         "Import adds what the file holds and removes nothing",
@@ -201,7 +199,7 @@ const en: Copy = {
   ],
   agents: {
     label: "For scripts and AI agents",
-    title: "A command line and an MCP server, on the hosts you share.",
+    title: "A desktop CLI and MCP server for the hosts you share.",
     text:
       "Sharing is off for every host until you turn on “Share this host with agents”. elti opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run.",
     points: ["elti hosts", "elti exec", "elti log", "elti mcp"],
@@ -213,12 +211,12 @@ const en: Copy = {
     items: [
       { icon: "key-round", title: "Keys", text: "Ed25519 or RSA 4096 made in the app, or keys you already have imported. Install a public key on a host in one step.", href: "keys", shot: "keys", alt: "The Keys list with three keys; work-2026 is selected, with its public key and the hosts that sign in with it." },
       { icon: "shield-check", title: "Known hosts", text: "A new server’s key is shown for you to accept before signing in; a changed key stops the connection until you decide.", href: "keys", shot: "knownHosts", alt: "Known Hosts with the saved key of each server, its fingerprint and when it was last checked." },
-      { icon: "search", title: "Command palette", text: "⌘K, a few letters, Return: connect, open files, run a snippet or go anywhere in the app.", href: "terminal", shot: "palette", alt: "The command palette searching for “web”, with web-01 and web-02 offered to connect or to open their files." },
+      { icon: "search", title: "Command palette", text: "On desktop, open the palette, type a few letters and press Enter: connect, open files, run a snippet or go anywhere in the app.", href: "terminal", shot: "palette", alt: "The command palette searching for “web”, with web-01 and web-02 offered to connect or to open their files." },
     ],
   },
   build: {
     title: "Open source. Build it yourself.",
-    text: "Elti is built for macOS, Windows, Linux and Android from the same code, and is used and tested most on the Mac. iOS is on its way to TestFlight.",
+    text: "Elti shares its code across all five platforms. You can build the iOS app from source on a Mac with Xcode.",
     needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the system’s build tools: the Xcode command line tools on a Mac, WebKitGTK on Linux.",
     docs: "Installation guide",
   },
@@ -231,23 +229,21 @@ const en: Copy = {
 
 const ru: Copy = {
   meta: {
-    title: "Elti — SSH-клиент для macOS",
-    description:
-      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP с докачкой, проброс портов в строке меню, сниппеты на нескольких хостах и всё секретное — в зашифрованном хранилище, которое разблокируется по Touch ID.",
+    title: "Elti — SSH-клиент с открытым кодом",
+    description: "SSH-клиент с открытым кодом для macOS, Windows, Linux, iOS и Android: хосты, вкладки и панели, SFTP, проброс портов, локальные оболочки и Docker. Все секреты — в зашифрованном хранилище.",
   },
   nav: { features: "Возможности", download: "Скачать", docs: "Документация", github: "GitHub", skip: "К содержимому", menu: "Главное" },
   hero: {
-    eyebrow: (version) => `Версия ${version} · macOS · Windows · Linux · Android`,
-    title: "SSH на Mac, и все секреты — в хранилище.",
-    lead:
-      "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP и проброс портов — в одном окне. Пароли и закрытые ключи лежат в зашифрованном хранилище, которое разблокируется по Touch ID.",
+    platforms: "macOS, Windows, Linux, iOS и Android",
+    title: "SSH с зашифрованным хранилищем",
+    lead: "Хосты, вкладки и панели, SFTP, проброс портов, локальные оболочки и Docker. Все секреты — в зашифрованном хранилище.",
     github: "Открыть на GitHub",
     download: "Скачать",
-    note: "Релиза пока нет: он появится на странице загрузки. Сейчас Elti собирается из исходников.",
-    released: (version) => `Версия ${version} для macOS, Windows, Linux и Android, с контрольными суммами и системными требованиями.`,
+    note: "Установщики и контрольные суммы доступны в GitHub Releases.",
+    released: (version) => `Скачайте версию ${version} для macOS, Windows, Linux или Android.`,
     alt: "Elti: вкладка разделена на три панели; web-01 и web-02 получают один и тот же ввод, в db-primary идёт журнал Postgres.",
   },
-  facts: ["Хранилище под XChaCha20-Poly1305", "Его ключ — в Связке ключей", "Разблокируется по Touch ID", "Ядро на Rust, окно на Tauri 2"],
+  facts: ["Хранилище под XChaCha20-Poly1305", "Промежуточные SSH-хосты", "Локальные и удалённые контейнеры", "Ядро на Rust, интерфейс на Tauri 2"],
   features: [
     {
       id: "hosts",
@@ -290,7 +286,7 @@ const ru: Copy = {
       label: "Файлы",
       title: "Файлы по SFTP, которые докачиваются с места обрыва.",
       text:
-        "Две панели: этот Mac и сервер. Файл копируется в имя.part и переименовывается, только когда он целый, поэтому передача, прерванная потерей связи, продолжается с того места, где остановилась.",
+        "На компьютере две панели показывают локальные файлы и сервер. Файл копируется в имя.part и переименовывается, только когда он целый, поэтому передача, прерванная потерей связи, продолжается с того места, где остановилась.",
       points: [
         "Один вопрос на каждое занятое имя: «Заменить», «Оставить оба» или «Пропустить»",
         "Очередь, скорость и свободное место на сервере",
@@ -305,11 +301,11 @@ const ru: Copy = {
       icon: "arrow-left-right",
       shot: "forwards",
       label: "Проброс портов",
-      title: "Туннели на виду, в том числе в строке меню.",
+      title: "Управляйте SSH-туннелями",
       text:
-        "Локальные, удалённые и динамические (SOCKS5) правила хранятся вместе с хостом и запускаются вручную или при открытии Elti. Строка меню показывает, сколько туннелей работает, и включает или выключает каждый; после закрытия окна они продолжают работать.",
+        "Локальные, удалённые и динамические (SOCKS5) правила хранятся вместе с хостом и запускаются вручную или при открытии Elti. В macOS и Windows работающими туннелями можно управлять из строки меню или области уведомлений.",
       points: [
-        "У каждого правила виден маршрут: этот Mac, хост, адрес назначения",
+        "У каждого правила виден маршрут: это устройство, хост, адрес назначения",
         "Занятый порт так и называется занятым",
         "Дублируйте правило, чтобы сделать следующее",
       ],
@@ -339,7 +335,7 @@ const ru: Copy = {
       label: "Хранилище",
       title: "Секреты в одном зашифрованном файле, а не по всему диску.",
       text:
-        "Хосты, пароли и закрытые ключи лежат в одном файле хранилища под XChaCha20-Poly1305, а ключ к нему — в Связке ключей macOS. Хранилище блокируется вручную, когда Mac засыпает, или после простоя и разблокируется по Touch ID.",
+        "Elti шифрует хосты, пароли и закрытые ключи с помощью XChaCha20-Poly1305. Ключ хранится отдельно, в системном хранилище учётных данных. Хранилище можно заблокировать вручную или после простоя. Для разблокировки используются данные устройства, биометрия при её наличии или пароль хранилища в Windows и Linux.",
       points: [
         "Экспорт всего хранилища в один файл под выбранным паролем (Argon2id)",
         "Импорт добавляет содержимое файла и ничего не удаляет",
@@ -351,7 +347,7 @@ const ru: Copy = {
   ],
   agents: {
     label: "Для скриптов и ИИ-агентов",
-    title: "Командная строка и сервер MCP — на хостах, которые вы открыли.",
+    title: "Командная строка и сервер MCP на компьютере для выбранных хостов.",
     text:
       "Каждый хост закрыт для агентов, пока вы не включите «Открыть этот хост агентам». elti открывает хранилище только для чтения, никогда не выводит пароли и ключи, отказывается от всего, что должен решать человек, и ведёт журнал выполненного.",
     points: ["elti hosts", "elti exec", "elti log", "elti mcp"],
@@ -363,12 +359,12 @@ const ru: Copy = {
     items: [
       { icon: "key-round", title: "Ключи", text: "Ed25519 или RSA 4096, созданные в приложении, или ваши существующие ключи. Открытый ключ ставится на хост в один шаг.", href: "keys", shot: "keys", alt: "Список из трёх ключей; выбран work-2026, видны его открытый ключ и хосты, которые с ним входят." },
       { icon: "shield-check", title: "Известные хосты", text: "Ключ нового сервера показывается до входа; изменившийся ключ останавливает подключение, пока вы не решите.", href: "keys", shot: "knownHosts", alt: "Известные хосты: сохранённый ключ каждого сервера, его отпечаток и когда он проверялся." },
-      { icon: "search", title: "Палитра команд", text: "⌘K, пара букв, Return: подключиться, открыть файлы, запустить сниппет или перейти куда угодно.", href: "terminal", shot: "palette", alt: "Палитра команд ищет «web» и предлагает подключиться к web-01 и web-02 или открыть их файлы." },
+      { icon: "search", title: "Палитра команд", text: "Откройте палитру на компьютере, наберите пару букв и нажмите Enter: подключиться, открыть файлы, запустить сниппет или перейти куда угодно.", href: "terminal", shot: "palette", alt: "Палитра команд ищет «web» и предлагает подключиться к web-01 и web-02 или открыть их файлы." },
     ],
   },
   build: {
     title: "Открытый код. Можно собрать самому.",
-    text: "Elti собирается для macOS, Windows, Linux и Android из одного кода, а больше всего проверяется на Mac. iOS на пути в TestFlight.",
+    text: "У Elti общий код для всех пяти платформ. Версию для iOS можно собрать из исходников на Mac с Xcode.",
     needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и средства сборки системы: Xcode Command Line Tools на Mac, WebKitGTK в Linux.",
     docs: "Как установить",
   },
@@ -381,23 +377,21 @@ const ru: Copy = {
 
 const zh: Copy = {
   meta: {
-    title: "Elti：macOS 上的 SSH 客户端",
-    description:
-      "保存的主机、终端标签页与分屏、支持断点续传的 SFTP 文件传输、菜单栏中的端口转发、可在多台主机上运行的代码片段，所有机密都保存在可用触控 ID 解锁的加密保管库中。",
+    title: "Elti — 开源 SSH 客户端",
+    description: "适用于 macOS、Windows、Linux、iOS 和 Android 的开源 SSH 客户端，支持主机管理、标签页与分屏、SFTP、端口转发、本地 Shell 和 Docker，所有机密均保存在加密保管库中。",
   },
   nav: { features: "功能", download: "下载", docs: "文档", github: "GitHub", skip: "跳到内容", menu: "主导航" },
   hero: {
-    eyebrow: (version) => `版本 ${version} · macOS · Windows · Linux · Android`,
-    title: "Mac 上的 SSH，机密尽在保管库。",
-    lead:
-      "保存的主机、终端标签页与分屏、SFTP 文件传输和端口转发，尽在一个窗口。密码和私钥保存在加密保管库中，用触控 ID 即可解锁。",
+    platforms: "macOS、Windows、Linux、iOS 和 Android",
+    title: "带加密保管库的 SSH 客户端",
+    lead: "主机管理、标签页与分屏、SFTP、端口转发、本地 Shell 和 Docker，所有机密均保存在加密保管库中。",
     github: "在 GitHub 上查看",
     download: "下载",
-    note: "尚无正式版本：发布后会出现在下载页面上。目前 Elti 需要从源代码构建。",
-    released: (version) => `适用于 macOS、Windows、Linux 和 Android 的 ${version} 版，附校验和与系统要求。`,
+    note: "安装包和校验和见 GitHub Releases。",
+    released: (version) => `下载适用于 macOS、Windows、Linux 或 Android 的 ${version} 版。`,
     alt: "Elti 的一个标签页分为三个窗格：web-01 和 web-02 接收相同的输入，db-primary 正在跟踪 Postgres 日志。",
   },
-  facts: ["保管库以 XChaCha20-Poly1305 加密", "其密钥保存在钥匙串中", "用触控 ID 解锁", "Rust 内核，Tauri 2 窗口"],
+  facts: ["保管库采用 XChaCha20-Poly1305 加密", "SSH 跳板主机", "本地和远程容器", "Rust 核心，Tauri 2 界面"],
   features: [
     {
       id: "hosts",
@@ -440,7 +434,7 @@ const zh: Copy = {
       label: "文件",
       title: "SFTP 文件传输，中断后从断点继续。",
       text:
-        "两个窗格：这台 Mac 和服务器。文件先拷贝为 name.part，完整后才重命名，因此因断线而中断的传输会从中断处继续。",
+        "桌面版通过两个窗格显示本地和服务器文件。文件先拷贝为 name.part，完整后才重命名，因此因断线而中断的传输会从中断处继续。",
       points: [
         "每个重名文件只问一次：替换、保留两者或跳过",
         "传输队列、速度和服务器上的可用空间",
@@ -455,11 +449,11 @@ const zh: Copy = {
       icon: "arrow-left-right",
       shot: "forwards",
       label: "端口转发",
-      title: "看得见的隧道，菜单栏里也能控制。",
+      title: "管理 SSH 隧道",
       text:
-        "本地、远程和动态（SOCKS5）规则，与主机一起保存，手动启动或在 Elti 打开时启动。菜单栏显示正在运行的数量，并可逐个开关；关闭窗口后它们继续运行。",
+        "本地、远程和动态（SOCKS5）规则，与主机一起保存，手动启动或在 Elti 打开时启动。在 macOS 和 Windows 上，可以通过菜单栏或系统托盘管理隧道。",
       points: [
-        "每条规则都显示其路由：这台 Mac、主机、目标",
+        "每条规则都显示其路由：本机、主机、目标",
         "端口已被占用时会直接说明",
         "复制一条规则即可创建下一条",
       ],
@@ -489,7 +483,7 @@ const zh: Copy = {
       label: "保管库",
       title: "机密都在一个加密文件里，而不是散落在磁盘上。",
       text:
-        "主机、密码和私钥都保存在一个以 XChaCha20-Poly1305 加密的保管库文件中，其密钥保存在 macOS 钥匙串里。保管库可以手动锁定，也可在 Mac 睡眠时或闲置一段时间后锁定，用触控 ID 解锁。",
+        "Elti 使用 XChaCha20-Poly1305 加密主机、密码和私钥，密钥单独保存在系统凭据存储中。可以手动锁定保管库，也可以在闲置后自动锁定。解锁时可使用设备凭据或可用的生物识别，Windows 和 Linux 使用保管库密码。",
       points: [
         "将整个保管库导出为一个文件，以你选择的密码保护（Argon2id）",
         "导入只添加文件中的内容，不会移除任何内容",
@@ -501,7 +495,7 @@ const zh: Copy = {
   ],
   agents: {
     label: "面向脚本和 AI 智能体",
-    title: "命令行和 MCP 服务器，只用于你共享的主机。",
+    title: "桌面版的命令行和 MCP 服务器可访问你共享的主机。",
     text:
       "每台主机默认都不共享，直到你开启“将此主机共享给智能体”。elti 以只读方式打开保管库，从不输出密码或密钥，拒绝任何需要由人来决定的操作，并记录运行过的内容。",
     points: ["elti hosts", "elti exec", "elti log", "elti mcp"],
@@ -513,12 +507,12 @@ const zh: Copy = {
     items: [
       { icon: "key-round", title: "密钥", text: "在应用中生成 Ed25519 或 RSA 4096 密钥，或导入已有的密钥。一步即可将公钥安装到主机上。", href: "keys", shot: "keys", alt: "包含三个密钥的密钥列表；选中了 work-2026，显示其公钥以及使用它登录的主机。" },
       { icon: "shield-check", title: "已知主机", text: "登录前会显示新服务器的密钥供你确认；密钥一旦更改，连接会中止，直到你做出决定。", href: "keys", shot: "knownHosts", alt: "已知主机列表，显示每台服务器保存的密钥、指纹以及上次核对的时间。" },
-      { icon: "search", title: "命令面板", text: "⌘K，输入几个字母，回车：连接、打开文件、运行代码片段，或前往应用中的任何位置。", href: "terminal", shot: "palette", alt: "命令面板正在搜索“web”，列出 web-01 和 web-02，可连接或打开它们的文件。" },
+      { icon: "search", title: "命令面板", text: "在桌面版打开命令面板，输入几个字母后按回车：连接、打开文件、运行代码片段，或前往应用中的任何位置。", href: "terminal", shot: "palette", alt: "命令面板正在搜索“web”，列出 web-01 和 web-02，可连接或打开它们的文件。" },
     ],
   },
   build: {
     title: "开源。也可以自己构建。",
-    text: "Elti 用同一份代码为 macOS、Windows、Linux 和 Android 构建，在 Mac 上使用和测试得最多。iOS 版即将登陆 TestFlight。",
+    text: "Elti 的五个平台共用同一套代码。可以在装有 Xcode 的 Mac 上从源代码构建 iOS 版。",
     needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及系统的构建工具：Mac 上的 Xcode 命令行工具，Linux 上的 WebKitGTK。",
     docs: "安装指南",
   },

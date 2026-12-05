@@ -1,0 +1,3 @@
+Groups,Label,Tags,Hostname,Protocol,Port,Username,IdentityFile
+Prod/DB,"North, primary","prod,db",db.example.test,ssh,2200,deploy,db.pem
+,Telnet,,other.example.test,telnet,23,

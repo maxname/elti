@@ -8,16 +8,13 @@ import Footer from "./Footer.astro";
 import { MCP_TOOLS, REPO, copy, docHref, pathsOf, type Lang } from "../../i18n/landing";
 import { downloadHref } from "../../i18n/download";
 import { latestRelease } from "../../lib/releases";
-import pkg from "../../../../package.json";
 
 interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
 const c = copy[lang];
-// The latest release when there is one; until then, the version being built.
 const release = await latestRelease();
-const version = release?.version ?? pkg.version.replace(/\.0$/, "");
 
 // What `elti hosts` prints for the hosts shared in the demo vault of the
 // screenshots, laid out the way crates/elti-cli/src/main.rs lays it out.
@@ -37,7 +34,7 @@ const hostsOut = table.map((row) => row.map((cell, i) => cell.padEnd(widths[i]))
 
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
-      <p class="eyebrow"><span class="lamp" aria-hidden="true"></span>{c.hero.eyebrow(version)}</p>
+      <p class="eyebrow"><span class="lamp" aria-hidden="true"></span>{c.hero.platforms}</p>
       <h1 id="hero-title">{c.hero.title}</h1>
       <p class="lead">{c.hero.lead}</p>
       <div class="ctas">

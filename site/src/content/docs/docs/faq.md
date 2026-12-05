@@ -5,11 +5,11 @@ description: "Short answers about downloads, platforms, where data is kept, ~/.s
 
 ## Where do I download Elti?
 
-On the [download page](/download/), which has the latest release for macOS, Windows and Linux with checksums and system requirements; every release is also on the [Releases page](https://github.com/maxname/elti/releases). Until the first release is out, Elti is built from source: see [Installation](/docs/install/).
+Get the current installers for macOS, Windows, Linux and Android from the [download page](/download/) or [GitHub Releases](https://github.com/maxname/elti/releases). For iPhone or iPad, follow the [mobile build guide](/docs/mobile/).
 
-## Does it run on Windows, Linux or iOS?
+## Which platforms does Elti support?
 
-Elti is built for macOS, Windows (x64 and Arm), Linux (x64) and Android 8.0 or later from the same code, and is used and tested most on the Mac. These pages describe the Mac; on Windows the window draws its own title bar with Minimize, Maximize and Close, keys are written in words (<kbd>Ctrl</kbd>+<kbd>T</kbd> where a Mac has <kbd>⌘</kbd> <kbd>T</kbd>), and Elti says "this PC" where these pages say "this Mac". On Linux there is no tray icon yet, so closing the main window quits Elti, and the vault's key is kept in the Secret Service. On Android the APK from the [download page](/download/) is installed by hand and does not update itself yet. iOS is planned and the core is written with it in mind, but it is not released today.
+Elti runs on macOS, Windows, Linux, iOS and Android. See [Installation](/docs/install/) for system requirements and [Keyboard shortcuts](/docs/shortcuts/) for desktop bindings. The [mobile guide](/docs/mobile/) covers the phone interface and feature differences.
 
 ## Does Elti change my ~/.ssh/config or ~/.ssh/known_hosts?
 
@@ -25,11 +25,11 @@ Yes. Set the host's **Jump host** (ProxyJump); jump hosts can be chained. See [H
 
 ## Where are my hosts and keys kept?
 
-In one encrypted file, `~/Library/Application Support/dev.sshterm.app/vault.bin`, whose key is in the macOS Keychain. See [Security](/docs/security/).
+Elti keeps hosts and keys in the encrypted `vault.bin` file. The location and the system that protects its key depend on your device. See [Security](/docs/security/).
 
-## How do I move my hosts to another Mac?
+## How do I move my hosts to another device?
 
-**Export…** in Settings › Vault writes everything to one file encrypted with a password you choose; **Import…** on the other Mac adds it to that vault. See [Vault](/docs/vault/#export-and-import).
+**Export…** in Settings › Vault writes everything to one file encrypted with a password you choose; **Import…** on the other device adds it to that vault. See [Vault](/docs/vault/#export-and-import).
 
 ## Why does it say “sshterm” in places?
 

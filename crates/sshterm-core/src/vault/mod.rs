@@ -15,6 +15,7 @@
 //! holds until it is unlocked, and readers refuse to work ([`lock`]).
 
 pub mod backup;
+mod client_import;
 pub mod crypto;
 pub mod keystore;
 pub mod lock;

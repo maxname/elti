@@ -5,7 +5,9 @@ description: "What Elti does on a phone today, what it does not, how it keeps se
 
 import PhoneShots from "../../../components/PhoneShots.astro";
 
-Elti for iOS and Android is built from the same code as the desktop app: the same vault, the same SSH, the same hosts, keys and snippets. It is at an early stage: there is no App Store or Google Play release yet.
+Elti for iOS and Android shares its SSH and vault code with the desktop app. The signed Android APK is on the [download page](/download/). The iOS app can be built from source for iPhone or iPad. A public iOS build and a Google Play release are unavailable.
+
+The current mobile interface and remote containers described here were added after v0.1.0.
 
 <PhoneShots
   lang="en"
@@ -38,7 +40,9 @@ Elti for iOS and Android is built from the same code as the desktop app: the sam
 
 ## What there is not
 
-- **The `elti` command line and its MCP server.** A phone has no terminal of its own to run them in, so they are not built for it.
+- **SFTP controls.** Use the desktop Files tab for the two-pane browser and transfers. The mobile touch interface has no direct Files action.
+- **Split panes.** Mobile shows one terminal session at a time. Use the session list to switch between open sessions.
+- **The `elti` command line and its MCP server.** They ship with the desktop builds.
 - **Import from `~/.ssh/config` and `known_hosts`.** A phone has neither file. To bring hosts over, export the vault on the desktop and import it on the phone (**Settings › Vault**).
 - **An SSH agent.** Keys come from the vault only.
 - **The menu bar item, the system tray, and a separate Settings window.** Settings is a section.
