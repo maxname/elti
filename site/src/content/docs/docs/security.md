@@ -21,12 +21,18 @@ The file locations below are for installed desktop builds. On mobile, Elti uses 
 | `settings.json` | Preferences: language, terminal look, keep-alive and the like. Nothing secret | Readable by you alone |
 | `agent-log.jsonl` | The journal of what was done through `elti` | Readable by you alone |
 | `vault.locked` | Present only while the vault is locked | |
+| `sync.json` | Only while sync is on: the folder, this device's name and identifier. Nothing secret | Readable by you alone |
+| `sync.bin` | Only while sync is on: the sync keys and what this device knows of the sync | XChaCha20-Poly1305; the key is in the Keychain under the account `sync-key` |
 
 On macOS, the Keychain item belongs to the service `dev.sshterm.app` with the account `vault-master-key`. Because a platform has to protect only that one small key, the vault file can be copied or synced as it is; without the key it cannot be read.
 
 A key imported **In Its File** stays in its file; the vault keeps only its path.
 
 Desktop development builds keep a separate vault in a `dev` folder, with the key in `master.key` beside it, and never touch the Keychain or the vault of an installed app.
+
+## Sync
+
+What goes to the sync folder is encrypted on each device with a key the storage never gets. What the storage can and cannot see, how a device is added and what the recovery phrase is: [Sync › Threat model](/docs/sync/#threat-model).
 
 ## Exports
 

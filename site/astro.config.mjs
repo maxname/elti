@@ -76,6 +76,7 @@ export default defineConfig({
             { slug: "docs/snippets" },
             { slug: "docs/keys" },
             { slug: "docs/vault" },
+            { slug: "docs/sync" },
             { slug: "docs/settings" },
           ],
         },

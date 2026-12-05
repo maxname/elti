@@ -89,6 +89,11 @@ export function whenStep(timestamp: number, now = Date.now()): WhenStep {
   return { step: "date", date: dayMonth(date, date.getFullYear() !== today.getFullYear()) };
 }
 
+/** The time of day alone: "14:20". */
+export function formatClock(timestamp: number): string {
+  return clock(new Date(timestamp));
+}
+
 /** A short span of time as a countdown says it: "4 s", "12 s", "2 min". */
 export function formatSeconds(milliseconds: number): string {
   const seconds = Math.max(0, Math.round(milliseconds / 1000));

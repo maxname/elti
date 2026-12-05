@@ -5,7 +5,7 @@ description: "外观、语言、Elti 启动时打开什么、退出、终端字�
 
 import Settings from "../../../../components/reference/Settings.astro";
 
-**设置…**（<kbd>⌘</kbd> <kbd>,</kbd>）会打开一个独立窗口，其中有五个面板。更改会立即生效，包括已打开的终端。设置并不机密，因此保存在保管库旁的普通文件 `settings.json` 中；`elti` 命令行读取同一个文件，并以相同的方式连接。
+**设置…**（<kbd>⌘</kbd> <kbd>,</kbd>）会打开一个独立窗口，其中有六个面板。更改会立即生效，包括已打开的终端。设置并不机密，因此保存在保管库旁的普通文件 `settings.json` 中；`elti` 命令行读取同一个文件，并以相同的方式连接。
 
 此页上的表格由应用本身生成，因此名称、范围和默认值都与当前版本一致。
 
@@ -58,6 +58,10 @@ JetBrains Mono 随 Elti 附带，因此在任何地方看起来都一样。**连
 <Settings lang="zh" pane="vault" />
 
 锁定和解锁、保管库密码、导出、导入和抹掉：参见[保管库](/zh/docs/vault/)。
+
+## 同步
+
+同步所用的文件夹、共享同步的设备、恢复短语和冲突日志：参见[同步](/zh/docs/sync/)。同步的状态与 `settings.json` 分开保存，位于 `sync.json` 和加密的 `sync.bin` 中。
 
 ## 账户
 
