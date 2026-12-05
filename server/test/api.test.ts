@@ -504,6 +504,24 @@ describe('AI proxy against Miniflare D1', () => {
     expect(truncated).not.toContain('event: done');
     expect(await env.DB.prepare('SELECT spent_microusd FROM ai_reservations WHERE request_key = ?')
       .bind('ai-request-key-truncated').first()).toEqual({ spent_microusd: 10264 });
+
+    aiProvider = (_body, signal) => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(new Error('cancelled')), { once: true });
+        controller.enqueue(encoder.encode([
+          'data: {"type":"message_start","message":{"usage":{"input_tokens":11}}}',
+          'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}',
+          'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"confirmed"}}',
+        ].join('\n\n') + '\n\n'));
+      },
+    }));
+    const stream = (await ai(token, 'ai-request-key-known-usage')).body!.getReader();
+    expect(new TextDecoder().decode((await stream.read()).value)).toContain('confirmed');
+    await stream.cancel();
+    await vi.waitFor(async () => {
+      expect(await env.DB.prepare('SELECT spent_microusd FROM ai_reservations WHERE request_key = ?')
+        .bind('ai-request-key-known-usage').first()).toEqual({ spent_microusd: 62 });
+    });
   });
 
   it('reserves pending cost and aborts upstream on disconnect', async () => {

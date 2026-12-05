@@ -154,6 +154,7 @@ export async function runAi(ctx: Ctx) {
     let inTokens: number | undefined;
     let outTokens: number | undefined;
     let complete = false;
+    let finalUsage = false;
     let truncated = false;
     try {
       for await (const event of providerEvents(body)) {
@@ -161,6 +162,7 @@ export async function runAi(ctx: Ctx) {
         if (event.message) inTokens = event.message.usage.input_tokens;
         if (event.usage) outTokens = event.usage.output_tokens;
         const stop = event.delta?.stop_reason;
+        if (stop && event.usage) finalUsage = true;
         if (stop === 'max_tokens' || stop === 'model_context_window_exceeded') truncated = true;
         if (event.delta?.type === 'text_delta' && event.delta.text) {
           await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text: event.delta.text }) });
@@ -183,7 +185,7 @@ export async function runAi(ctx: Ctx) {
     } finally {
       cancel.abort();
       const price = catalog[request.model];
-      const cost = complete && inTokens !== undefined && outTokens !== undefined
+      const cost = (complete || finalUsage) && inTokens !== undefined && outTokens !== undefined
         ? inTokens * price.input + outTokens * price.output : reserved;
       await settle(ctx, account.id, key, cost);
     }
