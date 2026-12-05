@@ -111,6 +111,12 @@ impl ForwardManager {
                 self.settle(rule_id, ForwardStatus::Stopped);
                 Ok(())
             }
+            // Stopped once connected, before the port opened: what went
+            // wrong after that no longer matters to anyone.
+            Err(_) if self.stop_requested(rule_id) => {
+                self.settle(rule_id, ForwardStatus::Stopped);
+                Ok(())
+            }
             Err(e) => {
                 self.set(
                     rule_id,
@@ -122,6 +128,13 @@ impl ForwardManager {
                 Err(e)
             }
         }
+    }
+
+    /// Whether Stop was pressed for a rule that is still starting.
+    fn stop_requested(&self, rule_id: Id) -> bool {
+        self.lock()
+            .get(&rule_id)
+            .is_some_and(|rule| rule.status == ForwardStatus::Starting && rule.stop.is_none())
     }
 
     /// Stops a rule. The state turns to `Stopped` once its task has wound down.
