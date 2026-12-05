@@ -1,0 +1,21 @@
+pkgname=elti-bin
+pkgver=0.1.1
+pkgrel=1
+pkgdesc='SSH client with split terminals, SFTP and port forwarding'
+arch=('x86_64')
+url='https://elti.sh'
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'dbus' 'libsoup3')
+optdepends=('gnome-keyring: Secret Service provider to unlock the vault')
+provides=("elti=$pkgver")
+conflicts=('elti')
+options=('!strip')
+source=('https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_amd64.deb'
+        'https://raw.githubusercontent.com/maxname/elti/v0.1.1/LICENSE')
+sha256sums=('345e7c99c4302ba3e36c60c7b8e1667a3a8236c2d242950219210834d28e6242'
+            'e3c36601655d6e32f857769aa2c42f6166a033be2f4287d973cceb4b22224387')
+
+package() {
+  bsdtar -xf "$srcdir/data.tar.gz" -C "$pkgdir"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

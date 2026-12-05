@@ -19,6 +19,14 @@ description: "在 macOS、Windows、Linux、iOS 或 Android 上安装 Elti，并
 
 桌面版可检查更新，在你确认后安装。Android 版直接安装新版 APK 即可更新。
 
+### 在 macOS 上使用 Homebrew
+
+在 Intel 或 Apple 芯片的 Mac 上，可从 [Elti 的 Homebrew 仓库](https://github.com/maxname/homebrew-elti)安装：
+
+```sh
+brew install --cask maxname/elti/elti
+```
+
 ### Linux
 
 - AppImage 可在兼容的 Linux 系统上运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。 AppImage 自带 WebKitGTK 4.1，挂载时需要 FUSE。请参阅 [FUSE 设置](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。`.deb` 和 `.rpm` 依赖系统的 WebKitGTK 4.1。

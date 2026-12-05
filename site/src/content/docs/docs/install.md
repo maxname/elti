@@ -19,6 +19,14 @@ Until the builds are signed, macOS and Windows ask before the first start: on a 
 
 Desktop builds can check for updates and install them with your approval. Install newer Android APKs over the current version.
 
+### Homebrew on macOS
+
+Install from the [Elti tap](https://github.com/maxname/homebrew-elti) on Intel or Apple silicon:
+
+```sh
+brew install --cask maxname/elti/elti
+```
+
 ### Linux
 
 - The AppImage works on compatible Linux systems. Run `chmod +x Elti_*.AppImage`, then start it. It updates itself in place. It includes WebKitGTK 4.1 and needs FUSE to mount. See [FUSE setup](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The `.deb` and `.rpm` depend on the system’s WebKitGTK 4.1.

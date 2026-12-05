@@ -175,3 +175,21 @@ describe("the notes of a version", () => {
     expect(changes(changelog.replaceAll("\n", "\r\n"), "0.2.0")).toBe("- One.\n- Two.");
   });
 });
+
+import { packageValues } from './packages.mjs';
+
+describe('downstream manifests', () => {
+  const names = ['universal.dmg', 'amd64.deb', 'amd64.AppImage', 'x64-setup.exe', 'arm64-setup.exe'];
+  const sums = names.map((name, i) => `${String(i).repeat(64)}  Elti_1.2.3_${name}`).join('\n');
+  it('selects the exact architecture and format from the release sums', () => {
+    const values = packageValues('v1.2.3', sums, 'MIT', '2026-12-05');
+    expect(values.DMG_SHA).toBe('0'.repeat(64));
+    expect(values.IMAGE_SHA).toBe('2'.repeat(64));
+    expect(values.EXE_ARM_SHA).toBe('4'.repeat(64));
+  });
+  it('refuses stale, incomplete and ambiguous inputs', () => {
+    for (const text of [sums.replace('1.2.3_universal', '1.2.2_universal'), sums.slice(1), `${sums}\n${sums}`]) {
+      expect(() => packageValues('v1.2.3', text, 'MIT', '2026-12-05')).toThrow();
+    }
+  });
+});

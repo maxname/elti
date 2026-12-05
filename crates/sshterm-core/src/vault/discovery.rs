@@ -180,6 +180,7 @@ impl Vault {
                     agent_socket: None,
                     containers_sudo: false,
                     monitor_off: false,
+                    persistent_session: Default::default(),
                     transport: Default::default(),
                     persistent_session: Default::default(),
                     shell_integration: true,

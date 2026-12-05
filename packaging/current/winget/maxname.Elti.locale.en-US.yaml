@@ -1,0 +1,14 @@
+PackageIdentifier: maxname.Elti
+PackageVersion: '0.1.1'
+PackageLocale: en-US
+Publisher: Elti
+PublisherUrl: https://github.com/maxname/elti
+PublisherSupportUrl: https://github.com/maxname/elti/issues
+PackageName: Elti
+PackageUrl: https://elti.sh/
+License: MIT
+LicenseUrl: https://github.com/maxname/elti/blob/v0.1.1/LICENSE
+ShortDescription: SSH client with split terminals, SFTP and port forwarding.
+ReleaseNotesUrl: https://github.com/maxname/elti/releases/tag/v0.1.1
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

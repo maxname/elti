@@ -1,0 +1,35 @@
+app-id: io.github.maxname.Elti
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: elti-gui
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: elti
+    only-arches: [x86_64]
+    buildsystem: simple
+    build-commands:
+      - chmod +x elti.AppImage
+      - ./elti.AppImage --appimage-extract
+      - install -d /app/lib/elti /app/bin
+      - cp -a squashfs-root/. /app/lib/elti/
+      - |
+        printf '%s\n' '#!/bin/sh' 'exec /app/lib/elti/AppRun "$@"' > /app/bin/elti-gui
+        chmod 755 /app/bin/elti-gui
+      - install -Dm644 squashfs-root/Elti.desktop /app/share/applications/io.github.maxname.Elti.desktop
+      - sed -i 's/^Exec=.*/Exec=elti-gui/;s/^Icon=.*/Icon=io.github.maxname.Elti/' /app/share/applications/io.github.maxname.Elti.desktop
+      - install -Dm644 squashfs-root/usr/share/icons/hicolor/128x128/apps/sshterm-app.png /app/share/icons/hicolor/128x128/apps/io.github.maxname.Elti.png
+      - install -Dm644 io.github.maxname.Elti.metainfo.xml /app/share/metainfo/io.github.maxname.Elti.metainfo.xml
+    sources:
+      - type: file
+        url: https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_amd64.AppImage
+        sha256: 20257161cbccd2e4061069df2924a510fe40d0b0106ba7dcd25ee040c3e8a370
+        dest-filename: elti.AppImage
+      - type: file
+        path: io.github.maxname.Elti.metainfo.xml
