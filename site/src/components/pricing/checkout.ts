@@ -1,5 +1,5 @@
 import type { CheckoutStatus } from "../../i18n/pricing";
-import { sandboxCheckout, stagingApi, transactionFromCheckout, type ProPrice } from "../../lib/pricing";
+import { lavaCheckoutApi, lavaCheckoutUrl, sandboxCheckout, stagingApi, transactionFromCheckout, type ProPrice } from "../../lib/pricing";
 
 interface Paddle {
   Environment: { set(environment: "sandbox"): void };
@@ -12,13 +12,13 @@ interface Paddle {
 }
 
 class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly code?: string) {
     super("Account API request unsuccessful");
   }
 }
 
-async function post(path: string, body: unknown, headers: HeadersInit = {}): Promise<Response> {
-  const response = await fetch(stagingApi + path, {
+async function post(api: string, path: string, body: unknown, headers: HeadersInit = {}): Promise<Response> {
+  const response = await fetch(api + path, {
     method: "POST",
     credentials: "omit",
     redirect: "error",
@@ -26,14 +26,19 @@ async function post(path: string, body: unknown, headers: HeadersInit = {}): Pro
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+    throw new ApiError(response.status, body?.error?.code);
+  }
   return response;
 }
 
 export function mountPricing(root: HTMLElement) {
   const token = root.dataset.token;
-  if (!sandboxCheckout(root.dataset.flag, token, location.origin)) return;
-  const sandboxToken = token;
+  const lavaApi = lavaCheckoutApi(root.dataset.lava, location.origin);
+  const sandboxToken = sandboxCheckout(root.dataset.flag, token, location.origin) ? token : null;
+  if (!lavaApi && (root.dataset.lava === "true" || !sandboxToken)) return;
+  const api = lavaApi ?? stagingApi;
   const messages = JSON.parse(root.dataset.messages ?? "{}") as Record<CheckoutStatus, string>;
   const status = root.querySelector<HTMLElement>("[data-status]")!;
   const button = root.querySelector<HTMLButtonElement>("[data-buy]")!;
@@ -80,7 +85,7 @@ export function mountPricing(root: HTMLElement) {
         window.clearTimeout(timer);
         const sdk = (window as Window & { Paddle?: Paddle }).Paddle;
         try {
-          if (!sdk) throw new Error("Paddle.js unavailable");
+          if (!sdk || !sandboxToken) throw new Error("Paddle.js unavailable");
           sdk.Environment.set("sandbox");
           sdk.Initialize({
             token: sandboxToken,
@@ -114,12 +119,17 @@ export function mountPricing(root: HTMLElement) {
     keys.set(price, key);
     let response: Response;
     try {
-      response = await post("/billing/checkout", { price }, { Authorization: "Bearer " + access, "Idempotency-Key": key });
+      response = await post(api, "/billing/checkout", { price }, { Authorization: "Bearer " + access, "Idempotency-Key": key });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         access = null;
         challenge = null;
         showSignIn();
+        return;
+      }
+      if (lavaApi && error instanceof ApiError && error.code === "checkout_finished") {
+        keys.delete(price);
+        setStatus("finished");
         return;
       }
       throw error;
@@ -129,6 +139,12 @@ export function mountPricing(root: HTMLElement) {
       return;
     }
     const body = await response.json() as { url?: unknown };
+    if (lavaApi) {
+      const url = typeof body.url === "string" && lavaCheckoutUrl(body.url);
+      if (!url) throw new Error("Checkout URL missing");
+      location.assign(url);
+      return;
+    }
     const transactionId = typeof body.url === "string" ? transactionFromCheckout(body.url) : null;
     if (!transactionId) throw new Error("Checkout transaction missing");
     completed = false;
@@ -157,7 +173,7 @@ export function mountPricing(root: HTMLElement) {
   }
 
   const sendCode = () => run(async () => {
-    const response = await post("/auth/email/challenges", { email: input.value.trim(), ...(challenge && { replaces_challenge_id: challenge }) });
+    const response = await post(api, "/auth/email/challenges", { email: input.value.trim(), ...(challenge && { replaces_challenge_id: challenge }) });
     const data = await response.json() as { challenge_id: string };
     challenge = data.challenge_id;
     code.value = "";
@@ -169,7 +185,12 @@ export function mountPricing(root: HTMLElement) {
 
   button.disabled = false;
   root.querySelector<HTMLElement>("[data-unavailable]")!.hidden = true;
-  root.querySelector<HTMLElement>("[data-sandbox]")!.hidden = false;
+  if (lavaApi) {
+    button.setAttribute("aria-describedby", "lava-pricing-note");
+    if (location.hash === "#payment-return") setStatus("paymentReturn");
+  } else {
+    root.querySelector<HTMLElement>("[data-sandbox]")!.hidden = false;
+  }
   button.addEventListener("click", () => void run(async () => {
     requested = term();
     await checkout(requested);
@@ -180,7 +201,7 @@ export function mountPricing(root: HTMLElement) {
     event.preventDefault();
     void run(async () => {
       if (!challenge || !requested) return;
-      const response = await post("/auth/email/verify", { challenge_id: challenge, code: code.value });
+      const response = await post(api, "/auth/email/verify", { challenge_id: challenge, code: code.value });
       const data = await response.json() as { access_token: string };
       access = data.access_token;
       challenge = null;
@@ -201,5 +222,5 @@ export function mountPricing(root: HTMLElement) {
   });
 
   // Paddle.js automatically resumes the default payment link on initialization.
-  if (transactionFromCheckout(location.href)) void run(async () => { await loadPaddle(); });
+  if (!lavaApi && transactionFromCheckout(location.href)) void run(async () => { await loadPaddle(); });
 }

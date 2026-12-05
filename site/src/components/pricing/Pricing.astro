@@ -11,12 +11,13 @@ const words = pricing[lang];
 const hrefs = pathsOf(pricingHref("en"));
 const flag = import.meta.env.PUBLIC_PRO_SANDBOX_CHECKOUT;
 const token = import.meta.env.PUBLIC_PADDLE_SANDBOX_TOKEN;
+const lava = import.meta.env.PUBLIC_LAVA_CHECKOUT === "true";
 ---
 
 <Base lang={lang} title={words.title} description={words.description} hrefs={hrefs}>
   <a class="skip" href="#main">{copy[lang].nav.skip}</a>
   <Header lang={lang} hrefs={hrefs} />
-  <main id="main" class="wrap pricing" data-pricing data-flag={flag} data-token={token} data-locale={TAG[lang]} data-messages={JSON.stringify(words.status)}>
+  <main id="main" class="wrap pricing" data-pricing data-flag={flag} data-token={token} data-lava={String(lava)} data-locale={TAG[lang]} data-messages={JSON.stringify(words.status)}>
     <h1>{words.heading}</h1>
     <p class="lead">{words.lead}</p>
 
@@ -25,11 +26,11 @@ const token = import.meta.env.PUBLIC_PADDLE_SANDBOX_TOKEN;
         <h2 id="plan-pro">{words.pro}</h2>
         <fieldset>
           <legend class="sr-only">{words.chooseTerm}</legend>
-          <label><input type="radio" name="term" value="pro_monthly" checked />{words.month}</label>
-          <label><input type="radio" name="term" value="pro_annual" />{words.year}</label>
+          <label><input type="radio" name="term" value="pro_monthly" checked />{lava ? words.lava.monthly : words.month}</label>
+          <label><input type="radio" name="term" value="pro_annual" />{lava ? words.lava.annual : words.year}</label>
         </fieldset>
         <ul>{words.proDetails.map((feature) => <li>{feature}</li>)}</ul>
-        <button type="button" class="btn btn-accent" data-buy disabled aria-describedby="pro-availability">{words.buy}</button>
+        <button type="button" class="btn btn-accent" data-buy disabled aria-describedby="pro-availability">{lava ? words.lava.buy : words.buy}</button>
         <p id="pro-availability" data-unavailable>{words.unavailable}</p>
         <p data-sandbox hidden>{words.sandbox}</p>
       </section>
@@ -56,7 +57,7 @@ const token = import.meta.env.PUBLIC_PADDLE_SANDBOX_TOKEN;
       <button class="btn" type="button" data-cancel>{words.cancel}</button>
     </div>
     <p role="status" aria-live="polite" data-status></p>
-    <p class="note">{words.taxes}</p>
+    <p class="note" id={lava ? "lava-pricing-note" : undefined}>{lava ? words.lava.pricing : words.taxes}</p>
   </main>
 
   <Footer lang={lang} hrefs={hrefs} />

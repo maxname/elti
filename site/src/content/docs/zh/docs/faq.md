@@ -53,4 +53,6 @@ Elti 支持 macOS、Windows、Linux、iOS 和 Android。系统要求见[安装](
 
 ## 订阅费用是多少？
 
-Pro 每月 5 美元，或每年 48 美元。Team 每人每月 9 美元。请在[定价](/zh/pricing/)页面查看方案详情及结账是否开放。Paddle 负责税费和收据。
+Pro 每月 5 美元，或每年 48 美元。Team 每人每月 9 美元。请在[定价](/zh/pricing/)页面查看方案详情及结账是否开放。如果通过 lava.top 购买 Pro，付款前可以查看当前价格和币种。付款后，可在 lava.top 的「我的购买」中查看收据。
+
+![Elti 定价页面中已选中 Pro 年付，并显示 lava.top 付款按钮和登录验证码输入框。](../../../../assets/screens/zh/lava-checkout.webp)
