@@ -494,12 +494,18 @@ export function Screen({
 
     // Keystrokes are sent one request at a time so they cannot overtake each
     // other; whatever is typed while a request is in flight goes in the next.
+    // What comes before the session is open waits for it: the shell may speak
+    // first, and xterm answer it at once. On Windows that answer is awaited:
+    // ConPTY asks where the cursor is (ESC[6n) before the shell shows anything.
     let outbox = "";
     let sending = false;
     const send = (data: string) => {
-      if (!session || over) return;
+      if (over) return;
       outbox += data;
-      if (sending) return;
+      flush();
+    };
+    const flush = () => {
+      if (!session || over || sending || !outbox) return;
       sending = true;
       void (async () => {
         while (outbox && session && !over) {
@@ -609,6 +615,7 @@ export function Screen({
         }
         session = id;
         if (over) return;
+        flush();
         if (again) {
           const time = clock(Date.now());
           term.write(`${notice(remote ? t("terminal.notice.reconnected", { time }) : t("terminal.notice.restarted", { time }))}\r\n`);

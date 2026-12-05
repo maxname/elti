@@ -269,6 +269,28 @@ describe("a local tab", () => {
     expect(screen.getByRole("dialog", { name: "Paste 2 lines" })).toBeInTheDocument();
   });
 
+  it("answers what the shell asks before the session is open: ConPTY waits for it before anything shows", async () => {
+    let open: (id: string) => void = () => {};
+    vi.mocked(api.terminalOpenLocal).mockImplementation(
+      (_profile, _cols, _rows, events) =>
+        new Promise((resolve) => {
+          channel = events as unknown as typeof channel;
+          open = resolve;
+        }),
+    );
+    await openOn(null);
+    // Windows asks where the cursor is (ESC[6n) as the shell starts, and
+    // xterm answers at once, while the open is still on its way back.
+    act(() => {
+      channel!.onmessage(new TextEncoder().encode("\x1b[6n") as unknown as TerminalMessage);
+      theScreen().data!("\x1b[1;1R");
+    });
+    expect(writes).toEqual([]);
+    await act(async () => open("s-local"));
+    await tick();
+    expect(writes).toEqual(["\x1b[1;1R"]);
+  });
+
   it("takes no folder from a remote shell's OSC 7", async () => {
     await openOn(DB);
     act(() => {
