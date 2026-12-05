@@ -90,7 +90,7 @@ describe("Settings › General", () => {
     useStore.setState({ info: infoFor("ios", false) });
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "Closing", "Updates"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "Closing"]);
     expect(screen.queryByRole("checkbox", { name: "Open Elti when I log in" })).toBeNull();
   });
 
@@ -98,7 +98,7 @@ describe("Settings › General", () => {
     useStore.setState({ info: infoFor("windows") });
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "System tray", "Closing"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "System tray", "Closing", "Updates"]);
     const tray = screen.getByRole("checkbox", { name: "Show the tunnels in the system tray" });
     const keep = screen.getByRole("checkbox", { name: "Keep the tunnels running after the window is closed" });
     expect(tray).toBeChecked();
@@ -106,6 +106,8 @@ describe("Settings › General", () => {
     expect(keep).toBeEnabled();
     expect(screen.getByText(/the icon in the system tray brings it back/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/menu bar|Dock/);
+    // The tray brings the window back, so closing it does not quit.
+    expect(screen.queryByText(/Closing the main window quits Elti/)).toBeNull();
 
     // Without the icon nothing would bring a hidden window back: closing it quits.
     fireEvent.click(tray);

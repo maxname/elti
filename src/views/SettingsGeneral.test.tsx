@@ -67,7 +67,7 @@ describe("Settings › General › Appearance", () => {
 });
 
 describe("Settings › General › Closing", () => {
-  it("says on Windows and Linux that closing the window quits, with no keep-running choice", () => {
+  it("says on Linux, which has no tray icon, that closing the window quits, with no keep-running choice", () => {
     useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "linux" } } });
     render(<GeneralPane />);
     expect(screen.getByText(/^Closing the main window quits Elti, and open sessions and tunnels stop with it\./)).toBeInTheDocument();
