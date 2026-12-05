@@ -462,7 +462,7 @@ async function main() {
       break;
     }
     case "keys":
-      await vaultScene("keys", "legacy-rsa");
+      await vaultScene("keys", "work-2026");
       break;
     case "newKey":
       await vaultScene("keys", "work-2026");
