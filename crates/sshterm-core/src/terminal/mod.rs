@@ -75,12 +75,18 @@ pub(crate) enum Command {
     Close,
 }
 
+/// The connection of a session on a host: the host, the client, and
+/// whether it runs the user's shell there.
+type Connection = (Id, Arc<SshClient>, bool);
+
 #[derive(Default)]
 pub struct TerminalManager {
     sessions: Mutex<HashMap<TerminalId, mpsc::UnboundedSender<Command>>>,
     /// The connections of the sessions on hosts, while they are open: what
-    /// else is asked of a host meanwhile (its containers) goes over one.
-    connections: Mutex<HashMap<TerminalId, (Id, Arc<SshClient>)>>,
+    /// else is asked of a host meanwhile (its containers) goes over a
+    /// shell's. `false`: a tab running one command (a container's shell),
+    /// which may end any moment and is not the user's session to the host.
+    connections: Mutex<HashMap<TerminalId, Connection>>,
     on_connected: Mutex<Option<OnConnected>>,
 }
 
@@ -125,20 +131,20 @@ impl TerminalManager {
         *lock(&self.on_connected) = Some(Arc::new(notify));
     }
 
-    /// An open connection of a session on `host`, if there is one.
+    /// An open connection of a shell session on `host`, if there is one.
     pub fn connection(&self, host: Id) -> Option<Arc<SshClient>> {
         lock(&self.connections)
             .values()
-            .find(|(on, client)| *on == host && !client.is_closed())
-            .map(|(_, client)| client.clone())
+            .find(|(on, client, shell)| *shell && *on == host && !client.is_closed())
+            .map(|(_, client, _)| client.clone())
     }
 
-    /// The hosts with a session open.
+    /// The hosts with a shell session open.
     pub fn hosts_open(&self) -> Vec<Id> {
         let mut hosts: Vec<Id> = lock(&self.connections)
             .values()
-            .filter(|(_, client)| !client.is_closed())
-            .map(|(host, _)| *host)
+            .filter(|(_, client, shell)| *shell && !client.is_closed())
+            .map(|(host, _, _)| *host)
             .collect();
         hosts.sort();
         hosts.dedup();
@@ -146,7 +152,7 @@ impl TerminalManager {
     }
 
     fn connected(&self, id: TerminalId, host: Id, client: Arc<SshClient>, shell: bool) {
-        lock(&self.connections).insert(id, (host, client));
+        lock(&self.connections).insert(id, (host, client, shell));
         let notify = lock(&self.on_connected).clone();
         if let Some(notify) = notify.filter(|_| shell) {
             notify(host);

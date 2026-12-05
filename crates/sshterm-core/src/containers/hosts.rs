@@ -195,6 +195,9 @@ struct State {
     bash: HashMap<(String, String), bool>,
     /// The engines followed over an open session, by engine id.
     following: HashMap<String, tokio::task::JoinHandle<()>>,
+    /// Hosts asked about while being looked at: to look at again after,
+    /// over a connection of their own if one asking wanted that.
+    again: HashMap<Id, bool>,
 }
 
 impl HostContainers {
@@ -386,14 +389,38 @@ impl HostContainers {
     }
 
     /// Looks at `host`: over an open session's connection, or when
-    /// `connect`, over one of its own made for it (and closed after).
+    /// `connect`, over one of its own made for it (and closed after). Asked
+    /// while a look at it is under way (an event came, the user asked), it
+    /// looks again once that one is done: what changed meanwhile may have
+    /// come too late for it.
     async fn look(self: Arc<Self>, host: Id, connect: bool, stop: Option<&Arc<RunStop>>) {
+        let mut connect = connect;
+        loop {
+            if !self.clone().look_once(host, connect, stop).await {
+                let mut state = lock(&self.state);
+                let again = state.again.entry(host).or_insert(false);
+                *again |= connect;
+                return;
+            }
+            match lock(&self.state).again.remove(&host) {
+                Some(asked) => connect = asked,
+                None => return,
+            }
+        }
+    }
+
+    /// One look at `host`; `false` when one was under way already.
+    async fn look_once(
+        self: Arc<Self>,
+        host: Id,
+        connect: bool,
+        stop: Option<&Arc<RunStop>>,
+    ) -> bool {
         let Some(saved) = self.vault.host(host) else {
-            return;
+            return true;
         };
         let Some(_looking) = Looking::begin(&self, host) else {
-            // Being looked at already.
-            return;
+            return false;
         };
         self.changed();
         let open = self.terminals.connection(host);
@@ -401,7 +428,7 @@ impl HostContainers {
             Some(client) => (client, false),
             None if connect => match self.connect(host, stop).await {
                 Ok(client) => (Arc::new(client), true),
-                Err(Error::Cancelled) => return,
+                Err(Error::Cancelled) => return true,
                 Err(error) => {
                     let problem = Problem {
                         reason: error.describe(),
@@ -415,11 +442,11 @@ impl HostContainers {
                         },
                         Vec::new(),
                     );
-                    return;
+                    return true;
                 }
             },
             // The session closed meanwhile.
-            None => return,
+            None => return true,
         };
         let answer = ask(&client, saved.containers_sudo).await;
         let (state, engines) = match answer {
@@ -462,6 +489,7 @@ impl HostContainers {
             tokio::spawn(async move { this.probe_bash(&probe_client, &probe_engines).await });
             self.follow(host, &client, &engines);
         }
+        true
     }
 
     async fn connect(&self, host: Id, stop: Option<&Arc<RunStop>>) -> Result<SshClient> {
@@ -784,6 +812,13 @@ impl HostContainers {
             said.extend_from_slice(bytes);
         })
         .await;
+        // The list is right at once, over the same connection: its events
+        // would tell only where a session follows them.
+        if matches!(&ran, Ok(status) if status.exit_code == Some(0))
+            && let Ok(now) = inspect_over(&client, spec, container).await
+        {
+            self.seen(&spec.id, container, now.as_ref());
+        }
         if own {
             client.disconnect().await;
         }
@@ -806,12 +841,6 @@ impl HostContainers {
                 format!("{container} did not start: {reason}"),
                 [("name", container.to_owned()), ("reason", reason)],
             ));
-        }
-        // Its events would tell, where followed; the list is right at once.
-        if let Some(host) = spec.host
-            && let Some(this) = self.me.upgrade()
-        {
-            this.look(host, false, None).await;
         }
         Ok(())
     }
@@ -985,6 +1014,9 @@ pub(crate) fn look_script(sudo: bool) -> String {
         "if [ $p = docker ]; then f=\"{{.Server.Version}}\"; else f=\"{{.Client.Version}}\"; fi",
         &format!("ids=$({s}$p ps --all --quiet --no-trunc 2>&1)"),
         "if [ $? -ne 0 ]; then echo \"@elti failed\"; echo \"$ids\"; continue; fi",
+        // On success only the IDs: stderr was kept for saying why it failed,
+        // and warnings (rootless Podman's about cgroups) are not containers.
+        "keep=; for i in $ids; do case $i in *[!0-9a-f]*) ;; *) keep=\"$keep $i\" ;; esac; done; ids=$keep",
         "echo \"@elti version\"",
         &format!("{s}$p version --format \"$f\" 2>/dev/null"),
         "echo \"@elti inspect\"",

@@ -199,7 +199,10 @@ case "$mode" in
   down) echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1 ;;
 esac
 case "$1" in
-  ps) ls "$d/c" | sed 's/[.]json$//' ;;
+  ps) listed=$(ls "$d/c" | sed 's/[.]json$//')
+    [ -f "$d/slow" ] && sleep 1
+    echo "WARN[0000] The cgroupv2 manager is set to systemd but there is no systemd user session available" >&2
+    echo "$listed" ;;
   version) echo 27.3.1 ;;
   inspect) shift; sep=""; miss=0; printf '['
     for a in "$@"; do
@@ -470,6 +473,10 @@ exec "$@"
         assert_eq!(names, ["api", "pg", "worker"]);
         // Over the session's connection: no second one was made for it.
         assert_eq!(s.server.connections(), 1);
+        // A warning ps printed beside its IDs is not asked about as one.
+        let calls = s.bin.read("calls");
+        let inspect = calls.lines().find(|l| l.starts_with("inspect")).unwrap();
+        assert_eq!(inspect, "inspect aaa111 bbb222 ccc333", "{calls}");
 
         // The running ones are asked whether they have bash.
         let look = s
@@ -657,6 +664,10 @@ exec "$@"
             .unwrap();
         // A terminal of its own size, and docker exec -it of the container.
         output_until(&mut events, "inside aaa111: bash").await;
+        // A container's tab is not a session to the host: nothing else is
+        // asked over it, and the host is not called followed for it.
+        assert!(s.terminals.connection(s.host).is_none());
+        assert!(s.terminals.hosts_open().is_empty());
         assert!(s.server.seen().contains(&Seen::Pty { cols: 80, rows: 24 }));
         let args = s.bin.read("exec-args");
         assert!(args.contains("-e TERM=xterm-256color"), "{args}");
@@ -691,6 +702,40 @@ exec "$@"
     }
 
     #[tokio::test]
+    async fn asked_while_it_is_being_looked_at_a_host_is_looked_at_again() {
+        let mut s = setup(true).await;
+        s.bin.container("aaa111", "api", true, true);
+        s.bin.set("slow", "");
+        s.hosts.look_on(s.host);
+        s.until(|l| l.state == HostState::Looking).await;
+        tokio::time::timeout(WAIT, async {
+            while !s.bin.read("calls").contains("ps") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("never listed");
+        // A change on the host comes after that look listed: so, asked
+        // meanwhile, the host is looked at once more when it is done.
+        s.bin.container("bbb222", "worker", true, false);
+        s.hosts.look_on(s.host);
+        let look = s
+            .until(|l| {
+                matches!(l.state, HostState::Looked { .. })
+                    && l.engines.iter().any(|e| e.containers.len() == 2)
+            })
+            .await;
+        assert!(engine_of(&look).problem.is_none());
+        let lists = s
+            .bin
+            .read("calls")
+            .lines()
+            .filter(|l| l.starts_with("ps"))
+            .count();
+        assert_eq!(lists, 2, "asked twice, so looked twice, and no more");
+    }
+
+    #[tokio::test]
     async fn start_runs_docker_start_on_the_host_and_lists_it_again() {
         let mut s = setup(true).await;
         s.bin.container("bbb222", "worker", false, false);
@@ -700,6 +745,8 @@ exec "$@"
         assert!(!engine_of(&look).containers[0].running());
         s.hosts.start(&spec, "bbb222").await.unwrap();
         assert!(s.bin.read("calls").contains("start bbb222"));
+        // Listed as running at once, though no session follows the host.
+        assert!(s.hosts.reports()[0].containers[0].running());
         let now = s.hosts.inspect(&spec, "bbb222").await.unwrap().unwrap();
         assert!(now.running());
         assert_eq!(s.hosts.inspect(&spec, "gone").await, Ok(None));
