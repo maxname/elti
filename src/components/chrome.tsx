@@ -15,18 +15,20 @@ import {
   Tag as TagIcon,
   X,
 } from "lucide-react";
-import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { type Host, api } from "../lib/api";
+import { GROUP_ORDER, groupLabel } from "../lib/environments";
 import { t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
 import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
+import { ProfileMark, ProfileMenu } from "./ProfileMenu";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
 
 // ---- title bar ---------------------------------------------------------------
@@ -336,8 +338,10 @@ export function TabStrip() {
   const activate = useStore((s) => s.activate);
   const closeTab = useStore((s) => s.requestCloseTab);
   const bells = useStore((s) => s.bells);
-  const openTerminal = useStore((s) => s.openTerminal);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
+  const [menu, setMenu] = useState(false);
+  const plus = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenu(false), []);
   const { t } = useTranslation();
 
   return (
@@ -377,15 +381,19 @@ export function TabStrip() {
       })}
       {localTerminal && (
         <button
+          ref={plus}
           type="button"
           aria-label={t("tabs.newLocalTerminal")}
           title={t("tabs.newLocalTerminal")}
-          className="flex h-[27px] w-[34px] flex-none items-center justify-center text-ink2 hover:text-ink"
-          onClick={() => openTerminal(null)}
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          className={cx("flex h-[27px] w-[34px] flex-none items-center justify-center text-ink2 hover:text-ink", menu && "text-ink")}
+          onClick={() => setMenu(!menu)}
         >
           <Plus size={14} style={{ strokeWidth: 1.9 }} />
         </button>
       )}
+      {menu && <ProfileMenu anchor={plus} onClose={closeMenu} />}
     </nav>
   );
 }
@@ -445,6 +453,11 @@ export function Sidebar() {
   const filter = useStore((s) => s.hostFilter);
   const setSection = useStore((s) => s.setSection);
   const setHostFilter = useStore((s) => s.setHostFilter);
+  const environments = useStore((s) => s.environments);
+  const environmentFilter = useStore((s) => s.environmentFilter);
+  const setEnvironmentFilter = useStore((s) => s.setEnvironmentFilter);
+  const showEnvironments = useStore((s) => s.info?.capabilities.environments ?? false);
+  const os = useStore((s) => s.info?.capabilities.os);
   const running = useStore((s) => Object.values(s.forwardStatus).filter((status) => status.state === "active").length);
   const { t } = useTranslation();
 
@@ -454,9 +467,30 @@ export function Sidebar() {
     [vault],
   );
   const tags = useMemo(() => tagsByUse(vault.hosts), [vault]);
+  // Within Environments: where the profiles come from, one filter each (Visual Studio installations as one).
+  const sources = useMemo(
+    () =>
+      GROUP_ORDER.flatMap((group) => {
+        const profiles = (environments?.profiles ?? []).filter((p) => p.group === group && !p.hidden);
+        if (profiles.length === 0) return [];
+        const labels = new Set(profiles.map((p) => p.groupLabel));
+        return [{ key: group, group, label: groupLabel(group, os, labels.size === 1 ? profiles[0].groupLabel : null), profiles }];
+      }),
+    [environments, os],
+  );
 
   const sections: { id: Section; label: string; icon: ReactNode; count: number; lamp?: string | false }[] = [
     { id: "hosts", label: t("sidebar.allHosts"), icon: <Server size={15} />, count: vault.hosts.length },
+    ...(showEnvironments
+      ? [
+          {
+            id: "environments" as const,
+            label: t("sidebar.environments"),
+            icon: <SquareTerminal size={15} />,
+            count: environments?.profiles.filter((p) => !p.hidden).length ?? 0,
+          },
+        ]
+      : []),
     {
       id: "forwards",
       label: t("sidebar.forwards"),
@@ -479,11 +513,28 @@ export function Sidebar() {
           label={item.label}
           count={item.count}
           lamp={item.lamp}
-          active={section === item.id && (item.id !== "hosts" || filter.kind === "all")}
+          active={
+            section === item.id && (item.id !== "hosts" || filter.kind === "all") && (item.id !== "environments" || environmentFilter === "all")
+          }
           onClick={() => setSection(item.id)}
         />
       ))}
-      {groups.length > 0 && (
+      {section === "environments" && sources.length > 0 && (
+        <>
+          <SideHeader>{t("sidebar.sources")}</SideHeader>
+          {sources.map((source) => (
+            <SideItem
+              key={source.key}
+              icon={<ProfileMark group={source.group} size={15} className="" />}
+              label={source.label}
+              count={source.profiles.length}
+              active={environmentFilter === source.group}
+              onClick={() => setEnvironmentFilter(source.group)}
+            />
+          ))}
+        </>
+      )}
+      {section !== "environments" && groups.length > 0 && (
         <>
           <SideHeader>{t("sidebar.groups")}</SideHeader>
           {groups.map(({ group, count }) => (
@@ -498,7 +549,7 @@ export function Sidebar() {
           ))}
         </>
       )}
-      {tags.length > 0 && (
+      {section !== "environments" && tags.length > 0 && (
         <>
           <SideHeader>{t("sidebar.tags")}</SideHeader>
           {tags.map(([tag, count]) => (

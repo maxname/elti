@@ -10,7 +10,7 @@ Every session opens in a tab of the main window: an SSH session to a host, or a 
 ## Opening a session
 
 - **Connect** a host from the Hosts list (double-click it or press <kbd>Return</kbd>), or from the command palette, <kbd>⌘</kbd> <kbd>K</kbd>.
-- **New Local Terminal** (<kbd>⌘</kbd> <kbd>T</kbd>, or the **+** at the end of the tab strip) opens your login shell on this Mac, or the shell chosen in Settings › General.
+- **New Local Terminal** (<kbd>⌘</kbd> <kbd>T</kbd>) opens a shell on this Mac; the **+** at the end of the tab strip lists every shell to choose from. See [Environments](/docs/environments/).
 
 While Elti connects, the tab shows each step: reaching the address, checking the host key, signing in, opening the shell. If a step fails, the tab says which one and why, and offers what can be done about it, such as **Try Again** or **Edit Host…**. The log of the attempt can be copied with **Copy Log**.
 

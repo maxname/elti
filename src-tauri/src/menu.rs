@@ -19,6 +19,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let new_terminal = MenuItemBuilder::with_id("new-local-terminal", &text.new_local_terminal)
         .accelerator("CmdOrCtrl+T")
         .build(app)?;
+    let show_environments = MenuItemBuilder::with_id("show-environments", &text.show_environments)
+        .accelerator("CmdOrCtrl+Shift+E")
+        .build(app)?;
     let close_tab = MenuItemBuilder::with_id("close-tab", &text.close_tab)
         .accelerator("CmdOrCtrl+W")
         .build(app)?;
@@ -57,6 +60,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     let shell = SubmenuBuilder::new(app, &text.shell)
         .item(&new_terminal)
+        .item(&show_environments)
         .separator()
         .item(&close_tab)
         .build()?;

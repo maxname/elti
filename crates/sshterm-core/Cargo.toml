@@ -33,6 +33,10 @@ unicode-normalization = "0.1"
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 portable-pty = "0.9"
 
+# Where PowerShell 7, Git, Cygwin and the WSL distributions are (environments).
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [dev-dependencies]
 sha2 = "0.11"
 tokio = { workspace = true, features = ["test-util"] }

@@ -7,6 +7,7 @@ import {
   Download,
   Eraser,
   KeyRound,
+  LayoutList,
   Plus,
   Search,
   Server,
@@ -20,18 +21,20 @@ import { useTranslation } from "react-i18next";
 
 import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
+import { commandLine, homeShort, newTabKeys, offered, openCounts, showEnvironmentsKeys } from "../lib/environments";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { type Section, allPanes, focusedPane, notifyError, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
 import { askTerminal } from "../lib/terminalRequests";
+import { ProfileMark } from "./ProfileMenu";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
 
-type Group = "hosts" | "snippets" | "forwards" | "commands";
-const GROUPS: Group[] = ["hosts", "snippets", "forwards", "commands"];
+type Group = "environments" | "hosts" | "snippets" | "forwards" | "commands";
+const GROUPS: Group[] = ["hosts", "environments", "snippets", "forwards", "commands"];
 /** How many of each group show, so that one long list does not bury the rest. */
-const LIMIT: Record<Group, number> = { hosts: 8, snippets: 5, forwards: 5, commands: 6 };
+const LIMIT: Record<Group, number> = { hosts: 8, environments: 5, snippets: 5, forwards: 5, commands: 6 };
 
 interface Action {
   label: string;
@@ -125,6 +128,7 @@ export function Palette() {
 
 function PalettePanel() {
   const vault = useStore((s) => s.vault);
+  const environments = useStore((s) => s.environments);
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
   const forwardStatus = useStore((s) => s.forwardStatus);
@@ -179,6 +183,36 @@ function PalettePanel() {
         rank: index,
       });
     });
+
+    // Profiles open in a tab (Return) or beside the terminal in front (⌘Return).
+    if (info?.capabilities.localTerminal) {
+      const counts = openCounts(allPanes(tabs), environments);
+      offered(environments)
+        // The ones opened last first; the default before those never opened.
+        .sort((a, b) => (b.lastOpenedAt ?? (b.id === environments?.defaultProfile ? 1 : 0)) - (a.lastOpenedAt ?? (a.id === environments?.defaultProfile ? 1 : 0)))
+        .forEach((profile, index) => {
+          const line = commandLine(profile, info.home);
+          const open = counts.get(profile.id) ?? 0;
+          out.push({
+            id: `environment:${profile.id}`,
+            group: "environments",
+            title: profile.name,
+            detail: profile.cwd ? t("palette.commandIn", { command: line, folder: homeShort(profile.cwd, info.home) }) : line,
+            mono: true,
+            mark: <ProfileMark group={profile.group} size={14} />,
+            state:
+              open > 0 ? (
+                <span className="flex items-center gap-1.5 text-good">
+                  <Lamp tone="good" />
+                  {t("environments.tabsOpen", { count: open })}
+                </span>
+              ) : undefined,
+            primary: { label: t("palette.open"), run: () => store.openEnvironment(profile.id) },
+            secondary: { label: t("palette.splitRight"), run: () => store.openEnvironment(profile.id, "split") },
+            rank: index,
+          });
+        });
+    }
 
     // Snippets go into the session in front, so they are offered only with one.
     if (session) {
@@ -236,16 +270,19 @@ function PalettePanel() {
 
     const open = t("palette.open");
     const goVerb = t("palette.go");
-    // [id, title, what Return does, icon, action, left out]
-    const commands: [string, string, string, ReactNode, () => void, boolean?][] = [
+    const fallback = environments?.profiles.find((p) => p.id === environments.defaultProfile);
+    const newTabDetail = fallback ? `${fallback.name} · ${newTabKeys(mac)}` : undefined;
+    // [id, title, what Return does, icon, action, left out, detail]
+    const commands: [string, string, string, ReactNode, () => void, boolean?, string?][] = [
       ["newHost", t("palette.newHost"), open, <Plus key="i" size={14} />, () => store.requestVaultSheet("newHost")],
       [
         "newLocalTerminal",
         t("palette.newLocalTerminal"),
         open,
         <SquareTerminal key="i" size={14} />,
-        () => store.openTerminal(null),
+        () => store.openEnvironment(null),
         !info?.capabilities.localTerminal,
+        newTabDetail,
       ],
       [
         "importConfig",
@@ -264,6 +301,15 @@ function PalettePanel() {
         !session,
       ],
       ["goHosts", t("palette.goHosts"), goVerb, <Server key="i" size={14} />, () => go("hosts")],
+      [
+        "goEnvironments",
+        t("palette.goEnvironments"),
+        goVerb,
+        <LayoutList key="i" size={14} />,
+        () => go("environments"),
+        !info?.capabilities.environments,
+        showEnvironmentsKeys(mac),
+      ],
       ["goForwards", t("palette.goForwards"), goVerb, <ArrowRightLeft key="i" size={14} />, () => go("forwards")],
       ["goSnippets", t("palette.goSnippets"), goVerb, <Braces key="i" size={14} />, () => go("snippets")],
       ["goKeys", t("palette.goKeys"), goVerb, <KeyRound key="i" size={14} />, () => go("keys")],
@@ -278,12 +324,13 @@ function PalettePanel() {
         },
       ],
     ];
-    commands.forEach(([id, title, label, icon, run, hidden], index) => {
+    commands.forEach(([id, title, label, icon, run, hidden, detail], index) => {
       if (hidden) return;
       out.push({
         id: `command:${id}`,
         group: "commands",
         title,
+        detail,
         mark: <span className="text-ink2">{icon}</span>,
         primary: { label, run },
         rank: index,
@@ -291,7 +338,7 @@ function PalettePanel() {
     });
     return out;
     // The words are in the items, so another language makes them again.
-  }, [vault, tabs, activeTab, forwardStatus, info, t, i18n.language]);
+  }, [vault, environments, tabs, activeTab, forwardStatus, info, mac, t, i18n.language]);
 
   const found = useMemo<Found[]>(() => {
     const typed = query.trim();

@@ -59,6 +59,12 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    parser = {
+      registerOscHandler(_code: number, handler: (data: string) => boolean) {
+        void handler;
+        return { dispose() {} };
+      },
+    };
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({

@@ -139,6 +139,7 @@ export function importLine(summary: ImportSummary): string {
       ["keys", summary.keys],
       ["snippets", summary.snippets],
       ["forwards", summary.forwards],
+      ["profiles", summary.profiles],
       ["knownHosts", summary.knownHosts],
       ["groups", summary.groups],
     ] as const

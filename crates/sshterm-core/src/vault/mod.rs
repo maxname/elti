@@ -19,6 +19,7 @@ pub mod crypto;
 pub mod keystore;
 pub mod lock;
 pub mod password;
+pub mod profiles;
 mod unlocked;
 
 use std::path::{Path, PathBuf};
@@ -37,7 +38,9 @@ use unlocked::UnlockedKeys;
 pub(crate) use unlocked::{Outcome as UnlockOutcome, Unlocking, wait as wait_for_unlock};
 
 const VAULT_FILE: &str = "vault.bin";
-const VAULT_VERSION: u32 = 1;
+/// 2: environment profiles. An Elti from before would drop them on its
+/// next save, so it is told that the vault is newer instead.
+const VAULT_VERSION: u32 = 2;
 
 pub struct Vault {
     file: PathBuf,

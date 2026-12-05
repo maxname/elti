@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, type ForwardStatus, type Host, type PortForward, type Snippet, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
+import { macList } from "../test/environments";
 import { HOME, useStore } from "../lib/store";
 import { WindowChrome } from "./chrome";
 import { Palette, fuzzy } from "./Palette";
@@ -109,7 +110,7 @@ beforeEach(() => {
 afterEach(() => {
   document.getElementById("overlay")?.remove();
   applyLanguageSetting("system");
-  useStore.setState({ tabs: [], activeTab: initial.activeTab, paletteOpen: false, forwardStatus: {}, notice: null, info: null });
+  useStore.setState({ tabs: [], activeTab: initial.activeTab, paletteOpen: false, forwardStatus: {}, notice: null, info: null, environments: null });
 });
 
 function renderPalette(query = "") {
@@ -437,5 +438,55 @@ describe("the palette in Russian", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "web" } });
     expect(screen.getByText(/^\d+ результат/)).toBeInTheDocument();
     expect(within(screen.getByRole("dialog").lastElementChild as HTMLElement).getByText("Подключиться")).toBeInTheDocument();
+  });
+});
+
+describe("environments in the palette", () => {
+  beforeEach(() => {
+    useStore.setState({ info: { ...MAC, capabilities: { ...MAC.capabilities, environments: true } }, environments: macList() });
+  });
+
+  it("lists the profiles after the hosts, the one opened last first, and names the default in New Local Terminal", () => {
+    renderPalette();
+    expect(groups()).toEqual(["Hosts", "Environments", "Port Forwarding", "Commands"]);
+    expect(rows().slice(3, 7)).toEqual(["api dev", "zsh", "bash", "fish"]);
+    const api = screen.getAllByRole("option")[3];
+    expect(api).toHaveTextContent("/bin/zsh -l -c 'make dev' in ~/code/api");
+    expect(screen.getByRole("option", { name: /New Local Terminal/ })).toHaveTextContent("zsh · ⌘T");
+  });
+
+  it("finds a profile by its name, opens it in a tab on Return, and in a split on Cmd+Return", () => {
+    const field = renderPalette("fish");
+    expect(selected()).toHaveTextContent("fish");
+    expect(selected()).toHaveTextContent("Split Right");
+    fireEvent.keyDown(field, { key: "Enter" });
+    const tab = useStore.getState().tabs.at(-1)!;
+    expect(tab.kind === "terminal" && tab.panes[0].profileId).toBe("p-fish");
+
+    // Beside the terminal now in front.
+    act(() => useStore.getState().setPaletteOpen(true));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "bash" } });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", metaKey: true });
+    const split = useStore.getState().tabs.at(-1)!;
+    expect(useStore.getState().tabs).toHaveLength(1);
+    expect(split.kind === "terminal" && split.panes.map((pane) => pane.profileId)).toEqual(["p-fish", "p-bash"]);
+  });
+
+  it("leaves out the hidden ones and those not offered", () => {
+    const list = macList();
+    list.profiles[1].hidden = true;
+    list.profiles[2].inMenu = false;
+    useStore.setState({ environments: list });
+    renderPalette();
+    expect(rows()).not.toContain("bash");
+    expect(rows()).not.toContain("fish");
+    expect(rows()).toContain("zsh");
+  });
+
+  it("goes to Environments", () => {
+    const field = renderPalette("go env");
+    expect(selected()).toHaveTextContent("Go to Environments");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(useStore.getState().section).toBe("environments");
   });
 });

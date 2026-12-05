@@ -15,7 +15,8 @@
       "shell": {
         "title": "Оболочка",
         "newLocalTerminal": "Новый локальный терминал",
-        "closeTab": "Закрыть вкладку"
+        "closeTab": "Закрыть вкладку",
+        "showEnvironments": "Показать окружения"
       },
       "edit": {
         "title": "Правка",
@@ -73,7 +74,8 @@
       "portForwardingRule": "правило проброса портов не найдено",
       "knownHost": "известный хост не найден",
       "sftpSession": "сеанс SFTP не найден",
-      "terminalSession": "сеанс терминала не найден"
+      "terminalSession": "сеанс терминала не найден",
+      "profile": "профиль не найден"
     },
     "vault": "сбой хранилища: {{detail}}",
     "readOnly": "здесь хранилище открыто только для чтения: внесите это изменение в Elti",
@@ -162,7 +164,9 @@
       "address": "укажите адрес",
       "username": "укажите имя пользователя",
       "keyName": "укажите имя ключа",
-      "snippetName": "укажите имя сниппета"
+      "snippetName": "укажите имя сниппета",
+      "profileName": "укажите имя профиля",
+      "command": "укажите команду"
     },
     "cannotReadFile": "не удалось прочитать {{path}}: {{reason}}",
     "cannotWriteFile": "не удалось записать {{path}}: {{reason}}",
@@ -226,7 +230,17 @@
     "noFreeName": "для ещё одной копии {{name}} там нет свободного имени. Переименуйте или удалите часть копий и повторите",
     "hostKeyNewRefused": "{{host}}:{{port}} нет в известных хостах, а Elti настроен подключаться только к хостам, чей ключ уже есть. Импортируйте его ключ в известные хосты или измените это в Настройках, раздел «Подключения».",
     "loginItemNotAdded": "система не дала открывать Elti при входе: {{reason}}",
-    "loginItemNotRemoved": "система не дала перестать открывать Elti при входе: {{reason}}"
+    "loginItemNotRemoved": "система не дала перестать открывать Elti при входе: {{reason}}",
+    "argsUnclosedQuote": "в аргументах открыта кавычка ({{quote}}), но не закрыта",
+    "envNameEmpty": "у переменной нет имени",
+    "envNameInvalid": "{{name}} не может быть именем переменной: в имени не бывает «=»",
+    "folderMissing": "папки {{path}} нет",
+    "profileNoCommand": "у профиля {{name}} нет команды",
+    "commandNotFound": "{{program}} не найден, профиль {{name}} не запустить",
+    "environmentGone": "{{program}} больше нет: поищите оболочки заново",
+    "cannotStart": "{{name}} не запустился: {{reason}}",
+    "exitedAtOnce": "{{name}} завершился сразу после запуска, код {{code}}",
+    "noEnvironment": "на этом компьютере нет оболочки, которую можно открыть"
   },
   "errorActions": {
     "tryAgain": "Повторить",
@@ -453,7 +467,9 @@
     "rulesRunning_other": "Работают {{count}} правила",
     "vault": "Хранилище",
     "groups": "Группы",
-    "tags": "Теги"
+    "tags": "Теги",
+    "environments": "Окружения",
+    "sources": "Источники"
   },
   "status": {
     "vaultEncryptedMac": "Хранилище зашифровано на этом Mac",
@@ -683,13 +699,17 @@
       "hosts": "Хосты",
       "snippets": "Сниппеты",
       "forwards": "Проброс портов",
-      "commands": "Команды"
+      "commands": "Команды",
+      "environments": "Окружения"
     },
     "move": "Выбрать",
     "resultCount_one": "{{count}} результат",
     "resultCount_few": "{{count}} результата",
     "resultCount_many": "{{count}} результатов",
-    "resultCount_other": "{{count}} результата"
+    "resultCount_other": "{{count}} результата",
+    "goEnvironments": "Перейти к окружениям",
+    "splitRight": "Справа",
+    "commandIn": "{{command}} в {{folder}}"
   },
   "cli": {
     "alreadyInstalled": "Команда elti уже установлена",
@@ -999,10 +1019,6 @@
       "showHosts": "Показать хосты",
       "openAtLogin": "Открывать Elti при входе в систему",
       "newLocalTerminal": "Новый локальный терминал",
-      "loginShell": "Оболочка входа, {{path}}",
-      "defaultShell": "По умолчанию, {{path}}",
-      "loginShellPlain": "Оболочка входа",
-      "shellMissing": "{{path}} — не найдена",
       "closing": "Закрытие",
       "askBeforeClosingTab": "Спрашивать перед закрытием вкладки с открытым сеансом",
       "askBeforeQuitting": "Спрашивать перед завершением, если открыты сеансы"
@@ -1687,7 +1703,10 @@
       "closePaneButton": "Закрыть панель",
       "divider": "Между {{before}} и {{after}}",
       "dividerHint": "Перетащите, чтобы изменить размер панелей; двойной щелчок делит место поровну"
-    }
+    },
+    "onMac": "этот Mac",
+    "onComputer": "этот компьютер",
+    "onPhone": "этот телефон"
   },
   "connect": {
     "title": "Подключение к {{host}}",
@@ -1851,6 +1870,10 @@
         "forwards_few": "{{count}} правила проброса",
         "forwards_many": "{{count}} правил проброса",
         "forwards_other": "{{count}} правила проброса",
+        "profiles_one": "{{count}} профиль окружения",
+        "profiles_few": "{{count}} профиля окружений",
+        "profiles_many": "{{count}} профилей окружений",
+        "profiles_other": "{{count}} профиля окружений",
         "knownHosts_one": "{{count}} известный хост",
         "knownHosts_few": "{{count}} известных хоста",
         "knownHosts_many": "{{count}} известных хостов",
@@ -1986,6 +2009,7 @@
     "quit": "Завершить Elti, спросив, если открыты сеансы",
     "lockVault": "Заблокировать хранилище",
     "newLocalTerminal": "Новый локальный терминал",
+    "showEnvironments": "Показать окружения",
     "closeTab": "Закрыть вкладку, спросив, если в ней идёт сеанс",
     "goToTab": "Перейти на вкладку 1–9",
     "nextTab": "Следующая вкладка",
@@ -2017,5 +2041,152 @@
     "paletteSecond": "Второе действие: открыть файлы хоста, вставить сниппет без запуска",
     "paletteClose": "Закрыть палитру",
     "snippetSave": "Сохранить сниппет из поля команды"
+  },
+  "environments": {
+    "title": "Окружения",
+    "newProfile": "Новый профиль",
+    "refresh": "Поискать оболочки заново",
+    "columns": {
+      "name": "Имя",
+      "command": "Команда",
+      "cwd": "Папка",
+      "status": "Состояние",
+      "last": "Открывался"
+    },
+    "groups": {
+      "local": {
+        "macos": "Этот Mac",
+        "windows": "Windows",
+        "linux": "Этот компьютер",
+        "android": "Этот телефон"
+      },
+      "wsl": "WSL",
+      "visualStudio": "Visual Studio",
+      "unixTools": "Git, MSYS2, Cygwin",
+      "custom": "Свои"
+    },
+    "foundFrom": "из {{sources}}",
+    "tabsOpen_one": "открыта {{count}} вкладка",
+    "tabsOpen_other": "открыто {{count}} вкладки",
+    "defaultDistro": "по умолчанию",
+    "notFound": "не найден",
+    "hiddenCount_one": "скрыт {{count}}",
+    "hiddenCount_other": "скрыто {{count}}",
+    "showHidden": "Показать скрытые",
+    "hideHidden": "Убрать скрытые",
+    "count_one": "{{count}} окружение",
+    "count_other": "{{count}} окружения",
+    "none": "Окружений нет",
+    "localTabs_one": "{{count}} локальная вкладка открыта",
+    "localTabs_other": "{{count}} локальной вкладки открыто",
+    "looking": "Ищу оболочки…",
+    "checked": {
+      "justNow": "Оболочки искали только что",
+      "minutesAgo": "Оболочки искали {{count}} мин назад",
+      "today": "Оболочки искали сегодня, {{time}}",
+      "yesterday": "Оболочки искали вчера, {{time}}",
+      "date": "Оболочки искали {{date}}"
+    },
+    "loginMissing": "$SHELL указывает на {{path}}, а его нет",
+    "addLabel": "Добавить профиль",
+    "removeLabel": "Скрыть или удалить профиль",
+    "noneSelected": "Выберите профиль, чтобы увидеть его здесь.",
+    "noMatch": "Нет профилей по запросу «{{query}}».",
+    "noneHere": "Здесь пока ничего нет.",
+    "empty": {
+      "title": "Оболочек нет",
+      "text": "Elti не нашёл на этом компьютере ни одной оболочки. Добавьте свою программу кнопкой «Новый профиль»."
+    },
+    "details": {
+      "open": "Открыть",
+      "splitRight": "Открыть в панели справа",
+      "shell": "Оболочка",
+      "distribution": "Дистрибутив",
+      "command": "Команда",
+      "program": "Программа",
+      "version": "Версия",
+      "arguments": "Аргументы",
+      "startsIn": "Папка",
+      "environment": "Переменные",
+      "asElti": "Как у Elti",
+      "variables_one": "добавлена {{count}} переменная",
+      "variables_other": "добавлено {{count}} переменной",
+      "homeFolder": "~, домашняя папка",
+      "none": "Нет",
+      "wslVersion": "WSL",
+      "wslDefault": "По умолчанию",
+      "wslDefaultYes": "Открывается просто wsl.exe",
+      "newTabs": "Новые вкладки",
+      "newTabsThis": "{{keys}} и «+» в полосе вкладок открывают {{name}}.",
+      "newTabsLogin": "{{keys}} и «+» в полосе вкладок открывают {{name}}. Это ваша оболочка входа, поэтому она выбрана первой.",
+      "newTabsOther": "{{keys}} открывает {{name}}.",
+      "useFor": "Открывать по {{keys}}",
+      "found": "Найден",
+      "source": "Источник",
+      "checked": "Проверен",
+      "foundAs": "Найден как",
+      "hiddenDocker": "{{name}} скрыт: он принадлежит Docker Desktop, оболочки для вас в нём нет.",
+      "missing": "Не найден при последнем поиске: его удалили или перенесли.",
+      "forget": "Забыть",
+      "activity": "Активность",
+      "openNow": "Открыт сейчас",
+      "lastOpened": "Открывался",
+      "show": "Показать",
+      "hide": "Скрыть",
+      "welcomeTitle": "Добро пожаловать в «Окружения»",
+      "welcome_one": "Elti нашёл на этом компьютере {{count}} оболочку и хранит её как профиль. Её можно переименовать, скрыть или добавить свою кнопкой «Новый профиль».",
+      "welcome_other": "Elti нашёл на этом компьютере {{count}} оболочки и хранит каждую как профиль. Переименуйте любую, спрячьте ненужные или добавьте свою кнопкой «Новый профиль».",
+      "welcomeKeys": "{{keys}} открывает {{name}}. Чтобы {{keys}} открывал другой профиль, выберите его и нажмите «Открывать по {{keys}}».",
+      "variables_few": "добавлены {{count}} переменные",
+      "variables_many": "добавлено {{count}} переменных",
+      "welcome_few": "Elti нашёл на этом компьютере {{count}} оболочки и хранит каждую как профиль. Переименуйте любую, спрячьте ненужные или добавьте свою кнопкой «Новый профиль».",
+      "welcome_many": "Elti нашёл на этом компьютере {{count}} оболочек и хранит каждую как профиль. Переименуйте любую, спрячьте ненужные или добавьте свою кнопкой «Новый профиль»."
+    },
+    "sheet": {
+      "newTitle": "Новый профиль",
+      "editTitle": "Профиль {{name}}",
+      "name": "Имя",
+      "command": "Команда",
+      "choose": "Выбрать…",
+      "commandHint": "Программа на этом компьютере. Elti запускает её как есть, не через другую оболочку.",
+      "commandHintMac": "Программа на этом Mac. Elti запускает её как есть, не через другую оболочку.",
+      "arguments": "Аргументы",
+      "argumentsHint": "Делятся как в оболочке: кавычки сохраняют пробелы внутри одного аргумента.",
+      "startsIn": "Папка",
+      "startsInHint": "Пусто — домашняя папка; ~ — тоже она.",
+      "environment": "Переменные",
+      "envName": "Имя",
+      "envValue": "Значение",
+      "addVar": "Добавить переменную",
+      "removeVar": "Удалить переменную",
+      "envHint": "Добавляются к тем, что есть у Elti. В значении можно использовать $HOME и другие переменные.",
+      "envHintWindows": "Добавляются к тем, что есть у Elti. В значении можно использовать %USERPROFILE% и другие переменные.",
+      "useForNew": "Открывать по {{keys}} и «+» в полосе вкладок",
+      "inMenu": "Показывать в меню «+» и в палитре",
+      "hidden": "Скрыт из списка",
+      "foundNote": "Найден Elti. Команда остаётся как найдена; можно поменять имя и то, где профиль показывается.",
+      "chooseFolder": "Выберите папку для запуска",
+      "chooseProgram": "Выберите программу"
+    },
+    "delete": {
+      "title": "Удалить {{name}}?",
+      "text": "Профиль удалится; открытые с ним вкладки останутся.",
+      "confirm": "Удалить"
+    },
+    "menu": {
+      "label": "Новая вкладка",
+      "showEnvironments": "Показать окружения",
+      "opensInSplitMac": "⌥ — в соседней панели",
+      "opensInSplit": "Alt — в соседней панели",
+      "newTab": "Новая вкладка"
+    },
+    "tabsOpen_few": "открыто {{count}} вкладки",
+    "tabsOpen_many": "открыто {{count}} вкладок",
+    "hiddenCount_few": "скрыто {{count}}",
+    "hiddenCount_many": "скрыто {{count}}",
+    "count_few": "{{count}} окружения",
+    "count_many": "{{count}} окружений",
+    "localTabs_few": "{{count}} локальные вкладки открыты",
+    "localTabs_many": "{{count}} локальных вкладок открыто"
   }
 }

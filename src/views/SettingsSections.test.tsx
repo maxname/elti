@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, DEFAULT_SETTINGS, type Settings, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
+import { macList } from "../test/environments";
 import { useStore } from "../lib/store";
 import { ConnectionsPane, GeneralPane, TerminalPane } from "./SettingsWindow";
 
@@ -30,7 +31,8 @@ beforeEach(() => {
   useStore.setState({ info: infoFor("macos"), settings: DEFAULT_SETTINGS });
   vi.spyOn(api, "settingsSave").mockImplementation(async (settings) => settings);
   vi.spyOn(api, "settings").mockImplementation(async () => useStore.getState().settings);
-  vi.spyOn(api, "localShells").mockResolvedValue({ login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] });
+  vi.spyOn(api, "environments").mockResolvedValue(macList());
+  vi.spyOn(api, "profileSetDefault").mockResolvedValue(undefined);
 });
 
 afterEach(() => applyLanguageSetting("system"));
@@ -61,40 +63,27 @@ describe("Settings › General", () => {
     expect(saved().general).toMatchObject({ askBeforeClosingTab: false, askBeforeQuitting: false, reopenTabs: false, openAtLogin: true });
   });
 
-  it("offers the login shell first, then the others, and keeps a path", async () => {
+  it("offers the profiles of Environments for new tabs, and makes the one chosen the default", async () => {
     render(<GeneralPane />);
     await settle();
     const shell = screen.getByRole("combobox", { name: "New local terminal" });
-    expect([...shell.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
-      "Login shell, /bin/zsh",
-      "/bin/bash",
-      "/opt/homebrew/bin/fish",
-    ]);
-    expect(shell).toHaveValue("");
-    fireEvent.change(shell, { target: { value: "/bin/bash" } });
+    expect([...shell.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["zsh", "bash", "fish", "api dev"]);
+    expect(shell).toHaveValue("p-zsh");
+    fireEvent.change(shell, { target: { value: "p-fish" } });
     await settle();
-    expect(saved().general.localShell).toBe("/bin/bash");
-    fireEvent.change(shell, { target: { value: "" } });
-    await settle();
-    expect(saved().general.localShell).toBe("");
+    expect(api.profileSetDefault).toHaveBeenCalledWith("p-fish");
+    expect(shell).toHaveValue("p-fish");
+    // Not a setting any more: Environments keeps it.
+    expect(api.settingsSave).not.toHaveBeenCalled();
   });
 
-  it("keeps a shell that is gone in the list, marked, until another is chosen", async () => {
-    useStore.setState({ settings: { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, localShell: "/usr/local/bin/nu" } } });
+  it("still works when the profiles cannot be listed", async () => {
+    vi.mocked(api.environments).mockRejectedValue(new Error("locked"));
     render(<GeneralPane />);
     await settle();
     const shell = screen.getByRole("combobox", { name: "New local terminal" });
-    expect(shell).toHaveValue("/usr/local/bin/nu");
-    expect(screen.getByRole("option", { name: "/usr/local/bin/nu — not found" })).toBeInTheDocument();
-  });
-
-  it("chooses the login shell when it is the one named in the settings, and still works when the shells cannot be listed", async () => {
-    useStore.setState({ settings: { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, localShell: "/bin/zsh" } } });
-    vi.mocked(api.localShells).mockRejectedValue(new Error("no"));
-    render(<GeneralPane />);
-    await settle();
-    const shell = screen.getByRole("combobox", { name: "New local terminal" });
-    expect([...shell.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["Login shell", "/bin/zsh — not found"]);
+    expect(shell).toBeDisabled();
+    expect([...shell.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["No environments"]);
   });
 
   it("leaves out what the platform has not got", async () => {
@@ -111,7 +100,6 @@ describe("Settings › General", () => {
     render(<GeneralPane />);
     await settle();
     expect(screen.getByRole("checkbox", { name: "Открывать Elti при входе в систему" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "По умолчанию, /bin/zsh" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Открыть вкладки прошлого раза" })).toBeInTheDocument();
   });
 });

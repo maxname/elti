@@ -23,7 +23,7 @@ interface FakeScreen {
   written: string[];
 }
 
-const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], fits: 0 }));
+const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], fits: 0, osc: [] as ((data: string) => boolean)[] }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -80,6 +80,12 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    parser = {
+      registerOscHandler(_code: number, handler: (data: string) => boolean) {
+        fake.osc.push(handler);
+        return { dispose() {} };
+      },
+    };
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({

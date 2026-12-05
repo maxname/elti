@@ -31,6 +31,8 @@ export interface SettingDoc {
   note?: string;
   /** Only on a Mac / only elsewhere. */
   only?: "mac" | "other";
+  /** Not in the window any more: kept so that an old choice is carried over once. */
+  retired?: true;
 }
 
 /** Literal words rather than a key into the catalogue. */
@@ -59,7 +61,8 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
     choices: { true: "settings.general.reopenTabs", false: "settings.general.showHosts" },
   },
   "general.openAtLogin": { pane: "general", label: "settings.general.openAtLogin" },
-  "general.localShell": { pane: "general", label: "settings.general.newLocalTerminal", blank: "settings.general.loginShellPlain" },
+  // Environments chooses what new tabs open now (MAK-118); this carries an old choice over.
+  "general.localShell": { pane: "general", label: "settings.general.newLocalTerminal", retired: true },
   "general.menuBar": { pane: "general", row: "settings.general.menuBar", label: "settings.general.showTunnels", only: "mac" },
   "general.keepRunning": { pane: "general", row: "settings.general.menuBar", label: "settings.general.keepRunning", note: "settings.general.keepRunningNote", only: "mac" },
   "general.askBeforeClosingTab": { pane: "general", row: "settings.general.closing", label: "settings.general.askBeforeClosingTab" },
@@ -312,7 +315,7 @@ export function settingRows({ defaults, ranges, catalogue, lang, look, presets =
 
   for (const path of [...described, ...undescribed]) {
     const doc = docs[path];
-    if (doc?.only && doc.only !== (mac ? "mac" : "other")) continue;
+    if (doc?.retired || (doc?.only && doc.only !== (mac ? "mac" : "other"))) continue;
     const value = defaults[path];
     const range = ranges[path];
     // A number with its unit: "30 s", "10,000 lines for each session", "13 pt".

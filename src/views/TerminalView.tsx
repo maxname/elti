@@ -2,11 +2,12 @@
 // xterm.js screen wired to a shell in the core. The title bar says whose it
 // is, the status bar how it is doing.
 
-import { Activity, ArrowDown, ArrowUp, Braces, Columns2, Folder, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Braces, Columns2, Folder, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
+import { ProfileMark } from "../components/ProfileMenu";
 import { StatusBar, StatusItem, usePaneSlide, usePaneToggle } from "../components/panes";
 import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } from "../components/terminal/layout";
 import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
@@ -30,6 +31,7 @@ import {
   useLeaveAsGhost,
 } from "../components/ui";
 import { type Id, type Snippet } from "../lib/api";
+import { homeShort, paneProfile, shortVersion } from "../lib/environments";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
 import {
@@ -41,6 +43,7 @@ import {
   paneTitle,
   panesInOrder,
   reconnectDelays,
+  profileOf,
   useStore,
 } from "../lib/store";
 import { ariaShortcut, isShortcut } from "../lib/shortcuts";
@@ -85,7 +88,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const splitPane = useStore((s) => s.splitPane);
   const focusPane = useStore((s) => s.focusPane);
   const setBroadcast = useStore((s) => s.setBroadcast);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useStore((s) => s.info?.capabilities.os);
+  const mac = os === "macos";
+  const home = useStore((s) => s.info?.home);
+  const environments = useStore((s) => s.environments);
   const delays = reconnectDelays(useStore((s) => s.settings));
   const { t } = useTranslation();
 
@@ -294,12 +300,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layout = preview && layoutOrder(preview).join(" ") === layoutOrder(tab.layout).join(" ") ? preview : tab.layout;
   const boxes = layoutBoxes(layout);
   const title = paneTitle(focused);
+  // A local pane: the profile it runs, and the folder its shell says it is in (OSC 7).
+  const profile = remote ? null : profileOf(environments, paneProfile(focused, environments));
+  const cwd = !remote && focused.cwd ? homeShort(focused.cwd, home) : null;
 
   return (
     <>
       <Title
-        mark={focused.color ? <HostMark color={focused.color} size={10} /> : <SquareTerminal size={14} className="text-ink2" />}
-        detail={split ? t("terminal.split.panes", { count: tab.panes.length }) : remote ? target : undefined}
+        mark={
+          focused.color ? (
+            <HostMark color={focused.color} size={10} />
+          ) : profile ? (
+            <ProfileMark group={profile.group} size={14} />
+          ) : (
+            <SquareTerminal size={14} className="text-ink2" />
+          )
+        }
+        detail={split ? t("terminal.split.panes", { count: tab.panes.length }) : remote ? target : (cwd ?? undefined)}
         mono={!split}
       >
         {title}
@@ -488,11 +505,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     </span>
                   </StatusItem>,
                 ]
-              : [
-                  <StatusItem className="selectable font-mono">
-                    {remote ? focused.target : mac ? t("terminal.shellOnMac") : t("terminal.shellOnComputer")}
-                  </StatusItem>,
-                ]),
+              : remote
+                ? [<StatusItem className="selectable font-mono">{focused.target}</StatusItem>]
+                : [
+                    profile && (
+                      <StatusItem className="selectable">
+                        <span className="truncate">{profile.version ? `${profile.name} ${shortVersion(profile.version)}` : profile.name}</span>
+                      </StatusItem>
+                    ),
+                    cwd && (
+                      <StatusItem className="selectable font-mono">
+                        <span className="truncate">{cwd}</span>
+                      </StatusItem>
+                    ),
+                    <StatusItem>
+                      <Laptop size={12} className="text-ink3" style={{ strokeWidth: 2 }} />
+                      <span>{os === "macos" ? t("terminal.onMac") : os === "android" ? t("terminal.onPhone") : t("terminal.onComputer")}</span>
+                    </StatusItem>,
+                  ]),
           ]}
           right={
             report.position !== null

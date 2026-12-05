@@ -11,6 +11,7 @@
 //! lookup in `ssh::auth`. [`Capabilities`] tells the UI what is available.
 
 pub mod authorized_keys;
+pub mod environments;
 pub mod error;
 pub mod exec;
 pub mod files;
@@ -25,20 +26,21 @@ pub mod ssh_config;
 pub mod terminal;
 pub mod vault;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
 
 pub use error::{Error, Result};
 
+use environments::{EnvironmentList, Environments};
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
 use model::Id;
 use settings::SettingsStore;
 use sftp::SftpManager;
 use ssh::{SshClient, SshContext};
-use terminal::TerminalManager;
+use terminal::{TerminalId, TerminalManager, TerminalSink, TerminalSize};
 use vault::Vault;
 use vault::keystore::KeyStore;
 
@@ -61,6 +63,8 @@ pub struct Core {
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
     pub forwards: Arc<ForwardManager>,
+    /// What a local terminal tab can run, as last looked for.
+    pub environments: Arc<Environments>,
     interaction: Arc<dyn Interaction>,
 }
 
@@ -108,6 +112,7 @@ impl Core {
             terminals: Arc::default(),
             sftp: Arc::default(),
             forwards: Arc::new(ForwardManager::new(config.on_forward_status)),
+            environments: Arc::default(),
             interaction: config.interaction,
         }
     }
@@ -137,6 +142,76 @@ impl Core {
     }
 }
 
+impl Core {
+    /// Every environment profile: what is found on this computer (looked for
+    /// again when `again`) with what the user changed about it, and the
+    /// user's own. The first time, the shell chosen in Settings › General
+    /// before there were profiles becomes the default profile.
+    pub async fn environments(&self, again: bool) -> Result<EnvironmentList> {
+        self.vault.ensure_unlocked()?;
+        let discovery = self.environments.discover(again).await;
+        self.carry_over_local_shell(&discovery);
+        let kept = self.vault.profiles();
+        Ok(environments::list(
+            &discovery,
+            &kept.profiles,
+            kept.default_profile,
+        ))
+    }
+
+    fn carry_over_local_shell(&self, discovery: &environments::Discovery) {
+        if self.vault.is_read_only() || self.vault.profiles().local_shell_migrated {
+            return;
+        }
+        let shell = self.settings.get().general.local_shell;
+        match self.vault.carry_over_local_shell(&shell, discovery) {
+            Ok(true) => {
+                // The profile has it now; the setting is not read again.
+                let mut settings = self.settings.get();
+                settings.general.local_shell.clear();
+                if let Err(e) = self.settings.set(settings) {
+                    log::warn!("the old shell setting could not be cleared: {e}");
+                }
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!("the shell of Settings could not be carried over: {e}"),
+        }
+    }
+
+    /// Opens a terminal with a profile (`None`: the default one), in
+    /// `home` unless the profile says where.
+    pub async fn open_environment(
+        &self,
+        profile: Option<Id>,
+        home: &Path,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let list = self.environments(false).await?;
+        let id = profile.or(list.default_profile).ok_or_else(|| {
+            Error::coded(
+                "noEnvironment",
+                "there is no shell on this computer to open",
+                [],
+            )
+        })?;
+        let view = list
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or(Error::NotFound("profile"))?;
+        let launch = environments::launch_for(view, home, &|name| std::env::var(name).ok())?;
+        let terminal = self.terminals.open_launch(size, launch, sink)?;
+        if let Err(e) = self
+            .vault
+            .record_profile_opened(view.id, view.found_key.clone())
+        {
+            log::warn!("when {} was opened could not be noted: {e}", view.name);
+        }
+        Ok(terminal)
+    }
+}
+
 /// Features that depend on the platform the core was built for.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +219,8 @@ pub struct Capabilities {
     pub os: &'static str,
     /// A shell on this device (not on iOS/Android).
     pub local_terminal: bool,
+    /// Environments to list: shells here (not on iOS, which has none).
+    pub environments: bool,
     /// Keys from a running SSH agent are tried when connecting.
     pub ssh_agent: bool,
     /// There is a `~/.ssh/config` to import from.
@@ -155,6 +232,7 @@ pub const fn capabilities() -> Capabilities {
     Capabilities {
         os: std::env::consts::OS,
         local_terminal: !mobile,
+        environments: !cfg!(target_os = "ios"),
         ssh_agent: cfg!(unix) && !mobile,
         ssh_config_import: !mobile,
     }

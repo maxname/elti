@@ -4,9 +4,12 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-use serde::Serialize;
+
+use crate::environments::Launch;
 
 use super::{Command, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize};
 use crate::error::{Error, Result};
@@ -28,18 +31,7 @@ fn pty_error(e: impl std::fmt::Display) -> Error {
     )
 }
 
-/// The shells a new local terminal can run: the user's login shell, and
-/// the others this computer has.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalShells {
-    /// What runs when no other shell is chosen.
-    pub login: String,
-    /// The others, as paths, without the login shell.
-    pub others: Vec<String>,
-}
-
-/// The user's login shell.
+/// The user's login shell, for a terminal opened without a profile.
 fn login_shell() -> String {
     #[cfg(unix)]
     {
@@ -50,7 +42,7 @@ fn login_shell() -> String {
         };
         std::env::var("SHELL")
             .ok()
-            .filter(|shell| !shell.trim().is_empty())
+            .filter(|shell| !shell.trim().is_empty() && Path::new(shell).is_file())
             .unwrap_or_else(|| fallback.to_string())
     }
     #[cfg(windows)]
@@ -59,127 +51,80 @@ fn login_shell() -> String {
     }
 }
 
-pub fn local_shells() -> LocalShells {
-    let login = login_shell();
-    #[cfg(unix)]
-    let listed = std::fs::read_to_string("/etc/shells")
-        .map(|text| shells_in(&text))
-        .unwrap_or_default();
-    #[cfg(windows)]
-    let listed: Vec<String> = ["pwsh.exe", "powershell.exe", "cmd.exe"]
-        .into_iter()
-        .filter(|name| on_path(name))
-        .map(str::to_owned)
-        .collect();
-    LocalShells {
-        others: others_than(&login, listed, shell_exists),
-        login,
+/// The login shell in `cwd` (the home folder when it is not there).
+pub(super) fn login_launch(cwd: Option<PathBuf>) -> Launch {
+    let program = login_shell();
+    Launch {
+        name: Path::new(&program)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        args: if cfg!(unix) {
+            // A login shell, so that PATH and friends are set up even when
+            // the app was started from the Finder with a bare environment.
+            vec!["-l".into()]
+        } else {
+            Vec::new()
+        },
+        program: PathBuf::from(program),
+        cwd: cwd
+            .filter(|dir| dir.is_dir())
+            .or_else(|| {
+                std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                    .map(PathBuf::from)
+            })
+            .unwrap_or_else(std::env::temp_dir),
+        env: Vec::new(),
     }
 }
 
-/// The shells `/etc/shells` lists, in its order: absolute paths, without
-/// comments, blank lines and repeats.
-#[cfg_attr(windows, allow(dead_code))]
-fn shells_in(text: &str) -> Vec<String> {
-    let mut shells: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or_default().trim();
-        if line.starts_with('/') && !shells.iter().any(|known| known == line) {
-            shells.push(line.to_owned());
-        }
-    }
-    shells
-}
+/// A shell that ends this soon, and not well, never got going: its end is
+/// said as a failure to start rather than as an exit.
+const AT_ONCE: Duration = Duration::from_millis(1500);
 
-/// `listed` without the login shell, without what is not there, and with
-/// one name for each program (`/bin/bash` and `/usr/bin/bash` are often the
-/// same file).
-fn others_than(login: &str, listed: Vec<String>, exists: impl Fn(&str) -> bool) -> Vec<String> {
-    let canonical =
-        |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
-    let mut seen = vec![canonical(login)];
-    let mut others = Vec::new();
-    for shell in listed {
-        if !exists(&shell) {
-            continue;
-        }
-        let real = canonical(&shell);
-        if seen.contains(&real) {
-            continue;
-        }
-        seen.push(real);
-        others.push(shell);
-    }
-    others
-}
-
-/// Whether a shell can be run: a file at its path, or on Windows a name
-/// found on the PATH.
-fn shell_exists(shell: &str) -> bool {
-    let path = Path::new(shell);
-    if path.is_absolute() {
-        return path.is_file();
-    }
-    on_path(shell)
-}
-
-fn on_path(name: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
-}
-
-/// What to run for the setting `chosen`: the shell chosen while it is there,
-/// the login shell otherwise.
-fn shell_to_run(chosen: &str) -> String {
-    let chosen = chosen.trim();
-    if !chosen.is_empty() && shell_exists(chosen) {
-        return chosen.to_owned();
-    }
-    if !chosen.is_empty() {
-        log::warn!("the shell {chosen} is not there: starting the login shell");
-    }
-    login_shell()
-}
-
-fn shell_command(chosen: &str) -> CommandBuilder {
-    let shell = shell_to_run(chosen);
-    #[cfg(unix)]
-    {
-        let mut command = CommandBuilder::new(shell);
-        // A login shell, so that PATH and friends are set up even when the
-        // app was started from the Finder with a bare environment.
-        command.arg("-l");
-        command
-    }
-    #[cfg(windows)]
-    {
-        CommandBuilder::new(shell)
-    }
-}
-
-pub(super) fn spawn(
-    manager: &Arc<TerminalManager>,
-    size: TerminalSize,
-    cwd: Option<PathBuf>,
-    shell: &str,
-    sink: TerminalSink,
-) -> Result<TerminalId> {
-    let pair = native_pty_system()
-        .openpty(pty_size(size))
-        .map_err(pty_error)?;
-
-    let mut command = shell_command(shell);
+fn command_for(launch: &Launch) -> CommandBuilder {
+    let mut command = CommandBuilder::new(&launch.program);
+    command.args(&launch.args);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     command.env("TERM_PROGRAM", "Elti");
     if std::env::var_os("LANG").is_none() {
         command.env("LANG", "en_US.UTF-8");
     }
-    if let Some(cwd) = cwd.filter(|dir| dir.is_dir()) {
-        command.cwd(cwd);
+    for (name, value) in &launch.env {
+        command.env(name, value);
     }
+    command.cwd(&launch.cwd);
+    command
+}
 
-    let mut child = pair.slave.spawn_command(command).map_err(pty_error)?;
+pub(super) fn spawn(
+    manager: &Arc<TerminalManager>,
+    size: TerminalSize,
+    launch: Launch,
+    sink: TerminalSink,
+) -> Result<TerminalId> {
+    let pair = native_pty_system()
+        .openpty(pty_size(size))
+        .map_err(pty_error)?;
+
+    let program = launch.program.display().to_string();
+    let mut child = pair
+        .slave
+        .spawn_command(command_for(&launch))
+        .map_err(|e| {
+            Error::coded(
+                "cannotStart",
+                format!("{program} could not be started: {e}"),
+                [
+                    ("name", launch.name.clone()),
+                    ("program", program.clone()),
+                    ("reason", e.to_string()),
+                ],
+            )
+        })?;
+    let started = Instant::now();
+    let name = launch.name.clone();
     drop(pair.slave);
     let mut killer = child.clone_killer();
     let mut reader = pair.master.try_clone_reader().map_err(pty_error)?;
@@ -187,6 +132,10 @@ pub(super) fn spawn(
     let master = pair.master;
 
     let (id, mut commands) = manager.register();
+    // Something typed (`exit 3`), or a close from here, makes an early end
+    // the user's doing, not a failure to start.
+    let typed = Arc::new(AtomicBool::new(false));
+    let typed_in = typed.clone();
 
     // PTY I/O is blocking, so each direction gets a thread. The reader owns
     // the end of the session: when the shell exits it sees EOF, reaps the
@@ -205,10 +154,17 @@ pub(super) fn spawn(
             }
             let exit_code = child.wait().ok().map(|status| status.exit_code());
             manager.forget(id);
-            sink(TerminalEvent::Closed {
-                exit_code,
-                error: None,
+            let typed = typed.load(Ordering::Relaxed);
+            let error = ended_at_once(exit_code, started.elapsed(), typed).then(|| {
+                let code = exit_code.unwrap_or_default();
+                Error::coded(
+                    "exitedAtOnce",
+                    format!("{name} ended as soon as it started, with code {code}"),
+                    [("name", name.clone()), ("code", code.to_string())],
+                )
+                .describe()
             });
+            sink(TerminalEvent::Closed { exit_code, error });
         })?;
 
     std::thread::Builder::new()
@@ -217,6 +173,7 @@ pub(super) fn spawn(
             while let Some(command) = commands.blocking_recv() {
                 match command {
                     Command::Input(bytes) => {
+                        typed_in.store(true, Ordering::Relaxed);
                         if writer
                             .write_all(&bytes)
                             .and_then(|_| writer.flush())
@@ -229,6 +186,7 @@ pub(super) fn spawn(
                         let _ = master.resize(pty_size(size));
                     }
                     Command::Close => {
+                        typed_in.store(true, Ordering::Relaxed);
                         let _ = killer.kill();
                         break;
                     }
@@ -239,41 +197,30 @@ pub(super) fn spawn(
     Ok(id)
 }
 
+/// Whether a shell that ended with `exit_code` after `ran`, with nothing
+/// typed into it, never got going.
+fn ended_at_once(exit_code: Option<u32>, ran: Duration, typed: bool) -> bool {
+    !typed && ran < AT_ONCE && exit_code.is_some_and(|code| code != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_shells_listed_are_paths_once_each() {
-        let listed = shells_in(
-            "# /etc/shells: valid login shells\n/bin/sh\n/bin/bash\n\n/usr/bin/bash # merged\n\
-             /bin/bash\nnot-a-path\n  /usr/bin/fish  \n",
-        );
-        assert_eq!(
-            listed,
-            ["/bin/sh", "/bin/bash", "/usr/bin/bash", "/usr/bin/fish"]
-        );
-        assert!(shells_in("").is_empty());
+    fn a_shell_that_fails_at_once_is_told_from_one_that_exits() {
+        assert!(ended_at_once(Some(127), Duration::from_millis(30), false));
+        assert!(!ended_at_once(Some(0), Duration::from_millis(30), false));
+        assert!(!ended_at_once(Some(1), Duration::from_secs(5), false));
+        assert!(!ended_at_once(None, Duration::from_millis(30), false));
+        // `exit 3` typed quickly is the user's doing.
+        assert!(!ended_at_once(Some(3), Duration::from_millis(300), true));
     }
 
     #[test]
-    fn the_login_shell_and_missing_shells_are_not_offered_again() {
-        let listed = vec![
-            "/bin/zsh".to_owned(),
-            "/bin/bash".to_owned(),
-            "/opt/gone/fish".to_owned(),
-            "/bin/bash".to_owned(),
-        ];
-        let others = others_than("/bin/zsh", listed, |path| !path.contains("gone"));
-        assert_eq!(others, ["/bin/bash"]);
-    }
-
-    #[test]
-    fn a_shell_that_is_gone_starts_the_login_shell() {
-        assert_eq!(shell_to_run(""), login_shell());
-        assert_eq!(shell_to_run("   "), login_shell());
-        assert_eq!(shell_to_run("/nonexistent/elti-shell"), login_shell());
-        #[cfg(unix)]
-        assert_eq!(shell_to_run("/bin/sh"), "/bin/sh");
+    fn the_login_shell_starts_somewhere_that_is_there() {
+        let launch = login_launch(Some(PathBuf::from("/elti/no/such/folder")));
+        assert!(launch.cwd.is_dir());
+        assert!(!launch.name.is_empty());
     }
 }

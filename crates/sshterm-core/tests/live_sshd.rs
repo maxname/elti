@@ -26,7 +26,8 @@ use sshterm_core::interaction::{
 };
 use sshterm_core::known_hosts_import::{self, KnownHostPick, KnownHostState};
 use sshterm_core::model::{
-    ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyImport, KeyKind, SecretChange, now_ms,
+    EnvVar, ForwardInput, ForwardKind, HostInput, Id, KeyGenerate, KeyImport, KeyKind,
+    ProfileInput, ProfileSource, SecretChange, now_ms,
 };
 use sshterm_core::sftp::{
     Collision, OnExisting, RemoteFiles, SftpManager, TransferProgress, TransferState,
@@ -2719,10 +2720,9 @@ async fn a_locked_vault_keeps_open_sessions_and_refuses_new_ones() {
     env.core.forwards.stop(tunnel);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn local_shell_runs_in_a_pty() {
-    let dir = std::env::temp_dir();
-    let data_dir = dir.join(format!("sshterm-local-{}", Id::new_v4()));
+/// A core of its own in a new folder, for what needs no server.
+fn local_core() -> (Core, PathBuf) {
+    let data_dir = std::env::temp_dir().join(format!("sshterm-local-{}", Id::new_v4()));
     let core = Core::new(CoreConfig {
         data_dir: data_dir.clone(),
         keystore: Box::new(MemoryKeyStore::default()),
@@ -2741,15 +2741,154 @@ async fn local_shell_runs_in_a_pty() {
         on_forward_status: Arc::new(|_, _| {}),
     })
     .unwrap();
+    (core, data_dir)
+}
 
+#[tokio::test(flavor = "multi_thread")]
+async fn local_shell_runs_in_a_pty() {
+    let (core, data_dir) = local_core();
     let (sink, mut events) = collector();
-    let id = core.terminals.open_local(SIZE, Some(dir), sink).unwrap();
+    let id = core
+        .terminals
+        .open_local(SIZE, Some(std::env::temp_dir()), sink)
+        .unwrap();
     core.terminals
         .write(id, b"echo local-$((2*21))\n".to_vec())
         .unwrap();
     expect_output(&mut events, "local-42").await;
     core.terminals.write(id, b"exit 3\n".to_vec()).unwrap();
     assert_eq!(expect_closed(&mut events).await, (Some(3), None));
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+/// How a terminal ended: its exit code and the code of what went wrong.
+async fn closed_with(
+    events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
+) -> (Option<u32>, Option<String>) {
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Some(TerminalEvent::Closed { exit_code, error }) => {
+                    return (exit_code, error.map(|e| e.code));
+                }
+                Some(TerminalEvent::Output(_)) => {}
+                None => panic!("terminal vanished without a Closed event"),
+            }
+        }
+    })
+    .await
+    .expect("terminal did not close")
+}
+
+fn command_profile(
+    name: &str,
+    program: &str,
+    args: &str,
+    cwd: &str,
+    env: &[(&str, &str)],
+) -> ProfileInput {
+    ProfileInput {
+        id: None,
+        name: name.into(),
+        source: Some(ProfileSource::Command {
+            program: program.into(),
+            args: args.into(),
+            cwd: cwd.into(),
+            env: env
+                .iter()
+                .map(|(name, value)| EnvVar {
+                    name: (*name).into(),
+                    value: (*value).into(),
+                })
+                .collect(),
+        }),
+        hidden: None,
+        in_menu: true,
+        make_default: false,
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_starts_with_its_arguments_folder_and_variables() {
+    let (core, data_dir) = local_core();
+    let home = data_dir.join("home");
+    // A folder with a space and letters beyond ASCII in its name.
+    let folder = home.join("проект x");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    // Found shells are listed; the default is the login shell or the first found.
+    let list = core.environments(false).await.unwrap();
+    assert!(list.default_profile.is_some() || list.profiles.is_empty());
+
+    let id = core
+        .vault
+        .save_profile(command_profile(
+            "printer",
+            "sh",
+            r#"-c 'printf "[%s|%s|%s|%s]\n" "$PWD" "$GREETING" "$1" "$NESTED"; sleep 5' elti 'two words'"#,
+            "~/проект x",
+            &[("GREETING", "a=b, привет"), ("NESTED", "${GREETING}!"), ("", "")],
+        ))
+        .unwrap();
+    let (sink, mut events) = collector();
+    let terminal = core
+        .open_environment(Some(id), &home, SIZE, sink)
+        .await
+        .unwrap();
+    let want = format!("[{}|a=b, привет|two words|a=b, привет!]", folder.display());
+    expect_output(&mut events, &want).await;
+    core.terminals.close(terminal);
+
+    // Opened just now, as the list says.
+    let list = core.environments(false).await.unwrap();
+    let printer = list.profiles.iter().find(|p| p.id == id).unwrap();
+    assert!(printer.last_opened_at.is_some());
+    assert_eq!(printer.env.len(), 2, "the empty row is not kept");
+
+    // One that ends at once says so, with its code.
+    let quick = core
+        .vault
+        .save_profile(command_profile("quick", "/bin/sh", "-c 'exit 7'", "", &[]))
+        .unwrap();
+    let (sink, mut events) = collector();
+    core.open_environment(Some(quick), &home, SIZE, sink)
+        .await
+        .unwrap();
+    assert_eq!(
+        closed_with(&mut events).await,
+        (Some(7), Some("exitedAtOnce".into()))
+    );
+
+    // What cannot start does not open, and says why.
+    let refused = |error: Error| error.describe().code;
+    let gone = core
+        .vault
+        .save_profile(command_profile("gone", "sh", "", "~/not-here", &[]))
+        .unwrap();
+    let (sink, _events) = collector();
+    let error = core.open_environment(Some(gone), &home, SIZE, sink).await;
+    assert_eq!(refused(error.unwrap_err()), "folderMissing");
+    let nowhere = core
+        .vault
+        .save_profile(command_profile(
+            "nowhere",
+            "elti-no-such-program",
+            "",
+            "",
+            &[],
+        ))
+        .unwrap();
+    let (sink, _events) = collector();
+    let error = core
+        .open_environment(Some(nowhere), &home, SIZE, sink)
+        .await;
+    assert_eq!(refused(error.unwrap_err()), "commandNotFound");
+    let empty = core
+        .vault
+        .save_profile(command_profile("empty", "  ", "", "", &[]));
+    assert_eq!(refused(empty.unwrap_err()), "required.command");
+
     let _ = std::fs::remove_dir_all(data_dir);
 }
 

@@ -8,9 +8,10 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WindowChrome } from "../components/chrome";
-import { asTyped, pastedLines } from "../components/terminal/Screen";
+import { asTyped, cwdOfOsc7, pastedLines } from "../components/terminal/Screen";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
+import { macList } from "../test/environments";
 import { type TerminalTab, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
 
@@ -24,7 +25,7 @@ interface FakeScreen {
   modes: { bracketedPasteMode: boolean };
 }
 
-const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false }));
+const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false, osc: [] as ((data: string) => boolean)[] }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -77,6 +78,12 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    parser = {
+      registerOscHandler(_code: number, handler: (data: string) => boolean) {
+        fake.osc.push(handler);
+        return { dispose() {} };
+      },
+    };
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
@@ -152,6 +159,7 @@ function settingsWith(terminal: Partial<Settings["terminal"]>): Settings {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   fake.screens = [];
+  fake.osc = [];
   fake.bracketed = false;
   writes = [];
   saved = [];
@@ -183,7 +191,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await tick();
-  useStore.setState({ tabs: [] });
+  useStore.setState({ tabs: [], environments: null });
 });
 
 describe("pastedLines", () => {
@@ -216,6 +224,54 @@ describe("asTyped", () => {
   it("types nothing for nothing, and runs an empty line as Return", () => {
     expect(asTyped("", false)).toBe("");
     expect(asTyped("", true)).toBe("\r");
+  });
+});
+
+describe("cwdOfOsc7", () => {
+  it("reads the folder a shell says it is in, on a Mac, on Linux and on Windows", () => {
+    expect(cwdOfOsc7("file://studio.local/Users/dev/projects/acme-api")).toBe("/Users/dev/projects/acme-api");
+    expect(cwdOfOsc7("file:///home/dev/%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82%20x")).toBe("/home/dev/проект x");
+    expect(cwdOfOsc7("file://DESKTOP/C:/Users/dev/source")).toBe("C:\\Users\\dev\\source");
+    expect(cwdOfOsc7("file://host")).toBeNull();
+    expect(cwdOfOsc7("http://host/x")).toBeNull();
+    expect(cwdOfOsc7("file://host/%E0%A4%A")).toBeNull();
+  });
+});
+
+describe("a local tab", () => {
+  it("starts the profile it was opened with, and shows the folder its shell is in", async () => {
+    useStore.setState({ environments: macList() });
+    useStore.getState().openEnvironment("p-zsh");
+    render(
+      <WindowChrome mac>
+        <Live />
+        <div id="overlay" />
+      </WindowChrome>,
+    );
+    await tick();
+    expect(api.terminalOpenLocal).toHaveBeenCalledWith("p-zsh", expect.any(Number), expect.any(Number), expect.anything());
+    act(() => {
+      expect(fake.osc.at(-1)!("file://studio.local/Users/test/code/api")).toBe(true);
+    });
+    const tab = useStore.getState().tabs[0] as TerminalTab;
+    expect(tab.panes[0].cwd).toBe("/Users/test/code/api");
+    expect(screen.getByRole("banner")).toHaveTextContent("zsh~/code/api");
+    expect(screen.getByText("zsh 5.9")).toBeInTheDocument();
+    expect(screen.getByText("this Mac")).toBeInTheDocument();
+  });
+
+  it("asks before several lines go into it, as a session does", async () => {
+    await openOn(null);
+    expect(paste("make\nmake install\n")).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Paste 2 lines" })).toBeInTheDocument();
+  });
+
+  it("takes no folder from a remote shell's OSC 7", async () => {
+    await openOn(DB);
+    act(() => {
+      fake.osc.at(-1)!("file://db/srv");
+    });
+    expect((useStore.getState().tabs[0] as TerminalTab).panes[0].cwd).toBeUndefined();
   });
 });
 
