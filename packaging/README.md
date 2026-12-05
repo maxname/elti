@@ -11,7 +11,7 @@ node scripts/release/packages.mjs v0.1.1 SHA256SUMS 2026-12-05 packages
 
 ## Homebrew (live)
 
-The universal cask is in [maxname/homebrew-elti](https://github.com/maxname/homebrew-elti). Install with `brew install --cask maxname/elti/elti`. To allow automatic tap commits, set **HOMEBREW_TAP_TOKEN** on `maxname/elti`: a fine-grained GitHub token restricted to **Contents: read/write on maxname/homebrew-elti**. The release repository's `GITHUB_TOKEN` cannot push there. Without this secret, copy `homebrew/elti.rb` from the release attachment into `Casks/elti.rb` in the tap and commit. Do not create a new token as part of a build.
+The universal cask is in [maxname/homebrew-elti](https://github.com/maxname/homebrew-elti). Install with `brew install --cask maxname/elti/elti`. The tap checks the latest published release hourly and on manual dispatch, verifies its checksum, and commits using its own `GITHUB_TOKEN`. No cross-repository token is needed. See the [owner checklist](../docs/packaging-owner-steps.md) for the other channels.
 
 For eventual inclusion in `Homebrew/homebrew-cask`, check [acceptable casks](https://docs.brew.sh/Acceptable-Casks) first (including adoption, signing and notarization requirements). Once eligible, fork the upstream repository, put the cask under `Casks/e/elti.rb`, run `brew audit --cask --new --online elti` and `brew style`, test a clean install and uninstall on macOS, and submit the PR. Keep the tap install command on the site until upstream is available.
 

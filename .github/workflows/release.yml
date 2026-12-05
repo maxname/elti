@@ -656,7 +656,7 @@ jobs:
           path: package-manifests.tar.gz
 
   downstream:
-    name: Publish package recipes and update tap
+    name: Publish package recipes
     needs: [prepare, publish, package-managers]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -672,24 +672,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: gh release upload "$TAG" package-manifests.tar.gz --clobber
-      - name: Update Homebrew tap
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo '::warning::Tap not updated: set HOMEBREW_TAP_TOKEN. The rendered cask is attached to the release.'
-            exit 0
-          fi
-          tar -xzf package-manifests.tar.gz ./homebrew/elti.rb
-          gh auth setup-git
-          gh repo clone maxname/homebrew-elti tap -- --depth=1
-          cp homebrew/elti.rb tap/Casks/elti.rb
-          cd tap
-          git add Casks/elti.rb
-          git diff --cached --quiet && exit 0
-          git -c user.name='Elti release' -c user.email='github-actions[bot]@users.noreply.github.com' commit -m "Elti $TAG"
-          git push origin HEAD:main
 
   winget:
     name: Submit WinGet manifest
