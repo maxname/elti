@@ -24,6 +24,7 @@ pub mod lock;
 pub mod password;
 pub mod profiles;
 mod snippets;
+mod sync_access;
 mod unlocked;
 
 use std::path::{Path, PathBuf};

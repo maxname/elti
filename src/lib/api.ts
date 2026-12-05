@@ -1253,7 +1253,104 @@ export const api = {
   vaultExport: (path: string, password: string) => invoke<void>("vault_export", { path, password }),
   vaultImport: (path: string, password: string) => invoke<ImportSummary>("vault_import", { path, password }),
   vaultErase: () => invoke<void>("vault_erase"),
+
+  // Sync (Settings › Sync, `sshterm_core::sync`).
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  /** Folders of cloud drives found on this device, to offer first. */
+  syncCloudFolders: () => invoke<CloudFolder[]>("sync_cloud_folders"),
+  /** Whether a storage holds Elti's sync already (join it) or not (start one). */
+  syncInspect: (storage: SyncStorage) => invoke<SyncInspection>("sync_inspect", { storage }),
+  /** Starts a new sync from this device; returns the recovery phrase, shown once. */
+  syncStart: (storage: SyncStorage, name: string) => invoke<string[]>("sync_start", { storage, name }),
+  syncJoinPhrase: (storage: SyncStorage, name: string, phrase: string) => invoke<void>("sync_join_phrase", { storage, name, phrase }),
+  /** The new device's side: a code to show on it; `syncPairWait` resolves once the other device says yes. */
+  syncPairBegin: (storage: SyncStorage, name: string) => invoke<SyncPairingStart>("sync_pair_begin", { storage, name }),
+  syncPairWait: () => invoke<void>("sync_pair_wait"),
+  /** Stops waiting for the other device, on either side. */
+  syncPairCancel: () => invoke<void>("sync_pair_cancel"),
+  /** The side of a device that syncs: finds the new device by the code it shows. */
+  syncPairLookup: (code: string) => invoke<SyncPairingAsk>("sync_pair_lookup", { code }),
+  /** Says yes to the device last looked up; a Mac or phone asks its owner first. */
+  syncPairApprove: () => invoke<void>("sync_pair_approve"),
+  syncNow: () => invoke<SyncStatus>("sync_now"),
+  syncRename: (name: string) => invoke<SyncStatus>("sync_rename", { name }),
+  syncRemoveDevice: (id: string) => invoke<SyncStatus>("sync_remove_device", { id }),
+  /** A new recovery phrase in place of the old one, which stops working. */
+  syncNewPhrase: () => invoke<string[]>("sync_new_phrase"),
+  syncClearConflicts: () => invoke<SyncStatus>("sync_clear_conflicts"),
+  syncTurnOff: () => invoke<SyncStatus>("sync_turn_off"),
 };
+
+/** Where sync goes. Only a folder of a cloud drive for now. */
+export type SyncStorage = { kind: "folder"; path: string };
+
+export type SyncPhase = "off" | "idle" | "syncing" | "failed" | "locked" | "removed";
+
+export interface SyncDevice {
+  id: string;
+  name: string;
+  /** "macos", "windows", "linux", "ios", "android". */
+  platform: string;
+  lastSyncAt: number | null;
+  thisDevice: boolean;
+}
+
+/** One entry of the conflict journal; values of passwords and keys are left out. */
+export interface SyncConflict {
+  id: string;
+  noticedAt: number;
+  /** "host", "key", "settings"… */
+  kind: string;
+  label: string | null;
+  /** The field; "~deleted" where a deletion met an edit (then `edited` names the field). */
+  field: string;
+  edited: string | null;
+  kept: string | null;
+  lost: string | null;
+  keptBy: string | null;
+  lostBy: string | null;
+  keptAt: number;
+  lostAt: number;
+  secret: boolean;
+}
+
+export interface SyncStatus {
+  phase: SyncPhase;
+  storage: SyncStorage | null;
+  /** The "Elti Sync" folder itself. */
+  place: string | null;
+  device: string;
+  deviceName: string;
+  platform: string;
+  lastSyncAt: number | null;
+  error: CoreError | null;
+  devices: SyncDevice[];
+  conflicts: SyncConflict[];
+}
+
+export interface CloudFolder {
+  name: string;
+  path: string;
+}
+
+export interface SyncInspection {
+  inUse: boolean;
+  place: string;
+}
+
+export interface SyncPairingStart {
+  /** Five groups of four: "7KQ2-…". */
+  code: string;
+  /** The code as a QR code: rows of modules, dark as true. */
+  qr: boolean[][];
+  expiresAt: number;
+}
+
+export interface SyncPairingAsk {
+  name: string;
+  platform: string;
+  askedAt: number;
+}
 
 function isCoreError(error: unknown): error is CoreError {
   return (

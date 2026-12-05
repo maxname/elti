@@ -3,7 +3,7 @@
 // their own, and the vault's other sections the desktop has in its sidebar:
 // Keys, Known Hosts and Port Forwarding, drawn as lists with Back.
 
-import { ArrowLeftRight, KeyRound, Lock, Network, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound } from "lucide-react";
+import { ArrowLeftRight, KeyRound, Lock, Network, RefreshCw, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,15 +14,17 @@ import { ForwardsView } from "../ForwardsView";
 import { KeysView } from "../KeysView";
 import { KnownHostsView } from "../KnownHostsView";
 import { ConnectionsPane, GeneralPane, TerminalPane, VaultPane } from "../SettingsWindow";
+import { SyncPane } from "../SyncPane";
 import { PhoneBody, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhonePageContext, PhoneRow } from "./parts";
 
-export type SettingsPage = "general" | "terminal" | "connections" | "vault" | "account" | "keys" | "knownHosts" | "forwards";
+export type SettingsPage = "general" | "terminal" | "connections" | "vault" | "sync" | "account" | "keys" | "knownHosts" | "forwards";
 
 const ICONS: Record<SettingsPage, typeof KeyRound> = {
   general: SettingsIcon,
   terminal: SquareTerminal,
   connections: Network,
   vault: Lock,
+  sync: RefreshCw,
   account: UserRound,
   keys: KeyRound,
   knownHosts: ShieldCheck,
@@ -64,6 +66,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
           {page === "terminal" && <TerminalPane />}
           {page === "connections" && <ConnectionsPane />}
           {page === "vault" && <VaultPane />}
+          {page === "sync" && <SyncPane />}
           {page === "account" && <AccountPane />}
         </div>
       </>
@@ -90,6 +93,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         {row("keys", undefined, count(vault.keys.length))}
         {row("knownHosts", undefined, count(vault.knownHosts.length))}
         {row("forwards", undefined, count(vault.forwards.length))}
+        {row("sync")}
       </PhoneBody>
     </>
   );

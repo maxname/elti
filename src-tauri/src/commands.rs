@@ -23,6 +23,8 @@ use sshterm_core::sftp::{
 use sshterm_core::ssh::progress::Attempts;
 use sshterm_core::ssh::{Progress, ProgressEvent, StepKind};
 use sshterm_core::ssh_config::{self, ImportCandidate, ImportChoice, ImportReport};
+use sshterm_core::sync::transport::{CloudFolder, Storage};
+use sshterm_core::sync::{Inspection, PairingAsk, PairingStart, SyncStatus};
 use sshterm_core::terminal::{TerminalEvent, TerminalId, TerminalSink, TerminalSize};
 use sshterm_core::vault::backup::ImportSummary;
 use sshterm_core::vault::lock::LockEvent;
@@ -36,6 +38,7 @@ use crate::cli_install;
 use crate::lock::{self, VaultLock};
 use crate::prompts::Answer;
 use crate::settings_window;
+use crate::sync::SyncHandle;
 
 /// Errors cross the IPC boundary as a code the frontend translates, its
 /// values and the English message (`sshterm_core::error::Described`).
@@ -745,6 +748,7 @@ pub fn vault_erase(app: AppHandle, state: State<'_, AppState>) -> Cmd<()> {
     let core = core(&state)?;
     lock::confirm_owner(&app, &core, "eraseReason")?;
     core.vault.erase().map_err(message)?;
+    crate::sync::vault_erased(&app);
     for id in core.forwards.statuses().into_keys() {
         core.forwards.stop(id);
     }
@@ -1269,6 +1273,183 @@ pub fn window_snap_layouts(window: WebviewWindow) {
 #[tauri::command]
 pub fn window_system_menu(window: WebviewWindow, x: f64, y: f64) {
     crate::window_chrome::system_menu(&window, x, y);
+}
+
+// ---- Sync (Settings › Sync; the engine is in sync.rs) ----------------------------
+
+#[tauri::command]
+pub fn sync_status(state: State<'_, SyncHandle>) -> Cmd<SyncStatus> {
+    Ok(state.engine()?.status())
+}
+
+/// Folders of cloud drives found on this device, to offer first.
+#[tauri::command]
+pub fn sync_cloud_folders() -> Vec<CloudFolder> {
+    sshterm_core::sync::transport::cloud_folders()
+}
+
+#[tauri::command]
+pub async fn sync_inspect(state: State<'_, SyncHandle>, storage: Storage) -> Cmd<Inspection> {
+    state
+        .engine()?
+        .inspect(&storage)
+        .await
+        .map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_start(
+    state: State<'_, SyncHandle>,
+    storage: Storage,
+    name: String,
+) -> Cmd<Vec<String>> {
+    state
+        .engine()?
+        .start(storage, &name)
+        .await
+        .map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_join_phrase(
+    state: State<'_, SyncHandle>,
+    storage: Storage,
+    name: String,
+    phrase: String,
+) -> Cmd<()> {
+    state
+        .engine()?
+        .join_with_phrase(storage, &name, &phrase)
+        .await
+        .map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_pair_begin(
+    state: State<'_, SyncHandle>,
+    storage: Storage,
+    name: String,
+) -> Cmd<PairingStart> {
+    state
+        .engine()?
+        .pair_begin(storage, &name)
+        .await
+        .map_err(|e| e.describe())
+}
+
+/// Resolves once the other device says yes; `cancelled` after
+/// [`sync_pair_cancel`].
+#[tauri::command]
+pub async fn sync_pair_wait(state: State<'_, SyncHandle>) -> Cmd<()> {
+    state.engine()?.pair_wait().await.map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_pair_cancel(state: State<'_, SyncHandle>) -> Cmd<()> {
+    state.engine()?.pair_cancel().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_pair_lookup(state: State<'_, SyncHandle>, code: String) -> Cmd<PairingAsk> {
+    state
+        .engine()?
+        .pair_lookup(&code)
+        .await
+        .map_err(|e| e.describe())
+}
+
+/// The vault's passwords and keys go to the new device: whoever says yes
+/// proves they own this one first, as for an export.
+#[tauri::command]
+pub async fn sync_pair_approve(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sync: State<'_, SyncHandle>,
+) -> Cmd<()> {
+    let core = core(&state)?;
+    let engine = sync.engine()?;
+    let confirm = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            lock::confirm_owner(&app, &core, "syncApproveReason")
+        })
+    };
+    confirm
+        .await
+        .map_err(|e| Described::plain(e.to_string()))??;
+    engine.pair_approve().await.map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_now(state: State<'_, SyncHandle>) -> Cmd<SyncStatus> {
+    Ok(state.engine()?.sync_now().await)
+}
+
+#[tauri::command]
+pub async fn sync_rename(state: State<'_, SyncHandle>, name: String) -> Cmd<SyncStatus> {
+    state
+        .engine()?
+        .rename_device(&name)
+        .await
+        .map_err(|e| e.describe())
+}
+
+/// Removing a device changes the key everywhere: whoever does it proves
+/// they own this one first, as for adding a device.
+#[tauri::command]
+pub async fn sync_remove_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sync: State<'_, SyncHandle>,
+    id: Uuid,
+) -> Cmd<SyncStatus> {
+    let core = core(&state)?;
+    let engine = sync.engine()?;
+    let confirm = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            lock::confirm_owner(&app, &core, "syncRemoveReason")
+        })
+    };
+    confirm
+        .await
+        .map_err(|e| Described::plain(e.to_string()))??;
+    engine.remove_device(id).await.map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_new_phrase(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sync: State<'_, SyncHandle>,
+) -> Cmd<Vec<String>> {
+    let core = core(&state)?;
+    let engine = sync.engine()?;
+    let confirm = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            lock::confirm_owner(&app, &core, "syncPhraseReason")
+        })
+    };
+    confirm
+        .await
+        .map_err(|e| Described::plain(e.to_string()))??;
+    engine.new_recovery_phrase().await.map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_clear_conflicts(state: State<'_, SyncHandle>) -> Cmd<SyncStatus> {
+    state
+        .engine()?
+        .clear_conflicts()
+        .await
+        .map_err(|e| e.describe())
+}
+
+#[tauri::command]
+pub async fn sync_turn_off(state: State<'_, SyncHandle>) -> Cmd<SyncStatus> {
+    state.engine()?.turn_off().await.map_err(|e| e.describe())
 }
 
 #[cfg(test)]

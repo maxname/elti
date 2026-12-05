@@ -5,7 +5,7 @@ description: "Appearance, language, what Elti opens with, quitting, terminal fon
 
 import Settings from "../../../components/reference/Settings.astro";
 
-**Settings…** (<kbd>⌘</kbd> <kbd>,</kbd>) opens a window of its own with five panes. Changes apply at once, also to the terminals already open. Settings are not secret, so they are kept in a plain file, `settings.json`, beside the vault; the `elti` command line reads the same file and connects the same way.
+**Settings…** (<kbd>⌘</kbd> <kbd>,</kbd>) opens a window of its own with six panes. Changes apply at once, also to the terminals already open. Settings are not secret, so they are kept in a plain file, `settings.json`, beside the vault; the `elti` command line reads the same file and connects the same way.
 
 The tables on this page are made from the app itself, so the names, ranges and defaults are those of the current version.
 
@@ -60,6 +60,10 @@ The **User**, **Port** and **Key** are what the form for a new host starts with;
 <Settings lang="en" pane="vault" />
 
 Locking and unlocking, the vault password, export, import and erasing: see [Vault](/docs/vault/).
+
+## Sync
+
+The folder that sync goes through, the devices that share it, the recovery phrase and the conflict journal: see [Sync](/docs/sync/). What sync knows is kept apart from `settings.json`, in `sync.json` and the encrypted `sync.bin`.
 
 ## Account
 

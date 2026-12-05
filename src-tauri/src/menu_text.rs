@@ -54,6 +54,9 @@ pub const KEYS: &[&str] = &[
     "native.unlock.usePassword",
     "native.unlock.exportReason",
     "native.unlock.eraseReason",
+    "native.unlock.syncApproveReason",
+    "native.unlock.syncPhraseReason",
+    "native.unlock.syncRemoveReason",
 ];
 
 /// Keys with a form for each kind of number (`_one`, `_other`, ...).

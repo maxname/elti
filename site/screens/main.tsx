@@ -354,6 +354,10 @@ mockIPC(
         return scene === "snippetParameters" || scene === "snippetRecipe"
           ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
           : VAULT;
+      case "sync_status":
+        return SYNC;
+      case "sync_cloud_folders":
+        return [];
       case "forward_statuses":
         return forwardStatus;
       case "persistent_sessions":
@@ -494,6 +498,40 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
+
+// Settings › Sync: a Dropbox folder, three devices, and one conflict settled.
+const SYNC = {
+  phase: "idle",
+  storage: { kind: "folder", path: `${LOCAL_HOME}/Library/CloudStorage/Dropbox` },
+  place: `${LOCAL_HOME}/Library/CloudStorage/Dropbox/Elti Sync`,
+  device: "d-mac",
+  deviceName: "MacBook Pro",
+  platform: "macos",
+  lastSyncAt: NOW - 2 * MIN,
+  error: null,
+  devices: [
+    { id: "d-mac", name: "MacBook Pro", platform: "macos", lastSyncAt: NOW - 2 * MIN, thisDevice: true },
+    { id: "d-phone", name: "iPhone", platform: "ios", lastSyncAt: NOW - 41 * MIN, thisDevice: false },
+    { id: "d-linux", name: "build-box", platform: "linux", lastSyncAt: NOW - 26 * 3600_000, thisDevice: false },
+  ],
+  conflicts: [
+    {
+      id: "c-1",
+      noticedAt: NOW - 40 * MIN,
+      kind: "host",
+      label: "staging-api",
+      field: "port",
+      edited: null,
+      kept: "2222",
+      lost: "22",
+      keptBy: "iPhone",
+      lostBy: "MacBook Pro",
+      keptAt: NOW - 45 * MIN,
+      lostAt: NOW - 50 * MIN,
+      secret: false,
+    },
+  ],
+};
 
 // ---- scenes -----------------------------------------------------------------
 

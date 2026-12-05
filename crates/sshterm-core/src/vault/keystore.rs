@@ -54,6 +54,29 @@ pub fn key_file_in(dir: &Path) -> FileKeyStore {
 pub trait KeyStore: Send + Sync {
     fn load(&self) -> Result<Option<MasterKey>>;
     fn store(&self, key: &MasterKey) -> Result<()>;
+    /// Forgets the key. Nothing kept is not an error. The vault's own key is
+    /// never deleted (its vault would be lost with it); the sync key is,
+    /// when sync is turned off ([`crate::sync`]).
+    fn delete(&self) -> Result<()>;
+}
+
+/// The account of the sync key in the system's credential store, beside
+/// the vault's master key: a key of its own, so that the storage sync goes
+/// through never sees the vault's key, and the vault's key never opens what
+/// is in that storage.
+pub const SYNC_KEY_ACCOUNT: &str = "sync-key";
+const SYNC_KEY_FILE: &str = "sync.key";
+/// The sync key as the Android Keystore sealed it, beside the vault.
+pub const SEALED_SYNC_KEY_FILE: &str = "sync.key.sealed";
+
+/// Where a desktop build keeps its sync key: the same store as the vault's
+/// master key ([`desktop_storage`]), under its own name.
+pub fn desktop_sync_keystore(app_data: &Path, dev: bool) -> Box<dyn KeyStore> {
+    if dev {
+        Box::new(FileKeyStore::new(app_data.join("dev").join(SYNC_KEY_FILE)))
+    } else {
+        Box::new(OsKeyStore::new(APP_IDENTIFIER, SYNC_KEY_ACCOUNT))
+    }
 }
 
 fn to_key(bytes: &[u8]) -> Result<MasterKey> {
@@ -148,6 +171,13 @@ impl KeyStore for OsKeyStore {
     fn store(&self, key: &MasterKey) -> Result<()> {
         self.entry()?.set_secret(key).map_err(os_store_failed)
     }
+
+    fn delete(&self) -> Result<()> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(os_store_failed(e)),
+        }
+    }
 }
 
 /// Master key in a file next to the vault, readable by the owner only.
@@ -179,6 +209,17 @@ impl KeyStore for FileKeyStore {
             std::fs::create_dir_all(parent)?;
         }
         super::write_private(&self.path, key)
+    }
+
+    fn delete(&self) -> Result<()> {
+        remove_if_there(&self.path)
+    }
+}
+
+fn remove_if_there(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
 }
 
@@ -261,6 +302,10 @@ impl<S: Sealer> KeyStore for SealedKeyStore<S> {
         }
         super::write_private(&self.path, &sealed)
     }
+
+    fn delete(&self) -> Result<()> {
+        remove_if_there(&self.path)
+    }
 }
 
 /// The iOS Keychain, as an item readable only while the device is unlocked
@@ -319,6 +364,11 @@ impl KeychainKeyStore {
     pub fn app() -> Self {
         Self::new(MOBILE_IDENTIFIER, MASTER_KEY_ACCOUNT)
     }
+
+    /// The sync key of the phone builds, kept the same way.
+    pub fn sync() -> Self {
+        Self::new(MOBILE_IDENTIFIER, SYNC_KEY_ACCOUNT)
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -355,6 +405,16 @@ impl KeyStore for KeychainKeyStore {
         item.set_access_control(access);
         set_generic_password_options(key, item).map_err(key_store_failed)
     }
+
+    fn delete(&self) -> Result<()> {
+        use security_framework::passwords::delete_generic_password;
+        /// errSecItemNotFound
+        const NOT_FOUND: i32 = -25300;
+        match delete_generic_password(&self.service, &self.account) {
+            Err(e) if e.code() != NOT_FOUND => Err(key_store_failed(e)),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Keeps the key in memory. For tests.
@@ -368,6 +428,11 @@ impl KeyStore for MemoryKeyStore {
 
     fn store(&self, key: &MasterKey) -> Result<()> {
         *self.0.lock().unwrap() = Some(*key);
+        Ok(())
+    }
+
+    fn delete(&self) -> Result<()> {
+        *self.0.lock().unwrap() = None;
         Ok(())
     }
 }
