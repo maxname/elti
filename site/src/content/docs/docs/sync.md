@@ -13,7 +13,7 @@ Sync is in **Settings › Sync**.
 
 Hosts, groups, keys (with their passwords and passphrases), snippets, port forwarding rules, environments, known host keys, and the **Terminal** and **Connections** settings with the defaults for new hosts.
 
-What stays on each device: when a host was last connected, when a snippet last ran, on which hosts, with which parameter values and what its recipe steps returned, when a known host was last checked, the terminal's renderer, and the **General** and **Vault** settings (appearance, language, locking). Environments that Elti found on a device rather than ones you made stay there too, and so does the agent socket a host uses.
+What stays on each device: when a host was last connected, when a snippet last ran, on which hosts, with which parameter values and what its recipe steps returned, when a known host was last checked, the terminal's renderer, and the **General** and **Vault** settings (appearance, language, locking). Environments that Elti found on a device rather than ones you made stay there too, and so does the agent socket a host uses. [Temporary agent access](/docs/hosts/#temporary-agent-access) and its history stay on the device where it was granted; the open-ended agent access it replaces is turned off on every device.
 
 A key kept **In Its File** or in the Secure Enclave syncs as its name, public key and certificate; only the device that holds it can sign with it; on the others it cannot be used.
 
