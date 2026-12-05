@@ -183,6 +183,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   portRange: [],
   listenPortRange: [],
   ownJumpHost: [],
+  castFolder: [],
+  castInvalid: [],
   agentSocketPath: ["editHost"],
   keyCertificate: [],
   enclaveUnavailable: ["tryAgain"],

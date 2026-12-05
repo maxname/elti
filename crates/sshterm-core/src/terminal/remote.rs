@@ -20,6 +20,7 @@ pub(super) struct Run {
     /// For the login shell: whether the settings let it start with Elti's
     /// hooks ([`integration`]), where the host allows it too.
     pub integrate: bool,
+    pub record_folder: Option<std::path::PathBuf>,
     /// Asked when the command ends by itself, while the connection is
     /// still there.
     pub check: Option<RemoteEndCheck>,
@@ -75,6 +76,12 @@ pub(super) async fn spawn(
     }
 
     let (id, mut commands) = manager.register();
+    if let Some(folder) = run.record_folder
+        && let Err(e) = manager.start_recording(id, &folder, size, false)
+    {
+        manager.forget(id);
+        return Err(e);
+    }
     // Other commands for the host (its containers looked at, the host
     // monitored) go over a session's connection, and the rest of Elti hears
     // of the session, once it shows it runs Elti's command: a server that
@@ -114,9 +121,11 @@ pub(super) async fn spawn(
                                 head.drain(..keep);
                             }
                         }
+                        manager.record(id, |w| w.output(&data));
                         sink(TerminalEvent::Output(data.to_vec()));
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
+                        manager.record(id, |w| w.output(&data));
                         sink(TerminalEvent::Output(data.to_vec()));
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status),

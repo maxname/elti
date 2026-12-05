@@ -216,6 +216,8 @@
     "commandConnectionLost": "the connection to {{target}} was lost before the command finished",
     "jumpLoop": "the jump hosts of this host form a loop",
     "portRange": "port must be between 1 and 65535",
+    "castFolder": "Choose an existing folder for the recording.",
+    "castInvalid": "Choose a valid asciinema v2 .cast file of up to 8 MiB.",
     "agentSocketPath": "Enter an absolute path to the agent socket.",
     "keyCertificate": "Paste an OpenSSH user certificate issued for this key.",
     "enclaveUnavailable": "Secure Enclave could not use this key. Check the device and biometric settings and try again.",
@@ -1691,6 +1693,24 @@
     }
   },
   "terminal": {
+    "cast": {
+      "label": "Recording",
+      "interrupted": "Recording stopped. Check the destination folder and free space.",
+      "position": "{{now}} / {{end}} s",
+      "title": "Session recording",
+      "host": "Record new SSH sessions on this device",
+      "active": "Recording",
+      "input": "Include echoed local keystrokes",
+      "hint": "Output goes to the folder you choose. Input is off by default. Only individual local Unix keystrokes with echo confirmed on can be saved. SSH, hidden input, pasted text and unknown echo states are excluded.",
+      "start": "Record to folder…",
+      "stop": "Stop recording",
+      "open": "Open recording…",
+      "export": "Export copy…",
+      "play": "Play",
+      "pause": "Pause",
+      "speed": "Playback speed",
+      "seek": "Position"
+    },
     "browseFiles": "Browse files",
     "hideSnippets": "Hide snippets",
     "showSnippets": "Show snippets",

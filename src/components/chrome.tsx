@@ -455,6 +455,11 @@ function TabItem({ tab, active, label, title, children }: { tab: Tab; active: bo
         onClick={() => activate(tab.id)}
         onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
       >
+        {tab.kind === "terminal" && tab.panes.some((p) => p.status === "open" && p.recording) && (
+          <span role="img" aria-label={t("terminal.cast.active")} className="text-bad">
+            ●
+          </span>
+        )}
         {children}
       </button>
       <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>

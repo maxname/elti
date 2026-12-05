@@ -73,3 +73,11 @@ A session the server closes without an exit code, for example a shell killed by 
 ## Snippets in the terminal
 
 The **Show snippets** button opens a panel of your snippets beside the terminal; double-click one to run it in this session. See [Snippets](/docs/snippets/).
+
+## Session recording
+
+Recording starts off. Open **Session recording** in a terminal tab and choose **Record to folder…** for the focused pane. To record future connections to one host, enable **Record new SSH sessions on this device** in Edit Host and choose its folder. A red dot in the tab and status bar indicates recording.
+
+Elti writes asciinema v2 `.cast` files **outside the vault**, in the selected folder. Terminal output (including anything the remote program prints) and size changes are recorded. Input is off by default. Only local Unix terminals offer input capture, and only individual keystrokes with echo confirmed on are saved. SSH input, hidden input and input with unknown echo state are skipped. Printed secrets are still output: inspect a recording before sharing it.
+
+Each session keeps its four newest segments, up to 8 MiB each. **Open recording…** loads a segment; play, pause, seek or change speed without sending anything to a shell. **Export copy…** copies the original segment to a new `.cast` file, including any input events it contains.

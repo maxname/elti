@@ -52,6 +52,7 @@ import { ariaShortcut, isShortcut } from "../lib/shortcuts";
 import { startSnippet } from "../lib/snippetRun";
 import { hasRecipe } from "../lib/snippetParameters";
 import { onTerminalRequest } from "../lib/terminalRequests";
+import { CastSheet } from "./CastSheet";
 import { SnippetSheet } from "./SnippetsView";
 
 /** The name of a tab's snippets pane: unique among the panes on screen (see usePaneToggle). */
@@ -86,6 +87,8 @@ function useHighWater(value: number | null): number | null {
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const focused = focusedPane(tab);
   const name = usePaneName(focused);
+  const [castOpen,setCastOpen]=useState(false);
+  const recording=tab.panes.some(p=>p.status==="open" && p.recording);
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === focused.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
   const openFiles = useStore((s) => s.openFiles);
@@ -338,6 +341,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       >
         {title}
       </Title>
+      {castOpen && <CastSheet pane={focused} size={report.size} close={()=>setCastOpen(false)} />}
       <TitleTools>
         {host && (
           <ToolButton label={t("terminal.browseFiles")} onClick={() => openFiles(host)}>
@@ -370,6 +374,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         >
           <Braces size={16} />
         </ToolButton>
+        <ToolButton label={t("terminal.cast.title")} onClick={()=>setCastOpen(true)}><Radio size={16}/></ToolButton>
         <PaletteButton />
       </TitleTools>
 
@@ -464,6 +469,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {split ? (
         <StatusBar
           left={[
+            recording && <StatusItem className="text-bad">● {t("terminal.cast.active")}</StatusItem>,
             <StatusItem className={many.lamp.tone === "warn" ? "text-warn" : many.lamp.tone === "bad" ? "text-bad" : undefined}>
               <Lamp tone={many.lamp.tone} hollow={many.lamp.hollow} pulse={pulse} />
               <span>
@@ -505,6 +511,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ) : (
         <StatusBar
           left={[
+            recording && <StatusItem className="text-bad">● {t("terminal.cast.active")}</StatusItem>,
             <StatusItem className={lamp.tone === "warn" ? "text-warn" : lamp.tone === "bad" ? "text-bad" : undefined}>
               {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
               <Lamp tone={lamp.tone} hollow={lamp.hollow} pulse={pulse} />

@@ -101,6 +101,7 @@ pub struct TerminalManager {
     /// shell's. `false`: a tab running one command (a container's shell),
     /// which may end any moment and is not the user's session to the host.
     connections: Mutex<HashMap<TerminalId, Connection>>,
+    recordings: Mutex<HashMap<TerminalId, crate::recording::Writer>>,
     on_connected: Mutex<Option<OnConnected>>,
     /// Hosts whose session ran something else in place of Elti's launcher
     /// (a command of the server's own): plain shells there while the app
@@ -121,10 +122,25 @@ impl TerminalManager {
         sink: TerminalSink,
         integrate: bool,
     ) -> Result<TerminalId> {
+        self.open_ssh_recorded(ctx, host_id, size, sink, integrate, None)
+            .await
+    }
+
+    /// The same, with the session recorded in `record_folder`.
+    pub async fn open_ssh_recorded(
+        self: &Arc<Self>,
+        ctx: &SshContext,
+        host_id: Id,
+        size: TerminalSize,
+        sink: TerminalSink,
+        integrate: bool,
+        record_folder: Option<PathBuf>,
+    ) -> Result<TerminalId> {
         let run = remote::Run {
             command: None,
             integrate,
             check: None,
+            record_folder,
         };
         remote::spawn(self, ctx, host_id, size, sink, run).await
     }
@@ -143,6 +159,7 @@ impl TerminalManager {
         let run = remote::Run {
             command: Some(command),
             integrate: false,
+            record_folder: None,
             check,
         };
         remote::spawn(self, ctx, host_id, size, sink, run).await
@@ -270,6 +287,7 @@ impl TerminalManager {
     }
 
     pub fn resize(&self, id: TerminalId, size: TerminalSize) -> Result<()> {
+        self.record(id, |w| w.resize(size));
         self.send(id, Command::Resize(size))
     }
 
@@ -312,6 +330,35 @@ impl TerminalManager {
             .map_err(|_| Error::NotFound("terminal session"))
     }
 
+    pub fn start_recording(
+        &self,
+        id: TerminalId,
+        folder: &std::path::Path,
+        size: TerminalSize,
+        input: bool,
+    ) -> Result<()> {
+        let sessions = self.lock();
+        if !sessions.contains_key(&id) {
+            return Err(Error::NotFound("terminal session"));
+        }
+        lock(&self.recordings).insert(id, crate::recording::Writer::new(folder, size, input)?);
+        Ok(())
+    }
+    pub fn stop_recording(&self, id: TerminalId) {
+        lock(&self.recordings).remove(&id);
+    }
+    pub fn is_recording(&self, id: TerminalId) -> bool {
+        lock(&self.recordings).contains_key(&id)
+    }
+    fn record(&self, id: TerminalId, f: impl FnOnce(&mut crate::recording::Writer) -> Result<()>) {
+        let mut all = lock(&self.recordings);
+        if let Some(w) = all.get_mut(&id)
+            && let Err(e) = f(w)
+        {
+            log::warn!("recording stopped: {e}");
+            all.remove(&id);
+        }
+    }
     fn register(&self) -> (TerminalId, mpsc::UnboundedReceiver<Command>) {
         let id = TerminalId::new_v4();
         let (tx, rx) = mpsc::unbounded_channel();
@@ -321,6 +368,7 @@ impl TerminalManager {
 
     fn forget(&self, id: TerminalId) {
         self.lock().remove(&id);
+        self.stop_recording(id);
         lock(&self.connections).remove(&id);
     }
 

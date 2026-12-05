@@ -4503,3 +4503,41 @@ async fn monitoring_polls_only_an_existing_enabled_shell() {
     env.core.vault.save_host(edit).unwrap();
     assert!(env.core.monitor_host(env.host).await.is_none());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn records_ssh_output_without_input_events() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let (sink, mut events) = collector();
+    let id = env
+        .core
+        .terminals
+        .open_ssh_recorded(
+            &env.core.ssh(),
+            env.host,
+            SIZE,
+            sink,
+            false,
+            Some(env.dir.clone()),
+        )
+        .await
+        .unwrap();
+    env.core
+        .terminals
+        .write(id, b"echo recorded-42\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "recorded-42").await;
+    env.core.terminals.close(id);
+    let _ = expect_closed(&mut events).await;
+    let path = std::fs::read_dir(&env.dir)
+        .unwrap()
+        .flatten()
+        .map(|f| f.path())
+        .find(|p| p.extension().is_some_and(|s| s == "cast"))
+        .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("recorded-42"));
+    assert!(!text.contains("\"i\","));
+    assert!(sshterm_core::recording::read(&path).is_ok());
+}

@@ -165,6 +165,22 @@ export function Screen({
   const callbacks = useRef({ onFindResults, onPaste, onTyped, onFocus, onSize, onConnectEvent, onConnectFailed });
   callbacks.current = { onFindResults, onPaste, onTyped, onFocus, onSize, onConnectEvent, onConnectFailed };
 
+  // Disk-full or a missing destination stops only the recorder, not the PTY.
+  useEffect(() => {
+    if (!pane.recording || !pane.sessionId || pane.status !== "open") return;
+    let disposed = false;
+    const id = pane.sessionId;
+    const timer = window.setInterval(() => {
+      void api.castActive(id).then(on => {
+        if (!disposed && !on) {
+          useStore.getState().updateTerminal(pane.id, { recording: false });
+          useStore.getState().notify(t("terminal.cast.interrupted"), "error");
+        }
+      }).catch(() => {});
+    }, 2000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [pane.id, pane.recording, pane.sessionId, pane.status]);
+
   // The screen.
   useEffect(() => {
     const element = mount.current;
@@ -601,8 +617,9 @@ export function Screen({
     const requested = { cols: term.cols, rows: term.rows };
     // Closing the pane while this is connecting (Cancel does) gives up on it in the core.
     const attemptId = crypto.randomUUID();
+    const folder = pane.hostId ? localStorage.getItem(`elti.cast.host.${pane.hostId}`) : null;
     const opening = pane.hostId
-      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId)
+      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, ...(folder ? [folder] : []))
       : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
     opening.then(
       (id) => {
@@ -619,7 +636,7 @@ export function Screen({
         }
         // Back after a drop, it is the same session as far as the time open goes.
         const openedAt = pane.lostAt !== null && pane.openedAt ? pane.openedAt : Date.now();
-        updateTerminal(pane.id, { status: "open", note: null, opened: true, openedAt, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
+        updateTerminal(pane.id, { sessionId:id, recording:!!folder, status: "open", note: null, opened: true, openedAt, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
         // Connecting may have added a known host and stamped the host's last use.
         if (pane.hostId) void useStore.getState().refreshVault();
         // The window may have been resized while the connection was being made.
