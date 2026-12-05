@@ -6,7 +6,7 @@ import starlightLinksValidator from "starlight-links-validator";
 // elti.sh: a landing page (src/pages) and the documentation (Starlight,
 // src/content/docs), in English at the root, in Russian under /ru/ and in
 // Simplified Chinese under /zh/.
-// Static files only: no server, no functions, no third-party scripts.
+// Static files only. The optional sandbox pricing flow loads Paddle.js on staging.
 export default defineConfig({
   site: "https://elti.sh",
   trailingSlash: "ignore",
@@ -94,8 +94,8 @@ export default defineConfig({
           ],
         },
       ],
-      // The download page is outside the docs (src/pages), so the validator does not know it.
-      plugins: [starlightLinksValidator({ errorOnLocalLinks: true, exclude: ["/download/", "/ru/download/", "/zh/download/"] })],
+      // Starlight does not validate links to standalone pages in src/pages.
+      plugins: [starlightLinksValidator({ errorOnLocalLinks: true, exclude: ["/download/", "/ru/download/", "/zh/download/", "/pricing/", "/ru/pricing/", "/zh/pricing/"] })],
     }),
   ],
 });

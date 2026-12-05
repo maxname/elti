@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
+import { changes } from "./notes.mjs";
 import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
 
 const texts = {
@@ -153,5 +154,24 @@ describe("a build's files", () => {
   it("leave out the .app folder", () => {
     expect(releaseName("target/release/bundle/macos/Elti.app", "0.2.0", "universal")).toBeNull();
     expect(releaseName("target/release/bundle/macos/Elti.app/", "0.2.0", "universal")).toBeNull();
+  });
+});
+
+describe("the notes of a version", () => {
+  const changelog = "# Changelog\n\nIntro.\n\n## 0.2.0\n\n- One.\n- Two.\n\n## 0.1.0\n\nThe first.\n";
+
+  it("are its section of the changelog, without the heading, up to the next version", () => {
+    expect(changes(changelog, "0.2.0")).toBe("- One.\n- Two.");
+    expect(changes(changelog, "0.1.0")).toBe("The first.");
+  });
+
+  it("are missing for a version without a section, or with an empty one", () => {
+    expect(changes(changelog, "0.3.0")).toBeNull();
+    expect(changes(changelog, "0.2")).toBeNull();
+    expect(changes("## 0.2.0\n\n## 0.1.0\n\nThe first.\n", "0.2.0")).toBeNull();
+  });
+
+  it("are read from Windows line ends too", () => {
+    expect(changes(changelog.replaceAll("\n", "\r\n"), "0.2.0")).toBe("- One.\n- Two.");
   });
 });

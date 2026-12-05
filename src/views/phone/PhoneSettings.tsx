@@ -1,27 +1,29 @@
 // Settings on a phone: a list of pages, as the phone's own Settings is. The
-// desktop's panes (General, Terminal, Connections, Vault) each on a page of
+// desktop's panes (General, Terminal, Connections, Vault, Account) each on a page of
 // their own, and the vault's other sections the desktop has in its sidebar:
 // Keys, Known Hosts and Port Forwarding, drawn as lists with Back.
 
-import { ArrowLeftRight, KeyRound, Lock, Network, Settings as SettingsIcon, ShieldCheck, SquareTerminal } from "lucide-react";
+import { ArrowLeftRight, KeyRound, Lock, Network, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { lockLine, useLock } from "../../lib/lock";
 import { useStore } from "../../lib/store";
+import { AccountPane } from "../AccountPane";
 import { ForwardsView } from "../ForwardsView";
 import { KeysView } from "../KeysView";
 import { KnownHostsView } from "../KnownHostsView";
 import { ConnectionsPane, GeneralPane, TerminalPane, VaultPane } from "../SettingsWindow";
 import { PhoneBody, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhonePageContext, PhoneRow } from "./parts";
 
-export type SettingsPage = "general" | "terminal" | "connections" | "vault" | "keys" | "knownHosts" | "forwards";
+export type SettingsPage = "general" | "terminal" | "connections" | "vault" | "account" | "keys" | "knownHosts" | "forwards";
 
 const ICONS: Record<SettingsPage, typeof KeyRound> = {
   general: SettingsIcon,
   terminal: SquareTerminal,
   connections: Network,
   vault: Lock,
+  account: UserRound,
   keys: KeyRound,
   knownHosts: ShieldCheck,
   forwards: ArrowLeftRight,
@@ -62,6 +64,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
           {page === "terminal" && <TerminalPane />}
           {page === "connections" && <ConnectionsPane />}
           {page === "vault" && <VaultPane />}
+          {page === "account" && <AccountPane />}
         </div>
       </>
     );
@@ -81,6 +84,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         {row("general")}
         {row("terminal")}
         {row("connections")}
+        {row("account")}
         <PhoneGroup name={t("phone.settingsList.vault")} />
         {row("vault", lock ? <span className="font-sans">{lockLine(lock, Date.now(), os ?? "")}</span> : undefined)}
         {row("keys", undefined, count(vault.keys.length))}

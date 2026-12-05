@@ -93,6 +93,7 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `mai
 ```bash
 git switch -c release/v0.2.0 origin/main
 pnpm release:version 0.2.0   # package.json, tauri.conf.json, Cargo.toml and Cargo.lock
+# and what changed, under "## 0.2.0" in CHANGELOG.md
 git commit -am "Elti 0.2.0"
 git push -u origin release/v0.2.0
 ```
@@ -105,7 +106,7 @@ git tag v0.2.0 MERGED_COMMIT_SHA
 git push origin refs/tags/v0.2.0
 ```
 
-The workflow checks that the tag is the version in all four files, opens a draft release, builds the universal macOS app, Windows x64 and arm64, Linux x64 (on Ubuntu 22.04, for glibc 2.35) and a signed Android APK, puts `SHA256SUMS` and the updater's `latest.json` beside the files, publishes the release and calls the site's deploy hook, so that elti.sh/download shows it. Run by hand (**Actions › Release › Run workflow**), or on a pull request that changes the release scripts, it builds the same files as workflow artifacts and publishes nothing.
+The workflow checks that the tag is the version in all four files and that `CHANGELOG.md` says what changed in it, opens a draft release with that section at the top, builds the universal macOS app, Windows x64 and arm64, Linux x64 (on Ubuntu 22.04, for glibc 2.35) and a signed Android APK, puts `SHA256SUMS` and the updater's `latest.json` beside the files, publishes the release and calls the site's deploy hook, so that elti.sh/download shows it. Run by hand (**Actions › Release › Run workflow**), or on a pull request that changes the release scripts, it builds the same files as workflow artifacts and publishes nothing.
 
 Repository secrets it uses, each optional: `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (updates are signed with it; the public key is in `tauri.conf.json`); `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_PRIVATE_KEY` (Developer ID signing and notarization); `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD`; `CF_PAGES_DEPLOY_HOOK`. Without the Apple or Windows ones the builds are unsigned, and the release notes and the download page say how to open them. The Android release key is required: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The iOS build for TestFlight runs only once the repository variable `IOS_RELEASE` is `true`; [docs/mobile-release.md](docs/mobile-release.md) says what has to be set up first.
 

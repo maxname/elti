@@ -27,6 +27,10 @@ serde_json.workspace = true
 uuid.workspace = true
 log.workspace = true
 async-trait = "0.1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+data-encoding = "2"
+sha2 = "0.11"
+rand = "0.10"
 sys-locale = "0.3"
 
 # Open Elti when I log in (Settings › General): a login item on macOS, the
@@ -45,9 +49,9 @@ tauri-plugin-process = "2"
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-biometric = "2"
 
-# The master key goes to Elti's Kotlin plugin and back as base64 (src/mobile/android.rs).
+
 [target.'cfg(target_os = "android")'.dependencies]
-data-encoding = "2"
+webpki-root-certs = "1"
 
 # Leaving and coming back to the screen, the vault kept out of backups
 # (src/mobile/ios.rs), and the passcode alone when Face ID is not wanted

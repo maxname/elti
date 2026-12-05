@@ -85,6 +85,21 @@ jobs:
           report 'Rust (Linux)' "$RUST_LINUX"
           report 'Rust (macOS)' "$RUST_MACOS"
           report Windows "$WINDOWS"
+  paid-api:
+    name: Paid API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @elti/server typecheck
+      - run: pnpm --filter @elti/server test
+      - run: pnpm --filter @elti/server build
 
   # Every screen in every language, at the window's default size, in
   # Chromium: fails when a label, button, column heading or date is wider than

@@ -52,6 +52,7 @@ const SCENES = {
   knownHosts: MAIN,
   palette: MAIN,
   "settings-vault": SETTINGS,
+  "settings-account": SETTINGS,
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,
   "phone-environments": PHONE,
