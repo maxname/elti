@@ -2,7 +2,7 @@
 // xterm.js screen wired to a shell in the core. The title bar says whose it
 // is, the status bar how it is doing.
 
-import { Activity, ArrowDown, ArrowUp, Braces, Columns2, Folder, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Box, Braces, Columns2, Folder, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -317,7 +317,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <SquareTerminal size={14} className="text-ink2" />
           )
         }
-        detail={split ? t("terminal.split.panes", { count: tab.panes.length }) : remote ? target : (cwd ?? undefined)}
+        detail={
+          split
+            ? t("terminal.split.panes", { count: tab.panes.length })
+            : remote
+              ? target
+              : profile?.group === "container"
+                ? (profile.container?.current?.image ?? cwd ?? undefined)
+                : (cwd ?? undefined)
+        }
         mono={!split}
       >
         {title}
@@ -508,7 +516,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 ]
               : remote
                 ? [<StatusItem className="selectable font-mono">{focused.target}</StatusItem>]
-                : [
+                : profile?.group === "container"
+                  ? [
+                      // In a container: which one, its shell, and the engine it runs in.
+                      <StatusItem className="selectable">
+                        <Box size={12} className="text-ink3" style={{ strokeWidth: 2 }} />
+                        <span className="truncate">{profile.name}</span>
+                      </StatusItem>,
+                      <StatusItem className="selectable font-mono">{profile.program}</StatusItem>,
+                      profile.groupLabel && <StatusItem>{profile.groupLabel}</StatusItem>,
+                    ]
+                  : [
                     profile && (
                       <StatusItem className="selectable">
                         <span className="truncate">{profile.version ? `${profile.name} ${shortVersion(profile.version)}` : profile.name}</span>

@@ -2,20 +2,22 @@
 // about profiles in common: their groups, in which order, under what names,
 // and what is open with them.
 
-import type { EnvironmentGroup, EnvironmentList, EnvironmentProfile, Id } from "./api";
+import type { Container, ContainerEngine, EnvironmentGroup, EnvironmentList, EnvironmentProfile, Id } from "./api";
 import { t } from "./i18n";
 import { type KeyLike, isShortcut, shortcutText } from "./shortcuts";
 import type { TerminalPane } from "./store";
 
-/** The order the groups are listed in. Containers will come after these. */
+/** The order the groups are listed in; containers come after these, an engine each. */
 export const GROUP_ORDER: EnvironmentGroup[] = ["local", "wsl", "visualStudio", "unixTools", "custom"];
 
-/** One group of the list: a kind of source, and for Visual Studio one installation. */
+/** One group of the list: a kind of source, for Visual Studio one installation, for containers one engine. */
 export interface ProfileGroup {
   key: string;
   group: EnvironmentGroup;
   label: string;
   profiles: EnvironmentProfile[];
+  /** The engine of a group of containers. */
+  engine?: ContainerEngine;
 }
 
 /** The name of the group of shells of this device: "This Mac", "Windows", "This computer", "This phone". */
@@ -26,8 +28,101 @@ export function localGroupLabel(os: string | undefined): string {
 
 export function groupLabel(group: EnvironmentGroup, os: string | undefined, label?: string | null): string {
   if (group === "local") return localGroupLabel(os);
-  if (group === "visualStudio" && label) return label;
+  if ((group === "visualStudio" || group === "container") && label) return label;
   return t(`environments.groups.${group}`);
+}
+
+/**
+ * The containers' groups, one for each engine in the order the core found
+ * them: those with profiles, and those with something to say (an engine that
+ * did not answer has no containers to show, but its note).
+ */
+export function engineGroups(profiles: readonly EnvironmentProfile[], engines: readonly ContainerEngine[]): ProfileGroup[] {
+  const out: ProfileGroup[] = engines.map((engine) => ({
+    key: `container:${engine.id}`,
+    group: "container",
+    label: engine.name,
+    profiles: profiles.filter((p) => p.group === "container" && p.engine === engine.id),
+    engine,
+  }));
+  // A profile of an engine no longer found: in a group of its own name.
+  for (const profile of profiles.filter((p) => p.group === "container" && !engines.some((e) => e.id === p.engine))) {
+    const key = `container:${profile.engine ?? ""}`;
+    let entry = out.find((g) => g.key === key);
+    if (!entry) {
+      entry = { key, group: "container", label: profile.groupLabel ?? profile.engine ?? "", profiles: [] };
+      out.push(entry);
+    }
+    entry.profiles.push(profile);
+  }
+  return out.filter((g) => g.profiles.length > 0 || g.engine?.problem);
+}
+
+/** Where an engine is, as its group says it: "context desktop-linux", "/var/run/docker.sock", "rootless, …". */
+export function engineWhere(engine: ContainerEngine): string {
+  if (engine.machine) return t("containers.where.machine");
+  if (engine.context && engine.context !== "default") return t("containers.where.context", { name: engine.context });
+  if (engine.socket) return engine.rootless ? t("containers.where.rootless", { socket: engine.socket }) : engine.socket;
+  return engine.context ? t("containers.where.context", { name: engine.context }) : "";
+}
+
+/** A span of time as a status has room for: "4 s", "12 min", "3 h", "6 d". */
+export function shortSpan(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  if (seconds < 60) return t("units.seconds", { count: seconds });
+  if (seconds < 3600) return t("units.minutes", { count: Math.floor(seconds / 60) });
+  if (seconds < 86_400) return t("units.hours", { count: Math.floor(seconds / 3600) });
+  return t("units.days", { count: Math.floor(seconds / 86_400) });
+}
+
+export type StatusTone = "good" | "off" | "warn" | "bad";
+
+/** A container's state as the list says it: "Running, 3 h", "Exited (0) 2 h ago". */
+export function containerStatus(container: Container | null | undefined, now = Date.now()): { text: string; tone: StatusTone } {
+  if (!container) return { text: t("containers.status.gone"), tone: "off" };
+  switch (container.state) {
+    case "running":
+      return {
+        text: container.startedAt ? t("containers.status.running", { span: shortSpan(now - container.startedAt) }) : t("containers.status.runningNow"),
+        tone: "good",
+      };
+    case "exited":
+    case "dead": {
+      const code = container.exitCode ?? 0;
+      const text =
+        container.state === "dead"
+          ? t("containers.status.dead")
+          : container.finishedAt
+            ? t("containers.status.exited", { code, span: shortSpan(now - container.finishedAt) })
+            : t("containers.status.exitedNow", { code });
+      return { text, tone: code === 0 && container.state === "exited" ? "off" : "bad" };
+    }
+    case "restarting":
+      return { text: t("containers.status.restarting", { count: container.restarts }), tone: "warn" };
+    case "paused":
+      return { text: t("containers.status.paused"), tone: "warn" };
+    case "removing":
+      return { text: t("containers.status.removing"), tone: "off" };
+    default:
+      return { text: t("containers.status.created"), tone: "off" };
+  }
+}
+
+/** Whether the container a profile follows runs now. */
+export function containerRunning(profile: EnvironmentProfile): boolean {
+  return profile.container?.current?.state === "running";
+}
+
+/** The shell column of a container: "bash", "sh · no bash", "sh", or one's own. */
+export function containerShell(profile: EnvironmentProfile): { shell: string; note: string | null } {
+  const shell = profile.container?.shell;
+  if (shell?.kind === "bashThenSh" && profile.container?.current?.hasBash === false) return { shell: "sh", note: t("containers.noBash") };
+  return { shell: profile.program, note: null };
+}
+
+/** The engine a container profile runs in. */
+export function engineOf(profile: EnvironmentProfile, list: EnvironmentList | null): ContainerEngine | null {
+  return list?.engines.find((e) => e.id === profile.engine) ?? null;
 }
 
 /** Profiles in their groups, in the list's order; a Visual Studio installation each gets its own. */
@@ -107,7 +202,7 @@ export function shortVersion(version: string): string {
   return version.split(".").slice(0, 2).join(".");
 }
 
-/** Profiles the + menu and the palette offer: shown, offered, still there. */
+/** Profiles the + menu and the palette offer: shown, offered, still there; containers while they run. */
 export function offered(list: EnvironmentList | null): EnvironmentProfile[] {
-  return (list?.profiles ?? []).filter((p) => !p.hidden && p.inMenu && !p.missing);
+  return (list?.profiles ?? []).filter((p) => !p.hidden && p.inMenu && !p.missing && (p.group !== "container" || containerRunning(p)));
 }

@@ -128,8 +128,72 @@ export interface EnvVar {
   value: string;
 }
 
-/** The groups of the Environments list (`sshterm_core::environments::Group`). */
-export type EnvironmentGroup = "local" | "wsl" | "visualStudio" | "unixTools" | "custom";
+/** The groups of the Environments list (`sshterm_core::environments::Group`); containers have one for each engine. */
+export type EnvironmentGroup = "local" | "wsl" | "visualStudio" | "unixTools" | "custom" | "container";
+
+/** As Docker and Podman say it (`sshterm_core::containers::ContainerState`). */
+export type ContainerState = "created" | "running" | "paused" | "restarting" | "removing" | "exited" | "dead";
+
+/** A container of an engine on this computer (`sshterm_core::containers::Container`). */
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  state: ContainerState;
+  exitCode: number | null;
+  oomKilled: boolean;
+  restarts: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** `3000→3000`, or the container's port alone. */
+  ports: string[];
+  compose: { project: string; service: string; number: number } | null;
+  /** The image's user and folder; empty where it sets none. */
+  user: string;
+  workdir: string;
+  /** Asked of running containers only; `null` until known. */
+  hasBash: boolean | null;
+}
+
+/** Which shell a container profile opens. */
+export type ContainerShell = { kind: "bashThenSh" } | { kind: "sh" } | { kind: "other"; command: string };
+
+/** What a container profile follows and runs, and the container now there for it. */
+export interface ContainerProfile {
+  /** `compose:acme-api/api` or `name:redis`. */
+  target: string;
+  project: string | null;
+  service: string | null;
+  current: Container | null;
+  shell: ContainerShell;
+  /** Empty for the image's. */
+  user: string;
+  root: boolean;
+}
+
+/** Something to do about an engine that did not answer. */
+export type EngineAction = { kind: "openDockerDesktop" } | { kind: "tryAgain" } | { kind: "copyCommand"; command: string };
+
+/** A container engine of this computer (`sshterm_core::environments::EngineView`). */
+export interface ContainerEngine {
+  /** `docker:desktop-linux`, `podman:rootless`. */
+  id: string;
+  kind: "docker" | "podman";
+  /** "Docker Desktop", "colima", "Docker", "Podman". */
+  name: string;
+  context: string | null;
+  connection: string | null;
+  socket: string | null;
+  rootless: boolean;
+  machine: boolean;
+  startWith: string | null;
+  desktop: boolean;
+  version: string | null;
+  /** Set when it did not list its containers. */
+  problem: { reason: CoreError; actions: EngineAction[] } | null;
+  running: number;
+  stopped: number;
+}
 
 /** A profile as listed: something found on this computer with what the user changed about it, or one of the user's own. */
 export interface EnvironmentProfile {
@@ -159,6 +223,9 @@ export interface EnvironmentProfile {
   firstChoice: boolean;
   wsl: { version: number | null; default: boolean } | null;
   lastOpenedAt: number | null;
+  /** For a container: its engine's id. */
+  engine: string | null;
+  container: ContainerProfile | null;
 }
 
 export interface EnvironmentList {
@@ -168,12 +235,18 @@ export interface EnvironmentList {
   checkedAt: number;
   /** `$SHELL` names something that is not there. */
   loginMissing: string | null;
+  /** The container engines found, in the order they are listed. */
+  engines: ContainerEngine[];
+  /** The first look for containers is still going. */
+  lookingForContainers: boolean;
+  containersCheckedAt: number | null;
 }
 
 /** What a profile starts (`sshterm_core::model::ProfileSource`). */
 export type ProfileSource =
   | { kind: "found"; key: string }
-  | { kind: "command"; program: string; args: string; cwd: string; env: EnvVar[] };
+  | { kind: "command"; program: string; args: string; cwd: string; env: EnvVar[] }
+  | { kind: "container"; engine: string; target: string; shell: ContainerShell; user: string; root: boolean; cwd: string };
 
 export interface ProfileInput {
   id?: Id;
@@ -567,6 +640,8 @@ export type TerminalMessage =
    * signal that ended the shell, when the server said.
    */
   | { type: "closed"; exitCode: number | null; error: CoreError | null; withoutStatus?: boolean; signal?: string | null }
+  /** A line of Elti's own before the output: `noBash`. */
+  | { type: "note"; note: CoreError }
   | ConnectEvent;
 
 /** A step of connecting (`sshterm_core::ssh::progress::Step`). */
@@ -725,6 +800,9 @@ export const api = {
   profileDelete: (id: Id) => invoke<void>("profile_delete", { id }),
   /** `null` goes back to the profile found first. */
   profileSetDefault: (id: Id | null) => invoke<void>("profile_set_default", { id }),
+  /** Starts the stopped container a profile follows (Start and Reopen). */
+  containerStart: (profile: Id) => invoke<void>("container_start", { profile }),
+  dockerDesktopOpen: () => invoke<void>("docker_desktop_open"),
   /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
   windowSnapLayouts: () => invoke<void>("window_snap_layouts"),
   /** The window's system menu (Restore, Move, Size, Minimize, Maximize, Close) at a point of the page, on Windows. */

@@ -32,8 +32,11 @@ import { type RateSample, addSample, rateOf } from "./transferRate";
 
 export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys" | "knownHosts";
 
-/** What the Environments list is narrowed to from the source list: one group, or all of them. */
-export type EnvironmentFilter = EnvironmentGroup | "all";
+/**
+ * What the Environments list is narrowed to from the source list: one group,
+ * all of them, all containers (`container`), or one engine's (`engine:docker:colima`).
+ */
+export type EnvironmentFilter = EnvironmentGroup | "all" | `engine:${string}`;
 
 /** What the host list is narrowed to from the source list. */
 export type HostFilter = { kind: "all" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };

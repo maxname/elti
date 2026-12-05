@@ -172,7 +172,10 @@ pub fn profile_set_default(state: State<'_, AppState>, id: Option<Id>) -> Cmd<()
 /// Starts the stopped container a profile follows (Start and Reopen).
 #[tauri::command]
 pub async fn container_start(state: State<'_, AppState>, profile: Id) -> Cmd<()> {
-    core(&state)?.start_container(profile).await.map_err(message)
+    core(&state)?
+        .start_container(profile)
+        .await
+        .map_err(message)
 }
 
 /// Opens Docker Desktop, from the note that says it is not running.

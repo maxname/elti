@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { macList, profile } from "../test/environments";
+import { boxProfile, container, dockerList, engine, macList, profile } from "../test/environments";
 import {
   commandLine,
+  containerShell,
+  containerStatus,
+  engineGroups,
+  engineWhere,
   groupProfiles,
   homeShort,
   isShowEnvironments,
@@ -103,5 +107,52 @@ describe("words for a profile", () => {
     list.profiles[2].missing = true;
     expect(offered(list).map((p) => p.id)).toEqual(["p-api"]);
     expect(offered(null)).toEqual([]);
+  });
+});
+
+describe("containers", () => {
+  const now = new Date(2026, 11, 4, 12, 0).getTime();
+
+  it("say how a container is, with its lamp", () => {
+    expect(containerStatus(container({ id: "a", name: "a", startedAt: now - 3 * 3_600_000 }), now)).toEqual({ text: "Running, 3 h", tone: "good" });
+    expect(containerStatus(container({ id: "a", name: "a", startedAt: now - 45_000 }), now).text).toBe("Running, 45 s");
+    expect(containerStatus(container({ id: "a", name: "a", state: "exited", exitCode: 0, finishedAt: now - 2 * 86_400_000 }), now)).toEqual({
+      text: "Exited (0) 2 d ago",
+      tone: "off",
+    });
+    expect(containerStatus(container({ id: "a", name: "a", state: "exited", exitCode: 137, finishedAt: now - 60_000 }), now)).toEqual({
+      text: "Exited (137) 1 min ago",
+      tone: "bad",
+    });
+    expect(containerStatus(container({ id: "a", name: "a", state: "restarting", restarts: 4 }), now)).toEqual({ text: "Restarting (4)", tone: "warn" });
+    expect(containerStatus(null, now)).toEqual({ text: "Not there", tone: "off" });
+  });
+
+  it("say sh where a container has no bash", () => {
+    expect(containerShell(boxProfile("c", container({ id: "a", name: "db", hasBash: false })))).toEqual({ shell: "sh", note: "no bash" });
+    expect(containerShell(boxProfile("c", container({ id: "a", name: "api" })))).toEqual({ shell: "bash", note: null });
+  });
+
+  it("go in a group for each engine, one that did not answer with no containers", () => {
+    const list = dockerList();
+    const groups = engineGroups(list.profiles, list.engines);
+    expect(groups.map((g) => [g.label, g.profiles.map((p) => p.name)])).toEqual([
+      ["Docker Desktop", ["api-dev", "postgres-16", "migrate"]],
+      ["colima", []],
+    ]);
+    // An engine that answered and has none says nothing.
+    expect(engineGroups([], [engine({ id: "docker:default", name: "Docker" })])).toEqual([]);
+    // A profile of an engine no longer found keeps a group of its own.
+    const gone = { ...boxProfile("c-old", container({ id: "z", name: "old" }), "docker:orbstack"), groupLabel: "OrbStack" };
+    expect(engineGroups([gone], []).map((g) => g.label)).toEqual(["OrbStack"]);
+  });
+
+  it("say where an engine is", () => {
+    expect(engineWhere(engine({ id: "docker:colima", name: "colima" }))).toBe("context colima");
+    expect(engineWhere(engine({ id: "docker:default", name: "Docker", context: "default", socket: "/var/run/docker.sock" }))).toBe("/var/run/docker.sock");
+    expect(engineWhere(engine({ id: "podman:rootless", name: "Podman", kind: "podman", context: null, rootless: true, socket: "/run/user/1000/podman/podman.sock" }))).toBe(
+      "rootless, /run/user/1000/podman/podman.sock",
+    );
+    expect(engineWhere(engine({ id: "podman:machine", name: "Podman", kind: "podman", context: null, machine: true }))).toBe("Podman machine");
   });
 });

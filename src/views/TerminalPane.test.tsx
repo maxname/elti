@@ -11,7 +11,7 @@ import { WindowChrome } from "../components/chrome";
 import { asTyped, cwdOfOsc7, pastedLines } from "../components/terminal/Screen";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
-import { macList } from "../test/environments";
+import { dockerList, macList } from "../test/environments";
 import { type TerminalTab, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
 
@@ -25,7 +25,7 @@ interface FakeScreen {
   modes: { bracketedPasteMode: boolean };
 }
 
-const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false, osc: [] as ((data: string) => boolean)[] }));
+const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false, osc: [] as ((data: string) => boolean)[], written: [] as string[] }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -53,7 +53,9 @@ vi.mock("@xterm/xterm", () => ({
     focus() {
       this.focused = true;
     }
-    write() {}
+    write(data: string | Uint8Array) {
+      fake.written.push(typeof data === "string" ? data : new TextDecoder().decode(data));
+    }
     clear() {}
     // As xterm.js does: a paste is handed on like typing.
     paste(text: string) {
@@ -160,6 +162,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   fake.screens = [];
   fake.osc = [];
+  fake.written = [];
   fake.bracketed = false;
   writes = [];
   saved = [];
@@ -523,5 +526,64 @@ describe("a connection that fails", () => {
     act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "HUP" }));
     await tick();
     expect(screen.getByText("Shell 被信号 HUP 终止，没有退出代码。连接并未中断。")).toBeInTheDocument();
+  });
+});
+
+describe("a shell in a container", () => {
+  let local: { onmessage(message: TerminalMessage): void } | null;
+
+  async function openBox(id = "c-db") {
+    useStore.setState({ environments: dockerList() });
+    vi.mocked(api.terminalOpenLocal).mockImplementation(async (_profile, _cols, _rows, events) => {
+      local = events as unknown as typeof local;
+      return "s-box";
+    });
+    useStore.getState().openEnvironment(id);
+    render(
+      <WindowChrome mac>
+        <Live />
+        <div id="overlay" />
+      </WindowChrome>,
+    );
+    await tick();
+  }
+
+  it("says in a yellow first line that there is no bash, and which container and engine in the bars", async () => {
+    await openBox();
+    expect(api.terminalOpenLocal).toHaveBeenCalledWith("c-db", expect.any(Number), expect.any(Number), expect.anything());
+    act(() => local!.onmessage({ type: "note", note: { code: "noBash", args: { name: "postgres-16" }, message: "no bash" } }));
+    expect(fake.written.join("")).toContain("\x1b[33mbash is not in this container, so Elti opened sh.");
+    expect(screen.getByRole("banner")).toHaveTextContent("postgres-16postgres:16-alpine");
+    expect(screen.getByText("Docker Desktop")).toBeInTheDocument();
+  });
+
+  it("says when the container stopped under the shell, and Start and Reopen starts it and opens it again", async () => {
+    vi.spyOn(api, "containerStart").mockResolvedValue(undefined);
+    await openBox();
+    const at = new Date(2026, 11, 4, 14, 2, 11).getTime();
+    act(() =>
+      local!.onmessage({
+        type: "closed",
+        exitCode: 137,
+        error: { code: "containerStopped", args: { name: "postgres-16", at: String(at), code: "137", why: "killed" }, message: "stopped" },
+      }),
+    );
+    expect(fake.written.join("")).toContain("The container stopped at 14:02:11 (exit code 137).");
+    const banner = screen.getByText(/The container postgres-16 stopped at 14:02:11\./).closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("Its exit code is 137: it ran out of memory or was killed.");
+    expect(banner).toHaveTextContent("Elti does not start containers by itself.");
+    expect(within(banner).queryByRole("button", { name: /Restart/ })).toBeNull();
+    fireEvent.click(within(banner).getByRole("button", { name: "Start and Reopen" }));
+    await tick();
+    expect(api.containerStart).toHaveBeenCalledWith("c-db");
+    expect(api.terminalOpenLocal).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/stopped at 14:02:11\./)).toBeNull();
+  });
+
+  it("offers only Close Tab when the container was removed", async () => {
+    await openBox();
+    act(() => local!.onmessage({ type: "closed", exitCode: null, error: { code: "containerRemoved", args: { name: "postgres-16" }, message: "removed" } }));
+    const banner = screen.getByText("The container postgres-16 was removed.").closest("[role=status]") as HTMLElement;
+    expect(within(banner).getAllByRole("button").map((b) => b.textContent)).toEqual(["Close Tab"]);
   });
 });

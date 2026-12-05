@@ -417,7 +417,7 @@ function ProfilePopup() {
     let cancelled = false;
     api.environments().then(
       (found) => cancelled || setList(found),
-      () => cancelled || setList({ profiles: [], defaultProfile: null, checkedAt: 0, loginMissing: null }),
+      () => cancelled || setList({ profiles: [], defaultProfile: null, checkedAt: 0, loginMissing: null, engines: [], lookingForContainers: false, containersCheckedAt: null }),
     );
     return () => {
       cancelled = true;

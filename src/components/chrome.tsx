@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   SquareTerminal,
   Tag as TagIcon,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -478,6 +479,7 @@ function SideItem({
   label,
   count,
   lamp,
+  warn,
   active,
   onClick,
 }: {
@@ -486,6 +488,8 @@ function SideItem({
   count: number;
   /** Says what is running, when something is. */
   lamp?: string | false;
+  /** Says what is wrong, when something is: an engine that does not answer. */
+  warn?: string | false;
   active: boolean;
   onClick(): void;
 }) {
@@ -493,6 +497,11 @@ function SideItem({
     <button type="button" aria-current={active ? "page" : undefined} className="side-item" onClick={onClick}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {warn && (
+        <span role="img" aria-label={warn} title={warn} className="flex text-warn">
+          <TriangleAlert size={12} />
+        </span>
+      )}
       {lamp && (
         <span role="img" aria-label={lamp} title={lamp} className="flex">
           <Lamp tone="good" />
@@ -599,6 +608,32 @@ export function Sidebar() {
               count={source.profiles.length}
               active={environmentFilter === source.group}
               onClick={() => setEnvironmentFilter(source.group)}
+            />
+          ))}
+        </>
+      )}
+      {section === "environments" && (environments?.engines.length ?? 0) > 0 && (
+        <>
+          <SideHeader>{t("containers.heading")}</SideHeader>
+          <SideItem
+            icon={<ProfileMark group="container" size={15} className="" />}
+            label={t("containers.all")}
+            count={environments?.profiles.filter((p) => p.group === "container" && !p.hidden).length ?? 0}
+            active={environmentFilter === "container"}
+            onClick={() => setEnvironmentFilter("container")}
+          />
+          {environments?.engines.map((engine) => (
+            <SideItem
+              key={engine.id}
+              icon={<ProfileMark group="container" size={15} className={engine.problem ? "text-ink3" : ""} />}
+              label={engine.name}
+              count={environments.profiles.filter((p) => p.group === "container" && p.engine === engine.id && !p.hidden).length}
+              warn={
+                engine.problem !== null &&
+                t(`containers.short.${engine.problem.reason.code}` as "containers.short.engineFailed", { ...engine.problem.reason.args, name: engine.name })
+              }
+              active={environmentFilter === `engine:${engine.id}`}
+              onClick={() => setEnvironmentFilter(`engine:${engine.id}`)}
             />
           ))}
         </>

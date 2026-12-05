@@ -2,13 +2,13 @@
 // where they come from, and the way to Environments. A profile opens in a new
 // tab, or with ⌥ (Alt) held in a split beside the terminal in front.
 
-import { Hammer, Layers, LayoutList, SquarePen, SquareTerminal } from "lucide-react";
+import { Box, Hammer, Layers, LayoutList, SquarePen, SquareTerminal } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import type { EnvironmentGroup, EnvironmentProfile } from "../lib/api";
-import { groupProfiles, homeShort, newTabKeys, offered, showEnvironmentsKeys } from "../lib/environments";
+import { type ProfileGroup, groupProfiles, homeShort, newTabKeys, offered, showEnvironmentsKeys } from "../lib/environments";
 import { useStore } from "../lib/store";
 import { cx } from "./ui";
 
@@ -18,6 +18,7 @@ export function ProfileMark({ group, size = 14, className }: { group: Environmen
   if (group === "wsl") return <Layers {...props} />;
   if (group === "visualStudio") return <Hammer {...props} />;
   if (group === "custom") return <SquarePen {...props} />;
+  if (group === "container") return <Box {...props} />;
   return <SquareTerminal {...props} />;
 }
 
@@ -35,7 +36,13 @@ export function ProfileMenu({ anchor, onClose }: { anchor: RefObject<HTMLElement
   const [at, setAt] = useState(0);
   const [alt, setAlt] = useState(false);
 
-  const groups = groupProfiles(offered(list), info?.capabilities.os);
+  const shown = offered(list);
+  // Running containers, all engines together, each with its engine's name.
+  const boxes = shown.filter((p) => p.group === "container");
+  const groups: ProfileGroup[] = [
+    ...groupProfiles(shown, info?.capabilities.os),
+    ...(boxes.length > 0 ? [{ key: "container", group: "container" as const, label: t("containers.heading"), profiles: boxes }] : []),
+  ];
   const entries: Entry[] = [...groups.flatMap((g) => g.profiles.map((profile) => ({ kind: "profile" as const, profile }))), { kind: "environments" }];
 
   // Under the +, its right edge on the window's.
@@ -127,6 +134,8 @@ export function ProfileMenu({ anchor, onClose }: { anchor: RefObject<HTMLElement
                   <kbd className="kbd flex-none">{newTabKeys(mac)}</kbd>
                 ) : on ? (
                   <span className={cx("flex-none text-[11.5px]", alt ? "text-ink" : "text-ink2")}>{hint}</span>
+                ) : profile.group === "container" ? (
+                  <span className="min-w-0 truncate text-[11.5px] text-ink3">{profile.groupLabel}</span>
                 ) : profile.group === "custom" && profile.cwd ? (
                   <span className="min-w-0 truncate text-[11.5px] text-ink3">{homeShort(profile.cwd, info?.home)}</span>
                 ) : null}

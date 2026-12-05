@@ -3,8 +3,8 @@
 // the inspector. A row opens in a tab (Return, a double click) or in a split.
 
 import { open as chooseFile } from "@tauri-apps/plugin-dialog";
-import { Columns2, PanelRight, Plus, RotateCw, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Columns2, Info, PanelRight, Plus, RotateCw, TriangleAlert, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Panes, PaletteButton, StatusRow, Title, TitleTools, sessionsItem, useActivity } from "../components/chrome";
@@ -37,7 +37,9 @@ import {
   Hint,
   Lamp,
   Para,
+  Popup,
   Refusal,
+  Segmented,
   Sheet,
   SheetFooter,
   SheetForm,
@@ -47,8 +49,31 @@ import {
   ToolButton,
   cx,
 } from "../components/ui";
-import { type EnvVar, type EnvironmentProfile, type Id, type ProfileInput, api } from "../lib/api";
-import { commandLine, groupLabel, groupProfiles, homeShort, newTabKeys, openCounts } from "../lib/environments";
+import {
+  type ContainerEngine,
+  type ContainerShell,
+  type EnvVar,
+  type EnvironmentGroup,
+  type EnvironmentList,
+  type EnvironmentProfile,
+  type Id,
+  type ProfileInput,
+  api,
+} from "../lib/api";
+import {
+  commandLine,
+  containerRunning,
+  containerShell,
+  containerStatus,
+  engineGroups,
+  engineOf,
+  engineWhere,
+  groupLabel,
+  groupProfiles,
+  homeShort,
+  newTabKeys,
+  openCounts,
+} from "../lib/environments";
 import { errorText } from "../lib/errors";
 import { formatWhen, whenStep } from "../lib/format";
 import { locale, t } from "../lib/i18n";
@@ -61,6 +86,15 @@ const COLUMNS = {
   cwd: { label: "environments.columns.cwd", flex: "1 1 130px" },
   status: { label: "environments.columns.status", width: 150 },
   last: { label: "environments.columns.last", width: 124, align: "right" },
+} satisfies Record<string, Column>;
+
+/** The columns of containers alone (All Containers, one engine's). */
+const BOX_COLUMNS = {
+  name: { label: "containers.columns.name", flex: "1.1 1 160px" },
+  image: { label: "containers.columns.image", flex: "1.3 1 180px" },
+  shell: { label: "containers.columns.shell", width: 124 },
+  ports: { label: "containers.columns.ports", flex: "0.8 1 110px" },
+  status: { label: "containers.columns.status", width: 170 },
 } satisfies Record<string, Column>;
 
 /** Saves a change about a profile and lists them again; a refusal goes to `onError` or the status bar. */
@@ -81,9 +115,19 @@ function inputOf(profile: EnvironmentProfile, patch: Partial<ProfileInput> = {})
   return {
     id: profile.id,
     name: profile.foundKey ? (profile.foundName ? profile.name : "") : profile.name,
-    source: profile.foundKey
-      ? { kind: "found", key: profile.foundKey }
-      : { kind: "command", program: profile.program, args: profile.args, cwd: profile.cwd, env: profile.env },
+    source: profile.container
+      ? {
+          kind: "container",
+          engine: profile.engine ?? "",
+          target: profile.container.target,
+          shell: profile.container.shell,
+          user: profile.container.user,
+          root: profile.container.root,
+          cwd: profile.cwd,
+        }
+      : profile.foundKey
+        ? { kind: "found", key: profile.foundKey }
+        : { kind: "command", program: profile.program, args: profile.args, cwd: profile.cwd, env: profile.env },
     hidden: profile.hidden,
     inMenu: profile.inMenu,
     makeDefault: false,
@@ -109,30 +153,44 @@ export function EnvironmentsView() {
   const [selected, setSelected] = useState<Id | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [showHidden, setShowHidden] = useState(false);
+  const [hideStopped, setHideStopped] = useState(false);
   const [editing, setEditing] = useState<EnvironmentProfile | "new" | null>(null);
   const [deleting, setDeleting] = useState<EnvironmentProfile | null>(null);
 
   // Listed each time the screen comes up; looked for anew only by Refresh.
+  // Containers follow their engines by themselves (environments-changed).
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
+  // All containers, or one engine's: the containers' own table.
+  const boxes = filter === "container" || filter.startsWith("engine:");
+  const engineFilter = filter.startsWith("engine:") ? filter.slice("engine:".length) : null;
+  const engines = useMemo(() => list?.engines ?? [], [list]);
   const profiles = useMemo(() => list?.profiles ?? [], [list]);
   const counts = useMemo(() => openCounts(allPanes(tabs), list), [tabs, list]);
-  const hiddenCount = profiles.filter((p) => p.hidden).length;
-  const shownProfiles = profiles.filter((p) => (showHidden || !p.hidden) && (filter === "all" || p.group === filter));
-  const groups = groupProfiles(shownProfiles, os);
+  const inScope = profiles.filter((p) => (boxes ? p.group === "container" && (!engineFilter || p.engine === engineFilter) : filter === "all" || p.group === filter));
+  const hiddenCount = inScope.filter((p) => p.hidden).length;
+  const stoppedCount = inScope.filter((p) => p.group === "container" && !p.hidden && !containerRunning(p)).length;
+  const shownProfiles = inScope.filter((p) => (showHidden || !p.hidden) && !(hideStopped && boxes && !containerRunning(p)));
+  const scopeEngines = engines.filter((e) => !engineFilter || e.id === engineFilter);
+  const groups = [
+    ...(boxes ? [] : groupProfiles(shownProfiles, os)),
+    ...(boxes || filter === "all" ? engineGroups(shownProfiles, scopeEngines) : []),
+  ];
   const visible = groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.profiles));
   const ids = visible.map((p) => p.id);
   const profile = profiles.find((p) => p.id === selected) ?? null;
   const defaultId = list?.defaultProfile ?? null;
+  const columns = boxes ? BOX_COLUMNS : COLUMNS;
 
-  // The default one is selected at first, as in the mockups.
+  // The default one is selected at first, as in the mockups; among containers, the first.
   useEffect(() => {
     if (selected === null && defaultId && ids.includes(defaultId)) setSelected(defaultId);
+    else if (selected === null && boxes && ids.length > 0) setSelected(ids[0]);
     else if (selected && !ids.includes(selected)) setSelected(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids.join(" "), defaultId]);
+  }, [ids.join(" "), defaultId, boxes]);
 
   const toggle = (key: string) =>
     setCollapsed((previous) => {
@@ -149,25 +207,32 @@ export function EnvironmentsView() {
   const useForNewTabs = (target: EnvironmentProfile) => void change(() => api.profileSetDefault(target.id));
 
   const keys = newTabKeys(mac);
-  const empty = list !== null && profiles.length === 0;
+  const noShells = list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && !list.lookingForContainers;
+  const empty = boxes ? list !== null && engines.length === 0 && !list.lookingForContainers : noShells;
   const notes: Record<string, string | undefined> = {};
   for (const group of groups) {
+    if (group.engine) {
+      notes[group.key] = engineWhere(group.engine);
+      continue;
+    }
     const sources = [...new Set(group.profiles.flatMap((p) => (p.foundBy ? [p.foundBy] : [])))];
     if (sources.length > 0) notes[group.key] = t("environments.foundFrom", { sources: new Intl.ListFormat(locale(), { type: "conjunction" }).format(sources) });
   }
   const welcome = profiles.length > 0 && profiles.every((p) => p.foundKey && p.lastOpenedAt === null && !p.foundName);
+  const title = boxes ? (engineFilter ? (engines.find((e) => e.id === engineFilter)?.name ?? t("containers.title")) : t("containers.title")) : t("environments.title");
+  const running = inScope.filter((p) => p.group === "container" && containerRunning(p)).length;
   let index = 0;
 
   return (
     <>
-      <Title detail={filter === "all" ? undefined : groupLabel(filter, os)} mono={false}>
-        {t("environments.title")}
+      <Title detail={filter === "all" || boxes ? undefined : groupLabel(filter as EnvironmentGroup, os)} mono={false}>
+        {title}
       </Title>
       <TitleTools>
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
           {t("environments.newProfile")}
         </Button>
-        <ToolButton label={t("environments.refresh")} disabled={looking} onClick={() => void refresh(true)}>
+        <ToolButton label={boxes ? t("containers.refresh") : t("environments.refresh")} disabled={looking} onClick={() => void refresh(true)}>
           <RotateCw size={15} className={cx(looking && "animate-spin")} />
         </ToolButton>
         <ToolButton
@@ -184,7 +249,7 @@ export function EnvironmentsView() {
       <Panes>
         <main className="flex min-w-0 flex-1 flex-col">
           <List
-            label={t("environments.title")}
+            label={title}
             ids={ids}
             selected={selected}
             onSelect={setSelected}
@@ -193,10 +258,14 @@ export function EnvironmentsView() {
               const target = profiles.find((p) => p.id === id);
               if (target) remove(target);
             }}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(columns)} />}
             focusOnMount
             empty={
-              empty ? (
+              empty && boxes ? (
+                <EmptyState title={t("containers.empty.title")}>
+                  {mac ? t("containers.empty.textMac") : t("containers.empty.text")} {t("containers.empty.install")}
+                </EmptyState>
+              ) : empty ? (
                 <EmptyState
                   title={t("environments.empty.title")}
                   actions={
@@ -207,38 +276,55 @@ export function EnvironmentsView() {
                 >
                   {onThisMachine(os ?? "", { mac: t("environments.empty.textMac"), windows: t("environments.empty.textWindows"), other: t("environments.empty.text") })}
                 </EmptyState>
-              ) : list !== null && ids.length === 0 && groups.length === 0 ? (
-                <ListNote>{t("environments.noneHere")}</ListNote>
+              ) : list !== null && ids.length === 0 && groups.length === 0 && !(boxes && list.lookingForContainers) ? (
+                <ListNote>{boxes ? t("containers.none") : t("environments.noneHere")}</ListNote>
               ) : undefined
             }
           >
+            {(boxes || filter === "all") && list?.lookingForContainers && engines.length === 0 && (
+              <EngineNote tone="wait" title={t("containers.looking")} text={t("containers.lookingText")} />
+            )}
             {groups.map((group) => {
               const open = !collapsed.has(group.key);
+              const problem = group.engine?.problem ?? null;
               return (
                 <div key={group.key} className="contents">
                   <GroupRow
                     name={group.label}
-                    count={group.profiles.length}
+                    count={problem && group.profiles.length === 0 ? undefined : group.profiles.length}
                     open={open}
                     onToggle={() => toggle(group.key)}
                     mark={<ProfileMark group={group.group} size={12} className="text-ink3" />}
                     note={notes[group.key]}
                   />
+                  {open && problem && group.engine && <ProblemNote engine={group.engine} onTryAgain={() => void refresh(true)} />}
                   {open &&
-                    group.profiles.map((p) => (
-                      <ProfileRow
-                        key={p.id}
-                        profile={p}
-                        home={home}
-                        keys={keys}
-                        isDefault={p.id === defaultId}
-                        open={counts.get(p.id) ?? 0}
-                        alt={index++ % 2 === 1}
-                        selected={p.id === selected}
-                        onSelect={() => setSelected(p.id)}
-                        onOpen={() => openEnvironment(p.id)}
-                      />
-                    ))}
+                    group.profiles.map((p) =>
+                      boxes ? (
+                        <BoxRow
+                          key={p.id}
+                          profile={p}
+                          open={counts.get(p.id) ?? 0}
+                          alt={index++ % 2 === 1}
+                          selected={p.id === selected}
+                          onSelect={() => setSelected(p.id)}
+                          onOpen={() => openEnvironment(p.id)}
+                        />
+                      ) : (
+                        <ProfileRow
+                          key={p.id}
+                          profile={p}
+                          home={home}
+                          keys={keys}
+                          isDefault={p.id === defaultId}
+                          open={counts.get(p.id) ?? 0}
+                          alt={index++ % 2 === 1}
+                          selected={p.id === selected}
+                          onSelect={() => setSelected(p.id)}
+                          onOpen={() => openEnvironment(p.id)}
+                        />
+                      ),
+                    )}
                 </div>
               );
             })}
@@ -259,18 +345,37 @@ export function EnvironmentsView() {
                 </Button>
               </>
             )}
+            {boxes && (stoppedCount > 0 || hideStopped) && (
+              <Button size="xs" aria-pressed={hideStopped} onClick={() => setHideStopped(!hideStopped)}>
+                {hideStopped ? t("containers.showStopped") : t("containers.hideStopped")}
+              </Button>
+            )}
             <span className="pl-2">
-              {profile ? t("common.oneOfSelected", { count: ids.length }) : t("environments.count", { count: ids.length })}
+              {profile && ids.includes(profile.id)
+                ? t("common.oneOfSelected", { count: ids.length })
+                : boxes
+                  ? t("containers.count", { count: ids.length })
+                  : t("environments.count", { count: ids.length })}
             </span>
           </PaneFooter>
         </main>
 
         {inspector.open && !empty && (
           <Inspector label={profile ? t("common.detailsOf", { name: profile.name }) : t("common.details")}>
-            {profile ? (
+            {profile?.group === "container" ? (
+              <ContainerDetails
+                profile={profile}
+                engine={engineOf(profile, list)}
+                open={counts.get(profile.id) ?? 0}
+                onOpen={() => openEnvironment(profile.id)}
+                onSplit={() => openEnvironment(profile.id, "split")}
+                onEdit={() => setEditing(profile)}
+                onForget={() => setDeleting(profile)}
+              />
+            ) : profile ? (
               <ProfileDetails
                 profile={profile}
-                list={{ defaultId, checkedAt: list?.checkedAt ?? 0, count: profiles.filter((p) => p.foundKey).length }}
+                list={{ defaultId, checkedAt: list?.checkedAt ?? 0, count: profiles.filter((p) => p.foundKey && p.group !== "container").length }}
                 home={home}
                 keys={keys}
                 open={counts.get(profile.id) ?? 0}
@@ -292,22 +397,55 @@ export function EnvironmentsView() {
       <StatusRow>
         <StatusBar
           left={[
-            <StatusItem>{profiles.length === 0 ? t("environments.none") : t("environments.count", { count: profiles.length - hiddenCount })}</StatusItem>,
-            counts.size > 0 ? (
+            boxes ? (
+              <StatusItem>
+                {inScope.length === 0
+                  ? t("containers.none")
+                  : [t("containers.running", { count: running }), ...(inScope.length - running > 0 ? [t("containers.stopped", { count: inScope.length - running })] : [])].join(", ")}
+              </StatusItem>
+            ) : (
+              <StatusItem>{profiles.length === 0 ? t("environments.none") : t("environments.count", { count: profiles.length - profiles.filter((p) => p.hidden).length })}</StatusItem>
+            ),
+            !boxes && counts.size > 0 ? (
               <StatusItem>
                 <Lamp tone="good" />
                 <span>{t("environments.localTabs", { count: [...counts.values()].reduce((a, b) => a + b, 0) })}</span>
               </StatusItem>
-            ) : (
+            ) : boxes ? null : (
               sessionsItem(activity.sessions)
             ),
-            list?.loginMissing ? (
+            ...scopeEngines
+              .filter((e) => boxes || e.problem)
+              .map((e) =>
+                e.problem ? (
+                  <StatusItem key={e.id} className={problemTone(e) === "bad" ? "text-bad" : "text-warn"}>
+                    {problemTone(e) === "bad" ? <Lamp tone="bad" /> : <TriangleAlert size={12} />}
+                    <span className="truncate">{t(`containers.short.${e.problem.reason.code}` as "containers.short.engineFailed", { name: e.name })}</span>
+                  </StatusItem>
+                ) : (
+                  <StatusItem key={e.id}>
+                    <Lamp tone="good" />
+                    <span>{e.name}</span>
+                  </StatusItem>
+                ),
+              ),
+            !boxes && list?.loginMissing ? (
               <StatusItem className="text-warn">
                 <span className="truncate">{t("environments.loginMissing", { path: list.loginMissing })}</span>
               </StatusItem>
             ) : null,
           ]}
-          right={[<StatusItem>{looking || !list ? t("environments.looking") : checkedText(list.checkedAt)}</StatusItem>]}
+          right={[
+            <StatusItem>
+              {boxes
+                ? list?.lookingForContainers
+                  ? t("containers.looking")
+                  : t("containers.updatesByItself")
+                : looking || !list
+                  ? t("environments.looking")
+                  : checkedText(list.checkedAt)}
+            </StatusItem>,
+          ]}
         />
       </StatusRow>
 
@@ -318,7 +456,10 @@ export function EnvironmentsView() {
           keys={keys}
           os={os}
           home={home}
+          list={list}
+          startIn={boxes || editing === "new" ? (boxes ? "container" : "command") : undefined}
           onSaved={(id) => setSelected(id)}
+          onHide={editing !== "new" && editing.foundKey ? () => void change(() => api.profileHide(editing.id, editing.foundKey, true)) : undefined}
           onClose={() => setEditing(null)}
         />
       )}
@@ -335,6 +476,98 @@ export function EnvironmentsView() {
     </>
   );
 }
+
+/** Whether an engine's trouble is a failure (red) or a wait (yellow): no access is the user's to fix. */
+function problemTone(engine: ContainerEngine): "bad" | "warn" {
+  const code = engine.problem?.reason.code ?? "";
+  return code.startsWith("engineNoAccess") || code === "engineFailed" ? "bad" : "warn";
+}
+
+/** A line in the table that says something instead of listing: a look still going. */
+function EngineNote({ tone, title, text, actions }: { tone: "wait" | "warn" | "bad" | "info"; title: string; text?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div role="row" className="flex min-h-[46px] items-center gap-3 border-b border-edge py-1.5 pr-2.5 pl-[30px]">
+      <span className="flex w-4 flex-none justify-center">
+        {tone === "wait" ? (
+          <RotateCw size={13} className="animate-spin text-ink3" />
+        ) : tone === "info" ? (
+          <Info size={14} className="text-ink3" />
+        ) : (
+          <TriangleAlert size={14} className={tone === "bad" ? "text-bad" : "text-warn"} />
+        )}
+      </span>
+      <div role="cell" className="min-w-0 flex-1">
+        <p className={cx("text-[13px] leading-[18px]", tone === "bad" && "text-bad")}>{title}</p>
+        {text && <p className="selectable text-[11px] leading-[15px] text-ink2">{text}</p>}
+      </div>
+      {actions && <div className="flex flex-none items-center gap-1.5">{actions}</div>}
+    </div>
+  );
+}
+
+/** An engine that did not answer, in its group: why, and what helps (ui-rules §10). */
+function ProblemNote({ engine, onTryAgain }: { engine: ContainerEngine; onTryAgain(): void }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const problem = engine.problem;
+  if (!problem) return null;
+  const code = problem.reason.code as keyof typeof ENGINE_WORDS;
+  const words = ENGINE_WORDS[code] ?? ENGINE_WORDS.engineFailed;
+  const args = { ...problem.reason.args, name: engine.name };
+  const command = problem.actions.find((a) => a.kind === "copyCommand");
+  return (
+    <EngineNote
+      tone={problemTone(engine)}
+      title={t(words.title, args)}
+      text={
+        <>
+          {t(words.text, args)}
+          {command?.kind === "copyCommand" && (
+            <>
+              {" "}
+              <span className="font-mono text-ink">{command.command}</span>
+            </>
+          )}
+        </>
+      }
+      actions={problem.actions.map((action) =>
+        action.kind === "openDockerDesktop" ? (
+          <Button key={action.kind} size="sm" onClick={() => void api.dockerDesktopOpen().catch((error) => notifyError(error))}>
+            {t("containers.openDockerDesktop")}
+          </Button>
+        ) : action.kind === "copyCommand" ? (
+          <Button
+            key={action.kind}
+            size="sm"
+            onClick={() =>
+              void navigator.clipboard.writeText(action.command).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              })
+            }
+          >
+            {copied ? t("containers.copied") : t("containers.copyCommand")}
+          </Button>
+        ) : (
+          <Button key={action.kind} size="sm" onClick={onTryAgain}>
+            {t("common.tryAgain")}
+          </Button>
+        ),
+      )}
+    />
+  );
+}
+
+/** The words of each engine's trouble: a title and what to do. */
+const ENGINE_WORDS = {
+  dockerDesktopNotRunning: { title: "containers.engines.dockerDesktopNotRunning.title", text: "containers.engines.dockerDesktopNotRunning.text" },
+  engineNotRunning: { title: "containers.engines.engineNotRunning.title", text: "containers.engines.engineNotRunning.text" },
+  engineNotRunningStart: { title: "containers.engines.engineNotRunningStart.title", text: "containers.engines.engineNotRunningStart.text" },
+  engineNoAccessGroup: { title: "containers.engines.engineNoAccessGroup.title", text: "containers.engines.engineNoAccessGroup.text" },
+  engineNoAccess: { title: "containers.engines.engineNoAccess.title", text: "containers.engines.engineNoAccess.text" },
+  engineNotAnswering: { title: "containers.engines.engineNotAnswering.title", text: "containers.engines.engineNotAnswering.text" },
+  engineFailed: { title: "containers.engines.engineFailed.title", text: "containers.engines.engineFailed.text" },
+} as const;
 
 /** "Looked for shells today, 09:12". */
 export function checkedText(at: number, now = Date.now()): string {
@@ -365,6 +598,7 @@ function ProfileRow({
 }) {
   const { t } = useTranslation();
   const faint = profile.hidden || profile.missing;
+  const box = profile.group === "container";
   return (
     <Row id={profile.id} selected={selected} alt={alt} className={cx(faint && "opacity-55")} onSelect={onSelect} onActivate={onOpen}>
       <Cell column={COLUMNS.name} row>
@@ -375,12 +609,14 @@ function ProfileRow({
         {profile.missing && <span className="flex-none text-[11px] text-ink3">{t("environments.notFound")}</span>}
       </Cell>
       <Cell column={COLUMNS.command} className="r2 font-mono text-[12px]">
-        <span title={commandLine(profile, undefined, true)}>{commandLine(profile, home)}</span>
+        {box ? <ShellText profile={profile} /> : <span title={commandLine(profile, undefined, true)}>{commandLine(profile, home)}</span>}
       </Cell>
       <Cell column={COLUMNS.cwd} className="r2 font-mono text-[12px]">
-        {profile.cwd ? homeShort(profile.cwd, home) : "~"}
+        {box ? profile.cwd || profile.container?.current?.workdir || "/" : profile.cwd ? homeShort(profile.cwd, home) : "~"}
       </Cell>
-      {open > 0 ? (
+      {box && open === 0 ? (
+        <BoxStatus profile={profile} column={COLUMNS.status} />
+      ) : open > 0 ? (
         <Cell column={COLUMNS.status} row className="!gap-1.5 text-good">
           <Lamp tone="good" />
           <span>{t("environments.tabsOpen", { count: open })}</span>
@@ -394,6 +630,238 @@ function ProfileRow({
         {profile.lastOpenedAt ? formatWhen(profile.lastOpenedAt) : t("common.never")}
       </Cell>
     </Row>
+  );
+}
+
+/** "bash", or "sh · no bash" where the container has none. */
+function ShellText({ profile }: { profile: EnvironmentProfile }) {
+  const { shell, note } = containerShell(profile);
+  return (
+    <span className="truncate" title={note ? `${shell} · ${note}` : shell}>
+      {shell}
+      {note && <span className="font-sans text-ink3"> · {note}</span>}
+    </span>
+  );
+}
+
+/** A container's state with its lamp: "Running, 3 h", "Exited (0) 2 h ago". */
+function BoxStatus({ profile, column }: { profile: EnvironmentProfile; column: Column }) {
+  const { text, tone } = containerStatus(profile.container?.current);
+  return (
+    <Cell column={column} row className={cx("!gap-1.5", tone === "bad" ? "text-bad" : tone === "good" ? "" : "r2")}>
+      <Lamp tone={tone} />
+      <span className="truncate">{text}</span>
+    </Cell>
+  );
+}
+
+/** A container in its own table: what it is, its shell, its ports and how it is. */
+function BoxRow({
+  profile,
+  open,
+  alt,
+  selected,
+  onSelect,
+  onOpen,
+}: {
+  profile: EnvironmentProfile;
+  open: number;
+  alt: boolean;
+  selected: boolean;
+  onSelect(): void;
+  onOpen(): void;
+}) {
+  const { t } = useTranslation();
+  const current = profile.container?.current ?? null;
+  const faint = profile.hidden || profile.missing || !containerRunning(profile);
+  return (
+    <Row id={profile.id} selected={selected} alt={alt} className={cx((profile.hidden || profile.missing) && "opacity-55")} onSelect={onSelect} onActivate={onOpen}>
+      <Cell column={BOX_COLUMNS.name} row>
+        <ProfileMark group="container" className={cx(faint && "text-ink3")} />
+        <span className={cx("truncate font-medium", faint && "text-ink2")}>{profile.name}</span>
+        {open > 0 && (
+          <span className="flex-none text-[11px] text-good" title={t("environments.tabsOpen", { count: open })}>
+            {t("environments.tabsOpen", { count: open })}
+          </span>
+        )}
+      </Cell>
+      <Cell column={BOX_COLUMNS.image} className="r2 font-mono text-[12px]">
+        <span title={current?.image}>{current?.image ?? "–"}</span>
+      </Cell>
+      <Cell column={BOX_COLUMNS.shell} className="r2 font-mono text-[12px]">
+        <ShellText profile={profile} />
+      </Cell>
+      <Cell column={BOX_COLUMNS.ports} className="r2 font-mono text-[12px]">
+        <span title={current?.ports.join(", ")}>{current && current.ports.length > 0 ? current.ports.join(", ") : "–"}</span>
+      </Cell>
+      <BoxStatus profile={profile} column={BOX_COLUMNS.status} />
+    </Row>
+  );
+}
+
+/** The inspector of a container: the container now there, its shell, what the profile follows, and where. */
+function ContainerDetails({
+  profile,
+  engine,
+  open,
+  onOpen,
+  onSplit,
+  onEdit,
+  onForget,
+}: {
+  profile: EnvironmentProfile;
+  engine: ContainerEngine | null;
+  open: number;
+  onOpen(): void;
+  onSplit(): void;
+  onEdit(): void;
+  onForget(): void;
+}) {
+  const { t } = useTranslation();
+  const box = profile.container;
+  const current = box?.current ?? null;
+  const running = containerRunning(profile);
+  const shell = box?.shell ?? { kind: "bashThenSh" };
+  const program =
+    shell.kind === "other"
+      ? shell.command
+      : shell.kind === "sh"
+        ? t("containers.details.programChosenSh")
+        : current?.hasBash === true
+          ? t("containers.details.programBash")
+          : current?.hasBash === false
+            ? t("containers.details.programSh")
+            : t("containers.details.programBashThenSh");
+  const user = box?.root
+    ? t("containers.details.root")
+    : box?.user
+      ? box.user
+      : current?.user
+        ? t("containers.details.fromImage", { value: current.user })
+        : t("containers.details.asImage");
+  const cwd = profile.cwd
+    ? profile.cwd
+    : current?.workdir
+      ? t("containers.details.fromImage", { value: current.workdir })
+      : t("containers.details.asImage");
+  const status = containerStatus(current);
+  const engineDown = !!engine?.problem;
+
+  return (
+    <>
+      <InspectorHead
+        mark={<ProfileMark group="container" size={15} />}
+        title={profile.name}
+        detail={<span className="selectable font-mono">{current?.image ?? "–"}</span>}
+      >
+        <Button kind="primary" size="lg" className="flex-1" keys="↵" disabled={!running} onClick={onOpen}>
+          {t("environments.details.open")}
+        </Button>
+        <Button size="lg" aria-label={t("environments.details.splitRight")} title={t("environments.details.splitRight")} disabled={!running} onClick={onSplit}>
+          <Columns2 size={14} style={{ strokeWidth: 1.9 }} />
+        </Button>
+        <Button size="lg" onClick={onEdit}>
+          {t("common.editEllipsis")}
+        </Button>
+      </InspectorHead>
+
+      <InspectorSection title={t("containers.details.container")}>
+        {current ? (
+          <>
+            <Fact label={t("containers.columns.status")}>
+              <span className={cx("inline-flex items-center gap-1.5", status.tone === "bad" && "text-bad")}>
+                <Lamp tone={status.tone} />
+                {status.text}
+              </span>
+            </Fact>
+            <Fact label={t("containers.details.id")} mono>
+              {current.id.slice(0, 12)}
+            </Fact>
+            {running && current.startedAt ? (
+              <Fact label={t("containers.details.started")}>{formatWhen(current.startedAt)}</Fact>
+            ) : current.finishedAt ? (
+              <Fact label={t("containers.details.stopped")}>{formatWhen(current.finishedAt)}</Fact>
+            ) : null}
+            <Fact label={t("containers.details.ports")} mono={current.ports.length > 0} faint={current.ports.length === 0}>
+              {current.ports.length > 0 ? current.ports.join(", ") : t("environments.details.none")}
+            </Fact>
+            {current.compose && (
+              <Fact label={t("containers.details.compose")}>
+                {current.compose.project} › {current.compose.service}
+              </Fact>
+            )}
+          </>
+        ) : (
+          <Para className="px-3.5 !text-[12px] !leading-4 text-ink2">
+            {engineDown ? t("containers.details.engineDown", { name: engine?.name ?? "" }) : t("containers.details.gone")}
+          </Para>
+        )}
+      </InspectorSection>
+
+      <InspectorSection title={t("containers.details.shell")}>
+        <Fact label={t("containers.details.program")} mono={shell.kind === "other"}>
+          {program}
+        </Fact>
+        <Fact label={t("containers.details.user")} mono={!!box?.user && !box.root}>
+          {user}
+        </Fact>
+        <Fact label={t("containers.details.startsIn")} mono={!!profile.cwd}>
+          {cwd}
+        </Fact>
+      </InspectorSection>
+
+      {box && (
+        <InspectorSection title={t("containers.details.profile")}>
+          <Fact label={t("containers.details.follows")}>
+            {box.service ? t("containers.details.followsService", { service: box.service }) : t("containers.details.followsName", { name: box.target.replace(/^name:/, "") })}
+          </Fact>
+          <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">
+            {box.service ? t("containers.details.rebuiltService") : t("containers.details.rebuiltName")}
+          </Para>
+          <div className="flex gap-2 px-3.5 pt-2">
+            {profile.foundKey && !profile.missing && (
+              <Button size="sm" onClick={() => void change(() => api.profileHide(profile.id, profile.foundKey, !profile.hidden))}>
+                {profile.hidden ? t("environments.details.show") : t("environments.details.hide")}
+              </Button>
+            )}
+            {(profile.missing || !profile.foundKey) && (
+              <Button size="sm" onClick={onForget}>
+                {t("environments.details.forget")}
+              </Button>
+            )}
+          </div>
+        </InspectorSection>
+      )}
+
+      {engine && (
+        <InspectorSection title={t("containers.details.where")}>
+          <Fact label={t("containers.details.engine")}>{engine.version ? `${engine.name} · ${engine.version}` : engine.name}</Fact>
+          {engine.context ? (
+            <Fact label={t("containers.details.context")} mono>
+              {engine.context}
+            </Fact>
+          ) : engine.connection ? (
+            <Fact label={t("containers.details.context")} mono>
+              {engine.connection}
+            </Fact>
+          ) : null}
+          {engine.socket && (
+            <Fact label={t("containers.details.socket")} mono>
+              {engine.socket}
+            </Fact>
+          )}
+        </InspectorSection>
+      )}
+
+      <InspectorSection title={t("environments.details.activity")}>
+        <Fact label={t("environments.details.openNow")} faint={open === 0}>
+          {open > 0 ? t("environments.tabsOpen", { count: open }) : "–"}
+        </Fact>
+        <Fact label={t("environments.details.lastOpened")} faint={!profile.lastOpenedAt}>
+          {profile.lastOpenedAt ? formatWhen(profile.lastOpenedAt) : t("common.never")}
+        </Fact>
+      </InspectorSection>
+    </>
   );
 }
 
@@ -563,7 +1031,10 @@ export function ProfileSheet({
   keys,
   os,
   home,
+  list = null,
+  startIn,
   onSaved,
+  onHide,
   onClose,
 }: {
   profile: EnvironmentProfile | null;
@@ -571,35 +1042,70 @@ export function ProfileSheet({
   keys: string;
   os: string | undefined;
   home: string | undefined;
+  /** What the sheet offers for a container: the engines and their containers. */
+  list?: EnvironmentList | null;
+  /** What a new profile runs at first. */
+  startIn?: "command" | "container";
   onSaved(id: Id): void;
+  /** Hide Profile, for a found one. */
+  onHide?: () => void;
   onClose(): void;
 }) {
   const { t } = useTranslation();
   const found = profile?.foundKey ?? null;
+  const box = profile?.container ?? null;
+  const [runs, setRuns] = useState<"command" | "container">(box ? "container" : profile ? "command" : (startIn ?? "command"));
   const [name, setName] = useState(profile?.name ?? "");
-  const [program, setProgram] = useState(profile && !found ? profile.program : "");
-  const [args, setArgs] = useState(profile && !found ? profile.args : "");
+  const [program, setProgram] = useState(profile && !found && !box ? profile.program : "");
+  const [args, setArgs] = useState(profile && !found && !box ? profile.args : "");
   const [cwd, setCwd] = useState(profile && !found ? profile.cwd : "");
-  const [env, setEnv] = useState<EnvVar[]>(profile && !found ? profile.env : []);
+  const [env, setEnv] = useState<EnvVar[]>(profile && !found && !box ? profile.env : []);
   const [makeDefault, setMakeDefault] = useState(isDefault);
   const [inMenu, setInMenu] = useState(profile?.inMenu ?? true);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // In a container: which engine, which container (its service or name), and how its shell starts.
+  const engines = list?.engines ?? [];
+  const [engine, setEngine] = useState(profile?.engine ?? engines.find((e) => !e.problem)?.id ?? engines[0]?.id ?? "");
+  const targets = containerTargets(list, engine, box && profile?.engine === engine ? profile : null);
+  const [target, setTarget] = useState(box?.target ?? targets[0]?.target ?? "");
+  const chosen = targets.find((c) => c.target === target) ?? null;
+  const [shellKind, setShellKind] = useState<ContainerShell["kind"]>(box?.shell.kind ?? "bashThenSh");
+  const [other, setOther] = useState(box?.shell.kind === "other" ? box.shell.command : "");
+  const [user, setUser] = useState(box?.user ?? "");
+  const [root, setRoot] = useState(box?.root ?? false);
+  const inContainer = runs === "container";
   const windows = os === "windows";
-  const valid = name.trim() !== "" && (found !== null || program.trim() !== "");
+  const valid = inContainer
+    ? engine !== "" && target !== "" && (shellKind !== "other" || other.trim() !== "")
+    : name.trim() !== "" && (found !== null || program.trim() !== "");
+
+  const chooseEngine = (id: string) => {
+    setEngine(id);
+    setTarget(containerTargets(list, id, null)[0]?.target ?? "");
+  };
 
   const save = async () => {
     if (!valid || saving) return;
     setSaving(true);
     setRefusal(null);
+    const shell: ContainerShell = shellKind === "other" ? { kind: "other", command: other } : { kind: shellKind };
+    const source: ProfileInput["source"] | null = inContainer
+      ? { kind: "container", engine, target, shell, user: root ? "" : user, root, cwd }
+      : found
+        ? null
+        : { kind: "command", program, args, cwd, env };
+    // A new one in a container without a name of its own goes by its container's.
+    const named = inContainer && name.trim() === "" && !profile ? (chosen?.name ?? target) : name;
     const input: ProfileInput = profile
       ? inputOf(profile, {
-          name: found && name.trim() === profile.foundName ? "" : name,
+          name: found && name.trim() === profile.foundName ? "" : named,
           inMenu,
-          makeDefault: makeDefault && !isDefault,
-          ...(found ? {} : { source: { kind: "command", program, args, cwd, env } }),
+          makeDefault: makeDefault && !isDefault && !inContainer,
+          ...(source ? { source } : {}),
         })
-      : { name, source: { kind: "command", program, args, cwd, env }, hidden: null, inMenu, makeDefault };
+      : { name: named, source: source!, hidden: null, inMenu, makeDefault: makeDefault && !inContainer };
     // A found one keeps the name it was found under when given that name back.
     if (profile && found && name.trim() === (profile.foundName ?? profile.name)) input.name = "";
     const id = await change(() => api.profileSave(input), setRefusal);
@@ -625,15 +1131,105 @@ export function ProfileSheet({
   };
 
   const title = profile ? t("environments.sheet.editTitle", { name: profile.name }) : t("environments.sheet.newTitle");
+  const mark: EnvironmentGroup = inContainer ? "container" : (profile?.group ?? "custom");
   return (
     <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={() => void save()}>
-      <SheetTitle mark={<ProfileMark group={profile?.group ?? "custom"} size={16} />}>{title}</SheetTitle>
+      <SheetTitle mark={<ProfileMark group={mark} size={16} />}>{title}</SheetTitle>
       <SheetForm>
         <FormRow label={t("environments.sheet.name")} htmlFor="profile-name">
           <TextField id="profile-name" value={name} data-autofocus onChange={(event) => setName(event.target.value)} />
         </FormRow>
+        {!profile && engines.length > 0 && (
+          <FormRow label={t("containers.sheet.runs")}>
+            <Segmented<"command" | "container">
+              label={t("containers.sheet.runs")}
+              value={runs}
+              onChange={setRuns}
+              options={[
+                { value: "command", label: t("containers.sheet.aCommand") },
+                { value: "container", label: t("containers.sheet.inContainer") },
+              ]}
+            />
+          </FormRow>
+        )}
         <SheetRule />
-        {found && profile ? (
+        {inContainer ? (
+          <>
+            <FormRow label={t("containers.sheet.where")} htmlFor="profile-engine">
+              <Popup id="profile-engine" className="min-w-0 flex-1" value={engine} disabled={!!profile} onChange={(event) => chooseEngine(event.target.value)}>
+                {engines.length === 0 && <option value="">{t("containers.notFound")}</option>}
+                {engines.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.context && e.context !== e.name ? `${e.name} — ${e.context}` : e.name}
+                  </option>
+                ))}
+              </Popup>
+              {engines.length === 0 && <Hint>{t("containers.sheet.noEngine")}</Hint>}
+            </FormRow>
+            <FormRow label={t("containers.sheet.container")} htmlFor="profile-container">
+              <Popup id="profile-container" className="min-w-0 flex-1" value={target} disabled={!!profile} onChange={(event) => setTarget(event.target.value)}>
+                {targets.length === 0 && <option value="">{t("containers.sheet.noContainer")}</option>}
+                {targets.map((c) => (
+                  <option key={c.target} value={c.target}>
+                    {c.service ? t("containers.sheet.composeService", { project: c.project, service: c.service }) : t("containers.sheet.containerName", { name: c.name })}
+                  </option>
+                ))}
+              </Popup>
+              {chosen && (
+                <Hint>{chosen.service ? t("containers.sheet.followsService", { name: chosen.name }) : t("containers.sheet.followsName")}</Hint>
+              )}
+            </FormRow>
+            <SheetRule />
+            <FormRow label={t("containers.sheet.shell")}>
+              <Segmented<ContainerShell["kind"]>
+                label={t("containers.sheet.shell")}
+                value={shellKind}
+                onChange={setShellKind}
+                options={[
+                  { value: "bashThenSh", label: t("containers.sheet.bashThenSh") },
+                  { value: "sh", label: t("containers.sheet.sh") },
+                  { value: "other", label: t("containers.sheet.other") },
+                ]}
+              />
+              {shellKind === "other" ? (
+                <>
+                  <TextField
+                    aria-label={t("containers.sheet.shell")}
+                    mono
+                    className="basis-full"
+                    placeholder="zsh -l"
+                    value={other}
+                    onChange={(event) => setOther(event.target.value)}
+                  />
+                  <Hint>{t("containers.sheet.otherHint")}</Hint>
+                </>
+              ) : (
+                <Hint>{t("containers.sheet.shellHint")}</Hint>
+              )}
+            </FormRow>
+            <FormRow label={t("containers.sheet.user")} htmlFor="profile-user">
+              <TextField
+                id="profile-user"
+                mono
+                className="!w-auto min-w-0 flex-1"
+                disabled={root}
+                placeholder={chosen?.user ? t("containers.sheet.fromImage", { value: chosen.user }) : t("containers.sheet.fromImagePlain")}
+                value={root ? "" : user}
+                onChange={(event) => setUser(event.target.value)}
+              />
+              <Checkbox label={t("containers.sheet.asRoot")} checked={root} onChange={setRoot} />
+            </FormRow>
+            <FormRow label={t("containers.sheet.startsIn")} htmlFor="profile-cwd">
+              <TextField
+                id="profile-cwd"
+                mono
+                placeholder={chosen?.workdir ? t("containers.sheet.fromImage", { value: chosen.workdir }) : t("containers.sheet.fromImagePlain")}
+                value={cwd}
+                onChange={(event) => setCwd(event.target.value)}
+              />
+            </FormRow>
+          </>
+        ) : found && profile ? (
           <FormRow label={t("environments.sheet.command")}>
             <span className="selectable min-w-0 flex-1 truncate font-mono text-[12px] text-ink2">{commandLine(profile, home)}</span>
             <Hint>{t("environments.sheet.foundNote")}</Hint>
@@ -662,9 +1258,11 @@ export function ProfileSheet({
           </>
         )}
         <SheetRule />
-        <FormRow label="">
-          <Checkbox label={t("environments.sheet.useForNew", { keys })} checked={makeDefault} onChange={setMakeDefault} />
-        </FormRow>
+        {!inContainer && (
+          <FormRow label="">
+            <Checkbox label={t("environments.sheet.useForNew", { keys })} checked={makeDefault} onChange={setMakeDefault} />
+          </FormRow>
+        )}
         <FormRow label="">
           <Checkbox label={t("environments.sheet.inMenu")} checked={inMenu} onChange={setInMenu} />
         </FormRow>
@@ -675,6 +1273,20 @@ export function ProfileSheet({
         )}
       </SheetForm>
       <SheetFooter>
+        {onHide && box && (
+          <>
+            <Button
+              size="lg"
+              onClick={() => {
+                onHide();
+                onClose();
+              }}
+            >
+              {t("containers.sheet.hideProfile")}
+            </Button>
+            <span className="flex-1" />
+          </>
+        )}
         <Button size="lg" keys="esc" onClick={onClose}>
           {t("common.cancel")}
         </Button>
@@ -684,6 +1296,25 @@ export function ProfileSheet({
       </SheetFooter>
     </Sheet>
   );
+}
+
+/** The containers of an engine a profile can follow: one a service or name, the running one first. */
+function containerTargets(list: EnvironmentList | null, engine: string, keep: EnvironmentProfile | null) {
+  const out: { target: string; name: string; project: string | null; service: string | null; user: string; workdir: string }[] = [];
+  const profiles = [...(list?.profiles ?? []).filter((p) => p.group === "container" && p.engine === engine), ...(keep ? [keep] : [])];
+  for (const p of profiles) {
+    const box = p.container;
+    if (!box || out.some((c) => c.target === box.target)) continue;
+    out.push({
+      target: box.target,
+      name: box.current?.name ?? box.target.replace(/^(name:|compose:)/, ""),
+      project: box.project,
+      service: box.service,
+      user: box.current?.user ?? "",
+      workdir: box.current?.workdir ?? "",
+    });
+  }
+  return out;
 }
 
 /** The variables of a profile: a name and a value a row, with + and − under them. */

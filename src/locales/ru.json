@@ -100,7 +100,9 @@
     "timeout": "истекло время ожидания подключения к {{target}}",
     "cancelled": "отменено",
     "unsupported": {
-      "aLocalTerminal": "локальный терминал на этой платформе недоступен"
+      "aLocalTerminal": "локальный терминал на этой платформе недоступен",
+      "containers": "на этом устройстве контейнеры не открыть",
+      "dockerDesktop": "на этом устройстве Docker Desktop не открыть"
     },
     "ssh": {
       "disconnected": "сервер разорвал соединение",
@@ -182,7 +184,9 @@
       "keyName": "укажите имя ключа",
       "snippetName": "укажите имя сниппета",
       "profileName": "укажите имя профиля",
-      "command": "укажите команду"
+      "command": "укажите команду",
+      "container": "выберите контейнер",
+      "shellCommand": "укажите оболочку"
     },
     "cannotReadFile": "не удалось прочитать {{path}}: {{reason}}",
     "cannotWriteFile": "не удалось записать {{path}}: {{reason}}",
@@ -257,7 +261,23 @@
     "environmentGone": "{{program}} больше нет: поищите оболочки заново",
     "cannotStart": "{{name}} не запустился: {{reason}}",
     "exitedAtOnce": "{{name}} завершился сразу после запуска, код {{code}}",
-    "noEnvironment": "нет локальной оболочки, которую можно открыть"
+    "noEnvironment": "нет локальной оболочки, которую можно открыть",
+    "containerNotRunning": "{{name}} не запущен",
+    "containerStopped": "контейнер {{name}} остановился",
+    "containerRemoved": "контейнер {{name}} удалён",
+    "containerCliMissing": "{{program}} не установлен: через него Elti открывает оболочку в контейнере {{engine}}",
+    "containerStartFailed": "{{name}} не запустился: {{reason}}",
+    "containerStartTimeout": "{{name}} не запустился вовремя",
+    "containerGone": "контейнера для {{name}} больше нет",
+    "noBash": "в {{name}} нет bash, поэтому Elti открыл sh",
+    "dockerDesktopNotOpened": "Docker Desktop не открылся: {{reason}}",
+    "dockerDesktopNotRunning": "{{name}} не запущен",
+    "engineNotRunning": "{{name}} не запущен",
+    "engineNotRunningStart": "{{name}} не запущен: запустите его командой {{start}}",
+    "engineNoAccessGroup": "нет доступа к {{path}}: добавьте себя в группу docker",
+    "engineNoAccess": "нет доступа к {{path}}",
+    "engineNotAnswering": "{{name}} не ответил вовремя",
+    "engineFailed": "{{name}} не показал контейнеры: {{reason}}"
   },
   "errorActions": {
     "tryAgain": "Повторить",
@@ -297,7 +317,9 @@
     "GB": "{{value}} ГБ",
     "TB": "{{value}} ТБ",
     "seconds": "{{count}} с",
-    "minutes": "{{count}} мин"
+    "minutes": "{{count}} мин",
+    "hours": "{{count}} ч",
+    "days": "{{count}} дн."
   },
   "when": {
     "justNow": "Только что",
@@ -740,7 +762,8 @@
     "resultCount_other": "{{count}} результата",
     "goEnvironments": "Перейти к окружениям",
     "splitRight": "Справа",
-    "commandIn": "{{command}} в {{folder}}"
+    "commandIn": "{{command}} в {{folder}}",
+    "inContainer": "{{shell}} в {{image}} · {{engine}}"
   },
   "cli": {
     "alreadyInstalled": "Команда elti уже установлена",
@@ -1717,7 +1740,9 @@
       "endedBySignal": "Оболочка завершена сигналом {{signal}}, без кода завершения. Связь не прерывалась.",
       "noExitCode": "Сервер закрыл сеанс, не сообщив код завершения. Связь не прерывалась.",
       "reconnected": "Переподключено в {{time}}.",
-      "restarted": "Перезапущено в {{time}}."
+      "restarted": "Перезапущено в {{time}}.",
+      "containerStopped": "Контейнер остановился в {{time}} (код выхода {{code}}).",
+      "containerStoppedNoCode": "Контейнер остановился в {{time}}."
     },
     "noReply": "Нет ответа {{after}}",
     "latency": "Время ответа сервера",
@@ -1759,7 +1784,29 @@
     "onMac": "этот Mac",
     "onComputer": "этот компьютер",
     "onPc": "этот компьютер",
-    "onPhone": "этот телефон"
+    "onPhone": "этот телефон",
+    "notes": {
+      "noBash": "В этом контейнере нет bash, поэтому Elti открыл sh."
+    },
+    "container": {
+      "stoppedTitle": "Контейнер {{name}} остановился в {{time}}.",
+      "why": {
+        "oom": "Код выхода {{code}}: ему не хватило памяти.",
+        "killed": "Код выхода {{code}}: ему не хватило памяти или его завершили принудительно.",
+        "terminated": "Код выхода {{code}}: его попросили остановиться.",
+        "done": "Код выхода 0: он закончил работу.",
+        "failed": "Код выхода {{code}}."
+      },
+      "stoppedNote": "Оболочка внутри остановилась вместе с ним. Elti сам контейнеры не запускает.",
+      "notRunningTitle": "{{name}} не запущен.",
+      "notRunningNote": "Elti сам контейнеры не запускает.",
+      "removedTitle": "Контейнер {{name}} удалён.",
+      "removedNote": "Оболочка внутри исчезла вместе с ним.",
+      "startAndReopen": "Запустить и открыть снова",
+      "exited": "Завершён ({{code}})",
+      "asRoot": "как root",
+      "inContainer": "{{shell}} в {{image}}"
+    }
   },
   "connect": {
     "title": "Подключение к {{host}}",
@@ -2117,7 +2164,8 @@
       "wsl": "WSL",
       "visualStudio": "Visual Studio",
       "unixTools": "Git, MSYS2, Cygwin",
-      "custom": "Свои"
+      "custom": "Свои",
+      "container": "Контейнеры"
     },
     "foundFrom": "из {{sources}}",
     "tabsOpen_one": "открыта {{count}} вкладка",
@@ -2265,5 +2313,161 @@
     "sessions_few": "{{count}} сеанса",
     "sessions_many": "{{count}} сеансов",
     "sessions_other": "{{count}} сеанса"
+  },
+  "containers": {
+    "title": "Все контейнеры",
+    "heading": "Контейнеры",
+    "all": "Все контейнеры",
+    "refresh": "Посмотреть снова",
+    "columns": {
+      "name": "Имя",
+      "image": "Образ",
+      "shell": "Оболочка",
+      "ports": "Порты",
+      "status": "Состояние"
+    },
+    "status": {
+      "running": "Работает {{span}}",
+      "runningNow": "Работает",
+      "exited": "Завершён ({{code}}) {{span}} назад",
+      "exitedNow": "Завершён ({{code}})",
+      "restarting": "Перезапускается ({{count}})",
+      "paused": "Приостановлен",
+      "created": "Создан",
+      "dead": "Не отвечает",
+      "removing": "Удаляется",
+      "gone": "Нет на месте",
+      "unknown": "–"
+    },
+    "noBash": "без bash",
+    "where": {
+      "context": "контекст {{name}}",
+      "rootless": "без root, {{socket}}",
+      "machine": "машина Podman"
+    },
+    "engines": {
+      "dockerDesktopNotRunning": {
+        "title": "{{name}} не запущен.",
+        "text": "Его контейнеры появятся здесь, как только он запустится."
+      },
+      "engineNotRunning": {
+        "title": "{{name}} не запущен.",
+        "text": "Elti сам заметит, когда он запустится, и покажет его контейнеры."
+      },
+      "engineNotRunningStart": {
+        "title": "{{name}} не запущен.",
+        "text": "Запустите его командой {{start}} — Elti заметит сам и покажет контейнеры."
+      },
+      "engineNoAccessGroup": {
+        "title": "Нет доступа к {{path}}.",
+        "text": "Вашего пользователя нет в группе docker. Добавьте его, затем выйдите из системы и войдите снова:"
+      },
+      "engineNoAccess": {
+        "title": "Нет доступа к {{path}}.",
+        "text": "Вашему пользователю нельзя пользоваться сокетом {{name}}."
+      },
+      "engineNotAnswering": {
+        "title": "{{name}} не отвечает.",
+        "text": "Elti спросил список контейнеров и не дождался ответа."
+      },
+      "engineFailed": {
+        "title": "{{name}} не показал контейнеры.",
+        "text": "Ответ: {{reason}}"
+      }
+    },
+    "short": {
+      "dockerDesktopNotRunning": "{{name}} не запущен",
+      "engineNotRunning": "{{name}} не запущен",
+      "engineNotRunningStart": "{{name}} не запущен",
+      "engineNoAccessGroup": "Нет доступа к {{name}}",
+      "engineNoAccess": "Нет доступа к {{name}}",
+      "engineNotAnswering": "{{name}} не отвечает",
+      "engineFailed": "{{name}} не ответил"
+    },
+    "looking": "Ищем контейнеры…",
+    "lookingText": "Пока Docker запускается, он отвечает медленно. Контейнеры появятся здесь, как только он ответит.",
+    "openDockerDesktop": "Открыть Docker Desktop",
+    "copyCommand": "Скопировать команду",
+    "copied": "Скопировано",
+    "hideStopped": "Скрыть остановленные",
+    "showStopped": "Показать остановленные",
+    "count_one": "{{count}} контейнер",
+    "count_few": "{{count}} контейнера",
+    "count_many": "{{count}} контейнеров",
+    "count_other": "{{count}} контейнера",
+    "none": "Контейнеров нет",
+    "running_one": "{{count}} работает",
+    "running_few": "{{count}} работают",
+    "running_many": "{{count}} работают",
+    "running_other": "{{count}} работают",
+    "stopped_one": "{{count}} остановлен",
+    "stopped_few": "{{count}} остановлено",
+    "stopped_many": "{{count}} остановлено",
+    "stopped_other": "{{count}} остановлено",
+    "updatesByItself": "Обновляется само",
+    "empty": {
+      "title": "Контейнеров нет",
+      "text": "На этом компьютере нет ни Docker, ни Podman.",
+      "textMac": "На этом Mac нет ни Docker, ни Podman.",
+      "install": "Установите Docker Desktop, OrbStack, colima или Podman — их контейнеры появятся здесь сами."
+    },
+    "notFound": "Docker и Podman не найдены",
+    "details": {
+      "container": "Контейнер",
+      "id": "ID",
+      "started": "Запущен",
+      "stopped": "Остановлен",
+      "ports": "Порты",
+      "compose": "Compose",
+      "image": "Образ",
+      "shell": "Оболочка",
+      "program": "Программа",
+      "user": "Пользователь",
+      "startsIn": "Начинает в",
+      "programBash": "bash, есть в контейнере",
+      "programSh": "sh: в контейнере нет bash",
+      "programBashThenSh": "bash, если он есть в контейнере, иначе sh",
+      "programChosenSh": "sh",
+      "fromImage": "{{value}}, из образа",
+      "asImage": "Как задано в образе",
+      "root": "root",
+      "profile": "Профиль",
+      "follows": "Следует за",
+      "followsService": "сервисом compose {{service}}",
+      "followsName": "именем контейнера {{name}}",
+      "rebuiltService": "Пересобранный контейнер сохраняет профиль: имя, пользователь и папка, которые вы задали, остаются за сервисом, а не за ID.",
+      "rebuiltName": "Контейнер, созданный заново с тем же именем, сохраняет профиль: имя, пользователь и папка остаются за именем, а не за ID.",
+      "where": "Где",
+      "engine": "Движок",
+      "context": "Контекст",
+      "socket": "Сокет",
+      "gone": "Сейчас контейнера для этого профиля нет: его удалили или ещё не создали.",
+      "engineDown": "{{name}} не отвечает, поэтому неизвестно, есть ли контейнер."
+    },
+    "sheet": {
+      "runs": "Запускает",
+      "aCommand": "Команду",
+      "inContainer": "В контейнере",
+      "where": "Где",
+      "container": "Контейнер",
+      "composeService": "Сервис compose {{project}} › {{service}}",
+      "containerName": "Контейнер {{name}}",
+      "followsService": "Следует за сервисом: пересобранный контейнер откроется так же. Сейчас это {{name}}.",
+      "followsName": "Следует за именем: контейнер, созданный заново с тем же именем, откроется так же.",
+      "shell": "Оболочка",
+      "bashThenSh": "bash, иначе sh",
+      "sh": "sh",
+      "other": "Другая…",
+      "shellHint": "Если в контейнере нет bash, Elti откроет sh и скажет об этом в первой строке.",
+      "otherHint": "Запускается в контейнере как есть; аргументы делятся, как в оболочке.",
+      "user": "Пользователь",
+      "fromImage": "Из образа ({{value}})",
+      "fromImagePlain": "Из образа",
+      "asRoot": "Как root",
+      "startsIn": "Начинает в",
+      "hideProfile": "Скрыть профиль",
+      "noEngine": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
+      "noContainer": "У этого движка нет контейнеров."
+    }
   }
 }
