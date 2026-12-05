@@ -64,6 +64,7 @@ export function HostEditor({
   const [color, setColor] = useState<string | null>(colorKey(host?.color));
   const [agentAccess, setAgentAccess] = useState(host?.agentAccess ?? false);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
+  const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -120,6 +121,7 @@ export function HostEditor({
       color,
       agentAccess,
       forwardAgent,
+      containersSudo,
     };
     const saved = await mutate(() => api.hostSave(input), setRefusal);
     setSaving(false);
@@ -308,6 +310,10 @@ export function HostEditor({
               ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
               : t("hostEditor.forwardAgentOff")}
           </Hint>
+        </FormRow>
+        <FormRow label={t("hostEditor.containers")} top>
+          <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
+          <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
         </FormRow>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>

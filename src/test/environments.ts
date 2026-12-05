@@ -55,6 +55,8 @@ export function engine(patch: Partial<ContainerEngine> & Pick<ContainerEngine, "
     machine: false,
     startWith: null,
     desktop: false,
+    host: null,
+    sudo: false,
     version: "27.4.0",
     problem: null,
     running: 0,
@@ -129,6 +131,55 @@ export function dockerList(): EnvironmentList {
   return list;
 }
 
+/** The saved hosts of {@link hostsList}, as the vault has them. */
+export const SAVED_HOSTS = [
+  { id: "h-staging", label: "staging-api", color: "teal" },
+  { id: "h-db", label: "db-primary", color: "blue" },
+  { id: "h-nas", label: "nas", color: null },
+  { id: "h-pi", label: "pi-hole", color: null },
+];
+
+/**
+ * {@link dockerList} with containers on saved hosts: Docker on staging-api
+ * (two running), Podman on db-primary that refused sudo, nas not looked at
+ * yet, and pi-hole with neither engine installed.
+ */
+export function hostsList(): EnvironmentList {
+  const list = dockerList();
+  const onHost = (id: string, current: Container, host: string, label: string, kind = "docker") => ({
+    ...boxProfile(id, current, `ssh:${host}:${kind}`),
+    foundBy: label,
+    groupLabel: label,
+  });
+  list.profiles.push(
+    onHost("s-api", container({ id: "a1", name: "api", image: "ghcr.io/acme/api:1.42", ports: ["8080"] }), "h-staging", "staging-api"),
+    onHost("s-nginx", container({ id: "a2", name: "nginx", image: "nginx:1.27", ports: ["80", "443"], hasBash: null }), "h-staging", "staging-api"),
+  );
+  list.engines.push(
+    engine({ id: "ssh:h-staging:docker", name: "staging-api", host: "h-staging", context: null, socket: "/var/run/docker.sock", version: "27.3.1", running: 2 }),
+    engine({
+      id: "ssh:h-db:podman",
+      name: "db-primary",
+      kind: "podman",
+      host: "h-db",
+      sudo: true,
+      context: null,
+      version: null,
+      problem: {
+        reason: { code: "hostSudoRefused", args: { name: "Podman", host: "db-primary", user: "deploy" }, message: "sudo -n on db-primary asks deploy for a password" },
+        actions: [{ kind: "tryAgain" }],
+      },
+    }),
+  );
+  list.hosts = [
+    { host: "h-staging", label: "staging-api", state: "looked", checkedAt: Date.now(), session: true },
+    { host: "h-db", label: "db-primary", state: "looked", checkedAt: Date.now(), session: false },
+    { host: "h-nas", label: "nas", state: "notLooked", session: false },
+    { host: "h-pi", label: "pi-hole", state: "noEngine", checkedAt: Date.now(), session: false },
+  ];
+  return list;
+}
+
 /** What a Mac with zsh, bash and fish and one profile of the user's own lists. */
 export function macList(): EnvironmentList {
   return {
@@ -155,5 +206,7 @@ export function macList(): EnvironmentList {
     engines: [],
     lookingForContainers: false,
     containersCheckedAt: Date.now() - 60_000,
+    hosts: [],
+    sweep: null,
   };
 }

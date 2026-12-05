@@ -190,12 +190,32 @@ export interface ContainerEngine {
   machine: boolean;
   startWith: string | null;
   desktop: boolean;
+  /** The saved host it runs on, over SSH; `null` on this computer. */
+  host: Id | null;
+  /** On a host: its command line runs with `sudo -n`. */
+  sudo: boolean;
   version: string | null;
   /** Set when it did not list its containers. */
   problem: { reason: CoreError; actions: EngineAction[] } | null;
   running: number;
   stopped: number;
 }
+
+/** Where a saved host stands for containers (`sshterm_core::containers::hosts::HostState`). */
+export type HostContainersState =
+  | { state: "notLooked" }
+  | { state: "looking" }
+  | { state: "looked"; checkedAt: number }
+  | { state: "noEngine"; checkedAt: number }
+  | { state: "failed"; checkedAt: number; problem: { reason: CoreError; actions: EngineAction[] } };
+
+/** A saved host whose containers are listed, or could be (`sshterm_core::containers::hosts::HostLook`). Its engines are in `EnvironmentList.engines`. */
+export type HostContainers = HostContainersState & {
+  host: Id;
+  label: string;
+  /** A session to it is open: it is followed, and looked at again by itself. */
+  session: boolean;
+};
 
 /** A profile as listed: something found on this computer with what the user changed about it, or one of the user's own. */
 export interface EnvironmentProfile {
@@ -242,6 +262,10 @@ export interface EnvironmentList {
   /** The first look for containers is still going. */
   lookingForContainers: boolean;
   containersCheckedAt: number | null;
+  /** The saved hosts whose containers are listed, or could be. */
+  hosts: HostContainers[];
+  /** Look on Hosts, while it is under way. */
+  sweep: { done: number; total: number } | null;
 }
 
 /** What a profile starts (`sshterm_core::model::ProfileSource`). */
@@ -329,6 +353,7 @@ export interface Host {
   agentAccess: boolean;
   /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
   forwardAgent?: boolean;
+  containersSudo?: boolean;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -448,6 +473,7 @@ export interface HostInput {
   agentAccess: boolean;
   /** Left out, the host keeps what it had. */
   forwardAgent?: boolean;
+  containersSudo?: boolean;
 }
 
 export interface ForwardInput {
@@ -805,6 +831,11 @@ export const api = {
   profileSetDefault: (id: Id | null) => invoke<void>("profile_set_default", { id }),
   /** Starts the stopped container a profile follows (Start and Reopen). */
   containerStart: (profile: Id) => invoke<void>("container_start", { profile }),
+  /** Look on <host> / Look Again: over an open session, or a connection of its own. */
+  containerLookHost: (host: Id) => invoke<void>("container_look_host", { host }),
+  /** Look on Hosts: every saved host, four at a time; how far it got comes with the list. */
+  containerLookHosts: () => invoke<void>("container_look_hosts"),
+  containerLookCancel: () => invoke<void>("container_look_cancel"),
   dockerDesktopOpen: () => invoke<void>("docker_desktop_open"),
   /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
   windowSnapLayouts: () => invoke<void>("window_snap_layouts"),

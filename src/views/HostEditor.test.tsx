@@ -162,6 +162,7 @@ describe("a new host", () => {
         color: "teal",
         agentAccess: true,
         forwardAgent: false,
+        containersSudo: false,
       },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -378,5 +379,22 @@ describe("agent forwarding", () => {
     open({ ...BASTION, forwardAgent: true });
     expect(screen.getByRole("checkbox", { name: "Forward my SSH agent to this host" })).toBeChecked();
     expect(screen.getByText("Agent forwarding is off for every host in Settings, Connections.")).toBeInTheDocument();
+  });
+});
+
+describe("sudo for containers", () => {
+  it("is off until turned on for the host, says who it is for, and is saved", async () => {
+    open(BASTION);
+    const sudo = screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" });
+    expect(sudo).not.toBeChecked();
+    expect(screen.getByText(/For a user on bastion who is not in the docker group/)).toBeInTheDocument();
+    fireEvent.click(sudo);
+    await submit();
+    expect(saved.at(-1)?.containersSudo).toBe(true);
+  });
+
+  it("shows what the host has", () => {
+    open({ ...BASTION, containersSudo: true });
+    expect(screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" })).toBeChecked();
   });
 });

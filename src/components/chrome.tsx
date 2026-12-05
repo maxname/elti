@@ -23,7 +23,8 @@ import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { type Host, api } from "../lib/api";
-import { GROUP_ORDER, groupLabel } from "../lib/environments";
+import { hostColor } from "../lib/colors";
+import { GROUP_ORDER, groupLabel, hostOfEngine } from "../lib/environments";
 import { enumerate, t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
@@ -401,8 +402,22 @@ function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
       tab.panes[0].hostId === null &&
       s.environments?.profiles.find((p) => p.id === tab.panes[0].profileId)?.group === "container",
   );
+  // On a host, the host's mark beside it.
+  const boxHost = useStore((s) => {
+    if (!box || tab.kind !== "terminal") return null;
+    const host = hostOfEngine(s.environments?.profiles.find((p) => p.id === tab.panes[0].profileId)?.engine);
+    return host ? (s.vault.hosts.find((h) => h.id === host) ?? null) : null;
+  });
   if (tab.kind === "run") return <Braces size={13} className={active ? "text-ink2" : "text-ink3"} />;
   const color = tabColor(tab);
+  if (!color && box && boxHost) {
+    return (
+      <span className="flex flex-none items-center gap-1">
+        <HostMark color={hostColor(boxHost)} size={7} />
+        <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />
+      </span>
+    );
+  }
   if (!color && box) return <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />;
   if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
   // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.
@@ -545,6 +560,7 @@ export function Sidebar() {
   const setHostFilter = useStore((s) => s.setHostFilter);
   const environments = useStore((s) => s.environments);
   const environmentFilter = useStore((s) => s.environmentFilter);
+  const vaultHosts = useStore((s) => s.vault.hosts);
   const setEnvironmentFilter = useStore((s) => s.setEnvironmentFilter);
   const showEnvironments = useStore((s) => s.info?.capabilities.environments ?? false);
   const os = useStore((s) => s.info?.capabilities.os);
@@ -624,7 +640,7 @@ export function Sidebar() {
           ))}
         </>
       )}
-      {section === "environments" && (environments?.engines.length ?? 0) > 0 && (
+      {section === "environments" && ((environments?.engines.length ?? 0) > 0 || (environments?.hosts.length ?? 0) > 0) && (
         <>
           <SideHeader>{t("containers.heading")}</SideHeader>
           <SideItem
@@ -634,7 +650,7 @@ export function Sidebar() {
             active={environmentFilter === "container"}
             onClick={() => setEnvironmentFilter("container")}
           />
-          {environments?.engines.map((engine) => (
+          {environments?.engines.filter((engine) => !engine.host).map((engine) => (
             <SideItem
               key={engine.id}
               icon={<ProfileMark group="container" size={15} className={engine.problem ? "text-ink3" : ""} />}
@@ -649,6 +665,26 @@ export function Sidebar() {
               onClick={() => setEnvironmentFilter(`engine:${engine.id}`)}
             />
           ))}
+          {environments?.hosts.map((host) => {
+            const saved = vaultHosts.find((h) => h.id === host.host);
+            const trouble = environments.engines.find((e) => e.host === host.host && e.problem)?.problem ?? null;
+            return (
+              <SideItem
+                key={host.host}
+                icon={saved ? <HostMark color={hostColor(saved)} size={8} /> : <ProfileMark group="container" size={15} className="" />}
+                label={host.label}
+                count={environments.profiles.filter((p) => p.group === "container" && hostOfEngine(p.engine) === host.host && !p.hidden).length}
+                warn={
+                  host.state === "failed"
+                    ? t("containers.hosts.failed", { host: host.label })
+                    : trouble !== null && t(`containers.short.${trouble.reason.code}` as "containers.short.engineFailed", { ...trouble.reason.args, name: trouble.reason.args.name ?? "" })
+                }
+                warnTone={trouble?.reason.code === "hostNoAccessGroup" || trouble?.reason.code.endsWith("SudoRefused") ? "bad" : "warn"}
+                active={environmentFilter === `host:${host.host}`}
+                onClick={() => setEnvironmentFilter(`host:${host.host}`)}
+              />
+            );
+          })}
         </>
       )}
       {section !== "environments" && groups.length > 0 && (

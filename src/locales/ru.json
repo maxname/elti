@@ -279,7 +279,13 @@
     "engineNoAccessGroup": "нет доступа к {{path}}: добавьте себя в группу docker",
     "engineNoAccess": "нет доступа к {{path}}",
     "engineNotAnswering": "{{name}} не ответил вовремя",
-    "engineFailed": "{{name}} не показал контейнеры: {{reason}}"
+    "engineFailed": "{{name}} не показал контейнеры: {{reason}}",
+    "engineSudoRefused": "sudo -n отказал, поэтому {{name}} не удалось спросить",
+    "hostNoAccessGroup": "у {{user}} нет доступа к {{name}} на {{host}}: добавьте пользователя в группу docker",
+    "hostEngineNotRunning": "{{name}} не запущен на {{host}}: запустите его командой {{start}}",
+    "hostSudoRefused": "sudo -n на {{host}} спрашивает у {{user}} пароль",
+    "hostLookTimeout": "{{target}} не показал контейнеры вовремя",
+    "hostLookFailed": "у {{target}} не удалось спросить контейнеры: {{reason}}"
   },
   "errorActions": {
     "tryAgain": "Повторить",
@@ -952,6 +958,9 @@
     "forwardAgent": "Пересылать мой агент SSH на этот хост",
     "forwardAgentHint": "Тогда программы на {{host}} смогут входить на другие серверы с вашими ключами, пока вы подключены, — как и любой, у кого там есть root. Включайте только для хостов, которым доверяете.",
     "forwardAgentOff": "Пересылка агента выключена для всех хостов в Настройках, раздел «Подключения».",
+    "containers": "Контейнеры",
+    "containersSudo": "Запускать docker и podman через sudo -n",
+    "containersSudoHint": "Для пользователя на {{host}}, который не в группе docker, но может запускать sudo без пароля. Elti никогда не вводит пароль для sudo.",
     "thisHost": "этом хосте"
   },
   "importConfig": {
@@ -2365,7 +2374,8 @@
     "where": {
       "context": "контекст {{name}}",
       "rootless": "без root, {{socket}}",
-      "machine": "машина Podman"
+      "machine": "машина Podman",
+      "overSsh": "{{engine}}, по SSH"
     },
     "engines": {
       "dockerDesktopNotRunning": {
@@ -2395,6 +2405,22 @@
       "engineFailed": {
         "title": "{{name}} не показал контейнеры.",
         "text": "Ответ: {{reason}}"
+      },
+      "engineSudoRefused": {
+        "title": "sudo -n отказал, поэтому {{name}} не удалось спросить.",
+        "text": "Elti запускает sudo, только если он не спрашивает пароль."
+      },
+      "hostNoAccessGroup": {
+        "title": "У {{user}} нет доступа к Docker на {{host}}.",
+        "text": "Добавьте пользователя в группу docker и откройте к хосту новый сеанс. Или разрешите Elti sudo -n на этом хосте в его настройках:"
+      },
+      "hostEngineNotRunning": {
+        "title": "Docker не запущен на {{host}}.",
+        "text": "Запустите его там и поищите снова:"
+      },
+      "hostSudoRefused": {
+        "title": "sudo -n на {{host}} спрашивает у {{user}} пароль.",
+        "text": "Elti запускает sudo только без пароля: разрешите {{user}} docker без пароля в sudoers или выключите sudo в настройках {{host}}."
       }
     },
     "short": {
@@ -2404,7 +2430,11 @@
       "engineNoAccessGroup": "Нет доступа к {{name}}",
       "engineNoAccess": "Нет доступа к {{name}}",
       "engineNotAnswering": "{{name}} не отвечает",
-      "engineFailed": "{{name}} не ответил"
+      "engineFailed": "{{name}} не ответил",
+      "engineSudoRefused": "sudo отказал на {{name}}",
+      "hostNoAccessGroup": "Нет доступа к Docker",
+      "hostEngineNotRunning": "Docker не запущен",
+      "hostSudoRefused": "sudo просит пароль"
     },
     "looking": "Ищем контейнеры…",
     "lookingText": "Пока Docker запускается, он отвечает медленно. Контейнеры появятся здесь, как только он ответит.",
@@ -2465,7 +2495,9 @@
       "context": "Контекст",
       "socket": "Сокет",
       "gone": "Сейчас контейнера для этого профиля нет: его удалили или ещё не создали.",
-      "engineDown": "{{name}} не отвечает, поэтому неизвестно, есть ли контейнер."
+      "engineDown": "{{name}} не отвечает, поэтому неизвестно, есть ли контейнер.",
+      "host": "Хост",
+      "hostSudo": "{{host}}, через sudo -n"
     },
     "sheet": {
       "runs": "Запускает",
@@ -2493,6 +2525,20 @@
       "noEngineMac": "Elti не нашёл на этом Mac ни Docker, ни Podman.",
       "noEngineWindows": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
       "noContainer": "У этого движка нет контейнеров."
+    },
+    "hosts": {
+      "iosNote": "iOS не даёт приложениям запускать оболочку на самом iPhone, поэтому локального терминала здесь нет. Есть контейнеры на сохранённых хостах.",
+      "lookOnHosts": "Искать на хостах…",
+      "sweeping": "Поиск на хостах: {{done}} из {{total}}",
+      "looking": "Ищем контейнеры на {{host}}…",
+      "noEngine": "На {{host}} не установлен ни Docker, ни Podman.",
+      "noEngineText": "Elti не будет искать там снова, пока вы не попросите.",
+      "lookAgain": "Искать снова",
+      "failed": "Elti не смог посмотреть на {{host}}.",
+      "notLooked": "Ещё не смотрели.",
+      "notLookedText": "Elti ищет контейнеры на хосте, пока к нему открыт сеанс, или когда вы попросите.",
+      "lookOn": "Искать на {{host}}",
+      "noContainers": "У {{name}} на {{host}} нет контейнеров."
     }
   }
 }

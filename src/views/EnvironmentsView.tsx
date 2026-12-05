@@ -3,7 +3,7 @@
 // the inspector. A row opens in a tab (Return, a double click) or in a split.
 
 import { open as chooseFile } from "@tauri-apps/plugin-dialog";
-import { Columns2, Info, PanelRight, Plus, RotateCw, TriangleAlert, X } from "lucide-react";
+import { Columns2, Info, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -35,6 +35,7 @@ import {
   Confirm,
   FormRow,
   Hint,
+  HostMark,
   Lamp,
   Para,
   Popup,
@@ -56,6 +57,7 @@ import {
   type EnvironmentGroup,
   type EnvironmentList,
   type EnvironmentProfile,
+  type HostContainers,
   type Id,
   type ProfileInput,
   api,
@@ -67,13 +69,16 @@ import {
   containerStatus,
   engineGroups,
   engineOf,
+  engineProduct,
   engineWhere,
   groupLabel,
   groupProfiles,
   homeShort,
+  hostOfEngine,
   newTabKeys,
   openCounts,
 } from "../lib/environments";
+import { hostColor } from "../lib/colors";
 import { errorText } from "../lib/errors";
 import { formatWhen, whenStep } from "../lib/format";
 import { locale, t } from "../lib/i18n";
@@ -163,21 +168,31 @@ export function EnvironmentsView() {
     void refresh();
   }, [refresh]);
 
-  // All containers, or one engine's: the containers' own table.
-  const boxes = filter === "container" || filter.startsWith("engine:");
+  // All containers, one engine's or one host's: the containers' own table.
+  const boxes = filter === "container" || filter.startsWith("engine:") || filter.startsWith("host:");
   const engineFilter = filter.startsWith("engine:") ? filter.slice("engine:".length) : null;
+  const hostFilter = filter.startsWith("host:") ? filter.slice("host:".length) : null;
   const engines = useMemo(() => list?.engines ?? [], [list]);
+  const hosts = useMemo(() => list?.hosts ?? [], [list]);
+  const savedHosts = useStore((s) => s.vault.hosts);
   const profiles = useMemo(() => list?.profiles ?? [], [list]);
   const counts = useMemo(() => openCounts(allPanes(tabs), list), [tabs, list]);
-  const inScope = profiles.filter((p) => (boxes ? p.group === "container" && (!engineFilter || p.engine === engineFilter) : filter === "all" || p.group === filter));
+  const inFilter = (p: EnvironmentProfile) => (!engineFilter || p.engine === engineFilter) && (!hostFilter || hostOfEngine(p.engine) === hostFilter);
+  const inScope = profiles.filter((p) => (boxes ? p.group === "container" && inFilter(p) : filter === "all" || p.group === filter));
   const hiddenCount = inScope.filter((p) => p.hidden).length;
   const stoppedCount = inScope.filter((p) => p.group === "container" && !p.hidden && !containerRunning(p)).length;
   const shownProfiles = inScope.filter((p) => (showHidden || !p.hidden) && !(hideStopped && boxes && !containerRunning(p)));
-  const scopeEngines = engines.filter((e) => !engineFilter || e.id === engineFilter);
+  const scopeEngines = engines.filter((e) => (!engineFilter || e.id === engineFilter) && (!hostFilter || e.host === hostFilter));
+  const scopeHosts = hosts.filter((h) => !engineFilter && (!hostFilter || h.host === hostFilter));
   const groups = [
     ...(boxes ? [] : groupProfiles(shownProfiles, os)),
-    ...(boxes || filter === "all" ? engineGroups(shownProfiles, scopeEngines) : []),
+    ...(boxes || filter === "all" ? engineGroups(shownProfiles, scopeEngines, scopeHosts) : []),
   ];
+  const colorOf = (host: Id) => {
+    const saved = savedHosts.find((h) => h.id === host);
+    return saved ? hostColor(saved) : undefined;
+  };
+  const lookAgain = (host: Id | null) => (host ? void api.containerLookHost(host).catch((error) => notifyError(error)) : void refresh(true));
   const visible = groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.profiles));
   const ids = visible.map((p) => p.id);
   const profile = profiles.find((p) => p.id === selected) ?? null;
@@ -207,8 +222,9 @@ export function EnvironmentsView() {
   const useForNewTabs = (target: EnvironmentProfile) => void change(() => api.profileSetDefault(target.id));
 
   const keys = newTabKeys(mac);
-  const noShells = list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && !list.lookingForContainers;
-  const empty = boxes ? list !== null && engines.length === 0 && !list.lookingForContainers : noShells;
+  const noShells =
+    list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers;
+  const empty = boxes ? list !== null && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers : noShells;
   const notes: Record<string, string | undefined> = {};
   for (const group of groups) {
     if (group.engine) {
@@ -219,7 +235,14 @@ export function EnvironmentsView() {
     if (sources.length > 0) notes[group.key] = t("environments.foundFrom", { sources: new Intl.ListFormat(locale(), { type: "conjunction" }).format(sources) });
   }
   const welcome = profiles.length > 0 && profiles.every((p) => p.foundKey && p.lastOpenedAt === null && !p.foundName);
-  const title = boxes ? (engineFilter ? (engines.find((e) => e.id === engineFilter)?.name ?? t("containers.title")) : t("containers.title")) : t("environments.title");
+  const title = boxes
+    ? engineFilter
+      ? (engines.find((e) => e.id === engineFilter)?.name ?? t("containers.title"))
+      : hostFilter
+        ? (hosts.find((h) => h.host === hostFilter)?.label ?? t("containers.title"))
+        : t("containers.title")
+    : t("environments.title");
+  const sweep = list?.sweep ?? null;
   const running = inScope.filter((p) => p.group === "container" && containerRunning(p)).length;
   let index = 0;
 
@@ -232,6 +255,7 @@ export function EnvironmentsView() {
         <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} onClick={() => setEditing("new")}>
           {t("environments.newProfile")}
         </Button>
+        {(boxes || filter === "all") && savedHosts.length > 0 && <LookOnHosts sweep={sweep} />}
         <ToolButton label={boxes ? t("containers.refresh") : t("environments.refresh")} disabled={looking} onClick={() => void refresh(true)}>
           <RotateCw size={15} className={cx(looking && "animate-spin")} />
         </ToolButton>
@@ -281,7 +305,8 @@ export function EnvironmentsView() {
               ) : undefined
             }
           >
-            {(boxes || filter === "all") && list?.lookingForContainers && engines.length === 0 && (
+            {os === "ios" && filter === "all" && <EngineNote tone="info" title={t("containers.hosts.iosNote")} />}
+            {(boxes || filter === "all") && list?.lookingForContainers && engines.length === 0 && os !== "ios" && os !== "android" && (
               <EngineNote tone="wait" title={t("containers.looking")} text={t("containers.lookingText")} />
             )}
             {groups.map((group) => {
@@ -291,13 +316,23 @@ export function EnvironmentsView() {
                 <div key={group.key} className="contents">
                   <GroupRow
                     name={group.label}
-                    count={problem && group.profiles.length === 0 ? undefined : group.profiles.length}
+                    count={(problem || (group.host && !group.engine)) && group.profiles.length === 0 ? undefined : group.profiles.length}
                     open={open}
                     onToggle={() => toggle(group.key)}
-                    mark={<ProfileMark group={group.group} size={12} className="text-ink3" />}
+                    mark={
+                      group.host && colorOf(group.host.host) ? (
+                        <HostMark color={colorOf(group.host.host)!} size={8} />
+                      ) : (
+                        <ProfileMark group={group.group} size={12} className="text-ink3" />
+                      )
+                    }
                     note={notes[group.key]}
                   />
-                  {open && problem && group.engine && <ProblemNote engine={group.engine} onTryAgain={() => void refresh(true)} />}
+                  {open && problem && group.engine && <ProblemNote engine={group.engine} onTryAgain={() => lookAgain(group.engine?.host ?? null)} />}
+                  {open && group.host && !group.engine && <HostNote host={group.host} onLook={() => lookAgain(group.host!.host)} />}
+                  {open && group.engine?.host && !problem && group.profiles.length === 0 && (
+                    <EngineNote tone="info" title={t("containers.hosts.noContainers", { name: engineProduct(group.engine), host: group.label })} />
+                  )}
                   {open &&
                     group.profiles.map((p) =>
                       boxes ? (
@@ -480,7 +515,78 @@ export function EnvironmentsView() {
 /** Whether an engine's trouble is a failure (red) or a wait (yellow): no access is the user's to fix. */
 function problemTone(engine: ContainerEngine): "bad" | "warn" {
   const code = engine.problem?.reason.code ?? "";
-  return code.startsWith("engineNoAccess") || code === "engineFailed" ? "bad" : "warn";
+  return code.startsWith("engineNoAccess") || code === "engineFailed" || code === "hostNoAccessGroup" || code.endsWith("SudoRefused") ? "bad" : "warn";
+}
+
+/** Look on Hosts…: every saved host, four at a time; while it runs, how far it got and Cancel. */
+function LookOnHosts({ sweep }: { sweep: { done: number; total: number } | null }) {
+  const { t } = useTranslation();
+  if (sweep) {
+    return (
+      <span className="flex items-center gap-2 text-[12px] text-ink2">
+        <RotateCw size={13} className="animate-spin text-ink3" />
+        <span role="status">{t("containers.hosts.sweeping", { done: sweep.done, total: sweep.total })}</span>
+        <Button size="sm" onClick={() => void api.containerLookCancel().catch((error) => notifyError(error))}>
+          {t("common.cancel")}
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <Button icon={<Search size={13} />} onClick={() => void api.containerLookHosts().catch((error) => notifyError(error))}>
+      {t("containers.hosts.lookOnHosts")}
+    </Button>
+  );
+}
+
+/** A saved host with no engine to show: not looked at yet, being looked at, nothing installed there, or out of reach; and what to do. */
+function HostNote({ host, onLook }: { host: HostContainers; onLook(): void }) {
+  const { t } = useTranslation();
+  switch (host.state) {
+    case "looking":
+      return <EngineNote tone="wait" title={t("containers.hosts.looking", { host: host.label })} />;
+    case "noEngine":
+      return (
+        <EngineNote
+          tone="info"
+          title={t("containers.hosts.noEngine", { host: host.label })}
+          text={t("containers.hosts.noEngineText")}
+          actions={
+            <Button size="sm" onClick={onLook}>
+              {t("containers.hosts.lookAgain")}
+            </Button>
+          }
+        />
+      );
+    case "failed":
+      return (
+        <EngineNote
+          tone="warn"
+          title={t("containers.hosts.failed", { host: host.label })}
+          text={errorText(host.problem.reason)}
+          actions={
+            <Button size="sm" onClick={onLook}>
+              {t("common.tryAgain")}
+            </Button>
+          }
+        />
+      );
+    case "looked":
+      return null;
+    default:
+      return (
+        <EngineNote
+          tone="info"
+          title={t("containers.hosts.notLooked")}
+          text={t("containers.hosts.notLookedText")}
+          actions={
+            <Button size="sm" onClick={onLook}>
+              {t("containers.hosts.lookOn", { host: host.label })}
+            </Button>
+          }
+        />
+      );
+  }
 }
 
 /** A line in the table that says something instead of listing: a look still going. */
@@ -513,7 +619,7 @@ function ProblemNote({ engine, onTryAgain }: { engine: ContainerEngine; onTryAga
   if (!problem) return null;
   const code = problem.reason.code as keyof typeof ENGINE_WORDS;
   const words = ENGINE_WORDS[code] ?? ENGINE_WORDS.engineFailed;
-  const args = { ...problem.reason.args, name: engine.name };
+  const args = { ...problem.reason.args, name: engineProduct(engine), host: engine.host ? engine.name : (problem.reason.args.host ?? "") };
   const command = problem.actions.find((a) => a.kind === "copyCommand");
   return (
     <EngineNote
@@ -567,6 +673,10 @@ const ENGINE_WORDS = {
   engineNoAccess: { title: "containers.engines.engineNoAccess.title", text: "containers.engines.engineNoAccess.text" },
   engineNotAnswering: { title: "containers.engines.engineNotAnswering.title", text: "containers.engines.engineNotAnswering.text" },
   engineFailed: { title: "containers.engines.engineFailed.title", text: "containers.engines.engineFailed.text" },
+  engineSudoRefused: { title: "containers.engines.engineSudoRefused.title", text: "containers.engines.engineSudoRefused.text" },
+  hostNoAccessGroup: { title: "containers.engines.hostNoAccessGroup.title", text: "containers.engines.hostNoAccessGroup.text" },
+  hostEngineNotRunning: { title: "containers.engines.hostEngineNotRunning.title", text: "containers.engines.hostEngineNotRunning.text" },
+  hostSudoRefused: { title: "containers.engines.hostSudoRefused.title", text: "containers.engines.hostSudoRefused.text" },
 } as const;
 
 /** "Looked for shells today, 09:12". */
@@ -701,8 +811,9 @@ function BoxRow({
 
 /** "Docker Desktop 4.37.1", "colima 27.4.0", "Podman 5.2": the engine's name and version, once each. */
 function engineVersion(engine: ContainerEngine): string {
-  if (!engine.version) return engine.name;
-  return engine.version.startsWith(engine.name) ? engine.version : `${engine.name} ${engine.version}`;
+  const name = engineProduct(engine);
+  if (!engine.version) return name;
+  return engine.version.startsWith(name) ? engine.version : `${name} ${engine.version}`;
 }
 
 /** The inspector of a container: the container now there, its shell, what the profile follows, and where. */
@@ -844,6 +955,7 @@ function ContainerDetails({
       {engine && (
         <InspectorSection title={t("containers.details.where")}>
           <Fact label={t("containers.details.engine")}>{engineVersion(engine)}</Fact>
+          {engine.host && <Fact label={t("containers.details.host")}>{engine.sudo ? t("containers.details.hostSudo", { host: engine.name }) : engine.name}</Fact>}
           {engine.context ? (
             <Fact label={t("containers.details.context")} mono>
               {engine.context}
@@ -853,7 +965,7 @@ function ContainerDetails({
               {engine.connection}
             </Fact>
           ) : null}
-          {engine.socket && (
+          {engine.socket && !engine.host && (
             <Fact label={t("containers.details.socket")} mono>
               {engine.socket}
             </Fact>
@@ -1147,7 +1259,8 @@ export function ProfileSheet({
         <FormRow label={t("environments.sheet.name")} htmlFor="profile-name">
           <TextField id="profile-name" value={name} data-autofocus onChange={(event) => setName(event.target.value)} />
         </FormRow>
-        {!profile && engines.length > 0 && (
+        {/* What a found profile runs is what was found (a shell, a container): only one's own can change. */}
+        {!found && (engines.length > 0 || box) && (
           <FormRow label={t("containers.sheet.runs")}>
             <Segmented<"command" | "container">
               label={t("containers.sheet.runs")}
@@ -1164,18 +1277,18 @@ export function ProfileSheet({
         {inContainer ? (
           <>
             <FormRow label={t("containers.sheet.where")} htmlFor="profile-engine">
-              <Popup id="profile-engine" className="min-w-0 flex-1" value={engine} disabled={!!profile} onChange={(event) => chooseEngine(event.target.value)}>
+              <Popup id="profile-engine" className="min-w-0 flex-1" value={engine} disabled={!!found} onChange={(event) => chooseEngine(event.target.value)}>
                 {engines.length === 0 && <option value="">{t("containers.notFound")}</option>}
                 {engines.map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.context && e.context !== e.name ? `${e.name} — ${e.context}` : e.name}
+                    {e.host ? `${e.name} — ${engineProduct(e)}` : e.context && e.context !== e.name ? `${e.name} — ${e.context}` : e.name}
                   </option>
                 ))}
               </Popup>
               {engines.length === 0 && <Hint>{onThisMachine(os ?? "", { mac: t("containers.sheet.noEngineMac"), windows: t("containers.sheet.noEngineWindows"), other: t("containers.sheet.noEngine") })}</Hint>}
             </FormRow>
             <FormRow label={t("containers.sheet.container")} htmlFor="profile-container">
-              <Popup id="profile-container" className="min-w-0 flex-1" value={target} disabled={!!profile} onChange={(event) => setTarget(event.target.value)}>
+              <Popup id="profile-container" className="min-w-0 flex-1" value={target} disabled={!!found} onChange={(event) => setTarget(event.target.value)}>
                 {targets.length === 0 && <option value="">{t("containers.sheet.noContainer")}</option>}
                 {targets.map((c) => (
                   <option key={c.target} value={c.target}>
