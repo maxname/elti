@@ -54,7 +54,16 @@
       "reason": "解锁保管库",
       "usePassword": "使用密码…",
       "exportReason": "导出包含密码和密钥的保管库",
-      "eraseReason": "抹掉保管库"
+      "eraseReason": "抹掉保管库",
+      "usePasscode": "输入密码"
+    },
+    "background": {
+      "channel": "后台连接",
+      "channelText": "在 Elti 不在屏幕上而会话或隧道仍然打开时显示",
+      "title": "Elti 正在保持连接",
+      "sessions_other": "{{count}} 个会话",
+      "tunnels_other": "{{count}} 个隧道",
+      "both": "{{sessions}}，{{tunnels}}"
     }
   },
   "errors": {
@@ -184,6 +193,7 @@
     "unlockPasswordWrong": "这不是保管库的密码。",
     "unlockPasswordShort": "密码至少需要 {{min}} 个字符。",
     "unlockNoAccountPassword": "你的 Mac 账户没有密码，因此保管库无法向你询问密码。请在“系统设置 › 用户与群组”中设置登录密码。",
+    "unlockNoPasscode": "这台手机没有设置锁屏密码，因此保管库无法向你询问密码。请在手机的设置中设置密码，然后再次解锁。",
     "unlockFailed": "无法解锁保管库：{{reason}}",
     "backupNotElti": "此文件不是从 Elti 导出的保管库。",
     "backupNewer": "此导出文件由更新版本的 Elti 创建。请更新 Elti 后再导入。",
@@ -1883,5 +1893,14 @@
       "opensInSplit": "按住 Alt 在分屏中打开",
       "newTab": "新建标签页"
     }
+  },
+  "phone": {
+    "sections": "分区",
+    "hosts": "主机",
+    "environments": "环境",
+    "snippets": "代码片段",
+    "settings": "设置",
+    "back": "返回",
+    "sessions_other": "{{count}} 个会话"
   }
 }

@@ -60,7 +60,22 @@
       "reason": "разблокировать хранилище",
       "usePassword": "Ввести пароль…",
       "exportReason": "экспортировать хранилище с паролями и ключами",
-      "eraseReason": "стереть хранилище"
+      "eraseReason": "стереть хранилище",
+      "usePasscode": "Ввести код-пароль"
+    },
+    "background": {
+      "channel": "Подключения в фоне",
+      "channelText": "Показывается, пока сеансы или туннели открыты, а Elti не на экране",
+      "title": "Elti держит подключения открытыми",
+      "sessions_one": "{{count}} сеанс",
+      "sessions_few": "{{count}} сеанса",
+      "sessions_many": "{{count}} сеансов",
+      "sessions_other": "{{count}} сеанса",
+      "tunnels_one": "{{count}} туннель",
+      "tunnels_few": "{{count}} туннеля",
+      "tunnels_many": "{{count}} туннелей",
+      "tunnels_other": "{{count}} туннеля",
+      "both": "{{sessions}} и {{tunnels}}"
     }
   },
   "errors": {
@@ -190,6 +205,7 @@
     "unlockPasswordWrong": "Это не пароль хранилища.",
     "unlockPasswordShort": "В пароле должно быть не меньше {{min}} символов.",
     "unlockNoAccountPassword": "У вашей учётной записи Mac нет пароля, поэтому хранилищу нечего спросить. Задайте пароль входа в Системных настройках › Пользователи и группы.",
+    "unlockNoPasscode": "На этом телефоне нет код-пароля, поэтому хранилищу нечего спросить. Задайте код-пароль в настройках телефона и разблокируйте снова.",
     "unlockFailed": "Не удалось разблокировать хранилище: {{reason}}",
     "backupNotElti": "Этот файл — не экспорт хранилища Elti.",
     "backupNewer": "Этот экспорт сделан более новой версией Elti. Обновите Elti, чтобы его импортировать.",
@@ -2237,5 +2253,17 @@
     "count_many": "{{count}} окружений",
     "localTabs_few": "{{count}} локальные вкладки открыты",
     "localTabs_many": "{{count}} локальных вкладок открыто"
+  },
+  "phone": {
+    "sections": "Разделы",
+    "hosts": "Хосты",
+    "environments": "Окружения",
+    "snippets": "Сниппеты",
+    "settings": "Настройки",
+    "back": "Назад",
+    "sessions_one": "{{count}} сеанс",
+    "sessions_few": "{{count}} сеанса",
+    "sessions_many": "{{count}} сеансов",
+    "sessions_other": "{{count}} сеанса"
   }
 }

@@ -1,5 +1,7 @@
 // The window: a title bar, a strip of tabs, and whichever tab is in front.
-// The first tab is the vault; the rest are sessions.
+// The first tab is the vault; the rest are sessions. On a phone (or a window
+// as narrow as one) the same tabs go in the phone shell instead
+// (src/views/phone/PhoneShell.tsx, chosen by src/lib/layout.ts).
 
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,6 +18,8 @@ import { Button, Confirm, LayerProvider, Para, Refusal, TextField, ToolButton, c
 import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
 import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
+import { useShell } from "./lib/layout";
+import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
@@ -26,6 +30,7 @@ import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
 import { KeysView } from "./views/KeysView";
 import { KnownHostsView } from "./views/KnownHostsView";
+import { PhoneShell } from "./views/phone/PhoneShell";
 import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
 import { SnippetRunView } from "./views/SnippetRunView";
 import { TerminalView } from "./views/TerminalView";
@@ -155,6 +160,8 @@ export function App() {
     );
     // The default profile chosen in Settings.
     keep(listen("environments-changed", () => void useStore.getState().refreshEnvironments()));
+    // A phone gave Elti the screen back: sessions the system dropped meanwhile reconnect.
+    keep(listen("app-foreground", () => onForeground()));
     stops.push(watchUse());
     // Clicks in the menu bar item's menu that need this window.
     keep(
@@ -315,6 +322,32 @@ export function App() {
   // Until the core has answered, the bar is laid out for the platform the web view says it is on.
   const os = currentOs(info);
   useEffect(() => showOs(os), [os]);
+  const shell = useShell(os);
+
+  // Sheets are drawn over the whole window, whichever shell it is.
+  const overlays = (
+    <>
+      <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
+      <Prompts />
+      <CloseQuestionSheet />
+      <CliInstall />
+      <Palette />
+      <PendingSnippetRun />
+    </>
+  );
+
+  if (shell === "phone") {
+    return (
+      <PhoneShell
+        ready={!!info}
+        locked={locked}
+        lockScreen={<LockScreen />}
+        failure={failure && <VaultFailure error={failure} onTryAgain={startError ? () => window.location.reload() : undefined} />}
+      >
+        {overlays}
+      </PhoneShell>
+    );
+  }
 
   return (
     <div className="window flex h-full flex-col overflow-hidden">
@@ -350,13 +383,7 @@ export function App() {
             </div>
           )
         )}
-        {/* Sheets are drawn here, over the whole window. */}
-        <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
-        <Prompts />
-        <CloseQuestionSheet />
-        <CliInstall />
-        <Palette />
-        <PendingSnippetRun />
+        {overlays}
       </WindowChrome>
     </div>
   );

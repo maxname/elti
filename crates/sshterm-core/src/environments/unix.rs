@@ -3,7 +3,11 @@
 //! The reading is plain functions over text and a file system, so that it is
 //! tested the same on every platform.
 
-#![cfg_attr(not(unix), allow(dead_code))]
+// Android lists its one shell without reading `/etc/shells`; iOS has none.
+#![cfg_attr(
+    any(not(unix), target_os = "android", target_os = "ios"),
+    allow(dead_code)
+)]
 
 use std::path::{Path, PathBuf};
 

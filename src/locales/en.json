@@ -56,7 +56,18 @@
       "reason": "unlock the vault",
       "usePassword": "Use Password…",
       "exportReason": "export the vault with its passwords and keys",
-      "eraseReason": "erase the vault"
+      "eraseReason": "erase the vault",
+      "usePasscode": "Enter Passcode"
+    },
+    "background": {
+      "channel": "Connections in the background",
+      "channelText": "Shown while sessions or tunnels stay open with Elti out of sight",
+      "title": "Elti is keeping connections open",
+      "sessions_one": "{{count}} session",
+      "sessions_other": "{{count}} sessions",
+      "tunnels_one": "{{count}} tunnel",
+      "tunnels_other": "{{count}} tunnels",
+      "both": "{{sessions}} and {{tunnels}}"
     }
   },
   "errors": {
@@ -186,6 +197,7 @@
     "unlockPasswordWrong": "That is not the password of the vault.",
     "unlockPasswordShort": "The password needs at least {{min}} characters.",
     "unlockNoAccountPassword": "Your Mac account has no password, so the vault cannot ask for one. Set a login password in System Settings › Users & Groups.",
+    "unlockNoPasscode": "This phone has no passcode, so the vault cannot ask for one. Set a passcode in the phone’s Settings, then unlock again.",
     "unlockFailed": "The vault could not be unlocked: {{reason}}",
     "backupNotElti": "This file is not a vault exported from Elti.",
     "backupNewer": "This export was made by a newer Elti. Update Elti to import it.",
@@ -2001,5 +2013,15 @@
       "opensInSplit": "Alt opens in a split",
       "newTab": "New Tab"
     }
+  },
+  "phone": {
+    "sections": "Sections",
+    "hosts": "Hosts",
+    "environments": "Environments",
+    "snippets": "Snippets",
+    "settings": "Settings",
+    "back": "Back",
+    "sessions_one": "{{count}} session",
+    "sessions_other": "{{count}} sessions"
   }
 }

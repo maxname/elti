@@ -3,13 +3,28 @@
 //! It loads the same frontend, which tells it apart by the window's label.
 //! On Windows it goes without the system's frame, as the main window does,
 //! and the page draws its title bar with Close (window_chrome.rs).
+//!
+//! A phone has one window: there Settings is a tab of the main one, and
+//! opening it tells the page to show that tab (`show-settings`).
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+#[cfg(desktop)]
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+use tauri::AppHandle;
+
+#[cfg(desktop)]
 use crate::i18n;
 
+#[cfg_attr(mobile, allow(dead_code))]
 pub const LABEL: &str = "settings";
 
+#[cfg(mobile)]
+pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::Emitter;
+    app.emit_to(crate::window_chrome::MAIN, "show-settings", ())
+}
+
+#[cfg(desktop)]
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(LABEL) {
         window.unminimize()?;
@@ -35,6 +50,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The title it opens with; the page names its section in it once it is up.
+#[cfg(desktop)]
 fn title() -> String {
     i18n::t("native.window.settings", &[])
 }

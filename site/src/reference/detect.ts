@@ -26,7 +26,7 @@ export const TAURI_HANDLERS = "src-tauri/src/lib.rs";
 export const WATCHED = [...Object.values(SOURCES), "src/lib/terminalLook.ts", TAURI_HANDLERS];
 
 /** The pages of the docs, by slug under docs/ (the same in each language). */
-export type Page = "hosts" | "terminal" | "files" | "port-forwarding" | "snippets" | "keys" | "vault" | "settings" | "cli" | "security" | "shortcuts" | "errors" | "install" | "environments";
+export type Page = "hosts" | "terminal" | "files" | "port-forwarding" | "snippets" | "keys" | "vault" | "settings" | "cli" | "security" | "shortcuts" | "errors" | "install" | "environments" | "mobile";
 
 /** Which page describes what a namespace of the catalogue words. */
 export const NAMESPACE_PAGES: Record<string, Page[]> = {
@@ -65,6 +65,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   shortcuts: ["shortcuts"],
   closing: ["terminal", "settings"],
   environments: ["environments"],
+  phone: ["mobile"],
 };
 
 /** Which page describes a Tauri command, by the start of its name. */
@@ -153,7 +154,7 @@ export interface Report {
   pages: Page[];
 }
 
-const PAGE_ORDER: Page[] = ["install", "hosts", "terminal", "environments", "files", "port-forwarding", "snippets", "keys", "vault", "settings", "cli", "security", "shortcuts", "errors"];
+const PAGE_ORDER: Page[] = ["install", "mobile", "hosts", "terminal", "environments", "files", "port-forwarding", "snippets", "keys", "vault", "settings", "cli", "security", "shortcuts", "errors"];
 
 /** How many lines of one kind a report lists before it sums up the rest. */
 const LIMIT = 12;

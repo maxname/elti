@@ -266,3 +266,130 @@ jobs:
       - run: cargo test -p sshterm-app
 
       - run: cargo build -p sshterm-app
+
+  # The phone builds (src-tauri/gen/android, src/mobile): the core and the
+  # app checked for Android, and a debug APK for phones (arm64) and the
+  # emulator (x86_64), kept for the smoke test below and for trying by hand.
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The runner has the SDK; the NDK the app is built with, and the
+      # compilers in it for clippy's C dependencies (aws-lc under russh).
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android26-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android26-clang"
+          } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      # What only compiles for Android: the Keystore bridge, the foreground
+      # service's counting, the local shell's /system/bin/sh.
+      - run: cargo clippy --target aarch64-linux-android -p sshterm-core -p sshterm-app -- -D warnings
+
+      - name: Debug APK
+        run: pnpm tauri android build --debug --apk --target aarch64 x86_64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # The APK on an emulator: Elti starts, stays up, opens its vault and seals
+  # the vault's master key with the Android Keystore.
+  android-smoke:
+    name: Android (emulator)
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-debug-apk
+
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh app-universal-debug.apk
+
+  # The iOS build for the simulator on a Mac: the core and the app checked
+  # for devices, and the app built as Xcode builds it (src-tauri/gen/apple).
+  # Builds for devices and TestFlight need Apple's signing (the release).
+  ios:
+    name: iOS
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+
+      # What only compiles for iOS: the Keychain store, the background and
+      # foreground notifications, the vault kept out of backups.
+      - run: cargo clippy --target aarch64-apple-ios -p sshterm-core -p sshterm-app -- -D warnings
+
+      - name: Simulator build
+        run: pnpm tauri ios build --debug --target aarch64-sim

@@ -92,6 +92,29 @@ export function WindowChrome({ os: system, mac, children }: { os?: Os; /** Short
 }
 
 /**
+ * The phone shell's bar: the same places as the title bar's (tools on the
+ * left, what is shown, tools on the right) for the views to fill, under the
+ * status bar and the notch (`env(safe-area-inset-*)`). Nothing here moves a
+ * window: a phone has one, the whole screen.
+ */
+export function PhoneChrome({ children }: { children: ReactNode }) {
+  const [lead, setLead] = useState<HTMLElement | null>(null);
+  const [title, setTitle] = useState<HTMLElement | null>(null);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const slots = useMemo(() => ({ lead, title, tools }), [lead, title, tools]);
+  return (
+    <SlotContext.Provider value={slots}>
+      <header className="bar phone-bar grid flex-none items-center gap-2 px-2.5" style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto" }}>
+        <div ref={setLead} className="flex items-center gap-0.5" />
+        <div ref={setTitle} className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap" />
+        <div ref={setTools} className="flex min-w-0 items-center justify-end gap-1.5" />
+      </header>
+      {children}
+    </SlotContext.Provider>
+  );
+}
+
+/**
  * How long the pointer rests on Maximize before Snap Layouts come up, as they
  * do over the system's own button.
  */

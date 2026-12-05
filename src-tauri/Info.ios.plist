@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by Tauri into the iOS app's Info.plist, after Info.plist.
+
+  - Face ID unlocks the vault (src/mobile), as Touch ID does on a Mac; iOS
+    asks for this sentence before Face ID may be used.
+  - SSH servers on the same network (192.168.x.x, .local names): iOS asks the
+    person before an app may reach them, with this sentence.
+  - No background modes: iOS has none for an SSH connection, and Elti does
+    not pretend otherwise. A session the system drops while Elti is away
+    reconnects when it is back.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSFaceIDUsageDescription</key>
+  <string>Elti uses Face ID to unlock your vault of hosts, keys and passwords.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Elti connects to the SSH servers on your local network that you add.</string>
+</dict>
+</plist>

@@ -3,7 +3,7 @@
 //! Both kinds look the same from outside: bytes come out through a
 //! [`TerminalSink`], input and resizes go in through the [`TerminalManager`].
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(target_os = "ios"))]
 mod local;
 mod remote;
 
@@ -80,11 +80,11 @@ impl TerminalManager {
         cwd: Option<PathBuf>,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        #[cfg(not(target_os = "ios"))]
         {
             local::spawn(self, size, local::login_launch(cwd), sink)
         }
-        #[cfg(any(target_os = "ios", target_os = "android"))]
+        #[cfg(target_os = "ios")]
         {
             let _ = (size, cwd, sink);
             Err(Error::Unsupported("a local terminal"))
@@ -98,11 +98,11 @@ impl TerminalManager {
         launch: crate::environments::Launch,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        #[cfg(not(target_os = "ios"))]
         {
             local::spawn(self, size, launch, sink)
         }
-        #[cfg(any(target_os = "ios", target_os = "android"))]
+        #[cfg(target_os = "ios")]
         {
             let _ = (size, launch, sink);
             Err(Error::Unsupported("a local terminal"))

@@ -2,7 +2,10 @@
 /node_modules
 /dist
 /coverage
-/src-tauri/gen
+/src-tauri/gen/schemas
 /src-tauri/binaries
 .DS_Store
 *.log
+
+# Python bytecode (src-tauri/icon-src/*.py)
+__pycache__/

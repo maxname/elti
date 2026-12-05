@@ -149,6 +149,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   unlockPasswordWrong: [],
   unlockPasswordShort: [],
   unlockNoAccountPassword: [],
+  unlockNoPasscode: [],
   backupNotElti: [],
   backupNewer: [],
   backupDamaged: [],

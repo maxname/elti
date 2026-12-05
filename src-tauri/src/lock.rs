@@ -1,7 +1,8 @@
 //! Locking and unlocking the vault from the app: by hand (Lock Now, ⌃⌘L),
-//! when the Mac sleeps or its screen locks, and after the set time without
-//! use; unlocking with Touch ID or the Mac account password on macOS, and
-//! with the vault's own password elsewhere.
+//! when the Mac sleeps or its screen locks, when a phone leaves Elti, and
+//! after the set time without use; unlocking with Touch ID or the Mac
+//! account password on macOS, with Face ID, Touch ID, a fingerprint or the
+//! passcode on a phone, and with the vault's own password elsewhere.
 //!
 //! Every change is told to all windows as a `vault-lock` event carrying a
 //! [`VaultLock`].
@@ -51,9 +52,10 @@ pub struct VaultLock {
     #[serde(flatten)]
     pub status: LockStatus,
     /// "system": the system asks who it is (macOS: Touch ID, the account
-    /// password). "password": the vault's own password.
+    /// password; a phone: Face ID, Touch ID or a fingerprint, the passcode).
+    /// "password": the vault's own password.
     pub unlock_with: &'static str,
-    /// The Mac has Touch ID ready.
+    /// The Mac has Touch ID ready; a phone, Face ID, Touch ID or a fingerprint.
     pub touch_id: bool,
     /// The vault has a password of its own (where it unlocks with one).
     pub password_set: bool,
@@ -63,7 +65,7 @@ pub struct VaultLock {
     pub closed_sessions: bool,
 }
 
-const UNLOCK_WITH: &str = if cfg!(target_os = "macos") {
+const UNLOCK_WITH: &str = if cfg!(any(target_os = "macos", mobile)) {
     "system"
 } else {
     "password"
@@ -72,7 +74,9 @@ const UNLOCK_WITH: &str = if cfg!(target_os = "macos") {
 fn touch_id() -> bool {
     #[cfg(target_os = "macos")]
     return crate::mac_auth::touch_id_available();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(mobile)]
+    return crate::mobile::biometry();
+    #[cfg(not(any(target_os = "macos", mobile)))]
     false
 }
 
@@ -142,7 +146,7 @@ pub fn unlock(
         // A dialog is up already; this click changes nothing.
         return Err(Error::Cancelled.describe());
     }
-    let result = prove_and_unlock(core, password);
+    let result = prove_and_unlock(app, core, password);
     keeper.unlocking.store(false, Ordering::SeqCst);
     result.map_err(|e| e.describe())?;
     keeper.used();
@@ -177,26 +181,50 @@ fn ask_owner(core: &Core, reason: &str) -> Result<LockEvent, Error> {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn prove_and_unlock(core: &Core, _password: Option<String>) -> Result<LockStatus, Error> {
-    let how = ask_owner(core, "reason")?;
+#[cfg(mobile)]
+fn ask_owner(app: &AppHandle, core: &Core, reason: &str) -> Result<LockEvent, Error> {
+    crate::mobile::ask_owner(app, core, reason)
+}
+
+#[cfg(any(target_os = "macos", mobile))]
+fn prove_and_unlock(
+    app: &AppHandle,
+    core: &Core,
+    _password: Option<String>,
+) -> Result<LockStatus, Error> {
+    #[cfg(target_os = "macos")]
+    let how = {
+        let _ = app;
+        ask_owner(core, "reason")?
+    };
+    #[cfg(mobile)]
+    let how = ask_owner(app, core, "reason")?;
     core.vault.unlock(how)
 }
 
 /// Before the secrets leave the vault (an export) or the vault is emptied:
-/// whoever sits at an unlocked Mac proves it is its owner. Elsewhere the
-/// system has no such question, and nothing is asked.
-pub fn confirm_owner(core: &Core, reason: &str) -> Result<(), Described> {
+/// whoever holds an unlocked Mac or phone proves it is its owner. Elsewhere
+/// the system has no such question, and nothing is asked.
+pub fn confirm_owner(app: &AppHandle, core: &Core, reason: &str) -> Result<(), Described> {
     core.vault.ensure_unlocked().map_err(|e| e.describe())?;
     #[cfg(target_os = "macos")]
-    ask_owner(core, reason).map_err(|e| e.describe())?;
-    #[cfg(not(target_os = "macos"))]
-    let _ = reason;
+    {
+        let _ = app;
+        ask_owner(core, reason).map_err(|e| e.describe())?;
+    }
+    #[cfg(mobile)]
+    ask_owner(app, core, reason).map_err(|e| e.describe())?;
+    #[cfg(not(any(target_os = "macos", mobile)))]
+    let _ = (app, reason);
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
-fn prove_and_unlock(core: &Core, password: Option<String>) -> Result<LockStatus, Error> {
+#[cfg(not(any(target_os = "macos", mobile)))]
+fn prove_and_unlock(
+    _app: &AppHandle,
+    core: &Core,
+    password: Option<String>,
+) -> Result<LockStatus, Error> {
     core.vault
         .unlock_with_password(password.as_deref().unwrap_or_default())
 }
@@ -230,14 +258,14 @@ pub fn lock_now(app: &AppHandle) {
     }
 }
 
-/// The Mac is going to sleep, or its screen locked.
-#[cfg(target_os = "macos")]
-pub fn on_sleep(app: &AppHandle) {
-    let Some(core) = running_core(app) else {
-        return;
-    };
-    if core.settings.get().vault.lock_on_sleep && !core.vault.is_locked() && can_unlock(&core) {
-        let _ = lock(app, &core, LockEvent::Sleep);
+/// The Mac is going to sleep, or its screen locked; a phone left Elti (the
+/// home screen, another app, the screen turned off). The same setting says
+/// whether the vault locks: on a phone, leaving Elti is when it stops
+/// watching who holds it.
+#[cfg(any(target_os = "macos", mobile))]
+pub fn on_sleep(app: &AppHandle, core: &Core) {
+    if core.settings.get().vault.lock_on_sleep && !core.vault.is_locked() && can_unlock(core) {
+        let _ = lock(app, core, LockEvent::Sleep);
     }
 }
 
@@ -247,7 +275,11 @@ pub fn watch(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
         let handle = app.clone();
-        crate::mac_auth::on_sleep_or_screen_lock(move || on_sleep(&handle));
+        crate::mac_auth::on_sleep_or_screen_lock(move || {
+            if let Some(core) = running_core(&handle) {
+                on_sleep(&handle, &core);
+            }
+        });
     }
     let app = app.clone();
     let spawned = std::thread::Builder::new()

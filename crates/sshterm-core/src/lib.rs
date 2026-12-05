@@ -7,8 +7,9 @@
 //! port forwarding back.
 //!
 //! Platform differences are confined to three places: the key store, the
-//! local terminal (`terminal::local`, absent on mobile) and the SSH agent
-//! lookup in `ssh::auth`. [`Capabilities`] tells the UI what is available.
+//! local terminal (`terminal::local`, absent on iOS; on Android only the
+//! system's `sh`) and the SSH agent lookup in `ssh::auth`. [`Capabilities`]
+//! tells the UI what is available.
 
 pub mod authorized_keys;
 pub mod environments;
@@ -215,7 +216,10 @@ impl Core {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub os: &'static str,
-    /// A shell on this device (not on iOS/Android).
+    /// A phone or tablet: iOS or Android.
+    pub mobile: bool,
+    /// A shell on this device: not on iOS, which has none to run; on
+    /// Android, the system's `/system/bin/sh`.
     pub local_terminal: bool,
     /// Environments to list: shells here (not on iOS, which has none).
     pub environments: bool,
@@ -223,15 +227,27 @@ pub struct Capabilities {
     pub ssh_agent: bool,
     /// There is a `~/.ssh/config` to import from.
     pub ssh_config_import: bool,
+    /// The `elti` command line and its MCP server come with the app (not on
+    /// phones, which have no terminal of their own to run them in).
+    pub cli: bool,
+    /// Sessions and tunnels go on while Elti is in the background. Android
+    /// keeps them with a foreground service and its notification; iOS
+    /// suspends the app soon after it leaves the screen, so a session may be
+    /// gone when it comes back, and reconnects as after any dropped
+    /// connection. The desktops have no such thing as the background.
+    pub background_sessions: bool,
 }
 
 pub const fn capabilities() -> Capabilities {
     let mobile = cfg!(any(target_os = "ios", target_os = "android"));
     Capabilities {
         os: std::env::consts::OS,
-        local_terminal: !mobile,
+        mobile,
+        local_terminal: !cfg!(target_os = "ios"),
         environments: !cfg!(target_os = "ios"),
         ssh_agent: cfg!(unix) && !mobile,
         ssh_config_import: !mobile,
+        cli: !mobile,
+        background_sessions: !cfg!(target_os = "ios"),
     }
 }
