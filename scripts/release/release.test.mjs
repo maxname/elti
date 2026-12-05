@@ -198,7 +198,8 @@ describe('downstream manifests', () => {
 });
 
 describe("a release build has no account", () => {
-  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  // A Windows checkout has CRLF line ends.
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
   it("is told by the account's commands in the bundle", () => {
     // As Vite leaves `invoke("account_status")` in a build with ELTI_ACCOUNT=1.
