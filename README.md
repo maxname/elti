@@ -4,23 +4,28 @@
 
 # Elti
 
-An SSH client for macOS, Windows and Linux: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
+Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
 
-**Download:** [elti.sh/download](https://elti.sh/download) has the latest release for each system (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64 and Arm), an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36), and a signed APK for Android 8.0 or later. Installed, Elti looks for updates when it starts and once a day and installs one when asked (Settings › General › Updates). Elti is used and tested most on the Mac; iOS is planned, and the core is written with it in mind.
+[Русский](README.ru.md) · [简体中文](README.zh-Hans.md)
+
+**Download:** [elti.sh/download](https://elti.sh/download) has the latest public builds (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64), or Windows 11 on Arm (Arm64), an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36), and a signed APK for Android 8.0 or later. Installed, Elti looks for updates when it starts and once a day and installs one when asked (Settings › General › Updates). The iPhone and iPad app requires iOS or iPadOS 16 or later. See the [mobile guide](https://elti.sh/docs/mobile/) to build it with Xcode.
 
 On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), so one of them has to be running. Linux has no tray icon yet: closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## What it does
 
 - **Hosts.** Label, address, user, port, group, tags and a colour. A host can be reached through another host (ProxyJump, chains included). Existing hosts and keys can be imported from `~/.ssh/config`.
-- **Terminal.** SSH sessions and local shells in tabs. A lost connection is shown as lost and can be reconnected in place.
+- **Terminal.** SSH sessions and local shells in tabs and split panes. A lost connection is shown as lost and can be reconnected in place.
+- **Environments.** Local shell profiles and Docker or Podman on your computer and saved SSH hosts. Android provides its system shell. On iOS you can open shells in containers on your hosts.
 - **Files.** Two panes, this computer and the server, with uploads and downloads over SFTP and a list of transfers.
 - **Port forwarding.** Local, remote and dynamic (SOCKS5) rules that are saved per host and started and stopped by hand.
 - **Snippets.** Saved commands that are typed into the shell of the open session.
-- **Keys.** Ed25519 keys can be generated in the app; existing private keys can be imported. The public key is one click away.
+- **Keys.** Ed25519 and RSA 4096 keys can be generated in the app; existing private keys can be imported. The public key is one click away.
 - **Known hosts.** A new server's key is shown for you to accept before signing in, and a changed key stops the connection until you decide.
 
 Signing in follows the order OpenSSH users expect: the key saved for the host, the saved password, the SSH agent, then whatever the server asks for (one-time codes and the like).
+
+![Elti on macOS with an SSH tab split into three panes](site/src/assets/screens/en/split.webp)
 
 ## How secrets are kept
 
@@ -32,7 +37,7 @@ The vault can be locked: by hand (**Lock Now**, ⌃⌘L), when the Mac sleeps or
 
 ## For scripts and AI agents
 
-The app ships with a command-line tool, `elti`, for the hosts you choose to share. Sharing is off for every host until you turn on **Share this host with agents** in its editor. `elti` opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run. While the vault is locked in Elti, every command and MCP tool says so and does nothing.
+The desktop app ships with a command-line tool, `elti`, for the hosts you choose to share. Sharing is off for every host until you turn on **Share this host with agents** in its editor. `elti` opens the vault read-only, never prints a password or a key, declines anything that would need a person to decide, and keeps a journal of what was run. While the vault is locked in Elti, every command and MCP tool says so and does nothing.
 
 ```text
 elti hosts [--json]                         list the shared hosts
@@ -62,7 +67,7 @@ You need Rust 1.94 or newer, Node.js with pnpm, and the system's build tools: th
 ```bash
 pnpm install
 pnpm tauri dev      # run the app with live reload
-pnpm tauri build    # build Elti.app and a disk image
+pnpm tauri build    # build the desktop packages for this system
 ```
 
 Both commands build the `elti` command first and place it inside the app.

@@ -5,7 +5,7 @@ description: "Elti 目前在手机上能做什么、不能做什么、如何在�
 
 import PhoneShots from "../../../../components/PhoneShots.astro";
 
-iOS 和 Android 版 Elti 与桌面应用由同一份代码构建：同样的保管库、同样的 SSH、同样的主机、密钥和代码片段。它还处于早期阶段：App Store 和 Google Play 上还没有发布版本。
+iOS、Android 和桌面版 Elti 共用 SSH 和保管库代码。已签名的 Android APK 可从[下载页面](/zh/download/)获取。iPhone 和 iPad 版可从源代码构建。目前暂无公开的 iOS 安装包或 Google Play 版本。
 
 <PhoneShots
   lang="zh"
@@ -38,6 +38,7 @@ iOS 和 Android 版 Elti 与桌面应用由同一份代码构建：同样的保�
 
 ## 没有的功能
 
+- **终端分屏。** 移动端一次显示一个终端，可通过会话列表在已打开的会话之间切换。
 - **`elti` 命令行及其 MCP 服务器。** 手机没有可以运行它们的终端，因此不会为手机构建它们。
 - **从 `~/.ssh/config` 和 `known_hosts` 导入。** 手机上没有这两个文件。要迁移主机，请在电脑上导出保管库，然后在手机上导入（**设置 › 保管库**）。
 - **SSH 代理。** 密钥只来自保管库。

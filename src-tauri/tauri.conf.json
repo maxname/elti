@@ -62,8 +62,8 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "SSH client: hosts, terminals, files and tunnels",
-    "longDescription": "Elti is an SSH client: saved hosts, terminal tabs and split panes, files over SFTP and port forwarding in one window, with every secret kept in an encrypted vault.",
+    "shortDescription": "Open-source SSH client",
+    "longDescription": "Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.",
     "homepage": "https://elti.sh",
     "publisher": "Elti",
     "copyright": "Copyright (c) 2026 maxname. MIT licence.",

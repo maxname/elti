@@ -1,6 +1,6 @@
 [package]
 name = "sshterm-app"
-description = "Elti application shell (Tauri): macOS, Windows, Linux, iOS and Android from the same crate"
+description = "Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

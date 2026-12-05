@@ -2,7 +2,7 @@
 // The download page: the latest release read when the site is built
 // (src/lib/releases.ts), every system's files in a list, and — in a browser
 // with scripts — the visitor's own system offered first. Without scripts, or
-// on a phone, the three systems are simply listed.
+// on iOS, no installer is selected automatically.
 import Base from "../../layouts/Base.astro";
 import Icon from "../Icon.astro";
 import Header from "../landing/Header.astro";
@@ -19,7 +19,7 @@ const EXTENSION = { dmg: ".dmg", exe: ".exe", msi: ".msi", appimage: ".AppImage"
 const w = words[lang];
 const hrefs = pathsOf(downloadHref("en"));
 const release = await latestRelease();
-const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") : [];
+const unsignedOses = release?.unsigned.filter((os) => os === "macos" || os === "windows") ?? [];
 ---
 
 <Base lang={lang} title={w.meta.title} description={w.meta.description} hrefs={hrefs}>
@@ -112,6 +112,11 @@ const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") :
                 </article>
               );
             })}
+            <article class="dl-os" id="ios" aria-labelledby="ios-title">
+              <h2 id="ios-title">iOS / iPadOS</h2>
+              <p class="dl-req">{w.ios.requirements}</p>
+              <a class="btn dl-main" href={docHref(lang, "mobile")}><Icon name="book-open" size={16} />{w.ios.build}</a>
+            </article>
           </section>
 
           <p class="dl-links">
@@ -129,7 +134,7 @@ const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") :
                   <>
                     <h3>{w.os[os]}</h3>
                     <ol>
-                      {w.unsigned[os as "macos" | "windows"].map((step) => (
+                      {w.unsigned[os].map((step) => (
                         <li>{step}</li>
                       ))}
                     </ol>
@@ -166,7 +171,7 @@ const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") :
 <pre class="code" tabindex="0"><code>shasum -a 256 Elti_*.dmg               # macOS
 sha256sum -c SHA256SUMS --ignore-missing  # Linux
 Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)
-apksigner verify --print-certs Elti_*.apk  # Android: who signed it</code></pre>
+sha256sum Elti_*_android.apk              # APK (Linux)</code></pre>
             </section>
             <section aria-labelledby="updates-title">
               <h2 id="updates-title">{w.updates.title}</h2>
@@ -186,6 +191,7 @@ apksigner verify --print-certs Elti_*.apk  # Android: who signed it</code></pre>
             {OSES.map((os) => (
               <li><strong>{w.os[os]}</strong>: {w.requires[os]}</li>
             ))}
+            <li id="ios"><strong>iOS / iPadOS</strong>: {w.ios.requirements} <a href={docHref(lang, "mobile")}>{w.ios.build}</a></li>
           </ul>
         </section>
       )
@@ -201,8 +207,9 @@ apksigner verify --print-certs Elti_*.apk  # Android: who signed it</code></pre>
       const hints = navigator.userAgentData;
       const all = `${(hints && hints.platform) || navigator.platform || ""} ${ua}`;
       let os = null;
-      if (/iPhone|iPad|iPod/i.test(all)) os = null;
-      else if (/Android/i.test(all)) os = "android";
+      const desktopModeIPad = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+      if (desktopModeIPad || /iPhone|iPad|iPod/i.test(all)) return;
+      if (/Android/i.test(all)) os = "android";
       else if (/Mac/i.test(all)) os = "macos";
       else if (/Win/i.test(all)) os = "windows";
       else if (/CrOS/i.test(all)) os = null;
@@ -429,7 +436,7 @@ apksigner verify --print-certs Elti_*.apk  # Android: who signed it</code></pre>
     font-size: 12.5px;
   }
 
-  /* ---- no release yet ---- */
+  /* ---- GitHub Releases fallback ---- */
   .dl-soon {
     max-width: 680px;
     margin: 56px auto 0;
