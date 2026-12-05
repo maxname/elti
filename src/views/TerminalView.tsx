@@ -30,7 +30,7 @@ import {
   cx,
   useLeaveAsGhost,
 } from "../components/ui";
-import { type Id, type Snippet } from "../lib/api";
+import { api, type Id, type Snippet } from "../lib/api";
 import { homeShort, paneProfile, shortVersion } from "../lib/environments";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
@@ -39,7 +39,7 @@ import {
   type PaneLayout,
   type SplitDirection,
   type TerminalTab,
-  focusedPane,
+  focusedPane, notifyError,
   layoutOrder,
   paneTitle,
   panesInOrder,
@@ -339,7 +339,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       </Title>
       {castOpen && <CastSheet pane={focused} size={report.size} close={()=>setCastOpen(false)} />}
       <TitleTools>
-        {host && (
+        {host?.transport?.kind === "serial" && <ToolButton label={t("hostEditor.line.sendBreak")} disabled={!focused.sessionId || focused.status!=="open"} onClick={()=>{if(focused.sessionId)void api.terminalBreak(focused.sessionId).catch(e=>notifyError(e));}}><Activity size={16}/></ToolButton>}
+        {host && (!host.transport || host.transport.kind==="ssh") && (
           <ToolButton label={t("terminal.browseFiles")} onClick={() => openFiles(host)}>
             <Folder size={16} />
           </ToolButton>

@@ -398,3 +398,25 @@ describe("sudo for containers", () => {
     expect(screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" })).toBeChecked();
   });
 });
+
+describe("transport settings", () => {
+  it("warns about Telnet and saves without SSH credentials", async () => {
+    open();
+    type("Protocol", "telnet");
+    expect(screen.getByText(/Telnet is unencrypted/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("User")).toBeNull();
+    type("Address", "router.example");
+    await submit();
+    expect(saved[0]).toMatchObject({ transport: { kind: "telnet" }, port: 23, username: "", keyId: null });
+  });
+  it("discovers devices and saves serial line options", async () => {
+    vi.spyOn(api,"serialPorts").mockResolvedValue(["/dev/ttyUSB0"]);
+    open();
+    await act(async () => {type("Protocol", "serial");});
+    expect(screen.getByLabelText("Device")).toHaveAttribute("list", "serial-ports");
+    type("Device", "/dev/ttyUSB0");
+    type("Baud rate", "9600");type("Parity", "even");type("Stop bits", "2");type("Flow control", "hardware");
+    await submit();
+    expect(saved[0]).toMatchObject({ address:"/dev/ttyUSB0", transport:{kind:"serial",baud:9600,parity:"even",stopBits:2,flow:"hardware"} });
+  });
+});

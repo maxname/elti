@@ -77,3 +77,6 @@ p256 = { version = "0.14", features = ["ecdsa"] }
 
 [target.'cfg(all(unix, not(target_os = "ios")))'.dependencies]
 nix = { version = "0.28", features = ["term"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+serialport = { version = "4.10", default-features = false }

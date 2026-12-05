@@ -377,6 +377,8 @@ pub fn run() {
             commands::terminal_open_ssh,
             commands::terminal_open_local,
             commands::terminal_write,
+            commands::terminal_break,
+            commands::serial_ports,
             commands::cast_start,
             commands::cast_stop,
             commands::cast_active,

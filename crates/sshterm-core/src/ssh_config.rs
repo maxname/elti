@@ -341,6 +341,7 @@ pub fn import_chosen(
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })?;
         by_label.insert(entry.alias.to_lowercase(), view.id);
         imported.push((view.id, entry));
@@ -372,6 +373,7 @@ pub fn import_chosen(
                     agent_socket: None,
                     containers_sudo: None,
                     monitor_off: None,
+                    transport: None,
                 })?;
             }
             _ => report.notes.push(
@@ -591,6 +593,7 @@ Host *
                 agent_socket: None,
                 containers_sudo: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap();
         let config = dir.join("config");

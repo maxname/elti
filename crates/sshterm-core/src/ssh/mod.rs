@@ -414,6 +414,13 @@ fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
             ));
         }
         let host = vault.host(id).ok_or(Error::NotFound("host"))?;
+        if host.transport != crate::transport::Transport::Ssh {
+            return Err(Error::coded(
+                "requiresSsh",
+                "this action requires an SSH host",
+                [],
+            ));
+        }
         next = host.jump_host_id;
         chain.push(host);
     }

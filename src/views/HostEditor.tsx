@@ -25,6 +25,9 @@ import { type Host, type HostInput, type Id, api } from "../lib/api";
 import { HOST_COLORS, colorKey, hostColor } from "../lib/colors";
 import { mutate, useStore } from "../lib/store";
 
+import {SerialFields,DEFAULT_SERIAL} from "./SerialFields";
+import type { HostTransport } from "../lib/api";
+
 const NEW_GROUP = "__new__";
 
 export function HostEditor({
@@ -53,6 +56,10 @@ export function HostEditor({
 
   const [label, setLabel] = useState(host?.label ?? "");
   const [address, setAddress] = useState(host?.address ?? "");
+  const [kind,setKind]=useState<HostTransport["kind"]>(host?.transport?.kind ?? "ssh");
+  const [serial,setSerial]=useState(host?.transport?.kind === "serial" ? host.transport : DEFAULT_SERIAL);
+  const [devices,setDevices]=useState<string[]>([]);
+  const serialSupported=useStore(s=>["macos","windows","linux"].includes(s.info?.capabilities.os ?? ""));
   const [port, setPort] = useState(String(host?.port ?? fresh.port));
   const [username, setUsername] = useState(host?.username ?? fresh.user);
   const [password, setPassword] = useState("");
@@ -78,7 +85,7 @@ export function HostEditor({
   const portNumber = Number(port);
   const portValid = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
   const valid =
-    address.trim() !== "" && username.trim() !== "" && portValid && (newGroup === null || newGroup.trim() !== "");
+    address.trim() !== "" && (kind !== "ssh" || username.trim() !== "") && (kind === "serial" ? Number.isInteger(serial.baud) && serial.baud > 0 && serial.baud <= 4000000 : portValid) && (newGroup === null || newGroup.trim() !== "");
 
   const addTag = (text: string) => {
     const tag = text.trim().replace(/,+$/, "").trim();
@@ -117,12 +124,13 @@ export function HostEditor({
       id: host?.id,
       label,
       address,
-      port: portNumber,
-      username,
+      port: kind === "serial" ? 1 : portNumber,
+      ...(kind !== "ssh" || host?.transport?.kind && host.transport.kind !== "ssh" ? {transport:kind === "serial" ? serial : {kind}} : {}),
+      username: kind === "ssh" ? username : "",
       password: forgetPassword ? { action: "clear" } : password ? { action: "set", value: password } : { action: "keep" },
-      keyId,
+      keyId: kind === "ssh" ? keyId : null,
       groupId: group,
-      jumpHostId,
+      jumpHostId: kind === "ssh" ? jumpHostId : null,
       tags: draft && !tags.includes(draft) ? [...tags, draft] : tags,
       color,
       agentAccess,
@@ -158,7 +166,10 @@ export function HostEditor({
             onChange={(event) => setLabel(event.target.value)}
           />
         </FormRow>
-        <FormRow label={t("hostEditor.address")} htmlFor="host-address">
+        <FormRow label={t("hostEditor.line.protocol")} htmlFor="host-protocol"><Popup id="host-protocol" value={kind} onChange={e=>{const next=e.target.value as HostTransport["kind"];setKind(next);if(next!=="serial")setPort(next==="telnet"?"23":"22");if(next==="serial")void api.serialPorts().then(setDevices).catch(error=>setRefusal(errorText(error)));}}>
+          <option value="ssh">SSH</option><option value="telnet">Telnet</option>{(serialSupported || kind==="serial") && <option value="serial">{t("hostEditor.line.serial")}</option>}</Popup></FormRow>
+        {kind === "telnet" && <Hint>{t("hostEditor.line.insecure")}</Hint>}
+        <FormRow label={t(kind === "serial" ? "hostEditor.line.device" : "hostEditor.address")} htmlFor="host-address">
           <TextField
             id="host-address"
             mono
@@ -166,10 +177,12 @@ export function HostEditor({
             className="min-w-[160px] flex-1"
             style={{ width: "auto" }}
             value={address}
-            placeholder="server.example.com"
+            list={kind === "serial" ? "serial-ports" : undefined}
+            onFocus={()=>{if(kind === "serial")void api.serialPorts().then(setDevices).catch(e=>setRefusal(errorText(e)));}}
+            placeholder={kind === "serial" ? undefined : "server.example.com"}
             onChange={(event) => setAddress(event.target.value)}
           />
-          <label htmlFor="host-port" className="text-[13px] text-ink2">
+          {kind === "serial" ? <datalist id="serial-ports">{devices.map(d=><option key={d} value={d}/>)}</datalist> : <><label htmlFor="host-port" className="text-[13px] text-ink2">
             {t("hostEditor.port")}
           </label>
           <TextField
@@ -181,12 +194,13 @@ export function HostEditor({
             aria-invalid={portValid ? undefined : true}
             onChange={(event) => setPort(event.target.value)}
           />
-          {!portValid && <Refusal>{t("hostEditor.portInvalid")}</Refusal>}
+          {!portValid && <Refusal>{t("hostEditor.portInvalid")}</Refusal>}</>}
         </FormRow>
 
         <SheetRule />
 
-        <FormRow label={t("hostEditor.user")} htmlFor="host-user">
+        {kind === "serial" && <SerialFields value={serial} change={setSerial}/>}
+        {kind === "ssh" && <><FormRow label={t("hostEditor.user")} htmlFor="host-user">
           <TextField
             id="host-user"
             mono
@@ -236,6 +250,7 @@ export function HostEditor({
               ))}
           </Popup>
         </FormRow>
+        </>}
         <FormRow label={t("hostEditor.group")} htmlFor="host-group">
           <Popup
             id="host-group"
@@ -308,7 +323,7 @@ export function HostEditor({
 
         <SheetRule />
 
-        <FormRow label={t("hostEditor.agents")} top>
+        {kind === "ssh" && <><FormRow label={t("hostEditor.agents")} top>
           <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
           <Hint>{t("hostEditor.agentsHint")}</Hint>
         </FormRow>
@@ -327,16 +342,18 @@ export function HostEditor({
               : t("hostEditor.forwardAgentOff")}
           </Hint>
         </FormRow>
+        </>}
         <FormRow label={t("terminal.cast.label")} top>
           <Checkbox label={t("terminal.cast.host")} checked={!!castFolder} onChange={async on => { if (!on) {setCastFolder(null);return;} try {const path=await choosePath({directory:true}); if(path)setCastFolder(path);} catch(e){setRefusal(errorText(e));} }} />
           {castFolder && <Hint>{castFolder}</Hint>}
         </FormRow>
-        <FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
+        {kind === "ssh" && <><FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
         <FormRow label={t("hostEditor.containers")} top>
           <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
           <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
         </FormRow>
 
+        </>}
         <Refusal className="pl-[114px]">{refusal}</Refusal>
       </SheetForm>
       <SheetFooter

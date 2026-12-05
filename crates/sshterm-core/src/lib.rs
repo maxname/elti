@@ -35,6 +35,7 @@ pub mod ssh_config;
 pub mod terminal;
 #[cfg(test)]
 pub(crate) mod test_ports;
+pub mod transport;
 pub mod vault;
 
 use std::path::{Path, PathBuf};

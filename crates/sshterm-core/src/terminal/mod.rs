@@ -6,6 +6,11 @@
 #[cfg(not(target_os = "ios"))]
 mod local;
 mod remote;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod serial;
+mod telnet;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub use serial::ports as serial_ports;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -71,6 +76,7 @@ pub struct TerminalSize {
 
 pub(crate) enum Command {
     Input(Vec<u8>),
+    Break,
     Resize(TerminalSize),
     Close,
 }
@@ -225,6 +231,67 @@ impl TerminalManager {
         self.send(id, Command::Input(data))
     }
 
+    pub fn send_break(&self, id: TerminalId) -> Result<()> {
+        self.send(id, Command::Break)
+    }
+
+    fn received(&self, id: TerminalId, bytes: &[u8], sink: &TerminalSink) {
+        self.record(id, |writer| writer.output(bytes));
+        sink(TerminalEvent::Output(bytes.to_vec()));
+    }
+    fn ended(&self, id: TerminalId, result: Result<()>, sink: &TerminalSink) {
+        self.forget(id);
+        sink(TerminalEvent::Closed {
+            exit_code: None,
+            error: result.err().map(|e| e.describe()),
+            without_status: true,
+            signal: None,
+        });
+    }
+    pub async fn open_plain(
+        self: &Arc<Self>,
+        host: &crate::model::Host,
+        size: TerminalSize,
+        sink: TerminalSink,
+        folder: Option<PathBuf>,
+    ) -> Result<TerminalId> {
+        match &host.transport {
+            crate::transport::Transport::Telnet => {
+                telnet::open(self, &host.address, host.port, size, sink, folder).await
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            crate::transport::Transport::Serial(settings) => {
+                serial::open(
+                    self,
+                    host.address.clone(),
+                    settings.clone(),
+                    size,
+                    sink,
+                    folder,
+                )
+                .await
+            }
+            _ => Err(Error::coded(
+                "transportUnavailable",
+                "transport unavailable on this platform",
+                [],
+            )),
+        }
+    }
+    fn register_plain(
+        &self,
+        folder: Option<PathBuf>,
+        size: TerminalSize,
+    ) -> Result<(TerminalId, mpsc::UnboundedReceiver<Command>)> {
+        let (id, rx) = self.register();
+        if let Some(folder) = folder
+            && let Err(error) = self.start_recording(id, &folder, size, false)
+        {
+            self.forget(id);
+            return Err(error);
+        }
+        Ok((id, rx))
+    }
     pub fn resize(&self, id: TerminalId, size: TerminalSize) -> Result<()> {
         self.record(id, |w| w.resize(size));
         self.send(id, Command::Resize(size))

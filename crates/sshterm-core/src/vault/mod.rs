@@ -43,7 +43,7 @@ pub(crate) const VAULT_FILE: &str = "vault.bin";
 /// 2: environment profiles. An Elti from before would drop them on its
 /// next save, so it is told that the vault is newer instead.
 // 3: an older client must not silently drop certificate, device key or agent bindings.
-const VAULT_VERSION: u32 = 3;
+const VAULT_VERSION: u32 = 4; // Serial/Telnet must never be interpreted as SSH by older clients.
 
 pub struct Vault {
     file: PathBuf,
@@ -432,7 +432,7 @@ impl Vault {
 
     pub fn save_host(&self, input: HostInput) -> Result<HostView> {
         let address = required(&input.address, "address", "required.address")?;
-        let username = required(&input.username, "username", "required.username")?;
+
         if input.port == 0 {
             return Err(Error::coded(
                 "portRange",
@@ -463,6 +463,19 @@ impl Vault {
                 None => None,
             };
             let id = input.id.unwrap_or_else(Id::new_v4);
+            let transport = input
+                .transport
+                .or_else(|| existing.as_ref().map(|h| h.transport.clone()))
+                .unwrap_or_default();
+            let ssh = transport == crate::transport::Transport::Ssh;
+            if let crate::transport::Transport::Serial(settings) = &transport {
+                settings.validate()?;
+            }
+            let username = if ssh {
+                required(&input.username, "username", "required.username")?
+            } else {
+                String::new()
+            };
 
             if input.jump_host_id == Some(id) {
                 return Err(Error::coded(
@@ -500,19 +513,20 @@ impl Vault {
                 }
             };
             let host = Host {
+                transport,
                 agent_socket,
                 id,
                 label,
                 address,
                 port: input.port,
                 username,
-                password,
-                key_id: input.key_id,
+                password: password.filter(|_| ssh),
+                key_id: input.key_id.filter(|_| ssh),
                 group_id: input.group_id,
-                jump_host_id: input.jump_host_id,
+                jump_host_id: input.jump_host_id.filter(|_| ssh),
                 tags,
                 color: input.color.filter(|c| !c.trim().is_empty()),
-                agent_access: input.agent_access,
+                agent_access: ssh && input.agent_access,
                 forward_agent: input
                     .forward_agent
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.forward_agent)),
@@ -1431,6 +1445,7 @@ mod tests {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         }
     }
 

@@ -863,6 +863,7 @@ mod tests {
             agent_socket: None,
             containers_sudo: false,
             monitor_off: false,
+            transport: Default::default(),
             last_connected_at: None,
             updated_at: 0,
         }

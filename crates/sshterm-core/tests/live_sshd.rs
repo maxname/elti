@@ -255,6 +255,7 @@ impl Env {
                 agent_socket: None,
                 containers_sudo: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap()
             .id;
@@ -723,6 +724,7 @@ async fn connects_through_a_jump_host() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -794,6 +796,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id
@@ -945,6 +948,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -989,6 +993,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -1038,6 +1043,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id
@@ -1234,6 +1240,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -2053,6 +2060,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -2624,6 +2632,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id;
@@ -3154,6 +3163,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap();
     let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
@@ -3305,6 +3315,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             agent_socket: None,
             containers_sudo: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id
@@ -3818,6 +3829,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         agent_socket: None,
         containers_sudo: None,
         monitor_off: None,
+        transport: None,
     }
 }
 
