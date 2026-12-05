@@ -22,11 +22,12 @@ import { createRoot } from "react-dom/client";
 
 import "../../src/styles.css";
 import { App } from "../../src/App";
-import { DEFAULT_SETTINGS, type FileEntry, type Host, type Vault } from "../../src/lib/api";
+import { DEFAULT_SETTINGS, type FileEntry, type Host, type Snippet, type Vault } from "../../src/lib/api";
 import { useStore } from "../../src/lib/store";
 import { MenuBarPanel } from "../../src/views/MenuBarPanel";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
 import { beginRun } from "../../src/lib/runs";
+import { confirmPendingRun, startSnippet } from "../../src/lib/snippetRun";
 import { t } from "../../src/lib/i18n";
 
 const params = new URLSearchParams(location.search);
@@ -69,6 +70,16 @@ const HOSTS: Host[] = [
   host("pi", "raspberry", "192.168.1.40", { groupId: "g-home", username: "pi", keyId: "k-home", hasPassword: true, color: "pink", lastConnectedAt: NOW - 9 * DAY }),
   host("nas", "nas", "nas.local", { groupId: "g-home", username: "admin", keyId: "k-home", color: "grey" }),
 ];
+
+const RECIPE: Snippet = {
+  id: "s-recipe", name: "Check nginx", script: "systemctl is-active '{{service}}'",
+  runsOn: "chosenHosts", hostIds: ["web1", "web2"], askBeforeRunning: true,
+  lastRunAt: null, lastRunHostIds: [], updatedAt: 0,
+  plan: {
+    parameters: { service: { defaultValue: "nginx", hint: "" } },
+    steps: [{ script: "systemctl status --no-pager '{{service}}'", requiresSuccess: true }],
+  },
+};
 
 const KEY_ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3q0Jt9sV8m4cRzQ1x7bE2wYp6uLhN0aGdF5kTjXyZ1";
 const VAULT: Vault = {
@@ -300,7 +311,9 @@ mockIPC(
         if (phone) return { file: phone === "ios" ? "/var/mobile/Containers/Data/Application/Elti/Library/Application Support/vault.bin" : "/data/user/0/sh.elti.app/files/vault.bin", keyKept: phone === "ios" ? "keychain" : "androidKeystore" };
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
       case "vault_snapshot":
-        return VAULT;
+        return scene === "snippetParameters" || scene === "snippetRecipe"
+          ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
+          : VAULT;
       case "forward_statuses":
         return forwardStatus;
       case "tray_sessions":
@@ -353,6 +366,24 @@ mockIPC(
         const events = a.events as { onmessage(m: unknown): void };
         setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT.local)), 60);
         return id;
+      }
+      case "recipe_run": {
+        const events = a.events as { onmessage(m: unknown): void };
+        setTimeout(() => {
+          for (const [index, hosts] of [["web1", "web2"], ["web1"]].entries()) {
+            events.onmessage({ type: "stepStarted", index, hostIds: hosts });
+            for (const host of hosts) {
+              events.onmessage({ type: "step", index, event: { type: "running", host } });
+              events.onmessage({ type: "step", index, event: { type: "output", host, reset: false,
+                text: host === "web2" ? "inactive\n" : index === 0 ? "active\n" : "● nginx.service\n  Active: active (running)\n" } });
+              events.onmessage({ type: "step", index, event: { type: "finished", host, ms: 310,
+                outcome: { kind: "exited", exitCode: host === "web2" ? 3 : 0, signal: null, wantedInput: null } } });
+            }
+            events.onmessage({ type: "step", index, event: { type: "done", ms: 320 } });
+          }
+          events.onmessage({ type: "done", ms: 640 });
+        }, 150);
+        return null;
       }
       case "exec_run": {
         // A run of "Check disk space": each host answers in its own time.
@@ -586,6 +617,15 @@ async function main() {
     case "snippetEditor":
       await vaultScene("snippets", "Reload nginx");
       press(t("common.editEllipsis"));
+      break;
+    case "snippetParameters":
+    case "snippetRecipe":
+      await vaultScene("snippets", RECIPE.name);
+      startSnippet(RECIPE, { kind: "exec", hosts: HOSTS.filter((host) => RECIPE.hostIds.includes(host.id)) });
+      if (scene === "snippetRecipe") {
+        confirmPendingRun({ service: "nginx" });
+        await wait(400);
+      }
       break;
     case "snippetRun": {
       store.openTerminal(HOSTS[1]);

@@ -44,3 +44,21 @@ A snippet marked **Ask before running** asks once for the whole run.
 :::note
 A snippet is typed as it is written. Elti does not fill in placeholders or variables in it.
 :::
+
+## Parameters
+
+Turn on **Use parameters** in the editor and write a name like `{{service}}` in the command. Names start with an English letter or underscore and can also contain digits. Set a default value or a hint in the editor if helpful. Elti asks for all parameters in one sheet, even when the command goes to several hosts, and remembers the accepted values in the vault for this snippet.
+
+The preview shows the replaced text. Elti inserts values as written, so add the shell quoting your command needs. Cancelling leaves the last values intact. For existing snippets, enable the option when you want Elti to interpret these placeholders.
+
+![The parameter sheet for running an nginx check on two hosts.](../../../assets/screens/en/snippetParameters.webp)
+
+## Recipes
+
+Turn on **Recipe**, enter the first command and add the remaining steps. Choose the hosts in the editor. Starting the recipe from the snippets list, a terminal or the command palette confirms the same steps and chosen hosts.
+
+Elti runs a step on its eligible hosts in parallel before starting the next step. For each host, **Run only where the previous step succeeded** requires a zero exit code on that host. An unconditional step tries all chosen hosts again. A connection failure or a skipped step cannot satisfy a dependent step. Stop cancels pending connections and the current step, and prevents further steps from starting.
+
+![Recipe results showing one host succeeding and one skipped in the second step.](../../../assets/screens/en/snippetRecipe.webp)
+
+Choose a step in the run tab to see each host's result and output. The snippet inspector retains the last five recipe runs in the vault, including host results, exit codes and a short tail of output for each step. Live output and saved history have different limits. Use **Copy Results** in the run tab for a portable summary.

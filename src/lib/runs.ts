@@ -7,11 +7,12 @@
 
 import { create } from "zustand";
 
-import { Channel, type CoreError, type Host, type HostOutcome, type Id, type RunEvent, type Snippet, api, asCoreError } from "./api";
+import { Channel, type CoreError, type Host, type HostOutcome, type Id, type RecipeEvent, type RunEvent, type Snippet, api, asCoreError } from "./api";
 import { errorText } from "./errors";
 import { locale, t } from "./i18n";
 import { compareText } from "./sort";
 import { useStore } from "./store";
+import { hasRecipe, interpolate, type SnippetValues } from "./snippetParameters";
 
 /** How much of a host's output is kept: the end of it, as the core keeps it. */
 export const OUTPUT_KEPT = 256 * 1024;
@@ -24,6 +25,7 @@ export interface HostRun {
    * that it can be ticked for the next one.
    */
   state: "connecting" | "running" | "finished" | "skipped";
+  dependencySkipped?: boolean;
   /** Both streams as they came, at most the last `OUTPUT_KEPT` characters. */
   output: string;
   /** The output stands still on a question: the command may be waiting for an answer it cannot get. */
@@ -51,6 +53,13 @@ export interface Run {
   selected: Id | null;
   /** Stop was asked for and the core has not finished yet. */
   stopping: boolean;
+  error?: CoreError;
+  recipe?: {
+    current: number;
+    targets: Id[];
+    scripts: string[];
+    completed: Record<number, HostRun[]>;
+  };
 }
 
 /** The runs by the id of their tab. */
@@ -126,18 +135,25 @@ export const OUTPUT_BATCH_MS = 50;
  * with the output gathered before it, so the order holds.
  */
 export function runEventSink(tabId: string, runId: string): (event: RunEvent) => void {
-  let waiting: RunEvent[] = [];
+  return batchOutput(
+    (event) => event.type === "output",
+    (events) => applyRunEvents(tabId, runId, events),
+  );
+}
+
+function batchOutput<Event>(isOutput: (event: Event) => boolean, apply: (events: Event[]) => void): (event: Event) => void {
+  let waiting: Event[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     const batch = waiting;
     waiting = [];
-    applyRunEvents(tabId, runId, batch);
+    apply(batch);
   };
   return (event) => {
     waiting.push(event);
-    if (event.type !== "output") flush();
+    if (!isOutput(event)) flush();
     else if (timer === null) timer = setTimeout(flush, OUTPUT_BATCH_MS);
   };
 }
@@ -148,6 +164,7 @@ function failRun(tabId: string, runId: string, error: CoreError) {
     finishedAt: Date.now(),
     ms: Date.now() - run.startedAt,
     stopping: false,
+    error,
     hosts: run.hosts.map((row) =>
       row.state === "connecting" || row.state === "running"
         ? { ...row, state: "finished", ms: Date.now() - run.startedAt, outcome: { kind: "notReached", error } }
@@ -156,12 +173,40 @@ function failRun(tabId: string, runId: string, error: CoreError) {
   }));
 }
 
+function withRecipeEvent(run: Run, message: RecipeEvent): Partial<Run> {
+  const recipe = run.recipe;
+  if (!recipe) return {};
+  switch (message.type) {
+    case "stepStarted": {
+      const active = new Set(message.hostIds);
+      return {
+        recipe: { ...recipe, current: message.index },
+        hosts: run.hosts.map((row) => ({
+          host: row.host,
+          state: active.has(row.host.id) ? "connecting" : "skipped",
+          dependencySkipped: !active.has(row.host.id) && recipe.targets.includes(row.host.id),
+          output: "", waiting: false, ms: null, outcome: null,
+        })),
+      };
+    }
+    case "step": {
+      if (message.index !== recipe.current) return {};
+      const next = withEvent(run, message.event);
+      return message.event.type === "done"
+        ? { hosts: next.hosts, recipe: { ...recipe, completed: { ...recipe.completed, [message.index]: next.hosts } } }
+        : { hosts: next.hosts };
+    }
+    case "done":
+      return withEvent(run, { type: "done", ms: message.ms });
+  }
+}
+
 /**
  * Runs `snippet` on `hosts` at once in a run tab, in front: in tab `tabId`
  * when it is still open (Run Again), in a new one otherwise. Returns the
  * tab's id. Rows of the tab that are not in `hosts` stay, unticked.
  */
-export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string): string {
+export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string, values: SnippetValues = {}): string {
   const store = useStore.getState();
   const open = tabId ? store.tabs.find((tab) => tab.id === tabId && tab.kind === "run") : undefined;
   const id = open?.id ?? crypto.randomUUID();
@@ -195,10 +240,35 @@ export function beginRun(snippet: Snippet, hosts: Host[], tabId?: string): strin
     include: rows.filter((host) => running.has(host.id)).map((host) => host.id),
     selected: previous?.selected && rows.some((host) => host.id === previous.selected) ? previous.selected : (hosts[0]?.id ?? null),
     stopping: false,
+    recipe: hasRecipe(snippet) ? {
+      current: 0,
+      targets: [...running],
+      scripts: [snippet.script, ...(snippet.plan?.steps.map((step) => step.script) ?? [])].map((script) => interpolate(script, values)),
+      completed: {},
+    } : undefined,
   };
   useRuns.setState((state) => ({ runs: { ...state.runs, [id]: run } }));
   store.openRun(id, snippet, hosts.length);
 
+  if (run.recipe) {
+    const events = new Channel<RecipeEvent>();
+    events.onmessage = batchOutput(
+      (event) => event.type === "step" && event.event.type === "output",
+      (batch) => update(id, run.id, (now) =>
+        batch.reduce((current, event) => ({ ...current, ...withRecipeEvent(current, event) }), now),
+      ),
+    );
+    void api.recipeRun({
+      runId: run.id,
+      snippetId: snippet.id,
+      revision: snippet.updatedAt,
+      hostIds: hosts.map((host) => host.id),
+      values,
+    }, events)
+      .catch((error) => failRun(id, run.id, asCoreError(error)))
+      .finally(() => void useStore.getState().refreshVault());
+    return id;
+  }
   const events = new Channel<RunEvent>();
   events.onmessage = runEventSink(id, run.id);
   api
@@ -349,7 +419,7 @@ export function lineOf(row: HostRun): LineOf {
   const output = { text: last, mono: true, tone: "plain" as const };
   switch (row.state) {
     case "skipped":
-      return { text: t("snippetRun.leftOut"), mono: false, tone: "faint" };
+      return { text: t(row.dependencySkipped ? "snippetRecipe.dependencySkipped" : "snippetRun.leftOut"), mono: false, tone: "faint" };
     case "connecting":
       return { text: "", mono: false, tone: "faint" };
     case "running":
@@ -426,7 +496,7 @@ export function runReport(run: Run): string {
   const lines = sortedRows(run).map((row) =>
     [
       row.host.label,
-      t(`snippetRun.state.${resultOf(row)}`),
+      t(row.dependencySkipped ? "snippetRecipe.result.skipped" : `snippetRun.state.${resultOf(row)}`),
       exitOf(row),
       row.ms === null ? "" : runTime(row.ms),
       lineOf(row).text,
@@ -434,6 +504,20 @@ export function runReport(run: Run): string {
       .map((cell) => cell.replace(/[\t\n]/g, " "))
       .join("\t"),
   );
+  if (run.recipe) {
+    const recipe = run.recipe;
+    return [
+      run.snippet.name,
+      ...recipe.scripts.slice(0, recipe.current + 1).map((_, index) =>
+        t("snippetRecipe.step", { index: index + 1 }) + "\n" + runReport({
+          ...run,
+          recipe: undefined,
+          snippet: { ...run.snippet, script: recipe.scripts[index] },
+          hosts: recipe.completed[index] ?? run.hosts,
+        }),
+      ),
+    ].join("\n\n");
+  }
   const command = run.snippet.script.trim();
   return [`${run.snippet.name}: ${command.includes("\n") ? `\n${command}` : command}`, "", head.join("\t"), ...lines, "", summaryOf(run).join(" · "), ""].join("\n");
 }

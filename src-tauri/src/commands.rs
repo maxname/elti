@@ -507,6 +507,19 @@ pub fn snippet_ran(state: State<'_, AppState>, id: Id, host_ids: Vec<Id>) -> Cmd
 }
 
 #[tauri::command(async)]
+pub fn snippet_ran_with_parameters(
+    state: State<'_, AppState>,
+    id: Id,
+    host_ids: Vec<Id>,
+    values: sshterm_core::snippets::Values,
+) -> Cmd<Snippet> {
+    core(&state)?
+        .vault
+        .record_snippet_parameters(id, host_ids, Some(values))
+        .map_err(message)
+}
+
+#[tauri::command(async)]
 pub fn snippet_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
     core(&state)?.vault.delete_snippet(id).map_err(message)
 }
@@ -1109,6 +1122,22 @@ pub async fn exec_run(
     });
     sshterm_core::exec::run_on_hosts(&core.ssh(), &host_ids, &command, &guard.stop, sink).await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn recipe_run(
+    state: State<'_, AppState>,
+    request: sshterm_core::snippets::RecipeRequest,
+    events: Channel<sshterm_core::snippets::RecipeEvent>,
+) -> Cmd<()> {
+    let core = core(&state)?;
+    let guard = runs().begin(request.run_id);
+    let sink: sshterm_core::snippets::RecipeSink = Arc::new(move |event| {
+        let _ = events.send(event);
+    });
+    sshterm_core::snippets::run_recipe(&core.ssh(), request, &guard.stop, sink)
+        .await
+        .map_err(message)
 }
 
 /// Stops a run: connections being made are given up on, their questions

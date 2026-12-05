@@ -385,6 +385,7 @@ mod tests {
         let db = vault.save_host(db).unwrap();
         vault
             .save_snippet(SnippetInput {
+                plan: None,
                 id: None,
                 name: "Disk".into(),
                 script: "df -h\n".into(),
@@ -798,6 +799,7 @@ mod tests {
             .unwrap();
         vault
             .save_snippet(SnippetInput {
+                plan: None,
                 id: None,
                 name: "Uptime".into(),
                 script: "uptime\n".into(),
