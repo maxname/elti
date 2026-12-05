@@ -4,11 +4,11 @@
 
 use super::*;
 
-/// How the session ended: the exit code, the error's code, and whether it
-/// ended without an exit status.
+/// How the session ended: the exit code, the error's code, whether it ended
+/// without an exit status, and the signal that ended the shell.
 async fn ending(
     events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
-) -> (Option<u32>, Option<String>, bool) {
+) -> (Option<u32>, Option<String>, bool, Option<String>) {
     timeout(WAIT, async {
         loop {
             match events.recv().await {
@@ -16,7 +16,8 @@ async fn ending(
                     exit_code,
                     error,
                     without_status,
-                }) => return (exit_code, error.map(|e| e.code), without_status),
+                    signal,
+                }) => return (exit_code, error.map(|e| e.code), without_status, signal),
                 Some(TerminalEvent::Output(_)) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
@@ -46,7 +47,10 @@ async fn a_shell_killed_by_a_signal_ended_without_an_exit_code_not_lost() {
 
     // sshd reports the signal (exit-signal), never an exit status.
     terminals.write(id, b"kill -KILL $$\n".to_vec()).unwrap();
-    assert_eq!(ending(&mut events).await, (None, None, true));
+    assert_eq!(
+        ending(&mut events).await,
+        (None, None, true, Some("KILL".to_owned()))
+    );
 
     // An exit with a code is still an exit with a code.
     let (sink, mut events) = collector();
@@ -55,5 +59,5 @@ async fn a_shell_killed_by_a_signal_ended_without_an_exit_code_not_lost() {
         .await
         .unwrap();
     terminals.write(id, b"exit 4\n".to_vec()).unwrap();
-    assert_eq!(ending(&mut events).await, (Some(4), None, false));
+    assert_eq!(ending(&mut events).await, (Some(4), None, false, None));
 }

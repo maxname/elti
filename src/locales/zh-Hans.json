@@ -1413,6 +1413,7 @@
     "notice": {
       "lost": "连接于 {{time}} 断开。",
       "exited": "shell 已退出，代码 {{code}}。",
+      "endedBySignal": "Shell 被信号 {{signal}} 终止，没有退出代码。连接并未中断。",
       "noExitCode": "服务器关闭了会话，但未给出退出代码。连接并未中断。",
       "reconnected": "已于 {{time}} 重新连接。",
       "restarted": "已于 {{time}} 重启。"

@@ -533,7 +533,10 @@ export function Screen({
         if (message.withoutStatus) {
           // Over without a word on how the shell ended, on a connection that held: nothing was lost, so nothing
           // is tried again by itself; the banner offers to open it again.
-          updateTerminal(pane.id, { status: "closed", note: t("terminal.notice.noExitCode"), failedAt: now, withoutStatus: true });
+          const note = message.signal
+            ? t("terminal.notice.endedBySignal", { signal: message.signal })
+            : t("terminal.notice.noExitCode");
+          updateTerminal(pane.id, { status: "closed", note, failedAt: now, withoutStatus: true });
         } else if (!message.error && (message.exitCode ?? 0) === 0) {
           // The shell was left on purpose (`exit`, Ctrl-D): the pane goes with it, and the tab with its last pane.
           closePane(pane.id);

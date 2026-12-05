@@ -551,8 +551,11 @@ export type Answer =
 /** Terminal output arrives as raw bytes, everything else as an object. */
 export type TerminalMessage =
   | ArrayBuffer
-  /** `withoutStatus`: the server closed the session without an exit status while the connection held. */
-  | { type: "closed"; exitCode: number | null; error: CoreError | null; withoutStatus?: boolean }
+  /**
+   * `withoutStatus`: the server closed the session without an exit status while the connection held; `signal`, the
+   * signal that ended the shell, when the server said.
+   */
+  | { type: "closed"; exitCode: number | null; error: CoreError | null; withoutStatus?: boolean; signal?: string | null }
   | ConnectEvent;
 
 /** A step of connecting (`sshterm_core::ssh::progress::Step`). */

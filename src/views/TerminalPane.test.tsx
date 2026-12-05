@@ -477,6 +477,16 @@ describe("a connection that fails", () => {
     expect(reopened.kind === "terminal" && reopened.panes[0]).toMatchObject({ status: "open", withoutStatus: false });
   });
 
+  it("names the signal that ended the shell, when the server says", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "KILL" }));
+    await tick();
+    expect(screen.queryByText(/Connection to db-primary lost/)).toBeNull();
+    const banner = screen.getByText("The session on db-primary has ended.").closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("The shell was ended by signal KILL, without an exit code. The connection was not lost.");
+    expect(within(banner).getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+  });
+
   it("still closes a pane whose shell exited on purpose", async () => {
     await openOn(DB);
     act(() => channel!.onmessage({ type: "closed", exitCode: 0, error: null, withoutStatus: false }));
@@ -501,5 +511,17 @@ describe("a connection that fails", () => {
     expect(screen.getByRole("button", { name: "Открыть снова" })).toBeInTheDocument();
     await act(() => i18n.changeLanguage("zh-Hans"));
     expect(screen.getByRole("button", { name: "重新打开" })).toBeInTheDocument();
+  });
+
+  it("names the signal in Russian and Chinese", async () => {
+    await i18n.changeLanguage("ru");
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "HUP" }));
+    await tick();
+    expect(screen.getByText("Оболочка завершена сигналом HUP, без кода завершения. Связь не прерывалась.")).toBeInTheDocument();
+    await i18n.changeLanguage("zh-Hans");
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "HUP" }));
+    await tick();
+    expect(screen.getByText("Shell 被信号 HUP 终止，没有退出代码。连接并未中断。")).toBeInTheDocument();
   });
 });

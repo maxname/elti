@@ -168,6 +168,7 @@ pub(super) fn spawn(
                 exit_code,
                 error,
                 without_status: false,
+                signal: None,
             });
         })?;
 

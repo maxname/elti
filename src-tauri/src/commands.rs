@@ -624,12 +624,14 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
                 exit_code,
                 error,
                 without_status,
+                signal,
             } => InvokeResponseBody::Json(
                 json!({
                     "type": "closed",
                     "exitCode": exit_code,
                     "error": error,
                     "withoutStatus": without_status,
+                    "signal": signal,
                 })
                 .to_string(),
             ),
