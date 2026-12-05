@@ -35,18 +35,12 @@
       }
     },
     "window": {
-      "settings": "设置"
+      "settings": "设置",
+      "menuBarPanel": "菜单栏中的 Elti",
+      "trayPanel": "系统托盘中的 Elti"
     },
     "tray": {
-      "noRules": "没有端口转发规则",
-      "noneRunning": "没有正在运行的隧道",
-      "running_other": "{{running}}/{{count}} 个隧道正在运行",
-      "starting": "{{label}}（正在启动…）",
-      "failed": "{{label}}（失败）",
-      "openSessions": "打开的会话",
-      "connectTo": "连接到",
       "open": "打开 Elti",
-      "forwards": "端口转发…",
       "quit": "退出 Elti",
       "tooltip_other": "Elti，{{count}} 个隧道正在运行"
     },
@@ -2228,5 +2222,24 @@
       "lookOn": "在 {{host}} 上查找",
       "noContainers": "{{host}} 上的 {{name}} 没有容器。"
     }
+  },
+  "menuBar": {
+    "title": "菜单栏中的 Elti",
+    "titleTray": "系统托盘中的 Elti",
+    "tunnels": "隧道",
+    "noRules": "还没有端口转发规则。",
+    "sessions": "已打开的会话",
+    "sessionFor": "{{title}}，已打开 {{time}}",
+    "justOpened": "不到 1 分钟",
+    "search": "连接到主机",
+    "found": "主机",
+    "noMatch": "没有与“{{query}}”匹配的主机。",
+    "open": "打开 Elti",
+    "forwards": "端口转发…",
+    "settings": "设置…",
+    "quit": "退出 Elti",
+    "locked": "保管库已锁定",
+    "lockedHint": "在 Elti 中解锁后即可查看隧道和主机。",
+    "notRead": "Elti 无法读取保管库：{{reason}}"
   }
 }

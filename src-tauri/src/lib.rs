@@ -17,6 +17,8 @@ mod login_item;
 #[cfg(target_os = "macos")]
 mod mac_auth;
 #[cfg(target_os = "macos")]
+mod mac_panel;
+#[cfg(target_os = "macos")]
 mod mac_quit;
 // The menus' handler everywhere there is a tray; the menu bar only on a Mac.
 #[cfg(any(target_os = "macos", windows))]
@@ -31,6 +33,10 @@ mod settings_window;
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
 mod tray_glyph;
+// The menu bar item's panel, and where it goes.
+#[cfg(any(target_os = "macos", windows))]
+mod tray_panel;
+mod tray_place;
 mod window_chrome;
 
 use std::path::{Path, PathBuf};
@@ -219,6 +225,20 @@ pub fn run() {
                     app.exit(0);
                 }
             }
+            // The menu bar item's panel goes when it loses the keyboard (a
+            // click elsewhere, another app), and is kept, hidden, rather
+            // than closed (Alt+F4 on Windows).
+            #[cfg(any(target_os = "macos", windows))]
+            if window.label() == tray_panel::LABEL {
+                match event {
+                    WindowEvent::Focused(false) => tray_panel::blurred(window.app_handle()),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        tray_panel::hide(window.app_handle());
+                    }
+                    _ => {}
+                }
+            }
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -309,6 +329,10 @@ pub fn run() {
             commands::container_look_cancel,
             commands::docker_desktop_open,
             commands::tray_update,
+            commands::tray_sessions,
+            commands::tray_panel_act,
+            commands::tray_panel_hide,
+            commands::tray_panel_resize,
             commands::vault_location,
             commands::vault_snapshot,
             commands::host_save,

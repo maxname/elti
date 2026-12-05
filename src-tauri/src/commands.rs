@@ -213,8 +213,8 @@ pub fn docker_desktop_open() -> Cmd<()> {
 }
 
 /// The main window's open sessions changed, or the vault did: the menu bar
-/// item (the icon in the system tray on Windows) shows them. Nothing to do
-/// where there is neither.
+/// item (the icon in the system tray on Windows) and its panel show them.
+/// Nothing to do where there is neither.
 #[tauri::command]
 pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
     #[cfg(any(target_os = "macos", windows))]
@@ -227,6 +227,48 @@ pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
     );
     #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (app, sessions);
+}
+
+/// The sessions open in the main window, for the menu bar item's panel.
+#[tauri::command]
+pub fn tray_sessions() -> Vec<crate::menu_text::Session> {
+    #[cfg(any(target_os = "macos", windows))]
+    return crate::tray::sessions();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Vec::new()
+}
+
+/// Something chosen in the menu bar item's panel: the panel goes, and it is
+/// done (`tab`, `host` with an id; `open`, `forwards`, `settings`, `quit`).
+/// Async: opening the Settings window from a command that holds the main
+/// thread can hang on Windows.
+#[tauri::command]
+pub async fn tray_panel_act(app: AppHandle, action: String, id: Option<String>) {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        crate::tray_panel::hide(&app);
+        crate::tray::act(&app, &action, id.as_deref().unwrap_or_default());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, action, id);
+}
+
+/// Esc in the menu bar item's panel.
+#[tauri::command]
+pub fn tray_panel_hide(app: AppHandle) {
+    #[cfg(any(target_os = "macos", windows))]
+    crate::tray_panel::hide(&app);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = app;
+}
+
+/// How tall the menu bar item's panel's page is, in CSS pixels.
+#[tauri::command]
+pub fn tray_panel_resize(app: AppHandle, height: f64) {
+    #[cfg(any(target_os = "macos", windows))]
+    crate::tray_panel::resize(&app, height);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, height);
 }
 
 /// Quits Elti: the yes to Quit Elti? in the main window, and what a window
