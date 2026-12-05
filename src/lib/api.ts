@@ -87,6 +87,12 @@ export interface Settings {
     ligatures: boolean;
     /** What the bell does: the tab flashes once, or nothing. */
     bell: BellSetting;
+    /**
+     * How the screen is drawn: "auto" lets the app choose for this device
+     * (src/lib/renderer.ts). Not in the Settings window: set by hand in
+     * settings.json, for support. Left out by cores from before it.
+     */
+    renderer?: RendererSetting;
   };
   connections: {
     keepAlive: boolean;
@@ -120,6 +126,8 @@ export interface Settings {
 }
 
 export type BellSetting = "flash" | "off";
+/** How the terminal screen is drawn (`sshterm_core::settings::Renderer`). */
+export type RendererSetting = "auto" | "webgl" | "dom";
 export type AgentForwardingSetting = "perHost" | "never";
 export type NewHostKeySetting = "ask" | "trust" | "refuse";
 
@@ -310,6 +318,7 @@ export const DEFAULT_SETTINGS: Settings = {
     copyOnSelect: false,
     ligatures: false,
     bell: "flash",
+    renderer: "auto",
   },
   connections: {
     keepAlive: true,

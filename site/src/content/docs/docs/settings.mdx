@@ -36,6 +36,8 @@ On Linux there is no tray icon yet, so closing the main window quits Elti, and o
 
 JetBrains Mono comes with Elti, so it looks the same everywhere. **Ligatures** draws sequences such as `->` and `!=` joined, where the font has them.
 
+**How the screen is drawn.** Elti draws the terminal with WebGL where it draws right, and with the system's own text elsewhere: where no WebGL can be had, on a software renderer such as SwiftShader (an Android emulator, a computer without a working GPU driver), which draws the letters wrong, and from the moment WebGL fails while drawing. What it found is remembered on that device for a week. Should the letters still come out garbled, or the screen be slow, support may ask you to force one in `settings.json`, which is not in the window: `"renderer": "dom"` under `"terminal"` for the system's text, `"webgl"` for WebGL, `"auto"` (the default) to let Elti choose again.
+
 ## Connections
 
 <Settings lang="en" pane="connections" />

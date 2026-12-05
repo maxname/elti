@@ -9,11 +9,16 @@
 //      the session's bar says Connected;
 //   3. `touch /tmp/elti-e2e` is typed and run, and the file shows up on the
 //      server (checked by the job, docker exec);
-//   4. `sleep 60` is run and stopped with ctrl from the key row and c from
+//   4. the glyphs: the emulator's WebGL is SwiftShader, a software renderer
+//      that draws xterm's glyph atlas garbled, so the screen must be drawn
+//      with the browser's text (`data-renderer="dom"`, src/lib/renderer.ts),
+//      and the command just typed must be on it as text;
+//   5. `sleep 60` is run and stopped with ctrl from the key row and c from
 //      the keyboard (Ctrl+C), which the next command proves by running.
 //
-// What ran is checked on the server (`docker exec sshd`): xterm draws with
-// WebGL on a phone, so the screen's text cannot be read from the page.
+// What ran is checked on the server (`docker exec sshd`); what is drawn, in
+// the page, where the browser's text can be read (on a real GPU, drawn with
+// WebGL, it cannot, and only the server is asked).
 //
 // Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png).
 //
@@ -163,6 +168,26 @@ console.log("running a command");
 await typeLine("touch /tmp/elti-e2e");
 await untilOnServer("the command typed in Elti", "/tmp/elti-e2e", 20);
 
+console.log("the glyphs");
+const drawn = await page(`
+  const gl = document.createElement("canvas").getContext("webgl2");
+  const info = gl?.getExtension("WEBGL_debug_renderer_info");
+  const gpu = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : null;
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return { gpu, renderer: document.querySelector("[data-session] [data-renderer]")?.dataset.renderer ?? null, kept: localStorage.getItem("elti.renderer") };
+`);
+console.log(`WebGL renderer: ${drawn.gpu ?? "none"}; the screen is drawn with ${drawn.renderer}; kept for the device: ${drawn.kept}`);
+if (!drawn.renderer) throw new Error("the screen does not say how it is drawn (data-renderer)");
+// The same names as src/lib/renderer.ts.
+const software = /swiftshader|llvmpipe|softpipe|lavapipe|swrast|software|basic render driver|offscreen/i.test(drawn.gpu ?? "");
+if (drawn.renderer === "webgl" && software) {
+  shot("android-failed.png");
+  throw new Error(`the screen is drawn with WebGL on ${drawn.gpu}, which draws the glyphs wrong`);
+}
+if (drawn.renderer === "dom") {
+  await until("the command on the screen, as text", `return document.querySelector("[data-session] .xterm-rows")?.textContent.includes("touch /tmp/elti-e2e")`, 15);
+}
+
 console.log("Ctrl+C from the key row");
 await typeLine("sleep 60");
 await sleep(800);
@@ -176,4 +201,4 @@ await untilOnServer("a command after Ctrl+C", "/tmp/elti-after-ctrl-c", 15);
 shot("android-terminal.png");
 
 socket.close();
-console.log("Elti opened the host, ran commands in it, and Ctrl+C from the key row stopped one.");
+console.log(`Elti opened the host, ran commands in it, drew them with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, and Ctrl+C from the key row stopped one.`);

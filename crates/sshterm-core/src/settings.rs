@@ -259,6 +259,9 @@ pub struct TerminalSettings {
     pub ligatures: bool,
     /// What the terminal bell does.
     pub bell: Bell,
+    /// How the screen is drawn. Not in the Settings window: for support, to
+    /// force one where the app's own choice goes wrong (src/lib/renderer.ts).
+    pub renderer: Renderer,
 }
 
 impl Default for TerminalSettings {
@@ -275,6 +278,7 @@ impl Default for TerminalSettings {
             copy_on_select: false,
             ligatures: false,
             bell: Bell::Flash,
+            renderer: Renderer::Auto,
         }
     }
 }
@@ -305,6 +309,42 @@ impl From<Bell> for String {
         match bell {
             Bell::Flash => "flash",
             Bell::Off => "off",
+        }
+        .to_owned()
+    }
+}
+
+/// How the terminal screen is drawn. Written as "auto", "webgl" or "dom"; a
+/// value this version does not know reads as "auto", the default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum Renderer {
+    /// WebGL where it draws right on this device, the browser's own text
+    /// (DOM) elsewhere; the app finds out and remembers.
+    #[default]
+    Auto,
+    /// WebGL always, as long as the device can make a context at all.
+    Webgl,
+    /// The browser's own text, never WebGL.
+    Dom,
+}
+
+impl From<String> for Renderer {
+    fn from(code: String) -> Self {
+        match code.as_str() {
+            "webgl" => Renderer::Webgl,
+            "dom" => Renderer::Dom,
+            _ => Renderer::Auto,
+        }
+    }
+}
+
+impl From<Renderer> for String {
+    fn from(renderer: Renderer) -> Self {
+        match renderer {
+            Renderer::Auto => "auto",
+            Renderer::Webgl => "webgl",
+            Renderer::Dom => "dom",
         }
         .to_owned()
     }
@@ -925,6 +965,7 @@ mod tests {
         assert!(settings.general.ask_before_closing_tab && settings.general.ask_before_quitting);
         assert!(!settings.terminal.ligatures);
         assert_eq!(settings.terminal.bell, Bell::Flash);
+        assert_eq!(settings.terminal.renderer, Renderer::Auto);
         assert_eq!(
             settings.connections.agent_forwarding,
             AgentForwarding::PerHost
@@ -942,6 +983,7 @@ mod tests {
         chosen.general.ask_before_quitting = false;
         chosen.terminal.ligatures = true;
         chosen.terminal.bell = Bell::Off;
+        chosen.terminal.renderer = Renderer::Dom;
         chosen.connections.agent_forwarding = AgentForwarding::Never;
         chosen.connections.new_host_key = NewHostKey::Refuse;
         let kept = store.set(chosen).unwrap();
@@ -955,6 +997,7 @@ mod tests {
             r#""askBeforeQuitting": false"#,
             r#""ligatures": true"#,
             r#""bell": "off""#,
+            r#""renderer": "dom""#,
             r#""agentForwarding": "never""#,
             r#""newHostKey": "refuse""#,
         ] {
@@ -977,12 +1020,14 @@ mod tests {
             std::fs::write(
                 dir.join(SETTINGS_FILE),
                 format!(
-                    r#"{{ "terminal": {{ "bell": "{bell}", "fontSize": 15 }}, "connections": {{ "agentForwarding": "{forwarding}", "newHostKey": "{new_key}", "useAgent": false }} }}"#
+                    r#"{{ "terminal": {{ "bell": "{bell}", "renderer": "{bell}", "fontSize": 15 }}, "connections": {{ "agentForwarding": "{forwarding}", "newHostKey": "{new_key}", "useAgent": false }} }}"#
                 ),
             )
             .unwrap();
             let settings = SettingsStore::open(&dir).get();
             assert_eq!(settings.terminal.bell, Bell::Flash, "{bell:?}");
+            // The screen is drawn as the app finds best.
+            assert_eq!(settings.terminal.renderer, Renderer::Auto, "{bell:?}");
             // Forwarding the agent is never turned on by a value not understood.
             assert_eq!(
                 settings.connections.agent_forwarding,
