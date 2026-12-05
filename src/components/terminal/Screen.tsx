@@ -566,11 +566,8 @@ export function Screen({
         if (message.error?.code === "containerStopped") {
           const at = Number(message.error.args.at) || now;
           const code = message.error.args.code;
-          term.write(
-            `
-${notice(code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) }))}
-`,
-          );
+          const said = code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) });
+          term.write(`\r\n${notice(said)}\r\n`);
         }
         if (message.withoutStatus) {
           // Over without a word on how the shell ended, on a connection that held: nothing was lost, so nothing

@@ -569,6 +569,8 @@ describe("a shell in a container", () => {
       }),
     );
     expect(fake.written.join("")).toContain("The container stopped at 14:02:11 (exit code 137).");
+    // On a line of its own from the first column: CR and LF both, as the terminal turns no LF into CR LF.
+    expect(fake.written.at(-1)).toMatch(/^\r\n.*The container stopped at 14:02:11 \(exit code 137\)\..*\r\n$/);
     const banner = screen.getByText(/The container postgres-16 stopped at 14:02:11\./).closest("[role=status]") as HTMLElement;
     expect(banner).toHaveTextContent("Its exit code is 137: it ran out of memory or was killed.");
     expect(banner).toHaveTextContent("Elti does not start containers by itself.");
