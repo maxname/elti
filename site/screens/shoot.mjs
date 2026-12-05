@@ -48,6 +48,8 @@ const SCENES = {
   forwards: MAIN,
   snippets: MAIN,
   snippetRun: MAIN,
+  snippetParameters: MAIN,
+  snippetRecipe: MAIN,
   keys: MAIN,
   knownHosts: MAIN,
   palette: MAIN,

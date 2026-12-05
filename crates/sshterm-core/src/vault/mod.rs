@@ -21,6 +21,7 @@ pub mod keystore;
 pub mod lock;
 pub mod password;
 pub mod profiles;
+mod snippets;
 mod unlocked;
 
 use std::path::{Path, PathBuf};
@@ -907,13 +908,20 @@ impl Vault {
                     [],
                 ));
             }
+            if let Some(plan) = &input.plan {
+                crate::snippets::check_plan(&input.script, plan, input.runs_on, host_ids.len())?;
+            }
             let id = input.id.unwrap_or_else(Id::new_v4);
-            let (last_run_at, last_run_host_ids) = data
-                .snippets
-                .iter()
-                .find(|s| s.id == id)
-                .map(|s| (s.last_run_at, s.last_run_host_ids.clone()))
+            let previous = data.snippets.iter().find(|s| s.id == id);
+            let mut parameter_values = previous
+                .map(|s| s.parameter_values.clone())
                 .unwrap_or_default();
+            parameter_values.retain(|name, _| {
+                input
+                    .plan
+                    .as_ref()
+                    .is_some_and(|p| p.parameters.contains_key(name))
+            });
             let snippet = Snippet {
                 id,
                 name,
@@ -921,8 +929,15 @@ impl Vault {
                 runs_on: input.runs_on,
                 host_ids,
                 ask_before_running: input.ask_before_running,
-                last_run_at,
-                last_run_host_ids,
+                last_run_at: previous.and_then(|s| s.last_run_at),
+                last_run_host_ids: previous
+                    .map(|s| s.last_run_host_ids.clone())
+                    .unwrap_or_default(),
+                plan: input.plan,
+                parameter_values,
+                recipe_history: previous
+                    .map(|s| s.recipe_history.clone())
+                    .unwrap_or_default(),
                 updated_at: now_ms(),
             };
             upsert(&mut data.snippets, snippet.clone(), |s| s.id);
@@ -933,17 +948,7 @@ impl Vault {
     /// Notes that a snippet was just started on these hosts (none for a
     /// local terminal). A run is not an edit, so `updated_at` stays.
     pub fn record_snippet_run(&self, id: Id, host_ids: Vec<Id>) -> Result<Snippet> {
-        self.mutate(|data| {
-            let host_ids = known_hosts(&data.hosts, host_ids);
-            let snippet = data
-                .snippets
-                .iter_mut()
-                .find(|s| s.id == id)
-                .ok_or(Error::NotFound("snippet"))?;
-            snippet.last_run_at = Some(now_ms());
-            snippet.last_run_host_ids = host_ids;
-            Ok(snippet.clone())
-        })
+        self.record_snippet_parameters(id, host_ids, None)
     }
 
     pub fn delete_snippet(&self, id: Id) -> Result<()> {
@@ -2123,6 +2128,7 @@ mod tests {
 
     fn snippet_input(name: &str) -> SnippetInput {
         SnippetInput {
+            plan: None,
             id: None,
             name: name.into(),
             script: "df -h /".into(),
@@ -2193,6 +2199,7 @@ mod tests {
         // The current terminal needs no hosts, and keeps the ones it has.
         let back = vault
             .save_snippet(SnippetInput {
+                plan: None,
                 id: Some(saved.id),
                 host_ids: vec![db, web],
                 ..snippet_input("Disk usage")
@@ -2229,6 +2236,7 @@ mod tests {
 
             let edited = vault
                 .save_snippet(SnippetInput {
+                    plan: None,
                     id: Some(saved.id),
                     script: "df -h".into(),
                     ..snippet_input("Disk")

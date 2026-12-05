@@ -50,6 +50,7 @@ import {
 } from "../lib/store";
 import { ariaShortcut, isShortcut } from "../lib/shortcuts";
 import { startSnippet } from "../lib/snippetRun";
+import { hasRecipe } from "../lib/snippetParameters";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { SnippetSheet } from "./SnippetsView";
 
@@ -736,7 +737,7 @@ export function SnippetPanel({
             <span className="line-clamp-2 min-w-0 flex-1 text-[11px] leading-[14px] text-ink2">
               {snippet ? snippet.name : enabled ? t("terminal.snippets.select") : t("terminal.snippets.notOpen")}
             </span>
-            <Button size="sm" disabled={!snippet || !enabled} onClick={() => snippet && paste(snippet)}>
+            <Button size="sm" disabled={!snippet || !enabled || hasRecipe(snippet)} onClick={() => snippet && paste(snippet)}>
               {t("palette.paste")}
             </Button>
             <Button size="sm" kind="primary" disabled={!snippet || !enabled} onClick={() => snippet && run(snippet)}>

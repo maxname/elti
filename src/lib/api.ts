@@ -431,10 +431,58 @@ export interface KeyGenerateOptions {
 /** Where a snippet runs: the session in front (or a host picked each time), or its chosen hosts all at once. */
 export type SnippetTarget = "currentTerminal" | "chosenHosts";
 
+export interface SnippetParameter {
+  defaultValue: string;
+  hint: string;
+}
+
+export interface RecipeStep {
+  script: string;
+  requiresSuccess: boolean;
+}
+
+export interface SnippetPlan {
+  parameters: Record<string, SnippetParameter>;
+  steps: RecipeStep[];
+}
+
+export type RecipeHostState = "succeeded" | "failed" | "notReached" | "stopped" | "skipped";
+export interface RecipeHostResult {
+  hostId: Id;
+  label: string;
+  state: RecipeHostState;
+  exitCode: number | null;
+  outputTail?: string;
+}
+
+export interface RecipeResult {
+  id: Id;
+  startedAt: number;
+  finishedAt: number | null;
+  stopped: boolean;
+  steps: RecipeHostResult[][];
+}
+
+export interface RecipeRequest {
+  runId: Id;
+  snippetId: Id;
+  revision: number;
+  hostIds: Id[];
+  values: Record<string, string>;
+}
+
+export type RecipeEvent =
+  | { type: "stepStarted"; index: number; hostIds: Id[] }
+  | { type: "step"; index: number; event: RunEvent }
+  | { type: "done"; ms: number };
+
 export interface Snippet {
   id: Id;
   name: string;
   script: string;
+  plan?: SnippetPlan | null;
+  parameterValues?: Record<string, string>;
+  recipeHistory?: RecipeResult[];
   runsOn: SnippetTarget;
   /** The hosts for "chosenHosts", in the order they were ticked. */
   hostIds: Id[];
@@ -450,6 +498,7 @@ export interface SnippetInput {
   id?: Id;
   name: string;
   script: string;
+  plan?: SnippetPlan | null;
   runsOn: SnippetTarget;
   hostIds: Id[];
   askBeforeRunning: boolean;
@@ -992,6 +1041,9 @@ export const api = {
   keyExport: (id: Id, path: string) => invoke<void>("key_export", { id, path }),
   snippetSave: (input: SnippetInput) => invoke<Snippet>("snippet_save", { input }),
   /** Notes that a snippet was just started on these hosts; none for a local terminal. */
+  recipeRun: (request: RecipeRequest, events: Channel<RecipeEvent>) => invoke<void>("recipe_run", { request, events }),
+  snippetRanWithParameters: (id: Id, hostIds: Id[], values: Record<string, string>) =>
+    invoke<Snippet>("snippet_ran_with_parameters", { id, hostIds, values }),
   snippetRan: (id: Id, hostIds: Id[]) => invoke<Snippet>("snippet_ran", { id, hostIds }),
   snippetDelete: (id: Id) => invoke<void>("snippet_delete", { id }),
   forwardSave: (input: ForwardInput) => invoke<PortForward>("forward_save", { input }),

@@ -56,6 +56,8 @@ export const SCENES = {
   snippets: MAIN,
   snippetEditor: MAIN,
   snippetRun: MAIN,
+  snippetParameters: MAIN,
+  snippetRecipe: MAIN,
   keys: MAIN,
   newKey: MAIN,
   knownHosts: MAIN,

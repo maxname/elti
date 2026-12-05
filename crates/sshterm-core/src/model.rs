@@ -7,7 +7,7 @@
 //! Types that hold secrets (`Host`, `SshKey`) never leave the core as is: the
 //! UI gets the `*View` variants, which only say whether a secret is present.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -273,7 +273,71 @@ pub struct Snippet {
     /// The hosts it was last started on; empty for a local terminal.
     #[serde(default)]
     pub last_run_host_ids: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<SnippetPlan>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameter_values: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipe_history: Vec<RecipeResult>,
     pub updated_at: i64,
+}
+
+/// Optional arguments and steps after the snippet's first command.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetPlan {
+    #[serde(default)]
+    pub parameters: BTreeMap<String, SnippetParameter>,
+    #[serde(default)]
+    pub steps: Vec<RecipeStep>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetParameter {
+    #[serde(default)]
+    pub default_value: String,
+    #[serde(default)]
+    pub hint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeStep {
+    pub script: String,
+    #[serde(default)]
+    pub requires_success: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeResult {
+    pub id: Id,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    pub stopped: bool,
+    pub steps: Vec<Vec<RecipeHostResult>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeHostResult {
+    pub host_id: Id,
+    pub label: String,
+    pub state: RecipeHostState,
+    pub exit_code: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output_tail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecipeHostState {
+    Succeeded,
+    Failed,
+    NotReached,
+    Stopped,
+    Skipped,
 }
 
 /// Where a snippet runs.
@@ -590,6 +654,8 @@ pub struct SnippetInput {
     pub id: Option<Id>,
     pub name: String,
     pub script: String,
+    #[serde(default)]
+    pub plan: Option<SnippetPlan>,
     #[serde(default)]
     pub runs_on: SnippetTarget,
     #[serde(default)]

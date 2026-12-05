@@ -57,6 +57,21 @@ Elti 按 OpenSSH 用户习惯的顺序尝试各种登录方式：
 
 选中主机后，会显示它的连接信息、登录方式（密钥、密码、已信任的主机密钥的指纹）、分组、标签、是否允许智能体使用、端口转发规则，以及上次连接的时间。**连接**、**文件** 和 **编辑…** 位于顶部。
 
+## 导入主机
+
+在桌面版 Elti 的主机工具栏上点击**导入主机…**，然后选择来源。Elti 会自动查找 `~/.ssh/config`。对于其他客户端，请根据所选来源打开导出文件、选取会话文件夹或读取 Windows 注册表。
+
+![MobaXterm 导入预览中，新条目已选中，已有条目无法选中。](../../../../assets/screens/zh/clientImport.webp)
+
+取消勾选不需要的条目。如果地址、端口和用户名都相同的主机已在保管库中，预览中便无法勾选该条目。嵌套文件夹会按完整路径保存为分组。连接时 Elti 会询问主机密码，私钥仅在手动勾选复制时导入。导入的片段在运行前需要确认，端口转发规则需要手动启动。源文件保持原样。
+
+- [从 Termius 迁移](/zh/docs/import-termius/)
+- [从 PuTTY 迁移](/zh/docs/import-putty/)
+- [从 MobaXterm 迁移](/zh/docs/import-mobaxterm/)
+- [从 SecureCRT 迁移](/zh/docs/import-securecrt/)
+- [从 Royal TSX 迁移](/zh/docs/import-royal-tsx/)
+- [从 iTerm2 迁移](/zh/docs/import-iterm2/)
+
 ## 删除主机
 
 编辑器中的 **删除主机…** 会从保管库中移除该主机、其保存的密码及端口转发规则。密钥会保留。

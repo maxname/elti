@@ -22,6 +22,9 @@ export const ERROR_ACTIONS: readonly ErrorAction[] = ["tryAgain", "editHost", "s
  * own choosing. `family.*` stands for every code of a family without its own entry.
  */
 export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
+  snippetParametersInvalid: [],
+  recipeLimits: [],
+  recipeChanged: [],
   clientImportFormat: [],
   clientImportLimit: [],
   clientImportRegistry: [],

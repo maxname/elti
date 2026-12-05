@@ -27,6 +27,7 @@ import { t } from "../lib/i18n";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { type Section, allPanes, focusedPane, notifyError, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
+import { hasRecipe } from "../lib/snippetParameters";
 import { askTerminal } from "../lib/terminalRequests";
 import { ProfileMark } from "./ProfileMenu";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
@@ -233,7 +234,7 @@ function PalettePanel() {
             mark: <Braces size={14} className="text-ink2" />,
             // Run goes the way every run goes: asking first if marked so, and noted.
             primary: { label: t("palette.run"), run: () => startSnippet(snippet, { kind: "session", tabId: session.id }) },
-            secondary: {
+            secondary: hasRecipe(snippet) ? undefined : {
               label: t("palette.paste"),
               run: () => askTerminal({ tabId: session.id, kind: "type", script: snippet.script, run: false }),
             },
