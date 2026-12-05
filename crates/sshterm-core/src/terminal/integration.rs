@@ -205,6 +205,9 @@ mod tests {
     fn no_script_ends_its_heredoc_early() {
         for text in [BASH_RC, ZSH_HOOKS, FISH_HOOKS] {
             assert!(!text.lines().any(|line| line.trim() == END));
+            // Sent to a Unix shell as they are, from a build on Windows too
+            // (.gitattributes): a carriage return would end up in its commands.
+            assert!(!text.contains('\r'));
         }
     }
 
