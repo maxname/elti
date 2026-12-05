@@ -10,6 +10,9 @@
 //! 32768–60999, macOS and Windows 49152–65535). Each run takes a block of
 //! them for itself by holding its first port while it runs, hands out each of
 //! the rest once, and skips any that another program holds.
+//!
+//! The live tests cannot use this module (it is test-only), so the scheme is
+//! written out twice: a change here belongs in `free_port` there too.
 
 use std::net::TcpListener;
 use std::sync::OnceLock;
@@ -39,7 +42,6 @@ pub(crate) fn claimed_port() -> u16 {
     }
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
 

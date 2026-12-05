@@ -89,6 +89,10 @@ fn sshd_available() -> bool {
 /// itself (Linux 32768–60999, macOS 49152–65535). Each run of the tests
 /// takes a block of them for itself by holding its first port while it runs,
 /// hands out each of the rest once, and skips any that another program holds.
+///
+/// The unit tests do the same in `src/test_ports.rs`, from the same pool of
+/// blocks (they cannot share code: that module is test-only): a change to the
+/// scheme here belongs there too.
 fn free_port() -> u16 {
     use std::sync::OnceLock;
     use std::sync::atomic::AtomicU16;
