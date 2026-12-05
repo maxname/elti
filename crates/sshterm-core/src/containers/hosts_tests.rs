@@ -646,7 +646,9 @@ exec "$@"
         let look = s.looked().await;
         let spec = engine_of(&look).spec.clone();
         let command = exec_command(&spec, "aaa111", "0", "/app", &["bash".into()]);
-        let check = end_check(spec, "aaa111".into(), "api".into(), "staging-api".into());
+        let check = s
+            .hosts
+            .end_check(spec, "aaa111".into(), "api".into(), "staging-api".into());
         let (sink, mut events) = sink();
         let id = s
             .terminals
@@ -680,6 +682,12 @@ exec "$@"
         assert_eq!(error.args["code"], "137");
         assert_eq!(error.args["why"], "killed");
         assert_eq!(error.args["name"], "api");
+
+        // The list says it at once, though nothing follows the engine there.
+        let now = s.hosts.reports();
+        let api = &now[0].containers[0];
+        assert!(!api.running() && api.exit_code == Some(137));
+        assert_eq!(api.has_bash, Some(true), "what was known of bash is kept");
     }
 
     #[tokio::test]

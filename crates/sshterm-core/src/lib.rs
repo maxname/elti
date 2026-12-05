@@ -391,7 +391,8 @@ impl Core {
             .clone()
             .unwrap_or_else(|| spec.name.clone());
         let check =
-            host_containers::end_check(spec.clone(), current.id.clone(), view.name.clone(), engine);
+            self.hosts
+                .end_check(spec.clone(), current.id.clone(), view.name.clone(), engine);
         self.terminals
             .open_ssh_command(&self.ssh(), host, size, sink, command, Some(check))
             .await

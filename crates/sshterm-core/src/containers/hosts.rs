@@ -715,6 +715,63 @@ impl HostContainers {
         now
     }
 
+    /// What the host said of a container it no longer runs, as the stopped
+    /// banner says it; asked over the terminal's own connection. The list
+    /// says it at once too: with no session open, the host's engine is not
+    /// followed.
+    pub fn end_check(
+        &self,
+        spec: EngineSpec,
+        container: String,
+        name: String,
+        engine: String,
+    ) -> crate::terminal::RemoteEndCheck {
+        use futures_util::FutureExt;
+        let me = self.me.clone();
+        Box::new(move |client: Arc<SshClient>, _code: Option<u32>| {
+            async move {
+                let now = inspect_over(&client, &spec, &container).await;
+                if let (Ok(seen), Some(this)) = (&now, me.upgrade()) {
+                    this.seen(&spec.id, &container, seen.as_ref());
+                }
+                super::stopped_under(&name, &engine, &now)
+            }
+            .boxed()
+        })
+    }
+
+    /// A container of `engine` as it was just found to be (`None`: gone),
+    /// into the list; what is known of its bash is kept.
+    fn seen(&self, engine: &str, container: &str, now: Option<&Container>) {
+        let mut changed = false;
+        {
+            let mut state = lock(&self.state);
+            for look in state.looks.values_mut() {
+                for report in look.engines.iter_mut().filter(|r| r.spec.id == engine) {
+                    let Some(at) = report.containers.iter().position(|c| c.id == container) else {
+                        continue;
+                    };
+                    match now {
+                        Some(now) => {
+                            let has_bash = report.containers[at].has_bash;
+                            report.containers[at] = Container {
+                                has_bash: now.has_bash.or(has_bash),
+                                ..now.clone()
+                            };
+                        }
+                        None => {
+                            report.containers.remove(at);
+                        }
+                    }
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.changed();
+        }
+    }
+
     /// Starts a stopped container on a host (the user asked).
     pub async fn start(&self, spec: &EngineSpec, container: &str) -> Result<()> {
         let (client, own) = self.reach(spec).await?;
@@ -1147,24 +1204,6 @@ pub fn exec_command(
     words.extend(shell.iter().cloned());
     let args = words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
     in_sh(&format!("exec {}", engine_command(spec, &args)))
-}
-
-/// What the host said of a container it no longer runs, as the stopped
-/// banner says it; asked over the terminal's own connection.
-pub fn end_check(
-    spec: EngineSpec,
-    container: String,
-    name: String,
-    engine: String,
-) -> crate::terminal::RemoteEndCheck {
-    use futures_util::FutureExt;
-    Box::new(move |client: Arc<SshClient>, _code: Option<u32>| {
-        async move {
-            let now = inspect_over(&client, &spec, &container).await;
-            super::stopped_under(&name, &engine, &now)
-        }
-        .boxed()
-    })
 }
 
 /// The container a profile follows on a host, from `engines`: a running one

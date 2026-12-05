@@ -52,6 +52,10 @@ mod password;
 #[path = "live_sshd/shell_end.rs"]
 mod shell_end;
 
+// Containers on a saved host: this computer's Docker, over SSH.
+#[path = "live_sshd/containers.rs"]
+mod containers;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
