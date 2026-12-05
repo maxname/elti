@@ -204,7 +204,10 @@ case "$mode" in
 esac
 case "$1" in
   ps) listed=$(ls "$d/c" | sed 's/[.]json$//')
-    [ -f "$d/slow" ] && sleep 1
+    if [ -f "$d/slow" ]; then
+      printf ready > "$d/ps-snapshot"
+      sleep 1
+    fi
     echo "WARN[0000] The cgroupv2 manager is set to systemd but there is no systemd user session available" >&2
     echo "$listed" ;;
   version) echo 27.3.1 ;;
@@ -717,7 +720,7 @@ exec "$@"
         s.hosts.look_on(s.host);
         s.until(|l| l.state == HostState::Looking).await;
         tokio::time::timeout(WAIT, async {
-            while !s.bin.read("calls").contains("ps") {
+            while s.bin.read("ps-snapshot") != "ready" {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
