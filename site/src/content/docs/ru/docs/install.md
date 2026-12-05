@@ -19,6 +19,14 @@ description: "Установка Elti на macOS, Windows, Linux, iOS или And
 
 Версии для компьютера проверяют обновления и устанавливают их с вашего согласия. На Android установите новый APK поверх текущей версии.
 
+### Homebrew на macOS
+
+Для Mac с процессором Intel или Apple silicon доступна установка из [репозитория Elti для Homebrew](https://github.com/maxname/homebrew-elti):
+
+```sh
+brew install --cask maxname/elti/elti
+```
+
 ### Linux
 
 - AppImage работает в совместимых системах Linux: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте. В AppImage уже включён WebKitGTK 4.1, а для монтирования нужен FUSE. См. [настройку FUSE](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Пакетам `.deb` и `.rpm` нужен системный WebKitGTK 4.1.

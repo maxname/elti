@@ -624,3 +624,89 @@ jobs:
           fi
           curl --fail --silent --show-error --retry 3 -X POST "$CF_PAGES_DEPLOY_HOOK" > /dev/null
           echo "elti.sh is being rebuilt."
+
+  package-managers:
+    name: Generate package manifests
+    needs: [prepare, check]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: elti-${{ needs.prepare.outputs.version }}
+          path: release
+      - name: Render and verify manifests
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          node scripts/release/packages.mjs "$TAG" release/SHA256SUMS "$(date -u +%F)" packages
+          bash -n packages/aur/PKGBUILD
+          ruby -c packages/homebrew/elti.rb
+          tar -czf package-manifests.tar.gz -C packages .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-manifests
+          path: package-manifests.tar.gz
+
+  downstream:
+    name: Publish package recipes and update tap
+    needs: [prepare, publish, package-managers]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-manifests
+      - name: Attach recipes for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload "$TAG" package-manifests.tar.gz --clobber
+      - name: Update Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo '::warning::Tap not updated: set HOMEBREW_TAP_TOKEN. The rendered cask is attached to the release.'
+            exit 0
+          fi
+          tar -xzf package-manifests.tar.gz ./homebrew/elti.rb
+          gh auth setup-git
+          gh repo clone maxname/homebrew-elti tap -- --depth=1
+          cp homebrew/elti.rb tap/Casks/elti.rb
+          cd tap
+          git add Casks/elti.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name='Elti release' -c user.email='github-actions[bot]@users.noreply.github.com' commit -m "Elti $TAG"
+          git push origin HEAD:main
+
+  winget:
+    name: Submit WinGet manifest
+    needs: [prepare, publish, package-managers]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-manifests
+      - name: Open the upstream PR
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if (!$env:WINGET_CREATE_GITHUB_TOKEN) {
+            Write-Output '::warning::WinGet PR not submitted: set WINGET_TOKEN. Use the generated release manifests to submit later.'
+            exit 0
+          }
+          tar -xzf package-manifests.tar.gz ./winget
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Invoke-WebRequest https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe -OutFile wingetcreate.exe
+          if ((Get-FileHash wingetcreate.exe).Hash -ne '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413') { throw 'wingetcreate checksum mismatch' }
+          .\wingetcreate.exe submit --no-open --prtitle "New version: maxname.Elti version $env:VERSION" winget
+          exit $LASTEXITCODE

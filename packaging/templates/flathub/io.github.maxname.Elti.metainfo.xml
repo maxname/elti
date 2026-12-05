@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.maxname.Elti</id>
+  <name>Elti</name>
+  <summary>Connect to SSH hosts and transfer files</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.maxname"><name>Elti</name></developer>
+  <description><p>Open split terminal sessions, browse remote files with SFTP and forward ports. Hosts, keys and passwords are kept in an encrypted vault.</p></description>
+  <launchable type="desktop-id">io.github.maxname.Elti.desktop</launchable>
+  <url type="homepage">https://elti.sh</url>
+  <url type="bugtracker">https://github.com/maxname/elti/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

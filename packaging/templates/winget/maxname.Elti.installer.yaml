@@ -1,0 +1,13 @@
+PackageIdentifier: maxname.Elti
+PackageVersion: '@VERSION@'
+InstallerType: nullsoft
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/maxname/elti/releases/download/v@VERSION@/Elti_@VERSION@_x64-setup.exe
+    InstallerSha256: @EXE_X64_SHA@
+  - Architecture: arm64
+    InstallerUrl: https://github.com/maxname/elti/releases/download/v@VERSION@/Elti_@VERSION@_arm64-setup.exe
+    InstallerSha256: @EXE_ARM_SHA@
+ManifestType: installer
+ManifestVersion: 1.10.0
