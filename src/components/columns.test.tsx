@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { useTranslation } from "react-i18next";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyLanguageSetting } from "../lib/i18n";
@@ -41,6 +42,27 @@ describe("column widths", () => {
   it("falls back to the width where the language has none", () => {
     applyLanguageSetting("zh-Hans");
     render(<Cell column={LAST}>12 分钟前</Cell>);
+    expect(flexOf(screen.getByRole("cell"))).toBe("0 0 138px");
+  });
+
+  it("follows a change of language while the table is open", () => {
+    applyLanguageSetting("en");
+    // As the rows of every table are: they render with useTranslation.
+    function LastCell() {
+      const { t } = useTranslation();
+      return <Cell column={LAST}>{t("common.never")}</Cell>;
+    }
+    render(
+      <>
+        <TableHeader columns={[LAST]} />
+        <LastCell />
+      </>,
+    );
+    expect(flexOf(screen.getByRole("cell"))).toBe("0 0 138px");
+    act(() => applyLanguageSetting("ru"));
+    expect(flexOf(screen.getByRole("columnheader"))).toBe("0 0 164px");
+    expect(flexOf(screen.getByRole("cell"))).toBe("0 0 164px");
+    act(() => applyLanguageSetting("zh-Hans"));
     expect(flexOf(screen.getByRole("cell"))).toBe("0 0 138px");
   });
 

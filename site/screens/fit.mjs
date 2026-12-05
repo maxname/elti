@@ -6,7 +6,8 @@
 //
 // A screen fails when a piece of text is wider than the box it is in
 // (scrollWidth > clientWidth): a button, a column heading, a label, a date cut
-// off or spilling out. Text that is meant to end in an ellipsis because it is
+// off or spilling out; or, where text may wrap onto a set number of lines
+// (line-clamp), taller than they are (scrollHeight > clientHeight). Text that is meant to end in an ellipsis because it is
 // the user's own (a host's address, a path, a command, a fingerprint) is
 // marked `data-clip` and left out, with whatever is inside it. Scrolling boxes (overflow: auto), text only
 // screen readers get (.sr-only) and the terminal's screen are not measured. What cannot be measured this way: a word cut by
@@ -91,9 +92,15 @@ function measure() {
       if (seen.has(box)) break;
       seen.add(box);
       if (style.visibility === "hidden" || box.getClientRects().length === 0) break;
+      const name = box.tagName.toLowerCase() + (box.getAttribute("role") ? `[role=${box.getAttribute("role")}]` : "");
+      const text = box.textContent.trim().replace(/\s+/g, " ").slice(0, 80);
       if (box.scrollWidth > box.clientWidth) {
-        const name = box.tagName.toLowerCase() + (box.getAttribute("role") ? `[role=${box.getAttribute("role")}]` : "");
-        found.push({ box: name, text: box.textContent.trim().replace(/\s+/g, " ").slice(0, 80), over: box.scrollWidth - box.clientWidth, width: box.clientWidth });
+        found.push({ box: name, text, over: box.scrollWidth - box.clientWidth, width: box.clientWidth });
+      }
+      // Words allowed a few lines (line-clamp) must not need more: the last ones would vanish.
+      const clamp = style.webkitLineClamp || style.getPropertyValue("-webkit-line-clamp");
+      if (clamp && clamp !== "none" && box.scrollHeight > box.clientHeight) {
+        found.push({ box: `${name} (${clamp} lines)`, text, over: box.scrollHeight - box.clientHeight, width: box.clientWidth });
       }
     }
   }
@@ -142,7 +149,7 @@ try {
       if (found.length) {
         failures += found.length;
         console.log(`✗ ${scene} (${lang})`);
-        for (const f of found) console.log(`    ${f.box} ${f.width}px, ${f.over}px too narrow: “${f.text}”`);
+        for (const f of found) console.log(`    ${f.box} ${f.width}px wide, ${f.over}px short: “${f.text}”`);
       } else {
         console.log(`✓ ${scene} (${lang})`);
       }

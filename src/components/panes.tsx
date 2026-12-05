@@ -41,7 +41,11 @@ export interface Column {
   sorted?: boolean;
 }
 
-/** Geometry shared by a header cell and the cells under it. */
+/**
+ * Geometry shared by a header cell and the cells under it. The language is
+ * read while rendering: the header and every table's rows render with
+ * useTranslation, so a change of language reaches them all at once.
+ */
 function columnStyle(column: Column): CSSProperties {
   return {
     flex: column.flex ?? `0 0 ${column.widths?.[language()] ?? column.width}px`,

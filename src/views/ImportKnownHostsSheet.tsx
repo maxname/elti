@@ -186,8 +186,8 @@ export function ImportKnownHostsSheet({ onImported, onClose }: { onImported(repo
                     <div role="cell" data-clip style={COLUMNS.fingerprint} className="truncate font-mono text-[12px]" title={c.fingerprint || undefined}>
                       {c.fingerprint ? shortFingerprint(c.fingerprint) : "–"}
                     </div>
-                    {/* Two lines where a note is long (Russian), not cut off: the row's 28 px hold two lines of 13. */}
-                    <div role="cell" style={COLUMNS.note} className="line-clamp-2 !whitespace-normal text-[12px] leading-[13px]" title={note}>
+                    {/* Two lines where a note is long (Russian), not cut off: the row's 28 px hold two lines of 14. */}
+                    <div role="cell" style={COLUMNS.note} className="line-clamp-2 !whitespace-normal text-[12px] leading-[14px]" title={note}>
                       {note}
                     </div>
                   </div>

@@ -165,7 +165,7 @@ export function ImportConfigSheet({ onImported, onClose }: { onImported(report: 
                     </div>
                     {note ? (
                       // Across the jump and key columns, on two lines where it is long (Russian), not cut off.
-                      <div role="cell" style={{ flex: "0 0 240px" }} className="line-clamp-2 !whitespace-normal text-[12px] leading-[13px]">
+                      <div role="cell" style={{ flex: "0 0 240px" }} className="line-clamp-2 !whitespace-normal text-[12px] leading-[14px]">
                         {note}
                       </div>
                     ) : (
