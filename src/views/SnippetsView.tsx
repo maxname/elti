@@ -148,10 +148,10 @@ export function SnippetsView() {
                 onActivate={() => start(s)}
               >
                 <Cell column={COLUMNS.name} row>
-                  <span className="truncate font-medium">{s.name}</span>
+                  <span data-clip className="truncate font-medium">{s.name}</span>
                   {s.askBeforeRunning && <Tag>{t("snippets.asksFirst")}</Tag>}
                 </Cell>
-                <Cell column={COLUMNS.command} className="r2 font-mono text-[12px]">
+                <Cell column={COLUMNS.command} clip className="r2 font-mono text-[12px]">
                   {s.script.trim().split("\n", 1)[0]}
                 </Cell>
                 <RunsOnCell snippet={s} hosts={hosts} />
@@ -324,19 +324,19 @@ function SnippetDetails({
             <div key={host.id} className="flex h-[22px] items-center gap-2 px-3.5 text-[12px]">
               <HostMark color={hostColor(host)} size={8} />
               <span className="flex-none font-medium">{host.label}</span>
-              <span className="selectable min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
+              <span data-clip className="selectable min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
             </div>
           ))
         )}
       </InspectorSection>
 
       <div className="min-h-0 flex-1" />
-      <PaneFooter className="h-[34px] gap-2">
+      <PaneFooter className="min-h-[34px] flex-wrap gap-2 py-[5px]">
         <Button size="sm" onClick={onEdit}>
           {t("common.editEllipsis")}
         </Button>
-        <span className="flex-1" />
-        <Button size="sm" kind="danger" onClick={onDelete}>
+        {/* At the right end, on the second line too when the buttons wrap (Russian). */}
+        <Button size="sm" kind="danger" className="ml-auto" onClick={onDelete}>
           {t("common.deleteEllipsis")}
         </Button>
       </PaneFooter>
@@ -458,8 +458,8 @@ export function SnippetSheet({
                         onChange={(event) => setHostIds(toggleHost(ticked, host.id, event.target.checked))}
                       />
                       <HostMark color={hostColor(host)} size={8} />
-                      <span className="min-w-0 truncate font-medium">{host.label}</span>
-                      <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
+                      <span data-clip className="min-w-0 truncate font-medium">{host.label}</span>
+                      <span data-clip className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-ink3">{hostTarget(host)}</span>
                     </label>
                   ))}
                 </div>
@@ -662,7 +662,7 @@ function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: H
             >
               <span className="flex min-w-0 flex-1 items-center gap-[7px]">
                 <HostMark color={hostColor(host)} />
-                <span className="truncate font-medium">{host.label}</span>
+                <span data-clip className="truncate font-medium">{host.label}</span>
               </span>
               <span className="r3 flex-none font-mono text-[11.5px]">{hostTarget(host)}</span>
             </div>

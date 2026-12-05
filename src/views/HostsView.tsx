@@ -44,7 +44,7 @@ const COLUMNS = {
   address: { label: "hosts.columns.address", flex: "1.4 1 200px" },
   jump: { label: "hosts.columns.jump", width: 118 },
   tags: { label: "hosts.columns.tags", flex: "1 1 150px" },
-  last: { label: "hosts.columns.last", width: 138, align: "right" },
+  last: { label: "hosts.columns.last", width: 138, widths: { ru: 164 }, align: "right" },
 } satisfies Record<string, Column>;
 
 /** Hosts outside every group are listed under this pseudo-group. */
@@ -476,9 +476,9 @@ function HostRow({
     <Row id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
       <Cell column={COLUMNS.name} row>
         <HostMark color={hostColor(host)} />
-        <span className="truncate font-medium">{host.label}</span>
+        <span data-clip className="truncate font-medium">{host.label}</span>
       </Cell>
-      <Cell column={COLUMNS.address} className="r2 font-mono text-[12px]">
+      <Cell column={COLUMNS.address} clip className="r2 font-mono text-[12px]">
         {hostTarget(host)}
       </Cell>
       {jump ? (

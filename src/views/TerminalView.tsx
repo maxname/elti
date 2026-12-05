@@ -471,7 +471,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           ]}
           right={[
             <StatusItem className="selectable font-mono">
-              <span className="truncate">{title}</span>
+              <span data-clip className="truncate">{title}</span>
             </StatusItem>,
             report.position !== null ? (
               <StatusItem>{report.position}</StatusItem>
@@ -497,7 +497,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               ? [
                   // Long names end in an ellipsis; the title bar and the host's inspector have them whole.
                   <StatusItem className="selectable font-mono">
-                    <span className="truncate">{`${host.username}@${title}`}</span>
+                    <span data-clip className="truncate">{`${host.username}@${title}`}</span>
                   </StatusItem>,
                   <StatusItem className="selectable font-mono text-ink3">
                     <span className="truncate">
@@ -515,7 +515,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     ),
                     cwd && (
                       <StatusItem className="selectable font-mono">
-                        <span className="truncate">{cwd}</span>
+                        <span data-clip className="truncate">{cwd}</span>
                       </StatusItem>
                     ),
                     <StatusItem>
@@ -681,13 +681,14 @@ export function SnippetPanel({
                 onDoubleClick={() => run(s)}
               >
                 <span className="text-[13px] leading-4 font-medium">{s.name}</span>
-                <span className="r3 font-mono text-[11px] leading-[14px]">{firstLine(s.script)}</span>
+                <span data-clip className="r3 font-mono text-[11px] leading-[14px]">{firstLine(s.script)}</span>
               </div>
             ))}
             {shown.length === 0 && <p className="p-3.5 text-[12px] leading-4 text-ink3">{t("snippets.noMatch", { query: filter.trim() })}</p>}
           </div>
           <div className="bar-foot flex h-9 flex-none items-center gap-2 pr-2 pl-2.5">
-            <span className="min-w-0 flex-1 truncate text-[11px] text-ink2">
+            {/* Two lines where the words are long (Russian): the strip is 36 px tall. */}
+            <span className="line-clamp-2 min-w-0 flex-1 text-[11px] leading-[14px] text-ink2">
               {snippet ? snippet.name : enabled ? t("terminal.snippets.select") : t("terminal.snippets.notOpen")}
             </span>
             <Button size="sm" disabled={!snippet || !enabled} onClick={() => snippet && paste(snippet)}>

@@ -66,6 +66,18 @@ pnpm --dir site screenshots files keys   # some
 
 A picture is replaced only when more than 0.5 % of its pixels changed (`--threshold`), so that another machine's anti-aliasing does not churn the files; `--force` replaces them all. The **Screenshots** workflow does the same every Monday and on demand (Actions › Screenshots › Run workflow) and opens a pull request when pictures changed. Changing what a scene shows, or adding one, is done in `site/screens/main.tsx` and `site/screens/shoot.mjs`.
 
+### Labels that fit
+
+The same scenes, and more (sheets, questions, every Settings pane), are measured in every language at the window's default size: a label, button, column heading or date wider than its box fails the **Labels fit** job in CI.
+
+```bash
+pnpm fit                          # every screen, en, ru and zh-Hans
+pnpm fit knownHosts --shots out   # one, with a picture of it in each language
+LANGS=ru pnpm fit                 # one language
+```
+
+Make room for the words — a wider column for that language (`widths`), a line that wraps, a shorter form of a date — rather than shortening a translation. Text of the user's own that may end in an ellipsis (an address, a path, a command) is marked `data-clip` (`clip` on a table cell). A new screen or sheet gets a scene in `site/screens/main.tsx` and in `SCENES` in `site/screens/fit.mjs`.
+
 ### Deploying
 
 Cloudflare Pages rebuilds elti.sh when `site/` changes on `main`. When only the sources of the generated parts change, the `Site deploy` job in CI asks for a build through a deploy hook (the `CF_PAGES_DEPLOY_HOOK` secret).

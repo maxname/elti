@@ -12,6 +12,7 @@ description: "Files over SFTP in two panes, names that are taken, and transfers 
 - Double-click a folder to open it. The path above each pane goes back up; **Type a path** goes straight to one. The house button goes to the home folder.
 - Select several items with <kbd>⌘</kbd> or <kbd>⇧</kbd>, as in Finder.
 - The server pane's footer shows how much space is free there.
+- The **Modified** column gives the date short (in Russian and Chinese, in numbers); point at it for the full date.
 
 ## Copying
 

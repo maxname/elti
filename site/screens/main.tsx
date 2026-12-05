@@ -2,7 +2,7 @@
 // vault, for the screenshots on the site. Not part of the site build: run it
 // with `node site/screens/shoot.mjs` from the repository root.
 //
-// ?scene=hosts|split|files|forwards|snippets|keys|knownHosts|palette|settings-vault|settings-terminal
+// ?scene=<one of SCENES in shoot.mjs and fit.mjs> (hosts, hostEditor, files, settings-vault…)
 // &lang=en|ru|zh-Hans
 
 // Headless Chromium under a virtual time budget stops running animation frames: frames on a timer instead.
@@ -25,6 +25,7 @@ import { DEFAULT_SETTINGS, type FileEntry, type Host, type Vault } from "../../s
 import { useStore } from "../../src/lib/store";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
 import { beginRun } from "../../src/lib/runs";
+import { t } from "../../src/lib/i18n";
 
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "hosts";
@@ -216,11 +217,41 @@ mockIPC(
       case "forward_statuses":
         return forwardStatus;
       case "ssh_config_preview":
-        return [];
+        return [
+          { alias: "web-03", target: "deploy@10.0.4.23", jump: "bastion", keyFile: "~/.ssh/id_ed25519", state: "ready" },
+          { alias: "metrics", target: "ops@metrics.northwind.dev:2222", jump: null, keyFile: null, state: "ready" },
+          { alias: "github.com", target: "git@github.com", jump: null, keyFile: null, state: "gitRemote" },
+          { alias: "web-01", target: "deploy@10.0.4.21", jump: "bastion", keyFile: null, state: "exists" },
+          { alias: "*.internal", target: "", jump: null, keyFile: null, state: "pattern" },
+        ];
+      case "known_hosts_preview":
+        return [
+          { line: 1, host: "bastion.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "SHA256:uN3x8QpR2vL5mT0kW7cY1bZ4hG9dJ6sA2eF8iK0oP3q", state: "known" },
+          { line: 2, host: "metrics.northwind.dev", port: 2222, hashed: false, algorithm: "ssh-ed25519", fingerprint: "SHA256:Hq7Lm2Nb5Vc8Xz1As4Df7Gh0Jk3Lp6Qw9Er2Ty5Ui8O", state: "ready" },
+          { line: 3, host: "10.0.4.23", port: 22, hashed: true, algorithm: "ecdsa-sha2-nistp256", fingerprint: "SHA256:Bv4Nc7Mx0Za3Sd6Fg9Hj2Kl5Qw8Er1Ty4Ui7Op0As3D", state: "ready" },
+          { line: 4, host: "staging.northwind.dev", port: 22, hashed: false, algorithm: "ssh-rsa", fingerprint: "SHA256:Xc3Vb6Nm9Qw2Er5Ty8Ui1Op4As7Df0Gh3Jk6Lz9Xc2V", state: "differs" },
+          { line: 5, host: "", port: 22, hashed: true, algorithm: "ssh-ed25519", fingerprint: "SHA256:Re8Ty1Ui4Op7As0Df3Gh6Jk9Lz2Xc5Vb8Nm1Qw4Er7T", state: "hashed" },
+          { line: 6, host: "*.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "", state: "pattern" },
+        ];
       case "terminal_open_ssh": {
         const id = `s${++sessions}`;
         const events = a.events as { onmessage(m: unknown): void };
         const hostId = a.hostId as string;
+        if (scene === "connecting" && hostId === "db") {
+          // Through the bastion, signed in there, and refused by db-primary.
+          const step = (kind: string, host: Host, state: string, extra: object = {}) => ({
+            kind, host: host.label, address: host.address, port: host.port, user: host.username, via: host.jumpHostId ? "bastion" : null,
+            target: host.id === "db", state, ms: state === "done" ? 140 : null, outcome: null, error: null, ...extra,
+          });
+          const refused = { code: "authFailed", args: { target: "postgres@10.0.4.12:5022" }, message: "" };
+          const steps = [
+            step("reach", HOSTS[0], "done"), step("hostKey", HOSTS[0], "done", { outcome: { kind: "matched" } }), step("signIn", HOSTS[0], "done", { outcome: { kind: "key", name: "work-2026" } }),
+            step("reach", HOSTS[3], "done"), step("hostKey", HOSTS[3], "done", { outcome: { kind: "matched" } }), step("signIn", HOSTS[3], "failed", { error: refused }), step("shell", HOSTS[3], "pending"),
+          ];
+          setTimeout(() => events.onmessage({ type: "steps", steps }), 40);
+          setTimeout(() => events.onmessage({ type: "closed", exitCode: null, error: refused }), 80);
+          return id;
+        }
         setTimeout(() => events.onmessage(new TextEncoder().encode(OUTPUT[hostId] ?? prompt("deploy", hostId))), 60);
         return id;
       }
@@ -273,9 +304,18 @@ function until(check: () => boolean): Promise<void> {
   });
 }
 
-function pick(selector: string) {
-  const row = document.querySelector(selector) as HTMLElement | null;
-  row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Clicks the button that says `name`, or is labelled so. */
+function press(name: string) {
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
+  buttons.find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name)?.click();
+}
+
+/** Types into a field the way React hears it. */
+function type(input: HTMLInputElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function rowNamed(text: string) {
@@ -294,6 +334,7 @@ async function main() {
   if (label === "settings") {
     localStorage.setItem("settings-pane", scene.replace("settings-", ""));
     root.render(<SettingsWindow />);
+    await wait(500);
     return;
   }
 
@@ -301,14 +342,31 @@ async function main() {
   await until(() => useStore.getState().vault.hosts.length > 0);
   const store = useStore.getState();
   for (const tab of store.tabs) store.closeTab(tab.id);
-  const go = (fn: () => void, after = 250) => setTimeout(fn, after);
+  const vaultScene = async (section: Parameters<typeof store.setSection>[0], row?: string) => {
+    store.activate("home");
+    store.setSection(section);
+    await wait(250);
+    if (row) rowNamed(row);
+    await wait(100);
+  };
+  const ask = (question: Parameters<typeof store.ask>[0]) => useStore.getState().ask(question);
 
   switch (scene) {
     case "hosts":
       store.openTerminal(HOSTS[4]);
-      store.activate("home");
-      store.setSection("hosts");
-      go(() => rowNamed("web-01"));
+      await vaultScene("hosts", "web-01");
+      break;
+    case "hostEditor":
+      await vaultScene("hosts", "db-primary");
+      press(t("common.editEllipsis"));
+      break;
+    case "newHost":
+      await vaultScene("hosts");
+      store.requestVaultSheet("newHost");
+      break;
+    case "importConfig":
+      await vaultScene("hosts");
+      store.requestVaultSheet("importConfig");
       break;
     case "split": {
       store.openTerminal(HOSTS[1]);
@@ -323,82 +381,118 @@ async function main() {
       if (tab.kind === "terminal") store.setBroadcast(tabId, tab.panes.filter((p) => p.hostId !== "db").map((p) => p.id));
       break;
     }
-    case "terminal":
+    case "terminal": {
       store.openTerminal(HOSTS[1]);
       store.openTerminal(HOSTS[4]);
-      go(() => {
-        document.querySelector<HTMLElement>('[aria-label="Show snippets"], [aria-label="Показать сниппеты"]')?.click();
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", metaKey: true, bubbles: true }));
-        go(() => {
-          const input = document.querySelector<HTMLInputElement>('input[aria-label="Find in the output"], input[aria-label="Найти в выводе"]');
-          if (!input) return;
-          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-          set.call(input, "orders");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }, 300);
-      }, 700);
+      await wait(700);
+      press(t("terminal.showSnippets"));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", metaKey: true, bubbles: true }));
+      await wait(300);
+      const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t("terminal.find.label")}"]`);
+      if (input) type(input, "orders");
       break;
-    case "files": {
+    }
+    case "connecting":
+      store.openTerminal(HOSTS[3]);
+      await wait(300);
+      break;
+    case "hostKey":
+      store.openTerminal(HOSTS[5]);
+      ask({ kind: "hostKey", id: "q1", request: { host: "ci.northwind.dev", port: 22, algorithm: "ssh-ed25519", fingerprint: "SHA256:Hq7Lm2Nb5Vc8Xz1As4Df7Gh0Jk3Lp6Qw9Er2Ty5Ui8O", knownWithOtherKey: false } });
+      break;
+    case "hostKeyChanged":
+      store.openTerminal(HOSTS[4]);
+      ask({
+        kind: "hostKeyChanged",
+        id: "q2",
+        request: {
+          host: "staging.northwind.dev", port: 22, label: "staging-api", algorithm: "ssh-ed25519", knownHostId: "kh5",
+          savedFingerprint: "SHA256:Pq2Wr5Et8Yu1Io4Pa7Sd0Fg3Hj6Kl9Zx2Cv5Bn8Mq1W", savedAt: NOW - 30 * DAY, offeredFingerprint: "SHA256:Xc3Vb6Nm9Qw2Er5Ty8Ui1Op4As7Df0Gh3Jk6Lz9Xc2V",
+        },
+      });
+      break;
+    case "password":
+      store.openTerminal(HOSTS[6]);
+      ask({ kind: "auth", id: "q3", prompt: { question: "q3", target: "pi@192.168.1.40", host: "raspberry", user: "pi", kind: "passwordAgain", triesLeft: 2, afterKey: null, title: "", instructions: "", fields: [{ label: "Password", secret: true }] } as never });
+      break;
+    case "files":
+    case "permissions": {
       store.openTerminal(HOSTS[1]);
       store.openFiles(HOSTS[1]);
       await until(() => useStore.getState().tabs.some((t) => t.kind === "files"));
       const tab = useStore.getState().tabs.find((t) => t.kind === "files")!;
       store.activate(tab.id);
-      go(() => {
-        const s = useStore.getState();
-        s.addTransfer({ id: "t1", tabId: tab.id, direction: "upload", name: "release-1.8.2.tar.gz", source: `${LOCAL_HOME}/release-1.8.2.tar.gz`, from: LOCAL_HOME, to: `${REMOTE_HOME}/releases`, progress: { id: "t1", state: "running", transferred: 151_000_000, total: 248_000_000, current: "release-1.8.2.tar.gz", error: null, partial: null }, rate: 11_400_000 });
-        s.addTransfer({ id: "t2", tabId: tab.id, direction: "download", name: "dump-2026-12-01.sql.gz", source: `${REMOTE_HOME}/dump-2026-12-01.sql.gz`, from: REMOTE_HOME, to: `${LOCAL_HOME}/Downloads`, progress: { id: "t2", state: "failed", transferred: 512_000_000, total: 1_420_000_000, current: "dump-2026-12-01.sql.gz", error: { code: "connectionLost", args: { target: "deploy@10.0.4.21" }, message: "" }, partial: `${LOCAL_HOME}/Downloads/dump-2026-12-01.sql.gz.part` } });
-        s.addTransfer({ id: "t3", tabId: tab.id, direction: "download", name: "orders.env", source: `${REMOTE_HOME}/orders.env`, from: REMOTE_HOME, to: LOCAL_HOME, progress: { id: "t3", state: "done", transferred: 612, total: 612, current: "orders.env", error: null, partial: null } });
-        rowNamed("deploy.sh");
-      }, 500);
+      await wait(500);
+      const s = useStore.getState();
+      s.addTransfer({ id: "t1", tabId: tab.id, direction: "upload", name: "release-1.8.2.tar.gz", source: `${LOCAL_HOME}/release-1.8.2.tar.gz`, from: LOCAL_HOME, to: `${REMOTE_HOME}/releases`, progress: { id: "t1", state: "running", transferred: 151_000_000, total: 248_000_000, current: "release-1.8.2.tar.gz", error: null, partial: null }, rate: 11_400_000 });
+      s.addTransfer({ id: "t2", tabId: tab.id, direction: "download", name: "dump-2026-12-01.sql.gz", source: `${REMOTE_HOME}/dump-2026-12-01.sql.gz`, from: REMOTE_HOME, to: `${LOCAL_HOME}/Downloads`, progress: { id: "t2", state: "failed", transferred: 512_000_000, total: 1_420_000_000, current: "dump-2026-12-01.sql.gz", error: { code: "connectionLost", args: { target: "deploy@10.0.4.21" }, message: "" }, partial: `${LOCAL_HOME}/Downloads/dump-2026-12-01.sql.gz.part` } });
+      s.addTransfer({ id: "t3", tabId: tab.id, direction: "download", name: "orders.env", source: `${REMOTE_HOME}/orders.env`, from: REMOTE_HOME, to: LOCAL_HOME, progress: { id: "t3", state: "done", transferred: 612, total: 612, current: "orders.env", error: null, partial: null } });
+      rowNamed("deploy.sh");
+      if (scene === "permissions") {
+        await wait(150);
+        press(t("files.permissions"));
+      }
       break;
     }
     case "forwards":
       store.openTerminal(HOSTS[0]);
-      store.activate("home");
-      store.setSection("forwards");
-      go(() => rowNamed("Postgres"));
+      await vaultScene("forwards", "Postgres");
+      break;
+    case "forwardStopped":
+      await vaultScene("forwards", "Preview for the team");
+      break;
+    case "forwardEditor":
+      await vaultScene("forwards", "Postgres");
+      press(t("common.editEllipsis"));
       break;
     case "snippets":
       store.openTerminal(HOSTS[1]);
-      store.activate("home");
-      store.setSection("snippets");
-      go(() => rowNamed("Reload nginx"));
+      await vaultScene("snippets", "Reload nginx");
+      break;
+    case "snippetEditor":
+      await vaultScene("snippets", "Reload nginx");
+      press(t("common.editEllipsis"));
       break;
     case "snippetRun": {
       store.openTerminal(HOSTS[1]);
       const snippet = VAULT.snippets.find((x) => x.id === "s-check")!;
       beginRun(snippet, HOSTS.filter((h) => snippet.hostIds.includes(h.id)));
-      go(() => rowNamed("db-primary"), 600);
+      await wait(600);
+      rowNamed("db-primary");
       break;
     }
     case "keys":
-      store.activate("home");
-      store.setSection("keys");
-      go(() => rowNamed("work-2026"));
+      await vaultScene("keys", "legacy-rsa");
+      break;
+    case "newKey":
+      await vaultScene("keys", "work-2026");
+      press(t("keys.newKey"));
       break;
     case "knownHosts":
-      store.activate("home");
-      store.setSection("knownHosts");
-      go(() => rowNamed("staging.northwind.dev"));
+      await vaultScene("knownHosts", "staging.northwind.dev");
       break;
-    case "palette":
+    case "importKnownHosts":
+      await vaultScene("knownHosts");
+      press(t("importKnownHosts.button"));
+      break;
+    case "environments":
+      store.openEnvironment(null);
+      await vaultScene("environments", "zsh");
+      break;
+    case "palette": {
       store.openTerminal(HOSTS[4]);
-      store.activate("home");
-      store.setSection("hosts");
-      go(() => {
-        useStore.getState().setPaletteOpen(true);
-        go(() => {
-          const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
-          if (!input) return;
-          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-          set.call(input, "web");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }, 200);
-      }, 600);
+      await vaultScene("hosts");
+      await wait(350);
+      useStore.getState().setPaletteOpen(true);
+      await wait(200);
+      const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      if (input) type(input, "web");
       break;
+    }
   }
-  void pick;
+  await wait(300);
 }
 
-void main();
+void main().then(() => {
+  (window as unknown as { sceneReady: boolean }).sceneReady = true;
+});

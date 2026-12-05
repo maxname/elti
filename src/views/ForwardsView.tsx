@@ -55,7 +55,7 @@ import { mutate, notifyError, useStore } from "../lib/store";
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
   name: { label: "forwards.columns.name", flex: "1.25 1 150px", sorted: true },
-  type: { label: "forwards.columns.type", width: 80 },
+  type: { label: "forwards.columns.type", width: 80, widths: { ru: 120 } },
   listen: { label: "forwards.columns.listen", flex: "1 1 126px" },
   through: { label: "forwards.columns.through", width: 124 },
   to: { label: "forwards.columns.to", flex: "1 1 126px" },
@@ -259,19 +259,19 @@ export function ForwardsView() {
                         onChange={(on) => void turn(forward, on)}
                       />
                     </Cell>
-                    <Cell column={COLUMNS.name} className="font-medium">
+                    <Cell column={COLUMNS.name} clip className="font-medium">
                       {forward.label}
                     </Cell>
                     <Cell column={COLUMNS.type} className="r2">
                       {t(`forwards.kind.${forward.kind}`)}
                     </Cell>
-                    <Cell column={COLUMNS.listen} className="r2 font-mono text-[12px]">
+                    <Cell column={COLUMNS.listen} clip className="r2 font-mono text-[12px]">
                       {bindOf(forward)}
                     </Cell>
                     {host ? (
                       <Cell column={COLUMNS.through} row>
                         <HostMark color={hostColor(host)} />
-                        <span className="truncate">{host.label}</span>
+                        <span data-clip className="truncate">{host.label}</span>
                       </Cell>
                     ) : (
                       <Cell column={COLUMNS.through} className="text-bad">
@@ -283,7 +283,7 @@ export function ForwardsView() {
                         {t("forwards.anyAddress")}
                       </Cell>
                     ) : (
-                      <Cell column={COLUMNS.to} className="r2 font-mono text-[12px]">
+                      <Cell column={COLUMNS.to} clip className="r2 font-mono text-[12px]">
                         {destinationOf(forward)}
                       </Cell>
                     )}
@@ -406,7 +406,7 @@ function Stop({ mark, name, value }: { mark: ReactNode; name: string; value?: st
       {mark}
       <span className="min-w-0 flex-none truncate font-medium">{name}</span>
       {value && (
-        <span className="selectable min-w-0 flex-1 truncate text-right font-mono text-[11.5px] text-ink2" title={value}>
+        <span data-clip className="selectable min-w-0 flex-1 truncate text-right font-mono text-[11.5px] text-ink2" title={value}>
           {value}
         </span>
       )}

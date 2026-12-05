@@ -16,6 +16,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { type Language, language } from "../lib/i18n";
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
 import { useStore } from "../lib/store";
@@ -29,6 +30,12 @@ export interface Column {
   /** A flexible column, as a CSS `flex` value; otherwise `width` in pixels. */
   flex?: string;
   width?: number;
+  /**
+   * A fixed column wider in the languages whose words need more room than
+   * `width` gives (docs/ui-rules.md §5): the header and the cells under it
+   * stay one width, and nothing is cut off.
+   */
+  widths?: Partial<Record<Language, number>>;
   align?: "right";
   /** The column the rows are ordered by carries the arrow. */
   sorted?: boolean;
@@ -37,7 +44,7 @@ export interface Column {
 /** Geometry shared by a header cell and the cells under it. */
 function columnStyle(column: Column): CSSProperties {
   return {
-    flex: column.flex ?? `0 0 ${column.width}px`,
+    flex: column.flex ?? `0 0 ${column.widths?.[language()] ?? column.width}px`,
     textAlign: column.align,
     justifyContent: column.align === "right" ? "flex-end" : undefined,
   };
@@ -65,16 +72,25 @@ export function Cell({
   className,
   children,
   title,
+  clip,
 }: {
   column: Column;
   row?: boolean;
+  /** The user's own text (an address, a path, a command), which may end in an ellipsis; words of the interface may not. */
+  clip?: boolean;
   role?: "cell" | "gridcell";
   className?: string;
   children?: ReactNode;
   title?: string;
 }) {
   return (
-    <div role={role} title={title} style={columnStyle(column)} className={cx(row && "flex items-center gap-[7px]", "tnum", className)}>
+    <div
+      role={role}
+      title={title}
+      data-clip={clip || undefined}
+      style={columnStyle(column)}
+      className={cx(row && "flex items-center gap-[7px]", "tnum", className)}
+    >
       {children}
     </div>
   );
@@ -428,7 +444,8 @@ export function InspectorHead({
         <h2 className="selectable min-w-0 truncate text-[15px] leading-5 font-semibold">{title}</h2>
       </div>
       {detail && <div className="text-[12px] leading-4 text-ink2">{detail}</div>}
-      {children && <div className="mt-2 flex gap-2">{children}</div>}
+      {/* The actions wrap onto a second line where their words are long (Russian), rather than run off the edge. */}
+      {children && <div className="mt-2 flex flex-wrap gap-2">{children}</div>}
     </div>
   );
 }
@@ -456,7 +473,8 @@ export function Fact({
 }) {
   return (
     <div className="flex items-baseline gap-2.5 px-3.5 py-0.5 text-[12px] leading-[18px]">
-      <span className="w-[86px] flex-none text-right text-ink3">{label}</span>
+      {/* One line, in a column as wide as the language's longest name of a fact needs (--fact-label in styles.css). */}
+      <span className="w-(--fact-label) flex-none text-right whitespace-nowrap text-ink3">{label}</span>
       <span className={cx("selectable min-w-0 flex-1 break-all", mono && "font-mono text-[11.5px]", faint ? "text-ink3" : "text-ink")}>
         {children}
       </span>

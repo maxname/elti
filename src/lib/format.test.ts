@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   formatAlgorithm,
   formatBytes,
+  formatDate,
+  formatDateCompact,
+  formatDateTimeCompact,
   formatMode,
   formatSeconds,
   formatSpace,
@@ -14,6 +17,7 @@ import {
   shortFingerprint,
   tildePath,
 } from "./format";
+import { applyLanguageSetting } from "./i18n";
 
 describe("formatBytes", () => {
   it("keeps bytes whole and gives larger units one decimal", () => {
@@ -160,5 +164,27 @@ describe("formatSpace", () => {
     expect(formatSpace(4.2 * 1024 ** 3)).toBe("4.2 GB");
     expect(formatSpace(1.8 * 1024 ** 4)).toBe("1.8 TB");
     expect(formatSpace(0)).toBe("0 B");
+  });
+});
+
+describe("formatDateCompact", () => {
+  afterEach(() => applyLanguageSetting("en"));
+  const autumn = new Date(2026, 8, 4, 9, 5).getTime();
+
+  it("keeps the English month in words, as the full date has it", () => {
+    applyLanguageSetting("en");
+    expect(formatDateCompact(autumn)).toBe("4 Sep 2026");
+    expect(formatDateCompact(autumn)).toBe(formatDate(autumn));
+    expect(formatDateTimeCompact(autumn)).toBe("4 Sep 2026, 09:05");
+  });
+
+  it("writes Russian and Chinese dates in numbers, shorter than the month in words", () => {
+    applyLanguageSetting("ru");
+    expect(formatDateCompact(autumn)).toBe("04.09.2026");
+    expect(formatDateTimeCompact(autumn)).toBe("04.09.2026, 09:05");
+    expect(formatDateCompact(autumn).length).toBeLessThan(formatDate(autumn).length);
+    applyLanguageSetting("zh-Hans");
+    expect(formatDateCompact(autumn)).toBe("2026/9/4");
+    expect(formatDateTimeCompact(autumn)).toBe("2026/9/4 09:05");
   });
 });

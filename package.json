@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "sidecar": "node scripts/sidecar.mjs",
+    "fit": "node site/screens/fit.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
