@@ -414,7 +414,21 @@
     "hostEngineNotRunning": "{{host}} 上的 {{name}} 没有在运行：请用 {{start}} 启动它",
     "hostSudoRefused": "{{host}} 上的 sudo -n 要求 {{user}} 输入密码",
     "hostLookTimeout": "{{target}} 未能及时列出容器",
-    "hostLookFailed": "无法向 {{target}} 询问容器：{{reason}}"
+    "hostLookFailed": "无法向 {{target}} 询问容器：{{reason}}",
+    "persistentNameInvalid": "“{{name}}”不能作为会话名称：不能含控制字符，tmux 会话名中也不能含“.”或“:”",
+    "persistentMissingOnHost": "{{target}} 上未安装 {{tool}}：请在那里安装，或为该主机选择其他会话方式",
+    "persistentListTimedOut": "{{target}} 未能及时列出会话",
+    "moshServerFailed": "mosh-server 未能在 {{target}} 上启动：{{reason}}",
+    "moshMissing": "未安装 mosh-client：请安装 mosh 软件包（sudo apt install mosh、sudo dnf install mosh）",
+    "moshMissingMac": "此 Mac 上未安装 mosh-client：请用 Homebrew 安装 Mosh（brew install mosh），或从 mosh.org 获取",
+    "moshMissingWindows": "Mosh 没有 Elti 能在 Windows 上运行的客户端：请为此主机选择 tmux 或 screen",
+    "etMissing": "未安装 et：请从 eternalterminal.dev 安装 Eternal Terminal",
+    "etMissingMac": "此 Mac 上未安装 et：请用 Homebrew 安装 Eternal Terminal（brew install MisterTea/et/et）",
+    "etMissingWindows": "Eternal Terminal 没有 Elti 能在 Windows 上运行的客户端：请为此主机选择 tmux 或 screen",
+    "persistentThroughJump": "{{tool}} 无法通过跳板机连接 {{host}}：它需要直接连接",
+    "persistentResolve": "找不到 {{host}} 的地址",
+    "persistentClientFailed": "{{tool}} 刚启动就结束了，退出代码为 {{code}}",
+    "persistentNotHere": "{{tool}} 无法在此设备上运行：请在电脑上的 Elti 中打开该主机，或为其选择 tmux 或 screen"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -970,6 +984,7 @@
       "port": "端口",
       "user": "用户",
       "jump": "跳板机",
+      "session": "会话",
       "authentication": "身份验证",
       "key": "密钥",
       "password": "密码",
@@ -987,7 +1002,20 @@
       "showInForwards": "在端口转发中显示",
       "activity": "活动",
       "lastSession": "上次会话",
-      "openNow": "当前已打开"
+      "openNow": "当前已打开",
+      "sessions": {
+        "title": "{{tool}} 会话",
+        "show": "列出会话",
+        "again": "重新查看",
+        "looking": "正在查看…",
+        "none": "此主机上没有 {{tool}} 会话。",
+        "hint": "Elti 会连接主机进行查看。",
+        "windows_other": "{{count}} 个窗口",
+        "attached": "已连接",
+        "detached": "已分离",
+        "open": "打开",
+        "openSession": "打开会话 {{name}}"
+      }
     }
   },
   "colors": {
@@ -1055,6 +1083,16 @@
     "forwardAgent": "将我的 SSH 代理转发到此主机",
     "forwardAgentHint": "连接期间，{{host}} 上的程序可以用你的密钥登录其他服务器，该主机上任何拥有 root 权限的人也可以。请只对信任的主机开启。",
     "forwardAgentOff": "“设置 › 连接”中已为所有主机关闭代理转发。",
+    "persistent": {
+      "label": "会话",
+      "off": "普通 shell",
+      "offHint": "连接断开时，shell 中运行的程序会结束。使用主机上的 tmux 或 screen，程序会继续运行，Elti 会重新连接到它；Mosh 和 Eternal Terminal 还能在休眠和切换网络后继续。",
+      "onHostHint": "{{host}} 上的每个终端都会打开自己的 {{tool}} 会话（elti、elti-2……），不存在时自动创建。连接断开后，Elti 会重新连接到该会话，其中运行的内容仍在。主机上需要安装 {{tool}}。",
+      "moshHint": "Elti 通过 SSH 在 {{host}} 上启动 mosh-server，然后在这里运行 mosh-client，通过 UDP 与其通信（需开放端口 60000–61000）。会话可在休眠和切换网络后继续。两端都需要安装 Mosh。",
+      "etHint": "Elti 在这里运行 et。它使用你自己的 ssh 和 ~/.ssh/config 登录，而不是 Elti 的密钥，并连接 {{host}} 上端口 2022 的 etserver。会话可在休眠和切换网络后继续。",
+      "viaJump": "{{tool}} 无法通过跳板机：它直接连接主机。",
+      "notHere": "{{tool}} 只能在电脑上的 Elti 中运行：在此手机上无法打开此主机的终端。"
+    },
     "containers": "容器",
     "containersSudo": "使用 sudo -n 运行 docker 和 podman",
     "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
@@ -1767,7 +1805,8 @@
       "tryingIn_other": "将在 {{after}}后重试，第 {{attempt}}/{{count}} 次。",
       "reconnectingAttempt_other": "正在重新连接，第 {{attempt}}/{{count}} 次…",
       "reconnecting": "正在重新连接…",
-      "note": "连接恢复后会启动新的 shell。在 tmux 或 screen 之外运行的程序已被服务器停止。"
+      "note": "连接恢复后会启动新的 shell。在 tmux 或 screen 之外运行的程序已被服务器停止。",
+      "noteAttached": "连接恢复后，Elti 会重新连接到 {{tool}} 会话 {{name}}：其中运行的内容会继续。"
     },
     "reconnectNow": "立即重新连接",
     "closeSession": "关闭会话",

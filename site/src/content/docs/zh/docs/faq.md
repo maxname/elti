@@ -45,7 +45,7 @@ Elti 支持 macOS、Windows、Linux、iOS 和 Android。系统要求见[安装](
 
 ## 连接恢复后有个程序停止了，为什么？
 
-重新连接的会话是一个新的 shell，服务器会停止在旧 shell 中运行的程序。请在 `tmux` 或 `screen` 中运行长时间任务，以保住它们。
+重新连接的会话是一个新的 shell，服务器会停止在旧 shell 中运行的程序。请在主机编辑器中把 **会话** 设为 tmux 或 screen：断开后 Elti 会重新连接到同一会话，程序仍在运行。参见[持久会话](/zh/docs/terminal/#持久会话)。
 
 ## 它是开源的吗？
 

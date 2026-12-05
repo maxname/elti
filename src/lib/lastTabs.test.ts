@@ -127,6 +127,28 @@ describe("the tabs of last time", () => {
     expect(terminal(back, 1).panes[0]).toMatchObject({ hostId: null, profileId: null });
   });
 
+  it("bring a pane back to the tmux or screen session it was attached to", () => {
+    const attached = { ...newPane("pt", web, null), session: "elti-2" };
+    const plain = newPane("pn", db, null);
+    const tab: TerminalTab = {
+      id: "pt",
+      kind: "terminal",
+      panes: [attached, plain],
+      layout: { split: "right", parts: [{ pane: "pt" }, { pane: "pn" }] },
+      focus: "pt",
+      broadcast: null,
+    };
+    const saved = snapshotTabs([tab], "pt");
+    expect(saved.tabs[0]).toMatchObject({ panes: [{ id: "pt", session: "elti-2" }, { id: "pn" }] });
+    expect(JSON.stringify(saved.tabs[0])).not.toContain('"session":null');
+    const back = terminal(restoreTabs(JSON.parse(JSON.stringify(saved)), VAULT, { localTerminal: true }).tabs, 0);
+    expect(back.panes.map((pane) => pane.session ?? null)).toEqual(["elti-2", null]);
+    // What is not a name is not taken for one.
+    const odd = JSON.parse(JSON.stringify(saved));
+    odd.tabs[0].panes[0].session = 42;
+    expect(terminal(restoreTabs(odd, VAULT, { localTerminal: true }).tabs, 0).panes[0].session).toBeUndefined();
+  });
+
   it("leave out hosts deleted since, and a local shell where there is none; the rest take the room", () => {
     const saved = snapshotTabs([splitTab(), filesTab(db)], "pa");
     const without: Vault = { ...VAULT, hosts: [web, fresh] };

@@ -426,7 +426,21 @@
     "hostEngineNotRunning": "{{name}} не запущен на {{host}}: запустите его командой {{start}}",
     "hostSudoRefused": "sudo -n на {{host}} спрашивает у {{user}} пароль",
     "hostLookTimeout": "{{target}} не показал контейнеры вовремя",
-    "hostLookFailed": "у {{target}} не удалось спросить контейнеры: {{reason}}"
+    "hostLookFailed": "у {{target}} не удалось спросить контейнеры: {{reason}}",
+    "persistentNameInvalid": "«{{name}}» не может быть именем сессии: без управляющих символов, а для tmux — без «.» и «:»",
+    "persistentMissingOnHost": "{{tool}} не установлен на {{target}}: установите его там или выберите для хоста другую сессию",
+    "persistentListTimedOut": "{{target}} не выдал список сессий вовремя",
+    "moshServerFailed": "mosh-server не запустился на {{target}}: {{reason}}",
+    "moshMissing": "mosh-client не установлен: установите пакет mosh (sudo apt install mosh, sudo dnf install mosh)",
+    "moshMissingMac": "mosh-client не установлен на этом Mac: установите Mosh через Homebrew (brew install mosh) или с mosh.org",
+    "moshMissingWindows": "у Mosh нет клиента для Windows, который Elti мог бы запустить: выберите для этого хоста tmux или screen",
+    "etMissing": "et не установлен: установите Eternal Terminal с eternalterminal.dev",
+    "etMissingMac": "et не установлен на этом Mac: установите Eternal Terminal через Homebrew (brew install MisterTea/et/et)",
+    "etMissingWindows": "у Eternal Terminal нет клиента для Windows, который Elti мог бы запустить: выберите для этого хоста tmux или screen",
+    "persistentThroughJump": "{{tool}} не может подключиться к {{host}} через другой хост: ему нужна прямая связь",
+    "persistentResolve": "не удалось найти адрес {{host}}",
+    "persistentClientFailed": "{{tool}} завершился сразу после запуска, код {{code}}",
+    "persistentNotHere": "{{tool}} не работает на этом устройстве: откройте хост в Elti на компьютере или выберите для него tmux или screen"
   },
   "errorActions": {
     "tryAgain": "Повторить",
@@ -1069,6 +1083,7 @@
       "port": "Порт",
       "user": "Пользователь",
       "jump": "Через хост",
+      "session": "Сессия",
       "authentication": "Аутентификация",
       "key": "Ключ",
       "password": "Пароль",
@@ -1086,7 +1101,23 @@
       "showInForwards": "Показать в «Пробросе портов»",
       "activity": "Активность",
       "lastSession": "Последний сеанс",
-      "openNow": "Открыт сейчас"
+      "openNow": "Открыт сейчас",
+      "sessions": {
+        "title": "Сессии {{tool}}",
+        "show": "Показать сессии",
+        "again": "Проверить снова",
+        "looking": "Проверяю…",
+        "none": "На хосте нет сессий {{tool}}.",
+        "hint": "Elti подключится к хосту, чтобы посмотреть.",
+        "windows_one": "{{count}} окно",
+        "windows_few": "{{count}} окна",
+        "windows_many": "{{count}} окон",
+        "windows_other": "{{count}} окна",
+        "attached": "подключена",
+        "detached": "отключена",
+        "open": "Открыть",
+        "openSession": "Открыть сессию {{name}}"
+      }
     }
   },
   "colors": {
@@ -1154,6 +1185,16 @@
     "forwardAgent": "Пересылать мой агент SSH на этот хост",
     "forwardAgentHint": "Тогда программы на {{host}} смогут входить на другие серверы с вашими ключами, пока вы подключены, — как и любой, у кого там есть root. Включайте только для хостов, которым доверяете.",
     "forwardAgentOff": "Пересылка агента выключена для всех хостов в Настройках, раздел «Подключения».",
+    "persistent": {
+      "label": "Сессия",
+      "off": "Обычная оболочка",
+      "offHint": "При обрыве связи всё, что запущено в оболочке, завершается. С tmux или screen на хосте оно продолжает работать, и Elti снова к нему присоединяется; Mosh и Eternal Terminal к тому же переживают сон и смену сети.",
+      "onHostHint": "Каждый терминал на {{host}} открывает свою сессию {{tool}} (elti, elti-2, …) и создаёт её, если её нет. После обрыва связи Elti снова присоединяется к ней, и всё, что в ней работало, на месте. На хосте должен быть установлен {{tool}}.",
+      "moshHint": "Elti запускает mosh-server на {{host}} через SSH, а затем здесь — mosh-client, который связывается с ним по UDP (порты 60000–61000 должны быть открыты). Сессия переживает сон и смену сети. Mosh нужен с обеих сторон.",
+      "etHint": "Elti запускает et здесь. Он входит через ваш ssh и ~/.ssh/config, а не ключами Elti, и подключается к etserver на {{host}} по порту 2022. Сессия переживает сон и смену сети.",
+      "viaJump": "{{tool}} не ходит через другой хост: он подключается к хосту напрямую.",
+      "notHere": "{{tool}} работает только в Elti на компьютере: на этом телефоне терминал этого хоста не откроется."
+    },
     "containers": "Контейнеры",
     "containersSudo": "Запускать docker и podman через sudo -n",
     "containersSudoHint": "Для пользователя на {{host}}, который не в группе docker, но может запускать sudo без пароля. Elti никогда не вводит пароль для sudo.",
@@ -2025,7 +2066,8 @@
       "reconnectingAttempt_many": "Переподключение, попытка {{attempt}} из {{count}}…",
       "reconnectingAttempt_other": "Переподключение, попытка {{attempt}} из {{count}}…",
       "reconnecting": "Переподключение…",
-      "note": "Когда связь вернётся, запустится новая оболочка. Программы, работавшие не в tmux или screen, сервер уже остановил."
+      "note": "Когда связь вернётся, запустится новая оболочка. Программы, работавшие не в tmux или screen, сервер уже остановил.",
+      "noteAttached": "Когда связь вернётся, Elti снова присоединится к сессии {{tool}} «{{name}}»: всё, что в ней запущено, продолжает работать."
     },
     "reconnectNow": "Переподключиться сейчас",
     "closeSession": "Закрыть сеанс",

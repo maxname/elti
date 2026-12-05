@@ -631,6 +631,12 @@ impl Vault {
                 containers_sudo: input
                     .containers_sudo
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.containers_sudo)),
+                persistent_session: input.persistent_session.unwrap_or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|h| h.persistent_session)
+                        .unwrap_or_default()
+                }),
                 last_connected_at: existing.and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
@@ -1542,6 +1548,7 @@ mod tests {
             containers_sudo: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         }
     }
 

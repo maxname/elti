@@ -10,6 +10,7 @@ import { type ConnectEvent, type CoreError, type Host, api } from "../../lib/api
 import { hostColor } from "../../lib/colors";
 import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from "../../lib/connectProgress";
 import { offeredActions } from "../../lib/errors";
+import { lostNote } from "../../lib/persistent";
 import { formatSeconds, hostTarget } from "../../lib/format";
 import { punctuation, t } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
@@ -235,7 +236,7 @@ export function SessionPane({
                   ? t("terminal.lost.reconnectingAttempt", { attempt: pane.retries, count: delays.length })
                   : t("terminal.lost.reconnecting")}
             </p>
-            <p className="text-[11px] leading-[15px] text-ink2">{t("terminal.lost.note")}</p>
+            <p className="text-[11px] leading-[15px] text-ink2">{lostNote(pane, vault.hosts.find((h) => h.id === pane.hostId))}</p>
           </div>
           <Button size="sm" disabled={retrying} onClick={() => reconnect(pane.id)}>
             {t("terminal.reconnectNow")}

@@ -541,7 +541,8 @@ export function FormRow({
   children: ReactNode;
 }) {
   return (
-    <div className={cx("form-row flex min-h-6 gap-2.5", top ? "items-start" : "items-center")}>
+    // Never squeezed below its content when the sheet scrolls: a hint would run into the next row.
+    <div className={cx("form-row flex min-h-6 shrink-0 gap-2.5", top ? "items-start" : "items-center")}>
       {/* One line, in a column as wide as the language needs (--form-label in styles.css); on a phone, above the field. */}
       <label htmlFor={htmlFor} className="form-label w-(--form-label) flex-none text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
         {label}

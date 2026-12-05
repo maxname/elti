@@ -198,12 +198,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Tauri system dependencies and OpenSSH server
+      - name: Install Tauri system dependencies, OpenSSH server, tmux, screen and Mosh
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev openssh-server socat
+            librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev openssh-server socat \
+            tmux screen mosh
 
       # crates/sshterm-core/tests/live_sshd.rs starts its own sshd as this user
       # (no root, no PAM). With UsePAM off, sshd refuses accounts whose

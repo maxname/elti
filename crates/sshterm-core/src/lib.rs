@@ -199,6 +199,30 @@ impl Core {
         client.disconnect().await;
         installed
     }
+
+    /// The tmux or screen sessions on a host, as its persistent session is
+    /// set (none when it is off, Mosh or ET). Asked over a terminal's open
+    /// connection to the host when there is one, over a new one otherwise.
+    pub async fn persistent_sessions(
+        &self,
+        host_id: Id,
+    ) -> Result<Vec<terminal::persistent::RemoteSession>> {
+        self.vault.ensure_unlocked()?;
+        let host = self.vault.host(host_id).ok_or(Error::NotFound("host"))?;
+        // Telnet and serial hosts have no SSH to list over (nor to attach by).
+        if !terminal::persistent::on_host(host.persistent_session)
+            || host.transport != transport::Transport::Ssh
+        {
+            return Ok(Vec::new());
+        }
+        if let Some(client) = self.terminals.connection(host_id) {
+            return terminal::persistent::list_sessions(&client, host.persistent_session).await;
+        }
+        let client = SshClient::connect(&self.ssh(), host_id).await?;
+        let listed = terminal::persistent::list_sessions(&client, host.persistent_session).await;
+        client.disconnect().await;
+        listed
+    }
 }
 
 impl Core {

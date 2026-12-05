@@ -20,6 +20,14 @@ pub(super) struct Run {
     /// Asked when the command ends by itself, while the connection is
     /// still there.
     pub check: Option<RemoteEndCheck>,
+    /// The user's own session on the host (the login shell, or tmux or
+    /// screen attached in its place): the agent goes with it, and what else
+    /// is asked of the host meanwhile goes over its connection. Not a
+    /// container's shell.
+    pub login: bool,
+    /// A program asked for on the host before the terminal opens, so that
+    /// its absence is said as such (tmux, screen).
+    pub needs: Option<&'static str>,
 }
 
 pub(super) async fn spawn(
@@ -31,9 +39,15 @@ pub(super) async fn spawn(
     run: Run,
 ) -> Result<TerminalId> {
     let client = Arc::new(SshClient::connect(ctx, host_id).await?);
+    if let Some(program) = run.needs
+        && let Err(error) = super::persistent::check_on_host(&client, program).await
+    {
+        client.disconnect().await;
+        return Err(error);
+    }
     let mut channel = client.handle.channel_open_session().await?;
-    // The agent goes with the login shell only, not into a container.
-    if client.forward_agent && run.command.is_none() {
+    // The agent goes with the user's session only, not into a container.
+    if client.forward_agent && run.login {
         client
             .forward_agent_to(&mut channel, ctx.progress.as_deref())
             .await?;
@@ -49,7 +63,7 @@ pub(super) async fn spawn(
             &[],
         )
         .await?;
-    let shell = run.command.is_none();
+    let shell = run.login;
     match &run.command {
         Some(command) => channel.exec(false, command.as_str()).await?,
         None => channel.request_shell(false).await?,

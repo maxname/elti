@@ -238,6 +238,7 @@ impl Signing {
                 containers_sudo: None,
                 monitor_off: None,
                 transport: None,
+                persistent_session: None,
             })
             .unwrap()
             .id;
