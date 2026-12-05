@@ -24,6 +24,8 @@ pub mod sftp;
 pub mod ssh;
 pub mod ssh_config;
 pub mod terminal;
+#[cfg(test)]
+pub(crate) mod test_ports;
 pub mod vault;
 
 use std::path::{Path, PathBuf};
