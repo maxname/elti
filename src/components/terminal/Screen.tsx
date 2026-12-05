@@ -386,7 +386,7 @@ export function Screen({
     // The bell flashes the tab, as the settings say.
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
     // What the shell says of itself (folder, command, branch, title) names the tab.
-    const offShell = listenToShell(term, pane.id, pane.hostId !== null);
+    const offShell = listenToShell(term, pane.id, pane.hostId !== null || !!pane.kubernetes);
     // A failed command's output, for the assistant. Registered after the
     // tab's handlers: xterm asks the newest first, and this one passes each
     // mark on to them.
@@ -520,7 +520,7 @@ export function Screen({
     // A pane reopened from last time on a host that would ask something waits for Connect.
     if (!term || pane.held) return;
     const { updateTerminal, closePane } = useStore.getState();
-    const remote = pane.hostId !== null;
+    const remote = pane.hostId !== null || !!pane.kubernetes;
     // A shell that comes back says so, under the output of the one before.
     const again = pane.opened;
     // A new shell has said nothing of itself yet: what the one before said goes with it. A host's
@@ -661,9 +661,11 @@ export function Screen({
     const ssh = !host?.transport || host.transport.kind === "ssh";
     const attachTo = ssh && onHost(host?.persistentSession) ? sessionFor(pane, allPanes(state.tabs)) : null;
     if (attachTo && attachTo !== pane.session) updateTerminal(pane.id, { session: attachTo });
-    const opening = pane.hostId
-      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, folder ?? undefined, attachTo)
-      : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
+    const opening = pane.kubernetes
+      ? api.terminalOpenKube(pane.kubernetes, requested.cols, requested.rows, events, attemptId)
+      : pane.hostId
+        ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, folder ?? undefined, attachTo)
+        : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
     opening.then(
       (id) => {
         if (disposed) {
@@ -702,7 +704,7 @@ export function Screen({
       disposed = true;
       if (wire.current === here) wire.current = null;
       if (session) void api.terminalClose(session);
-      else if (pane.hostId && !over) void api.connectCancel(attemptId);
+      else if (remote && !over) void api.connectCancel(attemptId);
     };
     // A new attempt is what opens a new session; the pane is read as it was then.
     // eslint-disable-next-line react-hooks/exhaustive-deps

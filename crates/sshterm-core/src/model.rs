@@ -385,6 +385,8 @@ pub enum ForwardKind {
     Remote,
     /// Local SOCKS5 proxy that exits on the server (`ssh -D`).
     Dynamic,
+    /// Local TCP listener connected to a Kubernetes pod through its API.
+    Kubernetes,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -394,6 +396,8 @@ pub struct PortForward {
     pub label: String,
     pub host_id: Id,
     pub kind: ForwardKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kubernetes: Option<crate::kubernetes::PodTarget>,
     pub bind_address: String,
     pub bind_port: u16,
     /// Unused for [`ForwardKind::Dynamic`].
@@ -708,8 +712,11 @@ pub struct ForwardInput {
     pub id: Option<Id>,
     #[serde(default)]
     pub label: String,
+    #[serde(default)]
     pub host_id: Id,
     pub kind: ForwardKind,
+    #[serde(default)]
+    pub kubernetes: Option<crate::kubernetes::PodTarget>,
     #[serde(default)]
     pub bind_address: String,
     pub bind_port: u16,

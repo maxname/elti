@@ -174,6 +174,20 @@
   "errors": {
     "agentAccessDuration": "choose a duration from one minute to one day",
     "agentAccessSsh": "choose a saved SSH host",
+    "kubeTargetInvalid": "enter a Kubernetes context, namespace, and pod name",
+    "kubeUnsupported": "Kubernetes is available on desktop",
+    "kubeConfig": "check the selected context and the kubeconfig file",
+    "kubeUnreachable": "couldn’t reach the cluster for {{context}}. Check the network and API address",
+    "kubeCredentials": "credentials for {{context}} were rejected or expired. Sign in again or refresh the credentials in kubeconfig",
+    "kubePluginMissing": "could not find the credential plugin{{plugin}} for {{context}}",
+    "kubeAuthTimeout": "sign-in for {{context}} did not finish in {{seconds}} seconds",
+    "kubeNoShell": "{{name}} has neither Bash nor sh",
+    "kubeCurrentLogs": "current logs are unavailable. Try Previous run",
+    "kubeForbidden": "the Kubernetes API denied access for {{context}}. Check your RBAC permissions",
+    "kubeNotFound": "the resource is no longer available in {{context}}",
+    "kubeRequest": "the Kubernetes API could not complete the request for {{context}}",
+    "kubePortFailed": "{{pod}} did not accept the connection on port {{port}}",
+    "kubeForwardLoopback": "Kubernetes forwarding listens only on a loopback address",
     "aiInput": "enter some text within the allowed limit",
     "aiResponse": "the provider returned an unsupported response",
     "aiProvider": "the provider could not complete the request",
@@ -855,6 +869,7 @@
     "switchStop": "{{label}}: stop",
     "switchStart": "{{label}}: start",
     "kind": {
+      "kubernetes": "Pod",
       "local": "Local",
       "remote": "Remote",
       "dynamic": "Dynamic"
@@ -2892,6 +2907,57 @@
       "unlockPasscode": "Unlock with Passcode",
       "unlockFace": "Unlock with Face Unlock"
     }
+  },
+  "kubernetes": {
+    "title": "Kubernetes",
+    "context": "Context",
+    "namespace": "Namespace",
+    "pod": "Pod",
+    "pods": "Pods",
+    "container": "Container",
+    "containers": "Containers",
+    "search": "Find pods…",
+    "show": "Show Pods",
+    "actions": "Pod Actions…",
+    "podTitle": "{{pod}}",
+    "problem": "Couldn’t load pods",
+    "namespaceProblem": "Enter a namespace to see its pods",
+    "loading": "Loading pods…",
+    "noPods": "No pods to show",
+    "empty": {
+      "title": "No Kubernetes contexts",
+      "text": "Add a context to ~/.kube/config or set KUBECONFIG, then refresh."
+    },
+    "shell": "Open Shell",
+    "phase": {
+      "running": "Running",
+      "pending": "Pending",
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "unknown": "Unknown"
+    },
+    "logs": {
+      "previous": "Previous run",
+      "readingPrevious": "Reading previous logs",
+      "open": "View Logs",
+      "tab": "{{name}} — Logs",
+      "restart": "Restart log stream",
+      "output": "Pod log output",
+      "connecting": "Connecting…",
+      "live": "Streaming logs",
+      "ended": "Log stream ended",
+      "failed": "Log stream stopped"
+    },
+    "forward": {
+      "title": "Forward Port…",
+      "edit": "Edit Pod Forward",
+      "add": "Add Rule",
+      "podPort": "Pod port",
+      "localPort": "Local port",
+      "viaApi": "Via Kubernetes API"
+    },
+    "count_one": "{{count}} pod",
+    "count_other": "{{count}} pods"
   },
   "containers": {
     "title": "All Containers",

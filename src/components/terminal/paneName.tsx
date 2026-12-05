@@ -20,7 +20,8 @@ export function usePaneName(pane: TerminalPane): NameParts {
 }
 
 export function paneName(pane: TerminalPane, shows = ALL_OF_IT, home?: string): NameParts {
-  const remote = pane.hostId !== null;
+  const ssh = pane.hostId !== null;
+  const remote = ssh || !!pane.kubernetes;
   const open = pane.status === "open";
   return nameParts(
     {
@@ -33,7 +34,7 @@ export function paneName(pane: TerminalPane, shows = ALL_OF_IT, home?: string): 
       environment: paneTitle(pane),
       remote,
       home: remote ? undefined : home,
-      user: remote ? pane.target.slice(0, pane.target.lastIndexOf("@")) || undefined : undefined,
+      user: ssh ? pane.target.slice(0, pane.target.lastIndexOf("@")) || undefined : undefined,
       shows,
     },
   );
@@ -79,10 +80,11 @@ const BRANCH_EVERY = 3000;
  */
 export function useLocalBranch(pane: TerminalPane): void {
   const wanted = useStore((s) => (s.settings.terminal.tabShows ?? ALL_OF_IT).branch);
-  const folder = pane.hostId === null && pane.status === "open" ? pane.seenCwd || pane.cwd || null : null;
+  const local = pane.hostId === null && !pane.kubernetes;
+  const folder = local && pane.status === "open" ? pane.seenCwd || pane.cwd || null : null;
   const program = pane.program ?? null;
   useEffect(() => {
-    if (pane.hostId !== null) return;
+    if (!local) return;
     if (!folder || !wanted) {
       patchPane(pane.id, { branch: null, detached: false });
       return;
@@ -99,7 +101,7 @@ export function useLocalBranch(pane: TerminalPane): void {
       stopped = true;
       clearInterval(timer);
     };
-  }, [pane.id, pane.hostId, folder, program, wanted]);
+  }, [pane.id, local, folder, program, wanted]);
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;

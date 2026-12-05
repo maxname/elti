@@ -175,6 +175,7 @@ impl Vault {
                     continue;
                 }
                 next.forwards.push(PortForward {
+                    kubernetes: None,
                     id: Id::new_v4(),
                     label: format!("{} · {}", session.name, forward.port),
                     host_id: id,

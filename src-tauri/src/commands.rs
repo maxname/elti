@@ -1706,3 +1706,118 @@ pub fn theme_export(app: AppHandle, text: String) -> Cmd<()> {
     let path = file.into_path().map_err(|_| invalid())?;
     std::fs::write(&path, text).map_err(|e| file_error("cannotWriteFile", "write", &path, e))
 }
+
+// ---- Kubernetes -----------------------------------------------------------
+
+#[tauri::command]
+pub async fn kube_contexts(state: State<'_, AppState>) -> Cmd<serde_json::Value> {
+    core(&state)?.vault.ensure_unlocked()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let list = sshterm_core::kubernetes::contexts().await?;
+        Ok(serde_json::to_value(list).map_err(Error::from)?)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    Err(sshterm_core::kubernetes::unsupported().describe())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn kube_event(events: &Channel<InvokeResponseBody>, event: impl Serialize) {
+    if let Ok(json) = serde_json::to_string(&event) {
+        let _ = events.send(InvokeResponseBody::Json(json));
+    }
+}
+
+#[tauri::command]
+pub async fn kube_watch(
+    state: State<'_, AppState>,
+    context: String,
+    namespace: String,
+    attempt: Id,
+    events: Channel<InvokeResponseBody>,
+) -> Cmd<()> {
+    core(&state)?.vault.ensure_unlocked()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let progress = Progress::new(StepKind::Shell, Arc::new(|_| {}));
+        let _attempt = attempts().begin(attempt, &progress);
+        Ok(progress
+            .watch(sshterm_core::kubernetes::watch(
+                &context,
+                &namespace,
+                |event| kube_event(&events, event),
+            ))
+            .await?)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (context, namespace, attempt, events);
+        Err(sshterm_core::kubernetes::unsupported().describe())
+    }
+}
+
+#[tauri::command]
+pub async fn kube_logs(
+    state: State<'_, AppState>,
+    target: sshterm_core::kubernetes::PodTarget,
+    previous: bool,
+    attempt: Id,
+    events: Channel<InvokeResponseBody>,
+) -> Cmd<()> {
+    core(&state)?.vault.ensure_unlocked()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let progress = Progress::new(StepKind::Shell, Arc::new(|_| {}));
+        let _attempt = attempts().begin(attempt, &progress);
+        Ok(progress
+            .watch(sshterm_core::kubernetes::logs(
+                &target,
+                previous,
+                |event| match event {
+                    sshterm_core::kubernetes::LogEvent::Ready => {
+                        kube_event(&events, json!({"type": "ready"}))
+                    }
+                    sshterm_core::kubernetes::LogEvent::Output { bytes } => {
+                        let _ = events.send(InvokeResponseBody::Raw(bytes));
+                    }
+                },
+            ))
+            .await?)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (target, previous, attempt, events);
+        Err(sshterm_core::kubernetes::unsupported().describe())
+    }
+}
+
+#[tauri::command]
+pub async fn terminal_open_kube(
+    state: State<'_, AppState>,
+    target: sshterm_core::kubernetes::PodTarget,
+    cols: u16,
+    rows: u16,
+    events: Channel<InvokeResponseBody>,
+    attempt: Id,
+) -> Cmd<TerminalId> {
+    let core = core(&state)?;
+    core.vault.ensure_unlocked()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let progress = Progress::new(StepKind::Shell, Arc::new(|_| {}));
+        let _attempt = attempts().begin(attempt, &progress);
+        let manager = core.terminals.clone();
+        let size = TerminalSize { cols, rows };
+        Ok(progress
+            .watch_or(
+                manager.open_kubernetes(&target, size, terminal_sink(events)),
+                |id| manager.close(id),
+            )
+            .await?)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (target, cols, rows, events, attempt);
+        Err(sshterm_core::kubernetes::unsupported().describe())
+    }
+}
