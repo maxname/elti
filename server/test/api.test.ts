@@ -517,6 +517,7 @@ describe('lava.top billing', () => {
     expect((await buy(token, undefined, 'pro_annual')).status).toBe(202);
     await env.DB.prepare('UPDATE purchase_intents SET created_at = created_at - 61').run();
     env.BILLING_PROVIDER = 'paddle';
+    lava.initial.buyer = { email: 'BUYER@example.test' };
     await scheduledWork(env);
     expect((await buy(token, undefined, 'pro_annual')).status).toBe(200);
     expect(lava.posts).toBe(1);
@@ -535,7 +536,7 @@ describe('lava.top billing', () => {
     lava.ready();
     await scheduledWork(env);
     const through = () => env.DB.prepare('SELECT paid_through FROM subscriptions').first('paid_through');
-    const initialThrough = Math.floor(Date.parse(lava.sub.expiredAt) / 1000);
+    const initialThrough = Math.floor(Date.parse(lava.sub.expiredAt!) / 1000);
     expect(await through()).toBe(initialThrough);
 
     expect((await lavaWebhook(lavaEvent('subscription.recurring.payment.failed', lavaRenewal))).status).toBe(200);
@@ -554,6 +555,7 @@ describe('lava.top billing', () => {
     expect((await request('/billing/stop-renewal', {}, authHeader(token))).status).toBe(204);
     expect((await request('/billing/stop-renewal', {}, authHeader(token))).status).toBe(204);
     expect(lava.deletes).toBe(1);
+    lava.sub.expiredAt = null;
     expect((await lavaWebhook(lavaEvent('subscription.cancelled', lavaRenewal))).status).toBe(200);
     await scheduledWork(env);
     expect(await env.DB.prepare('SELECT state FROM subscriptions').first('state')).toBe('canceled');
@@ -574,9 +576,11 @@ describe('lava.top billing', () => {
     expect((await lavaWebhook(reversal)).status).toBe(200);
     await scheduledWork(env);
     expect(await billingStatus(token)).toBe('active');
+    lava.unavailable = true;
     expect((await lavaWebhook({ ...reversal, event_id: crypto.randomUUID(), data: { ...reversal.data, refund_type: 'full' } })).status).toBe(200);
     await scheduledWork(env);
     expect(await billingStatus(token)).toBe('suspended');
+    lava.unavailable = false;
     await lavaWebhook(lavaEvent('payment.success'));
     await scheduledWork(env);
     expect(await billingStatus(token)).toBe('suspended');

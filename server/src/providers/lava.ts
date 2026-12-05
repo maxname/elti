@@ -9,9 +9,12 @@ import {
 const reference = (env: Env, intent: Intent) =>
   digest(env, 'lava-invoice', [intent.id, intent.scope_id, intent.price_id, intent.price_alias, intent.provider_currency].join(':'));
 
+const sameEmail = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+
 async function matches(env: Env, scope: BillingScope, intent: Intent, invoice: Invoice) {
-  return invoice.type === 'SUBSCRIPTION_FIRST_INVOICE' && invoice.buyer.email === scope.email
-    && (!intent.provider_transaction_id || intent.provider_transaction_id === invoice.id)
+  const belongs = intent.provider_transaction_id
+    ? intent.provider_transaction_id === invoice.id : sameEmail(invoice.buyer.email, scope.email);
+  return invoice.type === 'SUBSCRIPTION_FIRST_INVOICE' && belongs
     && invoice.clientUtm?.utm_campaign === intent.id && invoice.clientUtm.utm_content === await reference(env, intent);
 }
 
@@ -71,10 +74,33 @@ async function resolveRootInvoice(env: Env, event: PaymentEvent) {
   return root.type === 'SUBSCRIPTION_RENEWAL' && root.parentInvoice ? getInvoice(env, root.parentInvoice.id) : root;
 }
 
+function reversalWrites(db: D1Database, intentId: string, invoiceId: string, guard: string, scope: string, lease: string) {
+  return [
+    db.prepare(`INSERT OR IGNORE INTO lava_reversals (intent_id) SELECT ? WHERE ${guard}`).bind(intentId, scope, lease),
+    db.prepare(`UPDATE subscriptions SET grants_access = 0 WHERE provider_subscription_id = ? AND ${guard}`)
+      .bind(invoiceId, scope, lease),
+  ];
+}
+
 async function reconcile(env: Env, scope: BillingScope, event?: PaymentEvent) {
   await reconcileLease(env, scope, async ({ db, time, lease, scopeGuard }) => {
     const guard = [scope.scope_id, lease] as const;
     const writes: D1PreparedStatement[] = [];
+    if (event?.event_type === 'adjustment.reversed' && event.subscription_id) {
+      // The signed provider event can revoke an already-bound contract even
+      // while the read API is down. Granting access still requires a lookup.
+      const bound = await db.prepare('SELECT id FROM purchase_intents WHERE scope_id = ? AND provider_transaction_id = ?')
+        .bind(scope.scope_id, event.subscription_id).first<string>('id');
+      if (bound) {
+        const statements = [
+          ...reversalWrites(db, bound, event.subscription_id, scopeGuard, ...guard),
+          db.prepare(`UPDATE webhook_inbox SET processed_at = ? WHERE event_id = ? AND ${scopeGuard}`)
+            .bind(time, event.event_id, ...guard),
+        ];
+        if ((await db.batch(statements)).at(-1)?.meta.changes !== 1) throw new ApiError(503, 'billing_busy');
+        return;
+      }
+    }
     let root: Invoice | undefined;
     if (event) root = await resolveRootInvoice(env, event);
     const intents = (await db.prepare(`
@@ -106,6 +132,10 @@ async function reconcile(env: Env, scope: BillingScope, event?: PaymentEvent) {
         continue;
       }
       if (!await matches(env, scope, intent, invoice)) throw new ApiError(502, 'invalid_billing_response');
+      if (event?.event_type === 'adjustment.reversed') {
+        writes.push(...reversalWrites(db, intent.id, invoice.id, scopeGuard, ...guard));
+        continue;
+      }
       if (event?.transaction_id) {
         const payment = event.transaction_id === invoice.id ? invoice : await getInvoice(env, event.transaction_id);
         if (payment.id !== invoice.id && (payment.type !== 'SUBSCRIPTION_RENEWAL' || payment.parentInvoice?.id !== invoice.id)) {
@@ -133,7 +163,7 @@ async function reconcile(env: Env, scope: BillingScope, event?: PaymentEvent) {
         continue;
       }
       const sub = await getSubscription(env, invoice.id);
-      if (sub.status !== 'COMPLETED' || sub.buyer.email !== scope.email || sub.periodicity !== period(intent.price_alias)
+      if (sub.status !== 'COMPLETED' || !sameEmail(sub.buyer.email, invoice.buyer.email) || sub.periodicity !== period(intent.price_alias)
         || sub.receipt.currency !== intent.provider_currency || invoice.receipt?.currency !== intent.provider_currency) {
         throw new ApiError(502, 'invalid_billing_response');
       }
@@ -148,13 +178,15 @@ async function reconcile(env: Env, scope: BillingScope, event?: PaymentEvent) {
         && !renewals.some(({ id }) => id === event.transaction_id)) throw new ApiError(503, 'billing_event_pending');
       // Use the provider's paid expiry and require a matching successful charge.
       // An expiry reported beyond this charge's billing cycle cannot extend access.
-      if (sub.subscriptionStatus === 'ACTIVE' && !sub.expiredAt) throw new ApiError(503, 'billing_event_pending');
-      const termLimit = latest.datetime + (intent.price_alias === 'pro_annual' ? 367 : 32) * day;
-      const through = Math.min(termLimit, sub.expiredAt ?? 0, sub.terminatedAt ?? termLimit);
-      if (event?.event_type === 'adjustment.reversed') {
-        writes.push(db.prepare(`INSERT OR IGNORE INTO lava_reversals (intent_id) SELECT ? WHERE ${scopeGuard}`)
-          .bind(intent.id, ...guard));
+      let expiry = sub.expiredAt;
+      if (expiry == null && sub.subscriptionStatus !== 'ACTIVE') {
+        expiry = await db.prepare(`
+          SELECT paid_through FROM subscriptions WHERE provider_subscription_id = ? AND verified_transaction_id = ?
+        `).bind(invoice.id, latest.id).first<number>('paid_through');
       }
+      if (expiry == null) throw new ApiError(503, 'billing_event_pending');
+      const termLimit = latest.datetime + (intent.price_alias === 'pro_annual' ? 367 : 32) * day;
+      const through = Math.min(termLimit, expiry, sub.terminatedAt ?? termLimit);
       const state = sub.subscriptionStatus === 'ACTIVE' ? 'active' : sub.subscriptionStatus === 'FAILED' ? 'failed' : 'canceled';
       writes.push(db.prepare(`
         INSERT INTO subscriptions (provider_subscription_id, scope_id, price_id, state, paid_through,
@@ -166,10 +198,6 @@ async function reconcile(env: Env, scope: BillingScope, event?: PaymentEvent) {
           observed_at = excluded.observed_at, provider_updated_at = excluded.provider_updated_at
         WHERE subscriptions.scope_id = excluded.scope_id AND excluded.provider_updated_at >= subscriptions.provider_updated_at
       `).bind(invoice.id, scope.scope_id, intent.price_id, state, through, latest.id, intent.id, time, latest.datetime, ...guard));
-      if (event?.event_type === 'adjustment.reversed') {
-        writes.push(db.prepare(`UPDATE subscriptions SET grants_access = 0 WHERE provider_subscription_id = ? AND ${scopeGuard}`)
-          .bind(invoice.id, ...guard));
-      }
       writes.push(db.prepare(`
         UPDATE purchase_intents SET provider_transaction_id = ?, state = 'complete', checkout_url = NULL
         WHERE id = ? AND state IN ('creating', 'ready', 'review') AND ${scopeGuard}
@@ -195,15 +223,14 @@ export const lava: PaymentProvider = {
     }
     return 'https://app.lava.top/ru/my-purchases';
   },
-  async stopRenewal(env, scope, email) {
+  async stopRenewal(env, scope) {
     const owned = await env.DB.prepare(`
       SELECT provider_subscription_id FROM subscriptions WHERE scope_id = ?
       ORDER BY (state = 'active') DESC, observed_at DESC, paid_through DESC LIMIT 1
     `).bind(scope).first<string>('provider_subscription_id');
     if (!owned) throw new ApiError(404, 'billing_customer_missing');
     const remote = await getSubscription(env, owned);
-    if (remote.buyer.email !== email) throw new ApiError(404, 'billing_customer_missing');
-    if (remote.subscriptionStatus === 'ACTIVE') await cancelSubscription(env, owned, email);
+    if (remote.subscriptionStatus === 'ACTIVE') await cancelSubscription(env, owned, remote.buyer.email);
     await env.DB.prepare('UPDATE billing_customers SET reconcile_after = 0 WHERE scope_id = ?').bind(scope).run();
   },
 };

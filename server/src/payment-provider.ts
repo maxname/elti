@@ -43,5 +43,5 @@ export interface PaymentProvider {
   verifyWebhook(env: Env, headers: Headers, raw: Uint8Array<ArrayBuffer>): Promise<PaymentEvent | null>;
   scopeForEvent(env: Env, event: PaymentEvent): Promise<BillingScope | null>;
   reconcile(env: Env, scope: BillingScope, event?: PaymentEvent): Promise<void>;
-  stopRenewal?(env: Env, scope: string, email: string): Promise<void>;
+  stopRenewal?(env: Env, scope: string): Promise<void>;
 }

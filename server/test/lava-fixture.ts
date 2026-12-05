@@ -38,14 +38,15 @@ export function lavaFixture(env: Env) {
   };
   const sub = {
     id: initialId, datetime: asDate(), status: 'COMPLETED', buyer, receipt,
-    periodicity: 'MONTHLY', subscriptionStatus: 'ACTIVE', expiredAt: asDate(now() + 3600),
+    periodicity: 'MONTHLY', subscriptionStatus: 'ACTIVE', expiredAt: asDate(now() + 3600) as string | null,
     terminatedAt: null, recurrentPayments: [] as Record<string, unknown>[],
   };
   const ready = () => { initial.status = 'COMPLETED'; };
   const fixture = {
-    initial, renewal, sub, ready, posts: 0, deletes: 0, dropReply: false, hideLegacyLink: false,
+    initial, renewal, sub, ready, posts: 0, deletes: 0, dropReply: false, hideLegacyLink: false, unavailable: false,
     fetch(url: URL, init?: RequestInit) {
       expect(new Headers(init?.headers).get('X-Api-Key')).toBe('fixture-key');
+      if (fixture.unavailable) return new Response(null, { status: 503 });
       if (url.pathname === '/api/v2/products') {
         expect(url.searchParams.get('showAllSubscriptionPeriods')).toBe('true');
         return Response.json({ items: [{ type: 'PRODUCT', data: {
@@ -82,7 +83,7 @@ export function lavaFixture(env: Env) {
       if (url.pathname === '/api/v1/subscriptions/' + initialId) return Response.json(sub);
       if (url.pathname === '/api/v1/subscriptions' && init?.method === 'DELETE') {
         expect(url.searchParams.get('contractId')).toBe(initialId);
-        expect(url.searchParams.get('email')).toBe(buyer.email);
+        expect(url.searchParams.get('email')).toBe(sub.buyer.email);
         fixture.deletes++;
         sub.subscriptionStatus = 'CANCELLED';
         return new Response(null, { status: 204 });

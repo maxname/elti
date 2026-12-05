@@ -87,6 +87,6 @@ export async function stopRenewal(ctx: Ctx) {
   await throttle(ctx.env.DB, 'portal:' + account.scope_id, 20, 300);
   const provider = await providerForScope(ctx.env, account.scope_id);
   if (!provider.stopRenewal) throw new ApiError(403, 'billing_unavailable');
-  await provider.stopRenewal(ctx.env, account.scope_id, account.email);
+  await provider.stopRenewal(ctx.env, account.scope_id);
   return ctx.body(null, 204);
 }
