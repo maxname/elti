@@ -39,6 +39,11 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"
 
+# The program in a local terminal's foreground (tcgetpgrp) and its folder
+# (terminal/foreground.rs).
+[target.'cfg(all(unix, not(target_os = "ios")))'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 # Containers on this computer: the Docker Engine API (Podman answers it too)
 # on its Unix socket, Windows named pipe or plain HTTP. No TLS: a context
@@ -53,6 +58,8 @@ security-framework = "3"
 # Where PowerShell 7, Git, Cygwin and the WSL distributions are (environments).
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+# The newest program a local shell started under ConPTY (terminal/foreground.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]
 sha2 = "0.11"

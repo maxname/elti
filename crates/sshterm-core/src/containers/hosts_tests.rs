@@ -112,6 +112,7 @@ fn saved_host(sudo: bool) -> Host {
         agent_access: false,
         forward_agent: false,
         containers_sudo: sudo,
+        shell_integration: true,
         last_connected_at: None,
         updated_at: 0,
     }
@@ -417,6 +418,7 @@ exec "$@"
                     agent_access: false,
                     forward_agent: None,
                     containers_sudo: Some(on),
+                    shell_integration: None,
                 })
                 .unwrap();
         }
@@ -457,7 +459,7 @@ exec "$@"
         let (sink, _events) = sink();
         let _shell = s
             .terminals
-            .open_ssh(&s.client.ctx, s.host, SIZE, sink)
+            .open_ssh(&s.client.ctx, s.host, SIZE, sink, false)
             .await
             .unwrap();
         let look = s.looked().await;

@@ -145,6 +145,7 @@ async fn notes_until(
                     }
                 }
                 TerminalEvent::Note(note) => notes.push(note.code),
+                TerminalEvent::Process { .. } => {}
                 TerminalEvent::Closed {
                     exit_code, error, ..
                 } => {
@@ -179,7 +180,7 @@ async fn containers_on_a_host_are_looked_at_while_a_session_is_open_and_followed
     let shell = env
         .core
         .terminals
-        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink, false)
         .await
         .unwrap();
     core_says_ready(&env, shell, &mut events).await;

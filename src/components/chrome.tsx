@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -28,7 +28,9 @@ import { GROUP_ORDER, groupLabel, hostOfEngine } from "../lib/environments";
 import { enumerate, t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
-import { HOME, type Section, type Tab, allPanes, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
+import { HOME, type Section, type Tab, type TerminalTab, allPanes, focusedPane, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
+import { type ProgramKind, SEPARATOR } from "../lib/tabName";
+import { ProgramIcon, TabName, nameLines, usePaneName } from "./terminal/paneName";
 import { StatusItem } from "./panes";
 import { ProfileMark, ProfileMenu } from "./ProfileMenu";
 import { AppMark, HostMark, Lamp, cx, useLayerActive } from "./ui";
@@ -393,7 +395,7 @@ export function tabLabel(tab: Tab): string {
   return tabTitle(tab);
 }
 
-function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
+function TabMark({ tab, active, kind }: { tab: Tab; active: boolean; kind?: ProgramKind | null }) {
   // A single local pane in a container has the container's cube.
   const box = useStore(
     (s) =>
@@ -408,29 +410,88 @@ function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
     const host = hostOfEngine(s.environments?.profiles.find((p) => p.id === tab.panes[0].profileId)?.engine);
     return host ? (s.vault.hosts.find((h) => h.id === host) ?? null) : null;
   });
-  if (tab.kind === "run") return <Braces size={13} className={active ? "text-ink2" : "text-ink3"} />;
+  const tone = active ? "text-ink2" : "text-ink3";
+  if (tab.kind === "run") return <Braces size={13} className={tone} />;
   const color = tabColor(tab);
+  // A program with an icon of its own takes the place of the shell's; a host keeps its mark beside it.
+  const program = kind ? <ProgramIcon kind={kind} className={tone} /> : null;
   if (!color && box && boxHost) {
     return (
       <span className="flex flex-none items-center gap-1">
         <HostMark color={hostColor(boxHost)} size={7} />
-        <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />
+        {program ?? <ProfileMark group="container" size={13} className={tone} />}
       </span>
     );
   }
-  if (!color && box) return <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />;
-  if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
+  if (!color && box) return program ?? <ProfileMark group="container" size={13} className={tone} />;
+  if (!color) return program ?? <SquareTerminal size={13} className={tone} />;
   // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.
   const ended = tab.kind === "terminal" && tab.panes.every((pane) => pane.status === "closed" || pane.status === "failed");
+  if (program) {
+    return (
+      <span className="flex flex-none items-center gap-[5px]">
+        <HostMark color={color} size={8} hollow={ended} />
+        {program}
+      </span>
+    );
+  }
   return <HostMark color={color} size={8} hollow={ended} />;
+}
+
+/** A tab in the strip: its button, and the close button that shows on the active one and under the pointer. */
+function TabItem({ tab, active, children }: { tab: Tab; active: boolean; children(room: RefObject<HTMLButtonElement | null>): { label: string; title: string; body: ReactNode } }) {
+  const activate = useStore((s) => s.activate);
+  const closeTab = useStore((s) => s.requestCloseTab);
+  const bell = useStore((s) => s.bells[tab.id] !== undefined);
+  const room = useRef<HTMLButtonElement>(null);
+  const { t } = useTranslation();
+  const { label, title, body } = children(room);
+  return (
+    <div className={cx("tab", active && "tab-active", bell && "tab-bell")}>
+      <button
+        ref={room}
+        type="button"
+        aria-current={active ? "page" : undefined}
+        aria-label={label}
+        title={title}
+        className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
+        onClick={() => activate(tab.id)}
+        onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
+      >
+        {body}
+      </button>
+      <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>
+        <X size={12} style={{ strokeWidth: 2 }} />
+      </button>
+    </div>
+  );
+}
+
+/** A terminal tab of one pane: named after what runs in it, where (ui-rules, "Terminal tab names"). */
+function PaneTab({ tab, active, os }: { tab: TerminalTab; active: boolean; os: Os }) {
+  const pane = focusedPane(tab);
+  const parts = usePaneName(pane);
+  const label = [parts.mains[0], ...parts.secondary].join(SEPARATOR);
+  return (
+    <TabItem tab={tab} active={active}>
+      {(room) => ({
+        label,
+        title: nameLines(parts, tabTarget(tab, os)),
+        body: (
+          <>
+            <TabMark tab={tab} active={active} kind={parts.kind} />
+            <TabName parts={parts} room={room} />
+          </>
+        ),
+      })}
+    </TabItem>
+  );
 }
 
 export function TabStrip() {
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
   const activate = useStore((s) => s.activate);
-  const closeTab = useStore((s) => s.requestCloseTab);
-  const bells = useStore((s) => s.bells);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
   const [menu, setMenu] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
@@ -453,24 +514,21 @@ export function TabStrip() {
       </div>
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
+        if (tab.kind === "terminal" && tab.panes.length === 1) return <PaneTab key={tab.id} tab={tab} active={active} os={os} />;
         const label = tabLabel(tab);
         return (
-          <div key={tab.id} className={cx("tab", active && "tab-active", bells[tab.id] !== undefined && "tab-bell")}>
-            <button
-              type="button"
-              aria-current={active ? "page" : undefined}
-              title={`${label} (${tabTarget(tab, os)})`}
-              className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
-              onClick={() => activate(tab.id)}
-              onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
-            >
-              <TabMark tab={tab} active={active} />
-              <span className="truncate">{label}</span>
-            </button>
-            <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>
-              <X size={12} style={{ strokeWidth: 2 }} />
-            </button>
-          </div>
+          <TabItem key={tab.id} tab={tab} active={active}>
+            {() => ({
+              label,
+              title: `${label} (${tabTarget(tab, os)})`,
+              body: (
+                <>
+                  <TabMark tab={tab} active={active} />
+                  <span className="truncate">{label}</span>
+                </>
+              ),
+            })}
+          </TabItem>
         );
       })}
       {localTerminal && (

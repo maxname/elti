@@ -51,6 +51,20 @@ export interface AppInfo {
 }
 
 /** Preferences, kept by the core beside the vault (`sshterm-core::settings`). */
+/** What a terminal tab's name shows (`sshterm_core::settings::TabShows`). */
+export interface TabShows {
+  /** The folder the shell is in. */
+  folder: boolean;
+  /** The program running in it. */
+  program: boolean;
+  /** The Git branch there. */
+  branch: boolean;
+  /** The host, or the shell, container or profile on this computer. */
+  environment: boolean;
+}
+
+export const ALL_OF_IT: TabShows = { folder: true, program: true, branch: true, environment: true };
+
 export interface Settings {
   /** How the app sits on the desktop; only macOS has a use for the menu bar and keep-running. */
   general: {
@@ -93,6 +107,10 @@ export interface Settings {
      * settings.json, for support. Left out by cores from before it.
      */
     renderer?: RendererSetting;
+    /** What a terminal tab's name shows, each where it is known. Left out by cores from before it: all of it. */
+    tabShows?: TabShows;
+    /** A terminal on a host starts bash, zsh or fish with Elti's hooks (folder, command, Git branch); each host can turn it off. */
+    shellIntegration?: boolean;
   };
   connections: {
     keepAlive: boolean;
@@ -319,6 +337,8 @@ export const DEFAULT_SETTINGS: Settings = {
     ligatures: false,
     bell: "flash",
     renderer: "auto",
+    tabShows: { folder: true, program: true, branch: true, environment: true },
+    shellIntegration: true,
   },
   connections: {
     keepAlive: true,
@@ -363,6 +383,8 @@ export interface Host {
   /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
   forwardAgent?: boolean;
   containersSudo?: boolean;
+  /** Whether a terminal on this host starts the shell with Elti's hooks (where the settings allow it); on unless turned off. */
+  shellIntegration?: boolean;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -483,6 +505,7 @@ export interface HostInput {
   /** Left out, the host keeps what it had. */
   forwardAgent?: boolean;
   containersSudo?: boolean;
+  shellIntegration?: boolean;
 }
 
 export interface ForwardInput {
@@ -680,7 +703,15 @@ export type TerminalMessage =
   | { type: "closed"; exitCode: number | null; error: CoreError | null; withoutStatus?: boolean; signal?: string | null }
   /** A line of Elti's own before the output: `noBash`. */
   | { type: "note"; note: CoreError }
+  /** What runs in a local terminal changed: the program in its foreground (`null` at the prompt), and its folder where known. */
+  | { type: "process"; program: string | null; cwd: string | null }
   | ConnectEvent;
+
+/** Where a repository's HEAD points (`sshterm_core::git::GitHead`): a branch, or the short commit of a detached HEAD. */
+export interface GitHead {
+  name: string;
+  detached: boolean;
+}
 
 /** A step of connecting (`sshterm_core::ssh::progress::Step`). */
 export type ConnectStepKind = "reach" | "hostKey" | "signIn" | "question" | "shell" | "files";
@@ -904,6 +935,8 @@ export const api = {
   terminalWrite: (id: Id, data: string) => invoke<void>("terminal_write", { id, data }),
   terminalResize: (id: Id, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: Id) => invoke<void>("terminal_close", { id }),
+  /** The Git branch a folder on this computer is on, read from the repository's HEAD; `null` outside a repository. */
+  gitHead: (path: string) => invoke<GitHead | null>("git_head", { path }),
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
   /**

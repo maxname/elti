@@ -18,6 +18,7 @@ pub mod error;
 pub mod exec;
 pub mod files;
 pub mod forward;
+pub mod git;
 pub mod interaction;
 pub mod known_hosts_import;
 pub mod model;

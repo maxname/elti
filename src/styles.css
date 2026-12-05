@@ -1317,6 +1317,11 @@
     animation: tab-bell 600ms var(--ease-leave) 1;
     pointer-events: none;
   }
+  /* After a terminal tab's main word: the branch and the environment, quieter (ui-rules §7). */
+  .tab-secondary {
+    color: var(--color-ink3);
+    font-weight: 400;
+  }
   .tab-close:hover {
     background: var(--color-idle);
     color: var(--color-ink);

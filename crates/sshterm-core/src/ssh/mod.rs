@@ -68,6 +68,9 @@ pub struct SshClient {
     /// Whether a terminal on this connection forwards the SSH agent: the
     /// host turned it on and the settings allow it.
     pub forward_agent: bool,
+    /// Whether a terminal on this connection may start the user's shell with
+    /// Elti's hooks: the host has not turned it off.
+    pub shell_integration: bool,
     /// Lets the server reach the agent once a session asked for it.
     agent: AgentGate,
     /// Outermost first. Never read, but dropping them would cut the tunnel.
@@ -164,6 +167,7 @@ impl SshClient {
         let forward_agent = chain
             .last()
             .is_some_and(|target| forwards_agent(settings, target));
+        let shell_integration = chain.last().is_some_and(|target| target.shell_integration);
 
         let mut upstream = Vec::new();
         let mut current: Option<(
@@ -297,6 +301,7 @@ impl SshClient {
             remote_forwards,
             target,
             forward_agent,
+            shell_integration,
             agent,
             upstream,
         })

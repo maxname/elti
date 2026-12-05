@@ -71,6 +71,12 @@ pub struct Host {
     /// until the user turns it on for the host.
     #[serde(default)]
     pub containers_sudo: bool,
+    /// Whether a terminal on the host starts the user's bash, zsh or fish
+    /// with Elti's shell integration (`terminal::integration`), where the
+    /// settings allow it at all. On until the user turns it off for the
+    /// host.
+    #[serde(default = "yes")]
+    pub shell_integration: bool,
     #[serde(default)]
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
@@ -93,6 +99,7 @@ pub struct HostView {
     pub agent_access: bool,
     pub forward_agent: bool,
     pub containers_sudo: bool,
+    pub shell_integration: bool,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -114,6 +121,7 @@ impl From<&Host> for HostView {
             agent_access: h.agent_access,
             forward_agent: h.forward_agent,
             containers_sudo: h.containers_sudo,
+            shell_integration: h.shell_integration,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -491,6 +499,9 @@ pub struct HostInput {
     /// As `forward_agent`: `None` keeps what the host had.
     #[serde(default)]
     pub containers_sudo: Option<bool>,
+    /// `None` keeps what the host had (on for a new one).
+    #[serde(default)]
+    pub shell_integration: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

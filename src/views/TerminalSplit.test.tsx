@@ -80,9 +80,15 @@ vi.mock("@xterm/xterm", () => ({
     onBell() {
       return { dispose() {} };
     }
+    onTitleChange() {
+      return { dispose() {} };
+    }
     parser = {
-      registerOscHandler(_code: number, handler: (data: string) => boolean) {
-        fake.osc.push(handler);
+      registerOscHandler(code: number, handler: (data: string) => boolean) {
+        // OSC 7 in `osc`, the order the tests read them in; every code in `oscs`.
+        if (code === 7) fake.osc.push(handler);
+        (fake as { oscs?: Record<number, (data: string) => boolean> }).oscs ??= {};
+        (fake as { oscs?: Record<number, (data: string) => boolean> }).oscs![code] = handler;
         return { dispose() {} };
       },
     };

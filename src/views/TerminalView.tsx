@@ -14,6 +14,7 @@ import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type Scr
 import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
 import { type Heard, NOTHING_HEARD, STATE, sessionState, tabLamp } from "../components/terminal/session";
 import { PaneDividers } from "../components/terminal/PaneDividers";
+import { BranchMark, ProgramIcon, usePaneName } from "../components/terminal/paneName";
 import { SplitSheet } from "../components/terminal/SplitSheet";
 import { pasteAction, typingTargets } from "../components/terminal/typing";
 import {
@@ -31,7 +32,7 @@ import {
   useLeaveAsGhost,
 } from "../components/ui";
 import { type Id, type Snippet } from "../lib/api";
-import { homeShort, paneProfile, shortVersion } from "../lib/environments";
+import { paneProfile, shortVersion } from "../lib/environments";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
@@ -83,6 +84,7 @@ function useHighWater(value: number | null): number | null {
 
 export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }) {
   const focused = focusedPane(tab);
+  const name = usePaneName(focused);
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === focused.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
   const openFiles = useStore((s) => s.openFiles);
@@ -91,7 +93,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const setBroadcast = useStore((s) => s.setBroadcast);
   const os = useOs();
   const mac = os === "macos";
-  const home = useStore((s) => s.info?.home);
   const environments = useStore((s) => s.environments);
   const delays = reconnectDelays(useStore((s) => s.settings));
   const { t } = useTranslation();
@@ -301,9 +302,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layout = preview && layoutOrder(preview).join(" ") === layoutOrder(tab.layout).join(" ") ? preview : tab.layout;
   const boxes = layoutBoxes(layout);
   const title = paneTitle(focused);
-  // A local pane: the profile it runs, and the folder its shell says it is in (OSC 7).
+  // A local pane: the profile it runs. Any pane: the folder it is in, what runs there, the branch.
   const profile = remote ? null : profileOf(environments, paneProfile(focused, environments));
-  const cwd = !remote && focused.cwd ? homeShort(focused.cwd, home) : null;
+  const cwd = name.folder;
+  const where = (first: string | null | undefined) => [name.program, first, name.branch].filter(Boolean).join(" · ") || undefined;
   // A shell whose container stopped under it has ended, not failed to connect.
   const boxEnded = profile?.group === "container" && focused.status === "failed" && profile.container?.current?.state !== "running";
   const lamp = boxEnded ? STATE.closed : state.lamp;
@@ -314,6 +316,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         mark={
           focused.color ? (
             <HostMark color={focused.color} size={10} />
+          ) : name.kind && !split ? (
+            <ProgramIcon kind={name.kind} size={14} className="text-ink2" />
           ) : profile ? (
             <ProfileMark group={profile.group} size={14} />
           ) : (
@@ -324,10 +328,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           split
             ? t("terminal.split.panes", { count: tab.panes.length })
             : remote
-              ? target
+              ? where(cwd ?? target)
               : profile?.group === "container"
-                ? (profile.container?.current?.image ?? cwd ?? undefined)
-                : (cwd ?? undefined)
+                ? where(profile.container?.current?.image ?? cwd)
+                : where(cwd)
         }
         mono={!split}
       >
@@ -516,6 +520,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                       {jump ? t("terminal.addressVia", { address: hostAddress(host), host: jump.label }) : hostAddress(host)}
                     </span>
                   </StatusItem>,
+                  cwd && (
+                    <StatusItem className="selectable font-mono">
+                      <span data-clip className="truncate">{cwd}</span>
+                    </StatusItem>
+                  ),
+                  name.branch && (
+                    <StatusItem className="selectable font-mono" title={t("terminal.gitBranch")}>
+                      <BranchMark name={name.branch} />
+                    </StatusItem>
+                  ),
                 ]
               : remote
                 ? [<StatusItem className="selectable font-mono">{focused.target}</StatusItem>]
@@ -538,6 +552,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                     cwd && (
                       <StatusItem className="selectable font-mono">
                         <span data-clip className="truncate">{cwd}</span>
+                      </StatusItem>
+                    ),
+                    name.branch && (
+                      <StatusItem className="selectable font-mono" title={t("terminal.gitBranch")}>
+                        <BranchMark name={name.branch} />
                       </StatusItem>
                     ),
                     <StatusItem>

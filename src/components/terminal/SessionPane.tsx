@@ -21,6 +21,7 @@ import { HostEditor } from "../../views/HostEditor";
 import { ConnectProgress } from "../ConnectProgress";
 import { Button, Confirm, HostMark, ToolButton, cx } from "../ui";
 import { type FindResults, Screen, type ScreenControl, clock } from "./Screen";
+import { ProgramIcon, nameLines, useLocalBranch, usePaneName } from "./paneName";
 import { type Heard, NOTHING_HEARD, sessionState } from "./session";
 
 /** What a pane tells its tab for the title and status bars. */
@@ -120,6 +121,10 @@ export function SessionPane({
     setAttempt((last) => (last.number === number ? { ...last, error } : { number, connecting: NOT_STARTED, error }));
 
   const title = paneTitle(pane);
+  // What runs in it and where, for the pane's head (and the tab's name, the title and status bars).
+  const name = usePaneName(pane);
+  useLocalBranch(pane);
+  const where = [name.program, name.folder, name.branch].filter(Boolean).join(" · ");
   const state = sessionState(pane, delays);
   const { remote, connecting, stopped, lost, waiting, retrying, ended, due } = state;
   const position = connecting || stopped ? positionText(current.connecting.steps, stopped) : null;
@@ -177,16 +182,19 @@ export function SessionPane({
         <div className={cx("pane-head flex h-6 flex-none items-center gap-2 pr-2 pl-2.5 text-[12px]", focused && "pane-head-focused")}>
           {pane.color ? (
             <HostMark color={pane.color} size={9} />
+          ) : name.kind ? (
+            <ProgramIcon kind={name.kind} size={12} className="text-ink3" />
           ) : inContainer ? (
             <Box size={12} className="flex-none text-ink3" />
           ) : (
             <SquareTerminal size={12} className="flex-none text-ink3" />
           )}
           <span className={cx("max-w-[40%] truncate font-semibold", focused ? "text-ink" : "text-ink2")}>{title}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3">
-            {inContainer
-              ? [inContainer.program, inContainer.container?.current?.image, inContainer.groupLabel].filter(Boolean).join(" · ")
-              : pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") })}
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3" title={where ? nameLines(name, pane.target || title) : undefined}>
+            {where ||
+              (inContainer
+                ? [inContainer.program, inContainer.container?.current?.image, inContainer.groupLabel].filter(Boolean).join(" · ")
+                : pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") }))}
           </span>
           {inContainer?.container?.root && <span className="flex-none text-[11px] text-ink3">{t("terminal.container.asRoot")}</span>}
           {receiving && (

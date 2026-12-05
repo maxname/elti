@@ -4,8 +4,14 @@
 //! [`TerminalSink`], input and resizes go in through the [`TerminalManager`].
 
 #[cfg(not(target_os = "ios"))]
+mod foreground;
+pub mod integration;
+#[cfg(not(target_os = "ios"))]
 mod local;
 mod remote;
+
+#[cfg(not(target_os = "ios"))]
+pub use foreground::program_name;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,6 +47,13 @@ pub enum TerminalEvent {
     /// A line of Elti's own to show before the output, worded by the app
     /// from its code: `noBash` when a container had only sh.
     Note(Described),
+    /// What runs in a local terminal changed: the program in its
+    /// foreground (`None` while the shell waits at its prompt), and the
+    /// folder it is in, where that can be known.
+    Process {
+        program: Option<String>,
+        cwd: Option<PathBuf>,
+    },
 }
 
 pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
@@ -88,21 +101,27 @@ pub struct TerminalManager {
     /// which may end any moment and is not the user's session to the host.
     connections: Mutex<HashMap<TerminalId, Connection>>,
     on_connected: Mutex<Option<OnConnected>>,
+    /// Hosts whose login shell Elti has no hooks for, or that gave no clear
+    /// answer when asked: not asked again while the app runs.
+    plain_shell: Mutex<std::collections::HashSet<Id>>,
 }
 
 impl TerminalManager {
     /// Connects to a host and starts its login shell. Returns once the shell
     /// is running; connection problems are returned, later ones arrive as
-    /// [`TerminalEvent::Closed`].
+    /// [`TerminalEvent::Closed`]. `integrate`: the settings let the shell
+    /// start with Elti's hooks ([`integration`]), where the host allows it.
     pub async fn open_ssh(
         self: &Arc<Self>,
         ctx: &SshContext,
         host_id: Id,
         size: TerminalSize,
         sink: TerminalSink,
+        integrate: bool,
     ) -> Result<TerminalId> {
         let run = remote::Run {
             command: None,
+            integrate,
             check: None,
         };
         remote::spawn(self, ctx, host_id, size, sink, run).await
@@ -121,6 +140,7 @@ impl TerminalManager {
     ) -> Result<TerminalId> {
         let run = remote::Run {
             command: Some(command),
+            integrate: false,
             check,
         };
         remote::spawn(self, ctx, host_id, size, sink, run).await
@@ -149,6 +169,19 @@ impl TerminalManager {
         hosts.sort();
         hosts.dedup();
         hosts
+    }
+
+    /// The login shell on `host`, if it is one Elti has hooks for; a host
+    /// that said otherwise once is not asked again.
+    async fn shell_of(&self, host: Id, client: &SshClient) -> Option<integration::Shell> {
+        if lock(&self.plain_shell).contains(&host) {
+            return None;
+        }
+        let shell = remote::probe(client).await;
+        if shell.is_none() {
+            lock(&self.plain_shell).insert(host);
+        }
+        shell
     }
 
     fn connected(&self, id: TerminalId, host: Id, client: Arc<SshClient>, shell: bool) {

@@ -337,6 +337,7 @@ pub fn run() {
             commands::terminal_write,
             commands::terminal_resize,
             commands::terminal_close,
+            commands::git_head,
             commands::local_list,
             commands::local_clashes,
             commands::sftp_open,

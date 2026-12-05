@@ -1013,6 +1013,7 @@ mod tests {
                 agent_access: false,
                 forward_agent: None,
                 containers_sudo: None,
+                shell_integration: None,
             })
             .unwrap()
             .id;
@@ -1073,6 +1074,7 @@ mod tests {
                         agent_access: false,
                         forward_agent: None,
                         containers_sudo: None,
+                        shell_integration: None,
                     })
                     .unwrap()
                     .id

@@ -693,6 +693,14 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
             TerminalEvent::Note(note) => {
                 InvokeResponseBody::Json(json!({ "type": "note", "note": note }).to_string())
             }
+            TerminalEvent::Process { program, cwd } => InvokeResponseBody::Json(
+                json!({
+                    "type": "process",
+                    "program": program,
+                    "cwd": cwd.map(|cwd| cwd.display().to_string()),
+                })
+                .to_string(),
+            ),
         };
         let _ = channel.send(body);
     })
@@ -738,11 +746,13 @@ pub async fn terminal_open_ssh(
     let progress = terminal_progress(events.clone());
     let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
+    let integrate = core.settings.get().terminal.shell_integration;
     let opening = core.terminals.open_ssh(
         &ctx,
         host_id,
         TerminalSize { cols, rows },
         terminal_sink(events),
+        integrate,
     );
     let terminals = core.terminals.clone();
     progress
@@ -790,6 +800,13 @@ pub fn terminal_resize(
         .terminals
         .resize(id, TerminalSize { cols, rows })
         .map_err(message)
+}
+
+/// The Git branch the folder `path` on this computer is on, for a local
+/// tab's name: read from the repository's `HEAD`, never by running `git`.
+#[tauri::command]
+pub fn git_head(path: String) -> Option<sshterm_core::git::GitHead> {
+    sshterm_core::git::head_cached(std::path::Path::new(&path))
 }
 
 #[tauri::command]

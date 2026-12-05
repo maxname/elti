@@ -489,6 +489,9 @@ impl Vault {
                 containers_sudo: input
                     .containers_sudo
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.containers_sudo)),
+                shell_integration: input
+                    .shell_integration
+                    .unwrap_or_else(|| existing.as_ref().is_none_or(|h| h.shell_integration)),
                 last_connected_at: existing.and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
@@ -1313,6 +1316,7 @@ mod tests {
             agent_access: false,
             forward_agent: None,
             containers_sudo: None,
+            shell_integration: None,
         }
     }
 

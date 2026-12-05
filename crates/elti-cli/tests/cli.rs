@@ -136,6 +136,7 @@ impl Env {
                     agent_access,
                     forward_agent: None,
                     containers_sudo: None,
+                    shell_integration: None,
                 })
                 .unwrap()
                 .id
@@ -205,6 +206,7 @@ impl Env {
                 agent_access,
                 forward_agent: None,
                 containers_sudo: None,
+                shell_integration: None,
             })
             .unwrap();
     }
@@ -521,6 +523,7 @@ fn says_so_while_the_app_keeps_the_vault_locked() {
             agent_access: true,
             forward_agent: None,
             containers_sudo: None,
+            shell_integration: None,
         })
         .unwrap();
     owner.lock(LockEvent::Idle).unwrap();

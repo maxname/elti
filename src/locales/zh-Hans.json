@@ -333,7 +333,13 @@
     "hosts": "主机",
     "files": "{{title}} — 文件",
     "close": "关闭 {{label}}",
-    "newLocalTerminal": "新建本地终端"
+    "newLocalTerminal": "新建本地终端",
+    "name": {
+      "folder": "文件夹：{{folder}}",
+      "running": "正在运行：{{command}}",
+      "branch": "分支：{{branch}}",
+      "detached": "游离于提交 {{commit}}"
+    }
   },
   "keys": {
     "securityKeySuffix": "，安全密钥",
@@ -862,7 +868,11 @@
     "containers": "容器",
     "containersSudo": "使用 sudo -n 运行 docker 和 podman",
     "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
-    "thisHost": "此主机"
+    "thisHost": "此主机",
+    "shellIntegration": "Shell",
+    "shellIntegrationHint": "{{host}} 上的 bash、zsh 和 fish 会将文件夹、命令和 Git 分支告知 Elti，用于标签页名称。主机上的任何内容都不会被更改。",
+    "shellIntegrationOff": "“设置 › 终端”中已为所有主机关闭 Shell 集成。",
+    "shellIntegrationOn": "Shell 集成"
   },
   "importConfig": {
     "notes": {
@@ -1006,7 +1016,16 @@
       "ligatures": "连字",
       "bell": "响铃",
       "bellFlash": "闪烁标签页",
-      "bellOff": "不做任何操作"
+      "bellOff": "不做任何操作",
+      "tabName": "标签页名称",
+      "tabFolder": "文件夹",
+      "tabProgram": "程序",
+      "tabBranch": "Git 分支",
+      "tabEnvironment": "主机或环境",
+      "tabNameNote": "显示正在运行的程序，否则显示文件夹，其余内容视空间而定。悬停提示中显示全部内容。",
+      "shellIntegration": "Shell 集成",
+      "shellIntegrationOn": "在主机上以集成方式启动 bash、zsh 和 fish",
+      "shellIntegrationNote": "这样 shell 会告知文件夹、命令和 Git 分支。主机上的任何内容都不会被更改，每台主机也可以在其设置中关闭此功能。"
     },
     "connections": {
       "keepAlive": "保持连接",
@@ -1574,7 +1593,8 @@
       "engineLostTitle": "{{engine}} 停止了响应，{{name}} 中的 shell 随之结束。",
       "engineLostNote": "{{engine}} 重新运行后，点按“重新打开”即可再次打开 shell。",
       "reopen": "重新打开"
-    }
+    },
+    "gitBranch": "Git 分支"
   },
   "connect": {
     "title": "正在连接 {{host}}",

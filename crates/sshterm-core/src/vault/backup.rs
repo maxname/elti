@@ -362,6 +362,7 @@ mod tests {
             agent_access: true,
             forward_agent: None,
             containers_sudo: None,
+            shell_integration: None,
         }
     }
 
@@ -790,6 +791,7 @@ mod tests {
                 agent_access: false,
                 forward_agent: None,
                 containers_sudo: None,
+                shell_integration: None,
             })
             .unwrap();
         vault

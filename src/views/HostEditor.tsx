@@ -65,6 +65,8 @@ export function HostEditor({
   const [agentAccess, setAgentAccess] = useState(host?.agentAccess ?? false);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
+  const [shellIntegration, setShellIntegration] = useState(host?.shellIntegration ?? true);
+  const integrationAllowed = useStore((s) => s.settings.terminal.shellIntegration ?? true);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -122,6 +124,7 @@ export function HostEditor({
       agentAccess,
       forwardAgent,
       containersSudo,
+      shellIntegration,
     };
     const saved = await mutate(() => api.hostSave(input), setRefusal);
     setSaving(false);
@@ -314,6 +317,14 @@ export function HostEditor({
         <FormRow label={t("hostEditor.containers")} top>
           <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
           <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
+        </FormRow>
+        <FormRow label={t("hostEditor.shellIntegration")} top>
+          <Checkbox label={t("hostEditor.shellIntegrationOn")} checked={shellIntegration} onChange={setShellIntegration} className="h-6" />
+          <Hint>
+            {integrationAllowed
+              ? t("hostEditor.shellIntegrationHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+              : t("hostEditor.shellIntegrationOff")}
+          </Hint>
         </FormRow>
 
         <Refusal className="pl-[114px]">{refusal}</Refusal>

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use russh::ChannelMsg;
 
 use super::{
-    Command, RemoteEndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize,
+    Command, RemoteEndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink,
+    TerminalSize, integration,
 };
 use crate::error::{Described, Result};
 use crate::model::Id;
@@ -16,6 +17,9 @@ use crate::ssh::{SshClient, SshContext};
 pub(super) struct Run {
     /// `None`: the login shell.
     pub command: Option<String>,
+    /// For the login shell: whether the settings let it start with Elti's
+    /// hooks ([`integration`]), where the host allows it too.
+    pub integrate: bool,
     /// Asked when the command ends by itself, while the connection is
     /// still there.
     pub check: Option<RemoteEndCheck>,
@@ -49,9 +53,16 @@ pub(super) async fn spawn(
         )
         .await?;
     let shell = run.command.is_none();
-    match &run.command {
-        Some(command) => channel.exec(false, command.as_str()).await?,
-        None => channel.request_shell(false).await?,
+    // The login shell with Elti's hooks, where it is one Elti has them for.
+    let hooked = if shell && run.integrate && client.shell_integration {
+        manager.shell_of(host_id, &client).await
+    } else {
+        None
+    };
+    match (&run.command, hooked) {
+        (Some(command), _) => channel.exec(false, command.as_str()).await?,
+        (None, Some(kind)) => channel.exec(false, integration::bootstrap(kind)).await?,
+        (None, None) => channel.request_shell(false).await?,
     }
 
     let (id, mut commands) = manager.register();
@@ -151,6 +162,35 @@ pub(super) async fn spawn(
     });
 
     Ok(id)
+}
+
+/// Asks the server which login shell the user has, on a channel of its own
+/// ([`integration::PROBE`]); `None` for one Elti has no hooks for, or no
+/// clear answer in time.
+pub(super) async fn probe(client: &SshClient) -> Option<integration::Shell> {
+    let ask = async {
+        let mut channel = client.handle.channel_open_session().await.ok()?;
+        channel.exec(true, integration::PROBE).await.ok()?;
+        let mut answer = Vec::new();
+        while let Some(message) = channel.wait().await {
+            match message {
+                ChannelMsg::Data { data } => {
+                    answer.extend_from_slice(&data);
+                    if answer.len() > 16 * 1024 {
+                        break;
+                    }
+                }
+                ChannelMsg::Eof | ChannelMsg::Close | ChannelMsg::Failure => break,
+                _ => {}
+            }
+        }
+        let _ = channel.close().await;
+        integration::shell_of(&String::from_utf8_lossy(&answer))
+    };
+    tokio::time::timeout(integration::PROBE_WITHIN, ask)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// How long a server that closed a session without an exit status has to
