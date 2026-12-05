@@ -100,25 +100,48 @@ function measure() {
   return found;
 }
 
+/** Each step of the run has a time limit, so that a stuck browser fails the job and says where, rather than hanging it. */
+function within(what, promise, ms = 60_000) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: no answer in ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+const chrome = findChrome();
+console.log(`Chromium: ${chrome}`);
 const port = 4900 + Math.floor(Math.random() * 300);
 const vite = spawn(join(root, "node_modules", ".bin", "vite"), ["--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
-await new Promise((resolve, reject) => {
+process.on("exit", () => vite.kill());
+await within("starting Vite", new Promise((resolve, reject) => {
   vite.stdout.on("data", (chunk) => String(chunk).includes("Local:") && resolve());
   vite.on("exit", (code) => reject(new Error(`vite exited with ${code}`)));
-});
+}));
+console.log(`Vite on port ${port}`);
 
-const browser = await launch(findChrome());
+const browser = await within("starting Chromium", launch(chrome));
+console.log("Chromium started");
 let failures = 0;
 try {
   if (values.shots) for (const lang of langs) mkdirSync(join(values.shots, lang), { recursive: true });
   for (const scene of wanted) {
     for (const lang of langs) {
-      const page = await browser.page({ ...(size || SCENES[scene]), scale: values.shots ? 2 : 1 });
-      await page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${lang}`, 400);
-      // The scene says when it is set (window.sceneReady), fonts loaded and sheets open.
-      await page.eval("new Promise((r) => { const t = () => (window.sceneReady ? r() : setTimeout(t, 25)); t(); })");
+      const page = await within(`${scene} (${lang}): opening a page`, browser.page({ ...(size || SCENES[scene]), scale: values.shots ? 2 : 1 }));
+      await within(`${scene} (${lang}): loading`, page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${lang}`, 400));
+      // The scene says when it is set (window.sceneReady), fonts loaded and sheets open; a scene that never does fails.
+      const ready = await within(
+        `${scene} (${lang}): setting the scene`,
+        page.eval("new Promise((r) => { const end = Date.now() + 20000; const t = () => (window.sceneReady ? r(true) : Date.now() > end ? r(false) : setTimeout(t, 25)); t(); })"),
+      );
+      if (!ready) {
+        failures += 1;
+        console.log(`✗ ${scene} (${lang}): the scene did not get ready in 20 s ${page.errors.join(" ")}`);
+        await page.close();
+        continue;
+      }
       await page.eval("new Promise((r) => setTimeout(r, 350))");
-      const found = await page.eval(`(${measure})()`);
+      const found = await within(`${scene} (${lang}): measuring`, page.eval(`(${measure})()`));
       if (values.shots) await page.shot(join(values.shots, lang, `${scene}.png`));
       for (const error of page.errors) console.warn(`${lang}/${scene}: ${error}`);
       await page.close();

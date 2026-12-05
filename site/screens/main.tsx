@@ -493,6 +493,9 @@ async function main() {
   await wait(300);
 }
 
-void main().then(() => {
-  (window as unknown as { sceneReady: boolean }).sceneReady = true;
-});
+// fit.mjs waits for this; a scene that throws is still ready (to be measured as it is), and says why.
+void main()
+  .catch((error: unknown) => console.error("scene failed:", error))
+  .finally(() => {
+    (window as unknown as { sceneReady: boolean }).sceneReady = true;
+  });

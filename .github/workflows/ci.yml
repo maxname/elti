@@ -77,6 +77,7 @@ jobs:
 
       # Chrome comes with the runner (google-chrome on the PATH).
       - run: pnpm fit
+        timeout-minutes: 10
 
   # The site (elti.sh): Astro + Starlight in site/, static files only. Built
   # the way Cloudflare Pages builds it, with no Rust and no system libraries.
