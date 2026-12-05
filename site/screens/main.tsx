@@ -166,7 +166,7 @@ const LOCAL: FileEntry[] = [
   folder(LOCAL_HOME, "Downloads", 40 * MIN),
   folder(LOCAL_HOME, "Projects", 5 * MIN),
   file(LOCAL_HOME, "orders-2026-12.csv", 18_400_000, 50 * MIN),
-  file(LOCAL_HOME, "nginx.conf", 4_812, 2 * DAY),
+  file(LOCAL_HOME, "nginx.local.conf", 4_812, 2 * DAY),
   file(LOCAL_HOME, "release-1.8.2.tar.gz", 248_000_000, 20 * MIN),
 ];
 const REMOTE_HOME = "/home/deploy";
@@ -178,6 +178,7 @@ const REMOTE: FileEntry[] = [
   file(REMOTE_HOME, ".bashrc", 3_771, 200 * DAY),
   file(REMOTE_HOME, "deploy.sh", 2_140, 3 * DAY, 0o755),
   file(REMOTE_HOME, "orders.env", 612, 9 * DAY, 0o600),
+  file(REMOTE_HOME, "nginx.conf", 4_670, 2 * DAY),
   file(REMOTE_HOME, "dump-2026-12-01.sql.gz", 1_420_000_000, DAY),
 ];
 
@@ -422,6 +423,26 @@ mockIPC(
         return REMOTE;
       case "sftp_space":
         return 46_200_000_000;
+      case "file_tools_available":
+        return { vsCode: true, zed: true, sublime: false };
+      case "file_edit_open": {
+        const events = a.events as { onmessage(event: object): void };
+        const entry = REMOTE.find((entry) => entry.path === a.path)!;
+        const edit = { id: a.watchId, path: a.path };
+        events.onmessage({ ...edit, state: "watching", saved: false });
+        if (scene === "fileEditConflict" || scene === "fileEditClose") {
+          setTimeout(() => events.onmessage({
+            ...edit, state: "conflict", remote: entry,
+            local: { ...entry, size: entry.size + 67, modified: Math.floor(NOW / 1000) },
+          }), 80);
+        }
+        return null;
+      }
+      case "file_compare":
+        return {
+          left: "# /etc/nginx/nginx.conf\nserver {\n    listen 443 ssl;\n    server_name orders.northwind.dev;\n    location / {\n        proxy_pass http://127.0.0.1:8080;\n    }\n}\n",
+          right: "# /etc/nginx/nginx.conf\nserver {\n    listen 443 ssl;\n    server_name orders.northwind.dev;\n    location / {\n        proxy_pass http://127.0.0.1:8081;\n        proxy_read_timeout 30s;\n    }\n}\n",
+        };
       default:
         return null;
     }
@@ -609,6 +630,11 @@ async function main() {
       ask({ kind: "auth", id: "q3", prompt: { question: "q3", target: "pi@192.168.1.40", host: "raspberry", user: "pi", kind: "passwordAgain", triesLeft: 2, afterKey: null, title: "", instructions: "", fields: [{ label: "Password", secret: true }] } as never });
       break;
     case "files":
+    case "fileEditConflict":
+    case "fileEditClose":
+    case "fileComparePicker":
+    case "fileCompare":
+    case "fileTools":
     case "permissions": {
       store.openTerminal(HOSTS[1]);
       store.openFiles(HOSTS[1]);
@@ -620,10 +646,28 @@ async function main() {
       s.addTransfer({ id: "t1", tabId: tab.id, direction: "upload", name: "release-1.8.2.tar.gz", source: `${LOCAL_HOME}/release-1.8.2.tar.gz`, from: LOCAL_HOME, to: `${REMOTE_HOME}/releases`, progress: { id: "t1", state: "running", transferred: 151_000_000, total: 248_000_000, current: "release-1.8.2.tar.gz", error: null, partial: null }, rate: 11_400_000 });
       s.addTransfer({ id: "t2", tabId: tab.id, direction: "download", name: "dump-2026-12-01.sql.gz", source: `${REMOTE_HOME}/dump-2026-12-01.sql.gz`, from: REMOTE_HOME, to: `${LOCAL_HOME}/Downloads`, progress: { id: "t2", state: "failed", transferred: 512_000_000, total: 1_420_000_000, current: "dump-2026-12-01.sql.gz", error: { code: "connectionLost", args: { target: "deploy@10.0.4.21" }, message: "" }, partial: `${LOCAL_HOME}/Downloads/dump-2026-12-01.sql.gz.part` } });
       s.addTransfer({ id: "t3", tabId: tab.id, direction: "download", name: "orders.env", source: `${REMOTE_HOME}/orders.env`, from: REMOTE_HOME, to: LOCAL_HOME, progress: { id: "t3", state: "done", transferred: 612, total: 612, current: "orders.env", error: null, partial: null } });
-      rowNamed("deploy.sh");
+      rowNamed(scene.startsWith("fileCompare") ? "nginx.conf" : "deploy.sh");
       if (scene === "permissions") {
         await wait(150);
         press(t("files.permissions"));
+      }
+      if (scene === "fileEditConflict" || scene === "fileEditClose") {
+        await wait(100);
+        press(t("fileEditor.open"));
+        if (scene === "fileEditClose") {
+          await until(() => useStore.getState().pendingFileEdits.has(tab.id));
+          store.requestCloseTab(tab.id);
+        }
+      }
+      if (scene === "fileTools") press(t("fileEditor.settings"));
+      if (scene === "fileCompare" || scene === "fileComparePicker") {
+        rowNamed("nginx.local.conf");
+        await wait(100);
+        press(t("fileEditor.compare"));
+        if (scene === "fileCompare") {
+          await until(() => Boolean(document.querySelector("form.sheet button[type=submit]:not(:disabled)")));
+          document.querySelector<HTMLButtonElement>("form.sheet button[type=submit]")?.click();
+        }
       }
       break;
     }
