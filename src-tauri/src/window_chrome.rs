@@ -328,6 +328,10 @@ mod win {
             wm::TPM_LEFTALIGN
         };
         let flags = wm::TPM_RETURNCMD | wm::TPM_RIGHTBUTTON | wm::TPM_TOPALIGN | align;
+        // In front, so that a click anywhere else closes the menu, as the
+        // system's own does; it is in front already when asked from its page.
+        // SAFETY: a live window handle.
+        unsafe { wm::SetForegroundWindow(hwnd) };
         // SAFETY: the window's own menu, owned by it, and no rectangle.
         let command =
             unsafe { wm::TrackPopupMenu(menu, flags, left, top, 0, hwnd, std::ptr::null()) };

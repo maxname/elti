@@ -229,12 +229,12 @@ export function WindowButtons({ closeOnly = false }: { closeOnly?: boolean }) {
                 <>
                   <rect x="0.5" y="2.5" width="7" height="7" rx="1.2" />
                   <path d="M2.5 2.5V1.7a1.2 1.2 0 0 1 1.2-1.2h4.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1-1.2 1.2h-0.8" />
-        </>
-          ) : (
-            <rect x="0.5" y="0.5" width="9" height="9" rx="1.2" />
-          )}
-        </svg>
-      </button>
+                </>
+              ) : (
+                <rect x="0.5" y="0.5" width="9" height="9" rx="1.2" />
+              )}
+            </svg>
+          </button>
         </>
       )}
       <button
