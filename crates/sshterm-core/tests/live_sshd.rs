@@ -44,6 +44,10 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+// Parameterised recipes and per-host step dependencies.
+#[path = "live_sshd/recipes.rs"]
+mod recipes;
+
 // Signing in with a password and the server's questions: sshd as root.
 #[path = "live_sshd/password.rs"]
 mod password;

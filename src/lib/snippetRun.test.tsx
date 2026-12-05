@@ -11,6 +11,7 @@ import { Palette } from "../components/Palette";
 import { PendingSnippetRun } from "../views/SnippetsView";
 import { type AppInfo, type Host, type Snippet, type Vault, api } from "./api";
 import { applyLanguageSetting } from "./i18n";
+import { useRuns } from "./runs";
 import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "./snippetRun";
 import { useStore } from "./store";
 import { type TerminalRequest, onTerminalRequest } from "./terminalRequests";
@@ -359,10 +360,96 @@ describe("every way a snippet runs", () => {
     expect(Object.keys(SOURCES).length).toBeGreaterThan(20);
     expect(by(/\bsnippetRan\(/)).toEqual(["/src/lib/snippetRun.ts"]);
     expect(by(/kind: "type",[^}]*run: true/)).toEqual(["/src/lib/snippetRun.ts"]);
-    expect(by(/openTerminal\([^)]*\.script/)).toEqual(["/src/lib/snippetRun.ts"]);
+    expect(by(/openTerminal\([^)]+(?:\.script|, script)\)/)).toEqual(["/src/lib/snippetRun.ts"]);
     // A run on several hosts at once starts only from the run path (runs.ts
     // keeps it, and alone sends the command to the core).
     expect(by(/\bbeginRun\(/)).toEqual(["/src/lib/runs.ts", "/src/lib/snippetRun.ts"]);
     expect(by(/\bexecRun\(/)).toEqual(["/src/lib/runs.ts"]);
+    expect(by(/\brecipeRun\(/)).toEqual(["/src/lib/runs.ts"]);
+    expect(by(/\bsnippetRanWithParameters\(/)).toEqual(["/src/lib/snippetRun.ts"]);
+  });
+});
+
+describe("parameters and recipes", () => {
+  const way = (plan: NonNullable<Snippet["plan"]>, patch: Partial<Snippet> = {}) => snippet("Roll out", "echo '{{service}}'", { plan, ...patch });
+  beforeEach(() => mockIPC(() => null));
+  afterEach(() => clearMocks());
+
+  it("prompts once for a multi-host run and previews and remembers exact values", async () => {
+    const saved = way({ parameters: { service: { defaultValue: "api", hint: "Service to inspect" } }, steps: [] }, {
+      parameterValues: { service: "worker" },
+      askBeforeRunning: true,
+    });
+    useStore.setState({ vault: vaultWith([saved]) });
+    const run = vi.spyOn(api, "execRun").mockResolvedValue();
+    const recorded = vi.spyOn(api, "snippetRanWithParameters").mockResolvedValue(saved);
+    render(<PendingSnippetRun />);
+    await act(async () => startSnippet(saved, { kind: "exec", hosts: [DB, WEB] }));
+    const sheet = screen.getByRole("dialog");
+    const input = within(sheet).getByRole("textbox", { name: /service/i });
+    expect(input).toHaveValue("worker");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(within(sheet).getByText("echo 'api'")).toBeInTheDocument();
+    expect(within(sheet).getByText("Service to inspect")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "{{literal}}" } });
+    expect(within(sheet).getByText("echo '{{literal}}'")).toBeInTheDocument();
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: /Run on 2 hosts/i }));
+    expect(run).toHaveBeenCalledWith(expect.anything(), [DB.id, WEB.id], "echo '{{literal}}'", expect.anything());
+    expect(recorded).toHaveBeenCalledWith(saved.id, [DB.id, WEB.id], { service: "{{literal}}" });
+  });
+
+  it("asks before running when an older picker row was saved as a recipe", async () => {
+    const current = { ...DISK, runsOn: "chosenHosts" as const, hostIds: [WEB.id], plan: {
+      parameters: {}, steps: [{ script: "uptime", requiresSuccess: true }],
+    } };
+    useStore.setState({ vault: vaultWith([current]) });
+    const run = vi.spyOn(api, "recipeRun").mockResolvedValue();
+    const tabId = openSession(DB);
+    startSnippet(DISK, { kind: "session", tabId });
+    expect(usePendingRun.getState().pending?.snippet).toEqual(current);
+    expect(run).not.toHaveBeenCalled();
+    expect(typed).toEqual([]);
+  });
+
+  it("leaves remembered parameters and the run untouched on cancel", async () => {
+    const saved = way({ parameters: { service: { defaultValue: "", hint: "" } }, steps: [] });
+    useStore.setState({ vault: vaultWith([saved]) });
+    const ran = vi.spyOn(api, "snippetRanWithParameters").mockResolvedValue(saved);
+    render(<PendingSnippetRun />);
+    await act(async () => startSnippet(saved, { kind: "local" }));
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: /^Run/ })).toBeDisabled();
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Cancel/ }));
+    expect(ran).not.toHaveBeenCalled();
+    expect(opened()).toEqual([]);
+  });
+
+  it("routes a recipe launched in a terminal to its chosen hosts and keeps step output", async () => {
+    const saved = way({
+      parameters: { service: { defaultValue: "api", hint: "" } },
+      steps: [{ script: "uptime", requiresSuccess: true }],
+    }, { runsOn: "chosenHosts", hostIds: [WEB.id] });
+    useStore.setState({ vault: vaultWith([saved]) });
+    const execute = vi.spyOn(api, "recipeRun").mockImplementation(async (_request, events) => {
+      events.onmessage({ type: "stepStarted", index: 0, hostIds: [WEB.id] });
+      events.onmessage({ type: "step", index: 0, event: { type: "output", host: WEB.id, text: "api", reset: false } });
+      events.onmessage({ type: "step", index: 0, event: { type: "finished", host: WEB.id, ms: 12, outcome: { kind: "exited", exitCode: 0, signal: null, wantedInput: null } } });
+      events.onmessage({ type: "step", index: 0, event: { type: "done", ms: 12 } });
+      events.onmessage({ type: "stepStarted", index: 1, hostIds: [] });
+      events.onmessage({ type: "step", index: 1, event: { type: "done", ms: 2 } });
+      events.onmessage({ type: "done", ms: 14 });
+    });
+    const tabId = openSession(DB);
+    startSnippet(saved, { kind: "session", tabId });
+    confirmPendingRun({ service: "api" });
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ hostIds: [WEB.id], values: { service: "api" } }), expect.anything());
+    expect(typed).toEqual([]);
+    const runId = useStore.getState().tabs.find((tab) => tab.kind === "run")!.id;
+    const run = useRuns.getState().runs[runId];
+    expect(run.recipe?.completed[0][0].output).toBe("api");
+    expect(run.recipe?.completed[1][0].state).toBe("skipped");
+    expect(run.finishedAt).not.toBeNull();
+    await act(async () => {});
   });
 });

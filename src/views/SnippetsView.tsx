@@ -43,14 +43,16 @@ import {
   TextField,
   ToolButton,
 } from "../components/ui";
-import { type Host, type Snippet, type SnippetTarget, api } from "../lib/api";
+import { type Host, type RecipeStep, type Snippet, type SnippetParameter, type SnippetTarget, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
-import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
+import { cancelPendingRun, confirmPendingRun, startSnippet, targetFor, usePendingRun } from "../lib/snippetRun";
 import { focusedPane, mutate, useStore } from "../lib/store";
+import { fieldsFor, hasRecipe, initialValues, MAX_PARAMETERS, MAX_RECIPE_HOSTS, MAX_VALUE_BYTES, parameterNames, preparedScripts, validValue, type SnippetValues } from "../lib/snippetParameters";
+import { ParameterDefinitions, RecipeSteps, SavedRecipeResult } from "./SnippetPlanFields";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
@@ -328,6 +330,12 @@ export function SnippetDetails({
         <pre className="field field-mono selectable mx-3.5 mt-0.5 h-auto max-h-[320px] w-auto overflow-auto px-2.5 py-2 leading-[18px] whitespace-pre-wrap">
           {snippet.script.trim()}
         </pre>
+        {snippet.plan?.steps.map((step, index) => (
+          <div key={index} className="mx-3.5 my-2">
+            <p className="mb-1 text-[12px] text-ink2">{t("snippetRecipe.step", { index: index + 2 })}</p>
+            <pre className="field field-mono selectable h-auto max-h-40 w-full overflow-auto px-2.5 py-2 whitespace-pre-wrap">{step.script}</pre>
+          </div>
+        ))}
         {snippet.askBeforeRunning && <p className="mx-3.5 mt-2 text-[12px] leading-4 text-ink2">{t("snippets.asksBeforeRunning")}</p>}
       </InspectorSection>
 
@@ -346,6 +354,8 @@ export function SnippetDetails({
           ))
         )}
       </InspectorSection>
+
+      {!!snippet.recipeHistory?.length && <SavedRecipeResult key={snippet.id} history={snippet.recipeHistory} />}
 
       <div className="min-h-0 flex-1" />
       <PaneFooter className="min-h-[34px] flex-wrap gap-2 py-[5px]">
@@ -382,6 +392,9 @@ export function SnippetSheet({
   const from = snippet ?? template;
   const [name, setName] = useState(snippet?.name ?? (template ? t("snippets.copyName", { name: template.name }) : ""));
   const [script, setScript] = useState(from?.script ?? "");
+  const [parametersEnabled, setParametersEnabled] = useState(!from || !!Object.keys(from.plan?.parameters ?? {}).length);
+  const [parameters, setParameters] = useState<Record<string, SnippetParameter>>(from?.plan?.parameters ?? {});
+  const [steps, setSteps] = useState<RecipeStep[]>(from?.plan?.steps ?? []);
   const [ask, setAsk] = useState(from?.askBeforeRunning ?? false);
   const [target, setTarget] = useState<SnippetTarget>(from?.runsOn ?? "currentTerminal");
   const [hostIds, setHostIds] = useState(from?.hostIds ?? []);
@@ -392,14 +405,24 @@ export function SnippetSheet({
   // Hosts deleted since do not count, and are not sent back.
   const ticked = chosenHosts({ hostIds }, vault.hosts).map((host) => host.id);
   const noHosts = target === "chosenHosts" && ticked.length === 0;
-  const valid = name.trim() !== "" && script.trim() !== "" && !noHosts;
+  const names = parametersEnabled ? parameterNames([script, ...steps.map((step) => step.script)]) : [];
+  const definitions = Object.fromEntries(names.map((name) => [
+    name,
+    Object.hasOwn(parameters, name) ? parameters[name] : { defaultValue: "", hint: "" },
+  ]));
+  const invalidParameters = names.length > MAX_PARAMETERS || names.some((name) =>
+    name.length > 64 || !validValue(definitions[name].defaultValue) || !validValue(definitions[name].hint));
+  const tooManyHosts = steps.length > 0 && ticked.length > MAX_RECIPE_HOSTS;
+  const valid = name.trim() !== "" && script.trim() !== "" && !noHosts
+    && !invalidParameters && !tooManyHosts && steps.every((step) => step.script.trim() !== "");
+
 
   const save = async () => {
     if (!valid || saving) return;
     setSaving(true);
     setRefusal(null);
     const saved = await mutate(
-      () => api.snippetSave({ id: snippet?.id, name, script, runsOn: target, hostIds: ticked, askBeforeRunning: ask }),
+      () => api.snippetSave({ id: snippet?.id, name, script, runsOn: target, hostIds: ticked, askBeforeRunning: ask, ...(names.length || steps.length ? { plan: { parameters: definitions, steps } } : {}) }),
       setRefusal,
     );
     setSaving(false);
@@ -440,10 +463,24 @@ export function SnippetSheet({
           <Hint>{t("snippets.commandHint")}</Hint>
         </FormRow>
         <FormRow label="">
+          <Checkbox label={t("snippetRecipe.recipe")} checked={steps.length > 0} onChange={(checked) => {
+            setSteps(checked ? [{ script: "", requiresSuccess: true }] : []);
+            if (checked) setTarget("chosenHosts");
+          }} />
+        </FormRow>
+        {steps.length > 0 && <RecipeSteps steps={steps} onChange={setSteps} />}
+        <FormRow label="">
+          <Checkbox label={t("snippetRecipe.useParameters")} checked={parametersEnabled} onChange={setParametersEnabled} />
+          {parametersEnabled && <Hint>{t("snippetRecipe.syntax", { syntax: "{{name}}" })}</Hint>}
+        </FormRow>
+        {names.length > 0 && <ParameterDefinitions names={names.slice(0, MAX_PARAMETERS)} fields={parameters}
+          onChange={(name, field) => setParameters({ ...parameters, [name]: field })} />}
+        {invalidParameters && <FormRow label=""><Refusal>{t("errors.snippetParametersInvalid")}</Refusal></FormRow>}
+        <FormRow label="">
           <Checkbox label={t("snippets.askBeforeRunning")} checked={ask} onChange={setAsk} />
         </FormRow>
         <FormRow label={t("snippets.runsOn.title")}>
-          <Segmented<SnippetTarget>
+          {steps.length > 0 ? <Hint>{t("snippetRecipe.chosenHosts")}</Hint> : <Segmented<SnippetTarget>
             label={t("snippets.runsOn.where")}
             className="w-[260px]"
             value={target}
@@ -452,7 +489,7 @@ export function SnippetSheet({
               { value: "currentTerminal", label: t("snippets.runsOn.current") },
               { value: "chosenHosts", label: t("snippets.runsOn.chosen") },
             ]}
-          />
+          />}
         </FormRow>
         {target === "chosenHosts" ? (
           <FormRow label="" top>
@@ -480,6 +517,7 @@ export function SnippetSheet({
                     </label>
                   ))}
                 </div>
+                {tooManyHosts && <Hint>{t("errors.recipeLimits")}</Hint>}
                 <Hint>{noHosts ? t("snippets.runsOn.pickOne") : t("snippets.runsOn.chosenHint", { count: ticked.length })}</Hint>
               </>
             )}
@@ -535,10 +573,10 @@ export function PendingSnippetRun() {
   const vault = useStore((s) => s.vault);
   const { t } = useTranslation();
   if (!pending) return null;
-  const { target } = pending;
   // What is shown is what will run: the snippet as it is saved now.
   const saved = vault.snippets.find((s) => s.id === pending.snippet.id);
   const snippet = saved ?? pending.snippet;
+  const target = targetFor(snippet, pending.target);
 
   let hosts: string[] | null = null;
   let blocked: string | null = null;
@@ -555,6 +593,7 @@ export function PendingSnippetRun() {
 
   return (
     <RunQuestion
+      key={`${snippet.id}:${snippet.updatedAt}`}
       snippet={snippet}
       hosts={hosts}
       blocked={blocked}
@@ -583,10 +622,14 @@ export function RunQuestion({
   blocked?: string | null;
   /** What the sheet says above the command; by default, that it will be typed into the shell. */
   text?: string;
-  onRun(): void;
+  onRun(values?: SnippetValues): void;
   onClose(): void;
 }) {
   const { t } = useTranslation();
+  const [values, setValues] = useState(() => initialValues(snippet));
+  const fields = fieldsFor(snippet);
+  const configured = fields.length > 0 || hasRecipe(snippet);
+  const scripts = configured ? preparedScripts(snippet, values) : [snippet.script];
   const title =
     hosts === null
       ? t("snippets.ask.titleLocal", { name: snippet.name })
@@ -594,32 +637,44 @@ export function RunQuestion({
         ? t("snippets.ask.titleOnHost", { name: snippet.name, host: hosts[0] })
         : t("snippets.ask.titleOnHosts", { name: snippet.name, count: hosts.length });
   const run = () => {
-    if (blocked) return;
-    onRun();
+    if (blocked || !scripts) return;
+    if (configured) onRun(values);
+    else onRun();
     onClose();
   };
 
   return (
     <Sheet label={title} width={560} onClose={onClose} onSubmit={run}>
       <SheetQuestion icon={<TriangleAlert size={30} className="text-warn" style={{ strokeWidth: 1.6 }} />} title={title}>
-        <Para>{text ?? t("snippets.ask.text")}</Para>
+        <Para>{hasRecipe(snippet) ? t("snippetRecipe.runHelp") : text ?? t("snippets.ask.text")}</Para>
         {hosts && hosts.length > 1 && (
           <Para className="break-words">{new Intl.ListFormat(locale(), { type: "conjunction" }).format(hosts)}</Para>
         )}
       </SheetQuestion>
       <div className="min-h-0 overflow-y-auto pr-6 pb-5 pl-[68px]">
-        <pre
-          aria-label={t("snippets.command")}
-          className="selectable max-h-[240px] overflow-auto rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[19px] break-all whitespace-pre-wrap shadow-[var(--sunk)]"
-        >
-          {snippet.script.trim()}
-        </pre>
+        {fields.map(({ name, hint, defaultValue }, index) => (
+          <label key={name} className="mb-3 flex flex-col gap-1">
+            <span className="break-all font-mono text-[12px]">{name}</span>
+            <TextField data-autofocus={index === 0 ? true : undefined} value={values[name] ?? ""} placeholder={defaultValue}
+              maxLength={MAX_VALUE_BYTES} autoComplete="off" onChange={(event) => setValues({ ...values, [name]: event.target.value })} />
+            {hint && <Hint>{hint}</Hint>}
+          </label>
+        ))}
+        {(scripts ?? [snippet.script, ...(snippet.plan?.steps.map((step) => step.script) ?? [])]).map((script, index) => (
+          <div key={index} className={index > 0 ? "mt-2" : undefined}>
+            {hasRecipe(snippet) && <p className="mb-1 text-[12px] text-ink2">{t("snippetRecipe.step", { index: index + 1 })}</p>}
+            <pre aria-label={t("snippets.command")}
+              className="selectable max-h-[240px] overflow-auto rounded-[5px] bg-well px-2.5 py-[7px] font-mono text-[12px] leading-[19px] break-all whitespace-pre-wrap shadow-[var(--sunk)]">
+              {script.trim()}
+            </pre>
+          </div>
+        ))}
       </div>
       <SheetFooter danger={blocked && <span className="text-[12px] leading-4 text-ink3">{blocked}</span>}>
         <Button size="lg" keys="esc" onClick={onClose}>
           {t("common.cancel")}
         </Button>
-        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={Boolean(blocked)} data-autofocus>
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={Boolean(blocked) || !scripts} data-autofocus={fields.length === 0 ? true : undefined}>
           {hosts && hosts.length > 1 ? t("snippets.runOnHosts", { count: hosts.length }) : t("snippets.run.run")}
         </Button>
       </SheetFooter>

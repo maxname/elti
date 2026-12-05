@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button, Confirm, Sheet, SheetFooter, SheetTitle, Tag } from "../../components/ui";
 import { type Id, type Snippet, api } from "../../lib/api";
 import { startSnippet } from "../../lib/snippetRun";
+import { hasRecipe } from "../../lib/snippetParameters";
 import { mutate, useStore } from "../../lib/store";
 import { askTerminal } from "../../lib/terminalRequests";
 import { RunSheet, SnippetDetails, SnippetSheet } from "../SnippetsView";
@@ -177,6 +178,7 @@ export function PhoneSnippetPicker({ tabId, enabled, onClose }: { tabId: string;
                 </button>
                 <Button
                   size="sm"
+                  disabled={hasRecipe(s)}
                   onClick={() => {
                     onClose();
                     askTerminal({ tabId, kind: "type", script: s.script, run: false });

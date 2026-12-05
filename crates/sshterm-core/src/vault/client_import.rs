@@ -199,6 +199,9 @@ impl Vault {
                 continue;
             }
             next.snippets.push(Snippet {
+                plan: None,
+                parameter_values: Default::default(),
+                recipe_history: Vec::new(),
                 id: Id::new_v4(),
                 name: item.name.clone(),
                 script: item.script.clone(),

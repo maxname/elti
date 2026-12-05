@@ -5,14 +5,14 @@
 // marked "Ask before running" asks once, and the run is noted.
 
 import { Braces, Check, Copy, RotateCw, Square, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PaletteButton, StatusRow, Title, TitleTools } from "../components/chrome";
 import { Cell, type Column, List, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
-import { Button, HostMark, Lamp, ToolButton, cx } from "../components/ui";
+import { Button, HostMark, Lamp, Popup, Refusal, ToolButton, cx } from "../components/ui";
 import { hostColor } from "../lib/colors";
-import { offeredActions } from "../lib/errors";
+import { errorText, offeredActions } from "../lib/errors";
 import { hostTarget } from "../lib/format";
 import { t as words } from "../lib/i18n";
 import {
@@ -102,8 +102,11 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
   const { t } = useTranslation();
   const sort = useTableSort("snippetRun", COLUMNS, SORTABLE, BY_HOST);
 
+  const [picked, setPicked] = useState<{ runId: string; step: number } | null>(null);
   if (!run) return null;
-  const rows = sortRows(run.hosts, sort.order, KEYS, BY_HOST);
+  const step = picked?.runId === run.id ? picked.step : run.recipe?.current ?? 0;
+  const displayed = run.recipe?.completed[step] ?? run.hosts;
+  const rows = sortRows(displayed, sort.order, KEYS, BY_HOST);
   const selected = rows.find((row) => row.host.id === run.selected) ?? rows[0] ?? null;
   const going = run.finishedAt === null;
   // Run Again takes the snippet as it is saved now, on the ticked hosts that are still there.
@@ -149,6 +152,17 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
       </TitleTools>
 
       <section aria-label={t("snippetRun.label")} className="flex min-h-0 flex-1 flex-col">
+        {run.recipe && run.error && <Refusal className="mx-4 my-2 flex-none">{errorText(run.error)}</Refusal>}
+        {run.recipe && (
+          <label className="flex items-center gap-2 px-4 py-2 text-[12px] text-ink2">
+            {t("snippetRecipe.resultStep")}
+            <Popup className="max-w-52" value={step} onChange={(event) => setPicked({ runId: run.id, step: Number(event.target.value) })}>
+              {run.recipe.scripts.slice(0, run.recipe.current + 1).map((_, index) =>
+                <option key={index} value={index}>{t("snippetRecipe.step", { index: index + 1 })}</option>,
+              )}
+            </Popup>
+          </label>
+        )}
         <List
           label={t("snippetRun.results")}
           ids={rows.map((row) => row.host.id)}
@@ -179,7 +193,7 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
         {selected && (
           <Output
             row={selected}
-            script={run.snippet.script}
+            script={run.recipe?.scripts[step] ?? run.snippet.script}
             canOpen={hosts.some((h) => h.id === selected.host.id)}
             onOpenTerminal={() => openTerminal(selected)}
           />
@@ -187,7 +201,7 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
       </section>
 
       <StatusRow>
-        <StatusBar left={summaryItems(run)} right={going || run.ms === null ? [] : [<StatusItem>{t("snippetRun.summary.atOnce", { time: runTime(run.ms, 1) })}</StatusItem>]} />
+        <StatusBar left={summaryItems({ ...run, hosts: displayed })} right={going || run.ms === null ? [] : [<StatusItem>{t(run.recipe ? "snippetRecipe.totalTime" : "snippetRun.summary.atOnce", { time: runTime(run.ms, 1) })}</StatusItem>]} />
       </StatusRow>
     </>
   );
@@ -234,7 +248,7 @@ function ResultRow({
       </Cell>
       <Cell column={COLUMNS.result} row className={cx("!gap-1.5", TONE[kind])}>
         <ResultMark kind={kind} />
-        <span className="truncate">{t(`snippetRun.state.${kind}`)}</span>
+        <span className="truncate">{t(row.dependencySkipped ? "snippetRecipe.result.skipped" : `snippetRun.state.${kind}`)}</span>
       </Cell>
       <Cell column={COLUMNS.exit} className="r2 font-mono text-[12px]">
         {exitOf(row)}

@@ -59,6 +59,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   account: ["settings"],
   knownHosts: ["keys", "security"],
   snippets: ["snippets"],
+  snippetRecipe: ["snippets"],
   permissions: ["files"],
   files: ["files"],
   terminal: ["terminal"],
