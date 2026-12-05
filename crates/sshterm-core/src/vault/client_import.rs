@@ -159,6 +159,7 @@ impl Vault {
                 agent_socket: None,
                 containers_sudo: false,
                 shell_integration: true,
+                monitor_off: false,
                 last_connected_at: None,
                 updated_at: now,
             });

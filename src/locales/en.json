@@ -850,6 +850,19 @@
     "quit": "Quit Elti"
   },
   "hosts": {
+    "monitor": {
+      "title": "Monitoring",
+      "enable": "Show readings during open sessions",
+      "summary": "Load {{load}} · RAM {{memory}} · Disk {{disk}} · Up {{uptime}}",
+      "load": "Load (1 min)",
+      "memory": "Memory used",
+      "disk": "Fullest disk",
+      "uptime": "Uptime",
+      "unknown": "—",
+      "warning": "Disk usage is above 90%.",
+      "unavailable": "Readings unavailable. Elti will try again in 30 seconds.",
+      "waiting": "Reading host status…"
+    },
     "columns": {
       "name": "Name",
       "address": "Address",

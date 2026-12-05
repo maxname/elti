@@ -366,6 +366,13 @@ export interface Group {
   updatedAt: number;
 }
 
+export interface HostSample {
+  load: number | null;
+  memoryPercent: number | null;
+  uptimeSeconds: number | null;
+  disk: { mount: string; percent: number } | null;
+}
+
 export interface Host {
   id: Id;
   label: string;
@@ -386,6 +393,7 @@ export interface Host {
   containersSudo?: boolean;
   /** Whether a terminal on this host starts the shell with Elti's hooks (where the settings allow it); on unless turned off. */
   shellIntegration?: boolean;
+  monitorOff?: boolean;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -510,6 +518,7 @@ export interface HostInput {
   agentSocket?: string | null;
   containersSudo?: boolean;
   shellIntegration?: boolean;
+  monitorOff?: boolean;
 }
 
 export interface ForwardInput {
@@ -958,6 +967,7 @@ export const api = {
   trayPanelResize: (height: number) => invoke<void>("tray_panel_resize", { height }),
 
   vault: () => invoke<Vault>("vault_snapshot"),
+  hostMonitor: (id: Id) => invoke<HostSample | null>("host_monitor", { id }),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),

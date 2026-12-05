@@ -75,3 +75,7 @@ Clear the checkboxes for entries you wish to leave behind. A host with the same 
 - [Move from SecureCRT](/docs/import-securecrt/)
 - [Move from Royal TSX](/docs/import-royal-tsx/)
 - [Move from iTerm2](/docs/import-iterm2/)
+
+## Monitoring an open session
+
+While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name; select the row to see the mount point and a warning when usage exceeds 90%. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in Edit Host.

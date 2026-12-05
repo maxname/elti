@@ -1,0 +1,15 @@
+Darwin
+{ 1.37 1.12 0.94 }
+8589934592
+{ sec = 1700000000, usec = 12345 } Tue Nov 14 22:13:20 2023
+1700123456
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               65536.
+Pages active:                            170000.
+Pages inactive:                           65536.
+Pages wired down:                        150000.
+ELTI_DISKS
+Filesystem      1024-blocks        Used   Available Capacity Mounted on
+/dev/disk3s1s1    482797652    11404000   122977260     9% /
+devfs                   444         444           0   100% /dev
+/dev/disk3s5      482797652   352400000   122977260    75% /System/Volumes/Data

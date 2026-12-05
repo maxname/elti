@@ -364,6 +364,7 @@ mod tests {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            monitor_off: None,
         }
     }
 
@@ -794,6 +795,7 @@ mod tests {
                 agent_socket: None,
                 containers_sudo: None,
                 shell_integration: None,
+                monitor_off: None,
             })
             .unwrap();
         vault

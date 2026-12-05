@@ -66,6 +66,7 @@ export function HostEditor({
   const [agentSocket, setAgentSocket] = useState(host?.agentSocket ?? "");
   const [knownSockets, setKnownSockets] = useState<string[]>([]);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
+  const [monitorOff, setMonitorOff] = useState(host?.monitorOff ?? false);
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const [shellIntegration, setShellIntegration] = useState(host?.shellIntegration ?? true);
   const integrationAllowed = useStore((s) => s.settings.terminal.shellIntegration ?? true);
@@ -126,6 +127,7 @@ export function HostEditor({
       agentAccess,
       ...(agentSocket !== (host?.agentSocket ?? "") ? { agentSocket: agentSocket.trim() } : {}),
       forwardAgent,
+      ...(monitorOff !== (host?.monitorOff ?? false) ? { monitorOff } : {}),
       containersSudo,
       shellIntegration,
     };
@@ -324,6 +326,7 @@ export function HostEditor({
               : t("hostEditor.forwardAgentOff")}
           </Hint>
         </FormRow>
+        <FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
         <FormRow label={t("hostEditor.containers")} top>
           <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
           <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>

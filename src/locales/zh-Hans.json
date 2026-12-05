@@ -826,6 +826,19 @@
     "quit": "退出 Elti"
   },
   "hosts": {
+    "monitor": {
+      "title": "监控",
+      "enable": "会话打开时显示指标",
+      "summary": "负载 {{load}} · 内存 {{memory}} · 磁盘 {{disk}} · 运行 {{uptime}}",
+      "load": "负载（1 分钟）",
+      "memory": "内存使用率",
+      "disk": "最满的磁盘",
+      "uptime": "运行时间",
+      "unknown": "—",
+      "warning": "磁盘使用率超过 90%。",
+      "unavailable": "无法读取指标。Elti 将在 30 秒后重试。",
+      "waiting": "正在读取主机状态…"
+    },
     "columns": {
       "name": "名称",
       "address": "地址",

@@ -176,6 +176,7 @@ async fn without_the_setting_or_for_a_host_that_turned_it_off_the_shell_is_plain
             agent_socket: None,
             containers_sudo: None,
             shell_integration: Some(false),
+            monitor_off: None,
         })
         .unwrap();
     let (sink, mut events) = collector();
@@ -249,8 +250,11 @@ async fn a_forced_command_runs_once_for_a_session() {
         .unwrap();
     let seen = output_until(&mut events, |seen| seen.contains("still-42")).await;
     assert!(seen.contains("still-42"), "{seen:?}");
-    // Long enough for anything Elti does when a session opens.
+    // Long enough for anything Elti does when a session opens; and the
+    // host's monitor, which samples over the session's connection, does
+    // not use this one.
     tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(env.core.monitor_host(env.host).await.is_none());
     assert_eq!(runs(&file), 1, "the forced command ran more than once");
     env.core.terminals.write(id, b"exit\n".to_vec()).unwrap();
     expect_closed(&mut events).await;

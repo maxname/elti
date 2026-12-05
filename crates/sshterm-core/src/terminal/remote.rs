@@ -75,11 +75,11 @@ pub(super) async fn spawn(
     }
 
     let (id, mut commands) = manager.register();
-    // A session with the hooks is told to the rest of Elti (which looks at
-    // the host's containers, with commands of its own) once it shows it runs
-    // Elti's command: a server that runs one of its own in place of every
-    // session's would run that again for each of them. Not at all for a
-    // host known to do so.
+    // Other commands for the host (its containers looked at, the host
+    // monitored) go over a session's connection, and the rest of Elti hears
+    // of the session, once it shows it runs Elti's command: a server that
+    // runs one of its own in place of every session's would run that again
+    // for each of them. Never for a host known to do so.
     manager.connected(id, host_id, client.clone(), shell, !integrate && !forced);
     let check = run.check;
     let manager = manager.clone();
@@ -108,7 +108,7 @@ pub(super) async fn spawn(
                             if head.windows(integration::STARTED.len()).any(|w| w == integration::STARTED) {
                                 started = true;
                                 head = Vec::new();
-                                manager.announce(host_id);
+                                manager.known_shell(id, host_id);
                             } else {
                                 let keep = head.len().saturating_sub(integration::STARTED.len());
                                 head.drain(..keep);

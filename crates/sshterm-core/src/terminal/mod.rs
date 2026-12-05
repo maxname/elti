@@ -89,7 +89,8 @@ pub(crate) enum Command {
 }
 
 /// The connection of a session on a host: the host, the client, and
-/// whether it runs the user's shell there.
+/// whether it runs the user's shell there, as far as Elti knows: other
+/// commands for the host go over it only then.
 type Connection = (Id, Arc<SshClient>, bool);
 
 #[derive(Default)]
@@ -181,20 +182,31 @@ impl TerminalManager {
         lock(&self.plain_shell).insert(host);
     }
 
-    /// `announce`: tell [`Self::on_connected`] now; else the session does
-    /// when it is known to run Elti's command ([`Self::announce`]).
+    /// `known`: the session is known to run the user's shell. Else it may
+    /// run a command the server put in its place, which would run again
+    /// for every command sent over the connection (its containers looked
+    /// at, the host monitored): the connection is offered for those only
+    /// once the session shows it runs Elti's ([`Self::known_shell`]).
     fn connected(
         &self,
         id: TerminalId,
         host: Id,
         client: Arc<SshClient>,
         shell: bool,
-        announce: bool,
+        known: bool,
     ) {
-        lock(&self.connections).insert(id, (host, client, shell));
-        if shell && announce {
+        lock(&self.connections).insert(id, (host, client, shell && known));
+        if shell && known {
             self.announce(host);
         }
+    }
+
+    /// The session `id` on `host` showed it runs the user's shell.
+    fn known_shell(&self, id: TerminalId, host: Id) {
+        if let Some(connection) = lock(&self.connections).get_mut(&id) {
+            connection.2 = true;
+        }
+        self.announce(host);
     }
 
     /// A shell session to `host` is open.
