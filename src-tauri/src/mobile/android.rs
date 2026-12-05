@@ -54,6 +54,15 @@ pub fn document_name(uri: &str) -> Result<String, String> {
     Ok(response.name)
 }
 
+/// The activity's task to the back, the app still running: what Android's
+/// Back does from an app's first screen since Android 12.
+pub fn to_background() -> Result<(), String> {
+    native()?
+        .run_mobile_plugin::<serde_json::Value>("toBackground", serde_json::json!({}))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 struct Bytes {
     data: String,

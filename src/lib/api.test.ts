@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CoreError, api, asCoreError, errorMessage, isCancelled } from "./api";
 import { applyLanguageSetting, i18n } from "./i18n";
 
-const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs", "/src-tauri/src/file_tools.rs", "/src-tauri/src/discovery.rs", "/src-tauri/src/phone_files.rs"], {
+const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs", "/src-tauri/src/file_tools.rs", "/src-tauri/src/discovery.rs", "/src-tauri/src/phone_files.rs", "/src-tauri/src/phone_back.rs"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -30,7 +30,7 @@ const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands
 function registered(): Set<string> {
   const lib = RUST["/src-tauri/src/lib.rs"];
   const list = lib.slice(lib.indexOf("generate_handler!["), lib.indexOf("]", lib.indexOf("generate_handler![")));
-  return new Set([...list.matchAll(/(?:commands|file_tools|discovery|phone_files)::(\w+)/g)].map((m) => m[1]));
+  return new Set([...list.matchAll(/(?:commands|file_tools|discovery|phone_files|phone_back)::(\w+)/g)].map((m) => m[1]));
 }
 
 /** Parameters Tauri fills in itself rather than taking from the call. */

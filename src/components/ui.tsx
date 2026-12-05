@@ -21,6 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
+import { useBack } from "../lib/back";
 import { leaveAsGhost, replay } from "../lib/motion";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
@@ -418,6 +419,8 @@ export function Sheet({
   const panel = useRef<HTMLFormElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // A phone's Back closes it, as Escape does.
+  useBack(layer, onClose);
 
   // The keyboard moves into the sheet, and goes back where it was afterwards.
   useEffect(() => {

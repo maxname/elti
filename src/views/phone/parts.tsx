@@ -3,10 +3,11 @@
 // finger can hit, and for a page opened from another a bar with Back.
 
 import { ChevronLeft, ChevronRight, Info, Plus, Search, TriangleAlert, X } from "lucide-react";
-import { type ReactNode, createContext, useContext } from "react";
+import { type ReactNode, createContext, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Lamp, cx } from "../../components/ui";
+import { useBack } from "../../lib/back";
 import { useStore } from "../../lib/store";
 
 /** A page's own head: its name, large, with its action, and what is under it (the search). */
@@ -67,8 +68,11 @@ export function PhoneSearch({ value, label, onChange }: { value: string; label: 
 /** The bar of a page opened from another: Back to it, this page's name, its tools. */
 export function PhoneNav({ back, onBack, title, children, compact }: { back: string; onBack(): void; title?: ReactNode; children?: ReactNode; compact?: boolean }) {
   const { t } = useTranslation();
+  const bar = useRef<HTMLElement>(null);
+  // The system's Back (Android's button, an iPhone's edge swipe) is this one.
+  useBack(bar, onBack);
   return (
-    <header className={cx("phone-nav", compact && "max-[360px]:gap-1!")}>
+    <header ref={bar} className={cx("phone-nav", compact && "max-[360px]:gap-1!")}>
       <button type="button" className="phone-back" aria-label={t("phone.backTo", { page: back })} onClick={onBack}>
         <ChevronLeft size={24} className="-ml-1 flex-none" style={{ strokeWidth: 2.2 }} />
         <span className="truncate">{back}</span>

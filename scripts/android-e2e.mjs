@@ -23,13 +23,18 @@
 //      again in its sheet, once the question is answered, runs it once
 //      more (its file, deleted on the server meanwhile, comes back), and
 //      the journal then holds it twice.
+//   8. the system's Back (KEYCODE_BACK, as the button or the gesture sends
+//      it): from the journal and from the host's files to the session, from
+//      the session to Hosts, closing the host's settings, and from Hosts
+//      Elti goes to the background, still running; brought back, its
+//      session is still connected and runs a command.
 //
 // What ran is checked on the server (`docker exec sshd`); what is drawn, in
 // the page, where the browser's text can be read (on a real GPU, drawn with
 // WebGL, it cannot, and only the server is asked).
 //
 // Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png,
-// android-files.png, android-journal.png).
+// android-files.png, android-journal.png, android-back.png).
 //
 //   node scripts/android-e2e.mjs <pid of sh.elti.app>
 // Env: SSHD_PORT (2222), SSHD_USER, SSHD_PASSWORD, OUT (android-e2e).
@@ -147,7 +152,7 @@ const label = "e2e-sshd";
 await until("the phone shell", `return !!document.querySelector('[data-shell="phone"] [role="tablist"]')`, 90);
 
 // A container left from an earlier run would already have the files: start without them.
-execFileSync("docker", ["exec", "sshd", "rm", "-f", "/tmp/elti-e2e", "/tmp/elti-after-ctrl-c", "/tmp/elti-e2e-sftp-ready"]);
+execFileSync("docker", ["exec", "sshd", "rm", "-f", "/tmp/elti-e2e", "/tmp/elti-after-ctrl-c", "/tmp/elti-e2e-sftp-ready", "/tmp/elti-after-back"]);
 
 console.log("saving the host");
 await page(`
@@ -261,5 +266,60 @@ await until("the command twice in the journal", `return ${journalRows}.length ==
 await tap('[data-phone-journal] button[aria-label="Back to Session"]');
 await until("the journal closed over the connected session", `return !document.querySelector("[data-phone-journal]") && document.querySelector('[data-session] [role=status]')?.textContent.startsWith('Connected')`, 10);
 
+console.log("the system's Back");
+/** Android's Back, with the keyboard down first (with it up, Back only takes it down). */
+async function pressBack() {
+  await page(`document.activeElement?.blur(); return true;`);
+  await sleep(500);
+  adb("shell", "input", "keyevent", "KEYCODE_BACK");
+}
+/** Page source: whether one of `selector` is on the screen (another tab's stays mounted, out of sight). */
+const shown = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.checkVisibility({ visibilityProperty: true }))`;
+const connected = `[...document.querySelectorAll("[data-session]")].some((el) => el.checkVisibility({ visibilityProperty: true }) && el.querySelector("[role=status]")?.textContent.startsWith("Connected"))`;
+// Leaving the screen would lock the vault where the phone can unlock it,
+// and this test has no finger to put on the emulator.
+await page(`
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  const settings = await invoke("settings_get");
+  await invoke("settings_set", { settings: { ...settings, vault: { ...settings.vault, lockOnSleep: false } } });
+  return true;
+`);
+await tap('[data-session] button[aria-label="Journal"]');
+await until("the journal again", `return ${shown("[data-phone-journal]")}`);
+await pressBack();
+await until("Back from the journal to the connected session", `return ${connected} && !document.querySelector("[data-phone-journal]")`, 15);
+await tap('[data-session] button[aria-label="Files"]');
+await until("the host's files again", `return ${shown("[data-phone-files]")}`);
+await pressBack();
+await until("Back from the files to the connected session", `return ${connected} && !${shown("[data-phone-files]")}`, 15);
+await pressBack();
+await until("Back from the session to Hosts", `return ${shown(row)}`, 15);
+await tap(`button[aria-label="Settings of ${label}"]`);
+await until("the host's settings", `return !!document.querySelector("[role=dialog]")`, 15);
+await pressBack();
+await until("Back closing the host's settings", `return !document.querySelector("[role=dialog]") && ${shown(row)}`, 15);
+const inFront = () => /mCurrentFocus=.*sh\.elti\.app/.test(adb("shell", "dumpsys", "window").toString());
+await pressBack();
+for (let i = 0; inFront(); i++) {
+  if (i > 20) {
+    shot("android-failed.png");
+    throw new Error("Back from Hosts did not take Elti to the background");
+  }
+  await sleep(500);
+}
+const still = adb("shell", "pidof", "sh.elti.app").toString().trim();
+if (still !== pid) throw new Error(`Back from Hosts closed Elti (was ${pid}, now ${still || "not running"})`);
+adb("shell", "am", "start", "-n", "sh.elti.app/.MainActivity");
+for (let i = 0; !inFront(); i++) {
+  if (i > 20) throw new Error("Elti did not come back to the front");
+  await sleep(500);
+}
+// A tap on the host goes back to its session, open all along.
+await tap(row);
+await until("the session still connected after the background", `return ${connected}`, 30);
+await typeLine("touch /tmp/elti-after-back");
+await untilOnServer("a command after coming back from the background", "/tmp/elti-after-back", 20);
+shot("android-back.png");
+
 socket.close();
-console.log(`Elti ran commands with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, stopped one with Ctrl+C, downloaded a file over SFTP and ran a command again from the journal, in the same session.`);
+console.log(`Elti ran commands with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, stopped one with Ctrl+C, downloaded a file over SFTP and ran a command again from the journal in the same session, and went back with the system's Back to the background and returned to it.`);
