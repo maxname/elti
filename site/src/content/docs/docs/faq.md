@@ -5,11 +5,11 @@ description: "Short answers about downloads, platforms, where data is kept, ~/.s
 
 ## Where do I download Elti?
 
-There is no release yet. Elti is at version 0.1 and is built from source for now: see [Installation](/docs/install/). Downloads will appear on the [Releases page](https://github.com/maxname/elti/releases).
+On the [download page](/download/), which has the latest release for macOS, Windows and Linux with checksums and system requirements; every release is also on the [Releases page](https://github.com/maxname/elti/releases). Until the first release is out, Elti is built from source: see [Installation](/docs/install/).
 
 ## Does it run on Windows, Linux or iOS?
 
-Elti runs on macOS. Windows and iOS are planned and the core is written with them in mind, but neither is built or tested today.
+Elti is built for macOS, Windows (x64 and Arm) and Linux (x64) from the same code, and is used and tested most on the Mac. On Windows and Linux there is no tray icon yet, so closing the main window quits Elti; on Linux the vault's key is kept in the Secret Service. iOS is planned and the core is written with it in mind, but it is not built today.
 
 ## Does Elti change my ~/.ssh/config or ~/.ssh/known_hosts?
 

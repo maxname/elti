@@ -88,6 +88,8 @@ Short, as macOS itself labels them. In Chinese, macOS's own words where it has t
 | Quit Elti | Завершить Elti | 退出 Elti |
 | Show in Finder | Показать в Finder | 在访达中显示 |
 | Keychain | Связка ключей | 钥匙串 |
+| Credential Manager (Windows) / Secret Service (Linux) | Диспетчер учётных данных / Secret Service | 凭据管理器 / Secret Service (GNOME Keyring, KWallet: not translated) |
+| Updates: Check Now, Install and Restart | Обновления: Проверить, Установить и перезапустить | 更新：立即检查、安装并重新启动 |
 | This PC (Windows) | Этот компьютер | 此电脑 (in a sentence: 这台电脑) |
 | Minimize / Maximize / Restore Down / Close (Windows) | Свернуть / Развернуть / Свернуть в окно / Закрыть | 最小化 / 最大化 / 向下还原 / 关闭 |
 

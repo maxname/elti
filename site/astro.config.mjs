@@ -94,7 +94,7 @@ export default defineConfig({
         },
       ],
       // The download page is outside the docs (src/pages), so the validator does not know it.
-      plugins: [starlightLinksValidator({ errorOnLocalLinks: true, exclude: ["/download/", "/ru/download/"] })],
+      plugins: [starlightLinksValidator({ errorOnLocalLinks: true, exclude: ["/download/", "/ru/download/", "/zh/download/"] })],
     }),
   ],
 });

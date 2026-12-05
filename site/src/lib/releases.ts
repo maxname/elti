@@ -150,18 +150,23 @@ export function detectOs(userAgent: string, platform = ""): Os | null {
   return null;
 }
 
+/** The site's languages (i18n/landing.ts). */
+type Lang = "en" | "ru" | "zh";
+
 /** "84.2 MB": sizes as the download buttons give them (decimal megabytes). */
-export function formatSize(bytes: number, lang: "en" | "ru"): string {
+export function formatSize(bytes: number, lang: Lang): string {
   const mb = bytes / 1_000_000;
   const text = mb >= 10 ? Math.round(mb).toString() : mb.toFixed(1);
   return lang === "ru" ? `${text.replace(".", ",")} МБ` : `${text} MB`;
 }
 
-/** "4 December 2026" / "4 декабря 2026 г.". */
-export function formatDate(iso: string, lang: "en" | "ru"): string {
+const DATE_LOCALE: Record<Lang, string> = { en: "en-GB", ru: "ru-RU", zh: "zh-CN" };
+
+/** "4 December 2026" / "4 декабря 2026 г." / "2026年12月4日". */
+export function formatDate(iso: string, lang: Lang): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return date.toLocaleDateString(DATE_LOCALE[lang], { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;

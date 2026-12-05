@@ -2,7 +2,7 @@
 // systems and signing follows release.yml and tauri.conf.json.
 
 import type { Arch, Kind, Os } from "../lib/releases";
-import type { Lang } from "./landing";
+import { type Lang, prefix } from "./landing";
 
 interface Words {
   meta: { title: string; description: string };
@@ -164,9 +164,74 @@ const ru: Words = {
   },
 };
 
-export const words: Record<Lang, Words> = { en, ru };
+const zh: Words = {
+  meta: {
+    title: "下载适用于 macOS、Windows 和 Linux 的 Elti",
+    description: "下载最新版 Elti：适用于 Apple 芯片和 Intel Mac 的通用应用，Windows 安装程序，以及 Linux 的 AppImage、.deb 和 .rpm。附校验和与系统要求。",
+  },
+  title: "下载 Elti",
+  lead: "适用于 macOS、Windows 和 Linux。免费开源，采用 MIT 许可证。",
+  eyebrow: (version, date) => `版本 ${version} · ${date}`,
+  soonEyebrow: "尚无正式版本",
+  pickFor: (os) => `下载 ${os} 版`,
+  pickNote: (file, size) => `${file} · ${size}。其他系统见下方。`,
+  others: "其他系统",
+  systemsLabel: "按系统下载",
+  os: { macos: "macOS", windows: "Windows", linux: "Linux" },
+  requires: {
+    macos: "macOS 11 Big Sur 或更高版本。同一个应用适用于 Apple 芯片和 Intel 芯片的 Mac。",
+    windows: "Windows 10 或 11，x64 或 Arm。需要 Microsoft Edge WebView2：Windows 11 已自带；在 Windows 10 上如果缺少，安装程序会自动添加。",
+    linux: "x64，glibc 2.35 或更高版本：Ubuntu 22.04、Debian 12、Fedora 36 及更高版本。需要 WebKitGTK 4.1，以及用于保存保管库密钥的 Secret Service（GNOME Keyring 或 KWallet）。",
+  },
+  arch: { universal: "Apple 芯片和 Intel", x64: "x64", arm64: "Arm" },
+  kind: { dmg: "磁盘映像", exe: "安装程序", msi: "MSI 安装包", appimage: "AppImage", deb: "Debian、Ubuntu", rpm: "Fedora、openSUSE" },
+  get: (kind, size) => `下载 ${kind} · ${size}`,
+  file: "文件",
+  forArch: "适用于",
+  size: "大小",
+  sha: "SHA-256",
+  noSha: "见 SHA256SUMS",
+  allFiles: "所有文件和早期版本",
+  notes: "发布说明",
+  sums: "SHA256SUMS",
+  soon: {
+    title: "第一个正式版本即将发布。",
+    text: "macOS、Windows 和 Linux 的下载会出现在这里和 GitHub Releases 上。在此之前，Elti 需要从源代码构建。",
+    releases: "GitHub Releases",
+    build: "从源代码构建",
+  },
+  unsigned: {
+    title: "打开未签名的版本",
+    intro: "此版本尚未由经过验证的开发者签名，因此系统会在首次打开前询问。它与 GitHub 上的源代码是同一个应用，校验和见下方。",
+    macos: [
+      "打开磁盘映像，将 Elti 拖到“应用程序”文件夹。",
+      "打开 Elti。macOS 提示无法验证它：点按“完成”。",
+      "打开“系统设置”›“隐私与安全性”，在底部找到“已阻止 Elti”的提示，点按“仍要打开”，然后确认。",
+    ],
+    windows: ["运行安装程序。如果 SmartScreen 提示已保护你的电脑，请点击“更多信息”，然后点击“仍要运行”。"],
+  },
+  linux: {
+    title: "在 Linux 上安装",
+    steps: [
+      { label: "AppImage：添加可执行权限后运行。它会自行更新。", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
+      { label: "Debian 和 Ubuntu：", code: "sudo apt install ./Elti_*_amd64.deb" },
+      { label: "Fedora 和 openSUSE：", code: "sudo dnf install ./Elti-*.x86_64.rpm" },
+    ],
+    keyring: ".deb 和 .rpm 还会把 elti 命令放进 PATH。Elti 将保管库的密钥保存在 Secret Service 中：GNOME 和 KDE 自带；在其他桌面环境中请安装 gnome-keyring。",
+  },
+  verify: {
+    title: "校验下载",
+    text: "每个文件的 SHA-256 都列在上方的表格和 SHA256SUMS 中。请与系统计算出的值比较：",
+  },
+  updates: {
+    title: "更新",
+    text: "安装后，Elti 会在启动时和每天一次查找新版本，并在你同意后安装：设置 › 通用 › 更新。",
+  },
+};
+
+export const words: Record<Lang, Words> = { en, ru, zh };
 
 /** The page's address in a language. */
 export function downloadHref(lang: Lang): string {
-  return lang === "ru" ? "/ru/download/" : "/download/";
+  return `${prefix(lang)}/download/`;
 }

@@ -5,11 +5,11 @@ description: "关于下载、平台、数据存放位置、~/.ssh/config、智�
 
 ## 在哪里下载 Elti？
 
-目前还没有正式版本。Elti 目前为 0.1 版，暂时需要从源代码构建：参见[安装](/zh/docs/install/)。之后可在 [Releases 页面](https://github.com/maxname/elti/releases)下载。
+在[下载页面](/zh/download/)：这里有适用于 macOS、Windows 和 Linux 的最新版本，附校验和与系统要求；所有版本也都在 [Releases 页面](https://github.com/maxname/elti/releases)上。在第一个正式版本发布之前，Elti 需要从源代码构建：参见[安装](/zh/docs/install/)。
 
 ## 它能在 Windows、Linux 或 iOS 上运行吗？
 
-Elti 运行在 macOS 上。Windows 和 iOS 版已在计划中，内核在编写时就考虑了它们，但目前都还没有构建和测试。
+Elti 用同一份代码为 macOS、Windows（x64 和 Arm）和 Linux（x64）构建，在 Mac 上使用和测试得最多。Windows 和 Linux 上暂时没有托盘图标，因此关闭主窗口会退出 Elti；在 Linux 上，保管库的密钥保存在 Secret Service 中。iOS 版已在计划中，内核在编写时就考虑了它，但目前还没有构建。
 
 ## Elti 会更改我的 ~/.ssh/config 或 ~/.ssh/known_hosts 吗？
 
