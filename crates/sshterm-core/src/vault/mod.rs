@@ -336,10 +336,18 @@ impl Vault {
     /// Removes every host, key, snippet, rule and known host key. The master
     /// key, the unlock password and the file stay: the vault is empty, not gone.
     pub fn erase(&self) -> Result<()> {
+        #[cfg(target_vendor = "apple")]
+        let mut device_keys = Vec::new();
         self.mutate(|data| {
+            #[cfg(target_vendor = "apple")]
+            device_keys.extend(data.keys.iter().filter_map(|key| key.enclave_tag));
             *data = forget(std::mem::take(data));
             Ok(())
         })?;
+        #[cfg(target_vendor = "apple")]
+        for tag in device_keys {
+            crate::enclave::delete(tag);
+        }
         self.unlocked.forget_all();
         Ok(())
     }

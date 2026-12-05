@@ -2,16 +2,16 @@
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 
-static NSData *tag(const char *id) {
-    return [[@"org.elti.ssh." stringByAppendingString:[NSString stringWithUTF8String:id]] dataUsingEncoding:NSUTF8StringEncoding];
+static NSData *tag(const char *uuid) {
+    return [[@"org.elti.ssh." stringByAppendingString:[NSString stringWithUTF8String:uuid]] dataUsingEncoding:NSUTF8StringEncoding];
 }
-static NSDictionary *query(const char *id) {
+static NSDictionary *query(const char *uuid) {
     return @{(__bridge id)kSecClass: (__bridge id)kSecClassKey,
              (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPrivate,
-             (__bridge id)kSecAttrApplicationTag: tag(id),
+             (__bridge id)kSecAttrApplicationTag: tag(uuid),
              (__bridge id)kSecUseDataProtectionKeychain: @YES};
 }
-int elti_enclave_create(const char *id, uint8_t *out) {
+int elti_enclave_create(const char *uuid, uint8_t *out) {
     @autoreleasepool {
         SecAccessControlRef acl = SecAccessControlCreateWithFlags(NULL, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                 kSecAccessControlPrivateKeyUsage | kSecAccessControlBiometryCurrentSet, NULL);
@@ -21,7 +21,7 @@ int elti_enclave_create(const char *id, uint8_t *out) {
               (__bridge id)kSecAttrTokenID: (__bridge id)kSecAttrTokenIDSecureEnclave,
               (__bridge id)kSecUseDataProtectionKeychain: @YES,
               (__bridge id)kSecPrivateKeyAttrs: @{
-                    (__bridge id)kSecAttrIsPermanent: @YES, (__bridge id)kSecAttrApplicationTag: tag(id),
+                    (__bridge id)kSecAttrIsPermanent: @YES, (__bridge id)kSecAttrApplicationTag: tag(uuid),
                     (__bridge id)kSecAttrAccessControl: CFBridgingRelease(acl)}};
         SecKeyRef key = SecKeyCreateRandomKey((__bridge CFDictionaryRef)attrs, NULL);
         if (!key) return 0;
@@ -29,14 +29,14 @@ int elti_enclave_create(const char *id, uint8_t *out) {
         NSData *bytes = public ? CFBridgingRelease(SecKeyCopyExternalRepresentation(public, NULL)) : nil;
         if (public) CFRelease(public);
         CFRelease(key);
-        if (bytes.length != 65) { SecItemDelete((__bridge CFDictionaryRef)query(id)); return 0; }
+        if (bytes.length != 65) { SecItemDelete((__bridge CFDictionaryRef)query(uuid)); return 0; }
         memcpy(out, bytes.bytes, 65);
         return 1;
     }
 }
-size_t elti_enclave_sign(const char *id, const uint8_t *data, size_t len, uint8_t *out) {
+size_t elti_enclave_sign(const char *uuid, const uint8_t *data, size_t len, uint8_t *out) {
     @autoreleasepool {
-        NSMutableDictionary *q = [query(id) mutableCopy];
+        NSMutableDictionary *q = [query(uuid) mutableCopy];
         q[(__bridge id)kSecReturnRef] = @YES;
         CFTypeRef key = NULL;
         if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &key) != errSecSuccess) return 0;
@@ -49,6 +49,6 @@ size_t elti_enclave_sign(const char *id, const uint8_t *data, size_t len, uint8_
         return signature.length;
     }
 }
-void elti_enclave_delete(const char *id) {
-    @autoreleasepool { SecItemDelete((__bridge CFDictionaryRef)query(id)); }
+void elti_enclave_delete(const char *uuid) {
+    @autoreleasepool { SecItemDelete((__bridge CFDictionaryRef)query(uuid)); }
 }
