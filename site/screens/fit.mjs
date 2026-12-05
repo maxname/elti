@@ -43,6 +43,8 @@ export const SCENES = {
   importConfig: MAIN,
   split: MAIN,
   terminal: MAIN,
+  "terminal-ai": MAIN,
+  "phone-terminal-ai": PHONE,
   connecting: MAIN,
   hostKey: MAIN,
   hostKeyChanged: MAIN,

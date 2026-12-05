@@ -290,7 +290,7 @@ describe("TerminalView: title bar", () => {
     const { container } = renderTerminal();
     const tools = container.querySelector("header")!.lastElementChild!;
     const names = [...tools.children].map((element) => element.getAttribute("aria-label") ?? element.textContent);
-    expect(names).toEqual(["Browse files", "Split right", "Split down", "Show snippets", "Session recording", expect.stringContaining("Search or jump to…")]);
+    expect(names).toEqual(["Browse files", "Split right", "Split down", "Show snippets", "Terminal Assistant", "Session recording", expect.stringContaining("Search or jump to…")]);
   });
 });
 

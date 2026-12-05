@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HostMark, Lamp, cx } from "../../components/ui";
+import { AssistantButton } from "../../components/terminal/Assistant";
 import { type ScreenControl, asTyped } from "../../components/terminal/Screen";
 import { type PaneReport, SessionPane } from "../../components/terminal/SessionPane";
 import { NOTHING_HEARD, sessionState } from "../../components/terminal/session";
@@ -98,6 +99,8 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
             </>
           }
         >
+          <AssistantButton key={`${pane.id}:${pane.attempt}`} screen={() => control.current} host={pane.hostId}
+            note={pane.note} open={open} active={active} phone />
           <button type="button" aria-label={t("terminal.cast.title")} aria-haspopup="dialog" className="flex size-11 items-center justify-center text-ink2" onClick={() => setRecordings(true)}><Circle size={17} /></button>
           <button
             type="button"

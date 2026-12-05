@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { ProfileMark } from "../components/ProfileMenu";
 import { StatusBar, StatusItem, usePaneSlide, usePaneToggle } from "../components/panes";
+import { AssistantButton } from "../components/terminal/Assistant";
 import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } from "../components/terminal/layout";
 import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
 import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
@@ -370,6 +371,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         >
           <Braces size={16} />
         </ToolButton>
+        <AssistantButton key={`${focused.id}:${focused.attempt}`} screen={() => screenOf(focused.id)} host={focused.hostId}
+          note={focused.note} open={focused.status === "open"} active={active} />
         <ToolButton label={t("terminal.cast.title")} onClick={()=>setCastOpen(true)}><Radio size={16}/></ToolButton>
         <PaletteButton />
       </TitleTools>

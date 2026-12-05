@@ -10,6 +10,7 @@ WEB_ORIGIN = "https://staging.elti.sh"
 ENTITLEMENT_AUDIENCE = "elti-sandbox"
 ENTITLEMENT_KID = "sandbox-1"
 PADDLE_PRO_CHECKOUT_ENABLED = "false"
+AI_PROXY_ENABLED = "false"
 
 [[d1_databases]]
 binding = "DB"

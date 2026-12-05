@@ -19,3 +19,11 @@ The build only bundles and writes an output directory. Vitest runs the routes wi
 - **Entitlement signing:** Generate a dedicated Ed25519 keypair for the sandbox. Store the unpadded base64url PKCS#8 private key as `ENTITLEMENT_PRIVATE_KEY`. Provide the raw 32-byte public key and corresponding `ENTITLEMENT_KID`, issuer and audience for the client pin. Keep private signing material out of clients and the repository. Coordinate public pin rotation with a client release before changing the signing key.
 
 Fixture tests use no provider credentials. Once staging is provisioned, validate provider callbacks, mail delivery, an approved Paddle.js checkout, a declined payment, close and resume, a portal cancellation, a refund and offline verification with the sandbox public key.
+
+### Hosted terminal assistant
+
+`POST /v1/ai/requests` requires a live session and an active personal AI grant. The client sends the exact approved content in `input`, a model, an output-token cap and a unique `Idempotency-Key`. A successful response streams `delta`, `done` or `error` events. D1 stores request IDs, model price version, timestamps and usage costs for 90 days. The Worker does not persist requests or responses.
+
+The sandbox Worker ships with `AI_PROXY_ENABLED=false`. Before enabling it, apply migration `0002_ai_usage.sql`, configure `AI_ANTHROPIC_KEY` as a Worker secret, agree provider retention terms, and configure spend alerts. Enable the separate client build option `ELTI_HOSTED_AI=true` when testing a signed `ai_proxy` grant. A hosted request uses only the Anthropic Sonnet model in the versioned allowlist. Workspace access currently covers personal accounts.
+
+Reservations include pending requests and settle once. Daily limits are $0.25 per account, $0.25 per personal scope and $5 globally in UTC. The per-minute limits are 12 per account and 120 globally. Concurrent limits are two per account or scope and 20 globally. The upstream abort deadline is 90 seconds. Cost unknown after a cancellation or connection failure is charged at the reserved amount. A retry is a new approved request with a new key.

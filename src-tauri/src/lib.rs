@@ -7,6 +7,7 @@
 //! store below, and for phones in `mobile`.
 
 mod account;
+mod ai;
 mod background;
 mod cli_install;
 mod commands;
@@ -273,6 +274,7 @@ pub fn run() {
             #[cfg(any(target_os = "macos", windows))]
             menu::install(&handle)?;
             app.manage(account::AccountState::default());
+            app.manage(ai::AssistantState::default());
             account::refresh_after_launch(handle.clone());
             app.manage(AppState {
                 core,
@@ -322,6 +324,12 @@ pub fn run() {
             account::account_cancel,
             account::account_logout,
             account::account_portal,
+            ai::ai_status,
+            ai::ai_settings,
+            ai::ai_host,
+            ai::ai_prepare,
+            ai::ai_send,
+            ai::ai_cancel,
             commands::app_info,
             commands::prompt_answer,
             commands::cli_install,

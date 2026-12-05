@@ -44,6 +44,7 @@ const SCENES = {
   clientImport: MAIN,
   split: MAIN,
   terminal: MAIN,
+  "terminal-ai": MAIN,
   files: MAIN,
   forwards: MAIN,
   snippets: MAIN,
