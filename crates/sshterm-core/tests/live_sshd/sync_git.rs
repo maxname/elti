@@ -94,6 +94,7 @@ async fn sync_goes_through_a_git_repository_on_a_host_over_ssh() {
             monitor_off: None,
             transport: None,
             persistent_session: None,
+            journal: None,
         })
         .unwrap();
     assert_eq!(b.sync_now().await.phase, Phase::Idle);
