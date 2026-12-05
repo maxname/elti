@@ -8,30 +8,30 @@ Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs a
 
 [Русский](README.ru.md) · [简体中文](README.zh-Hans.md)
 
-**Download:** [elti.sh/download](https://elti.sh/download) has the latest public builds (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64), or Windows 11 on Arm (Arm64), an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36), and a signed APK for Android 8.0 or later. Installed, Elti looks for updates when it starts and once a day and installs one when asked (Settings › General › Updates). The iPhone and iPad app requires iOS or iPadOS 16 or later. See the [mobile guide](https://elti.sh/docs/mobile/) to build it with Xcode.
+**Download:** [elti.sh/download](https://elti.sh/download) has the latest public builds (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64), or Windows 11 on Arm (Arm64), an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36), and a signed APK for Android 8.0 or later. Desktop builds check for updates when enabled and install them with your approval (Settings › General › Updates). The iPhone and iPad app requires iOS or iPadOS 16 or later. See the [mobile guide](https://elti.sh/docs/mobile/) to build it with Xcode.
 
 On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), so one of them has to be running. Linux has no tray icon yet: closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## What it does
 
-- **Hosts.** Label, address, user, port, group, tags and a colour. A host can be reached through another host (ProxyJump, chains included). Existing hosts and keys can be imported from `~/.ssh/config`.
-- **Terminal.** SSH sessions and local shells in tabs and split panes. A lost connection is shown as lost and can be reconnected in place.
+- **Hosts.** Label, address, user, port, group, tags and a colour. A host can be reached through another host (ProxyJump, chains included). On desktop, existing hosts and keys can be imported from `~/.ssh/config`.
+- **Terminal.** SSH sessions and local shells in desktop tabs and split panes. Mobile shows one terminal session at a time. A lost connection is shown as lost and can be reconnected in place.
 - **Environments.** Local shell profiles and Docker or Podman on your computer and saved SSH hosts. Android provides its system shell. On iOS you can open shells in containers on your hosts.
-- **Files.** Two panes, this computer and the server, with uploads and downloads over SFTP and a list of transfers.
+- **Files.** Two desktop panes, this computer and the server, with uploads and downloads over SFTP and a list of transfers.
 - **Port forwarding.** Local, remote and dynamic (SOCKS5) rules that are saved per host and started and stopped by hand.
 - **Snippets.** Saved commands that are typed into the shell of the open session.
 - **Keys.** Ed25519 and RSA 4096 keys can be generated in the app; existing private keys can be imported. The public key is one click away.
 - **Known hosts.** A new server's key is shown for you to accept before signing in, and a changed key stops the connection until you decide.
 
-Signing in follows the order OpenSSH users expect: the key saved for the host, the saved password, the SSH agent, then whatever the server asks for (one-time codes and the like).
+Signing in follows the order OpenSSH users expect: the key saved for the host, the saved password, the SSH agent on desktop, then whatever the server asks for (one-time codes and the like).
 
 ![Elti on macOS with an SSH tab split into three panes](site/src/assets/screens/en/split.webp)
 
 ## How secrets are kept
 
-Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The 32-byte key to it is kept in the macOS Keychain (the Credential Manager on Windows, the Secret Service on Linux), so the file on its own is of no use to anyone. Development builds use a separate vault with a key file beside it and never touch the Keychain or the vault of an installed app.
+Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The key is protected separately by the macOS or iOS Keychain, Windows Credential Manager, Linux Secret Service, or Android Keystore. Desktop development builds use a separate vault with a key file beside it.
 
-The vault can be locked: by hand (**Lock Now**, ⌃⌘L), when the Mac sleeps or its screen locks, and after a set time without use (Settings › Vault). A locked vault forgets its contents in memory until it is unlocked with Touch ID or the password of the Mac account; on other systems, with a password of the vault's own, kept as an Argon2id hash. While it is locked, a marker file `vault.locked` lies beside the vault, and `elti` refuses to work. The lock keeps the vault from the screen and from agents, not from someone who can already read your files and Keychain.
+In **Settings › Vault** you can lock it by hand or after inactivity. macOS can also lock it on sleep or screen lock, and the mobile app can lock it when you leave Elti. Unlock it with Touch ID or your macOS account password, with biometrics or the device screen lock on mobile, or with a vault password on Windows and Linux. A desktop lock also blocks the CLI and its MCP server. See [Security](https://elti.sh/docs/security/) for the storage details.
 
 **Export…** writes the whole vault, secrets included, to one file encrypted with a password you choose (Argon2id, then XChaCha20-Poly1305 over a versioned header); **Import…** adds what such a file holds and removes nothing.
 

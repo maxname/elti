@@ -5,6 +5,8 @@ description: "标签页中的 SSH 会话和本地 shell、分屏、同时向多�
 
 每个会话都在主窗口的一个标签页中打开：到某台主机的 SSH 会话，或这台 Mac 上的 shell。标签页可以分成多个窗格，每个窗格有自己的会话。
 
+下方的桌面示例使用 macOS。Windows 和 Linux 的按键见[快捷键](/zh/docs/shortcuts/)，手机端会话管理见[移动端指南](/zh/docs/mobile/)。
+
 ![一个标签页分为三个窗格：web-01 和 web-02 接收相同的输入，db-primary 正在跟踪日志。](../../../../assets/screens/zh/split.webp)
 
 ## 打开会话

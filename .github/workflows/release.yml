@@ -121,6 +121,10 @@ jobs:
             echo
             echo "Elti $VERSION installers are listed below. For iOS and iPadOS 16 or later, see the [mobile build guide](https://elti.sh/docs/mobile/)."
             echo
+            echo "SSH-клиент с открытым кодом для macOS, Windows, Linux, iOS и Android: хосты, вкладки и панели, SFTP, проброс портов, локальные оболочки и Docker. Все секреты — в зашифрованном хранилище."
+            echo
+            echo "适用于 macOS、Windows、Linux、iOS 和 Android 的开源 SSH 客户端，支持主机管理、标签页与分屏、SFTP、端口转发、本地 Shell 和 Docker，所有机密均保存在加密保管库中。"
+            echo
             echo "Downloads and system requirements · [English](https://elti.sh/download/) · [Русский](https://elti.sh/ru/download/) · [简体中文](https://elti.sh/zh/download/)"
             echo
             echo "| System | File |"

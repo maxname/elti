@@ -5,6 +5,8 @@ description: "The encrypted vault that holds hosts, passwords and keys; locking 
 
 Open **Settings › Vault** to manage the vault. The location of `vault.bin` and how its key is stored depend on the platform. See [Security](/docs/security/) for the paths and key stores.
 
+On a phone, enable **When Elti leaves the screen** to lock the vault when Elti goes into the background.
+
 ![Vault settings: unlocked with Touch ID, locks when the Mac sleeps and after 15 minutes without use, with export and import below.](../../../assets/screens/en/settings-vault.webp)
 
 ## Locking
@@ -30,7 +32,9 @@ Vault lock methods vary by platform. On macOS use Touch ID or your account passw
 
 ## Export and import
 
-**Export…** writes the whole vault, passwords and private keys included, to one file encrypted with a password you choose. The password needs at least 8 characters; without it the file cannot be opened, and Elti does not keep it. Exporting requires local authentication.
+Export and erase require an unlocked vault. macOS, iOS and Android also ask for local authentication.
+
+**Export…** writes the whole vault, passwords and private keys included, to one file encrypted with a password you choose. The password needs at least 8 characters; without it the file cannot be opened, and Elti does not keep it.
 
 **Import…** takes such a file and its password and adds what it holds to the vault, including what was deleted here since; nothing is removed. Where the file has a different host key for a server than the one saved here, the saved one is kept, and Elti says how many.
 
@@ -48,4 +52,4 @@ An export can be imported by any copy of Elti, on any supported device.
 
 ## Erasing
 
-**Erase Vault…** removes every host, key, snippet, port forwarding rule and known host key from this Mac, after Touch ID or your Mac password. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.
+**Erase Vault…** removes every host, key, snippet, port forwarding rule and known host key from this device. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.

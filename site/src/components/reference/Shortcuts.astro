@@ -28,14 +28,14 @@ const { head, or, words } = {
       [...new Set([...mac.keys(), ...other.keys()])].map((id) => (
         <tr>
           {[mac.get(id), other.get(id)].map((binding) => (
-          <td class="ref-keys">
-            {binding?.chords.map((keys, at) => (
-              <>
-                {at > 0 && <span class="ref-muted"> {or} </span>}
-                {keys.map((key) => <kbd>{words[key] ?? key}</kbd>)}
-              </>
-            )) ?? "—"}
-          </td>
+            <td class="ref-keys">
+              {binding?.chords.map((keys, at) => (
+                <>
+                  {at > 0 && <span class="ref-muted"> {or} </span>}
+                  {keys.map((key) => <kbd>{words[key] ?? key}</kbd>)}
+                </>
+              )) ?? "—"}
+            </td>
           ))}
           <td>{(mac.get(id) ?? other.get(id))?.text}</td>
         </tr>
