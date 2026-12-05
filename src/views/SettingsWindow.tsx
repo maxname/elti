@@ -56,15 +56,18 @@ import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from
 
 type Pane = "general" | "terminal" | "connections" | "vault" | "sync" | "account" | "team";
 
-const PANES: { id: Pane; icon: LucideIcon }[] = [
+const ALL_PANES: { id: Pane; icon: LucideIcon }[] = [
   { id: "general", icon: SlidersHorizontal },
   { id: "terminal", icon: SquareTerminal },
   { id: "connections", icon: ArrowLeftRight },
   { id: "vault", icon: Lock },
   { id: "sync", icon: RefreshCw },
   { id: "account", icon: UserRound },
-  ...(ACCOUNT ? [{ id: "team" as const, icon: UsersRound }] : []),
+  { id: "team", icon: UsersRound },
 ];
+
+// Account and Team only in a build that has them (src/lib/features.ts).
+const PANES = ALL_PANES.filter((p) => (p.id !== "account" && p.id !== "team") || ACCOUNT);
 
 const PANE_KEY = "settings-pane";
 
@@ -203,7 +206,7 @@ export function SettingsWindow() {
                 {pane === "connections" && <ConnectionsPane />}
                 {pane === "vault" && <VaultPane />}
                 {pane === "sync" && <SyncPane />}
-                {pane === "account" && <AccountPane />}
+                {ACCOUNT && pane === "account" && <AccountPane />}
                 {ACCOUNT && pane === "team" && <TeamPane />}
                 {notice?.tone === "error" && <Refusal className="flex-none !basis-auto">{notice.text}</Refusal>}
               </>

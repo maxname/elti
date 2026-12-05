@@ -51,6 +51,8 @@ jobs:
           retention-days: 14
 
       - run: pnpm build
+      # A build without ELTI_ACCOUNT=1 has no Settings › Account (src/lib/features.ts).
+      - run: node scripts/release/no-account.mjs
 
   # Rulesets do not count job checks from workflow_dispatch. Publish the
   # actual job results as commit statuses for the automated screenshot PR.

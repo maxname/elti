@@ -348,6 +348,13 @@ jobs:
             --bundles ${{ matrix.bundles }}
             --config tauri.release.json
 
+      # The account and paid service are not in a release until the service
+      # is live: the interface this build put in dist/ must not have them
+      # (src/lib/features.ts, scripts/release/no-account.mjs).
+      - name: No account in the build
+        shell: bash
+        run: node scripts/release/no-account.mjs
+
       - name: Collect the files
         shell: bash
         env:
@@ -454,6 +461,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: pnpm tauri android build --apk --target aarch64 armv7 x86_64
 
+      # The account and paid service are not in a release until the service
+      # is live: the interface this build put in dist/ must not have them
+      # (src/lib/features.ts, scripts/release/no-account.mjs).
+      - name: No account in the build
+        shell: bash
+        run: node scripts/release/no-account.mjs
+
       - name: Check the signature
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -536,6 +550,13 @@ jobs:
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
         run: pnpm tauri ios build --export-method app-store-connect
+
+      # The account and paid service are not in a release until the service
+      # is live: the interface this build put in dist/ must not have them
+      # (src/lib/features.ts, scripts/release/no-account.mjs).
+      - name: No account in the build
+        shell: bash
+        run: node scripts/release/no-account.mjs
 
       - name: Upload to TestFlight
         if: needs.prepare.outputs.publish == 'true'

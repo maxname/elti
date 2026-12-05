@@ -8,6 +8,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ACCOUNT } from "../lib/features";
 import { type AppInfo, DEFAULT_SETTINGS, type Settings, type SshKey, type Vault, type VaultLock } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useLock } from "../lib/lock";
@@ -105,6 +106,18 @@ describe("the Settings window", () => {
     localStorage.setItem("settings-pane", "shortcuts");
     await open();
     expect(tab("General")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("has no Account in a build without ELTI_ACCOUNT, as every release build is, even when it was the section last looked at", async () => {
+    expect(ACCOUNT).toBe(false);
+    localStorage.setItem("settings-pane", "account");
+    await open();
+    const sections = within(screen.getByRole("navigation", { name: "Settings sections" })).getAllByRole("button");
+    expect(sections.map((b) => b.textContent)).toEqual(["General", "Terminal", "Connections", "Vault", "Sync"]);
+    expect(tab("General")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText(/sign in|send code/i)).toBeNull();
+    // Nothing asked the core about an account.
+    expect(sent.some((s) => s.cmd.startsWith("account_"))).toBe(false);
   });
 
   it("says why when the settings cannot be read, and offers Try Again", async () => {

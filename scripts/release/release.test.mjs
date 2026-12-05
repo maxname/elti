@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
+import { ACCOUNT_COMMANDS, accountIn } from "./no-account.mjs";
 import { changes } from "./notes.mjs";
 import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
 
@@ -190,6 +193,53 @@ describe('downstream manifests', () => {
   it('refuses stale, incomplete and ambiguous inputs', () => {
     for (const text of [sums.replace('1.2.3_universal', '1.2.2_universal'), sums.slice(1), `${sums}\n${sums}`]) {
       expect(() => packageValues('v1.2.3', text, 'MIT', '2026-12-05')).toThrow();
+    }
+  });
+});
+
+describe("a release build has no account", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+  it("is told by the account's commands in the bundle", () => {
+    // As Vite leaves `invoke("account_status")` in a build with ELTI_ACCOUNT=1.
+    expect(accountIn('const a={status:()=>T("account_status"),portal:()=>T("account_portal")};')).toEqual(["account_status", "account_portal"]);
+    expect(accountIn("x=`account_email`;y='account_logout'")).toEqual(["account_email", "account_logout"]);
+    // A release build: other commands, and "account" in the words of other errors.
+    expect(accountIn('T("settings_get");const m="The account to sign in as.";const k="accountUnavailable";')).toEqual([]);
+  });
+
+  it("knows every command of the account the interface calls", () => {
+    const called = [...read("src/lib/account.ts").matchAll(/invoke<[^>]*>\("(account_\w+)"/g)].map((m) => m[1]);
+    expect(called.length).toBeGreaterThan(0);
+    expect([...called].sort()).toEqual([...ACCOUNT_COMMANDS].sort());
+  });
+
+  it("is checked after every build of the app in release.yml, and after the interface's build in CI", () => {
+    const release = read(".github/workflows/release.yml");
+    const builds = ["--config tauri.release.json", "pnpm tauri android build", "pnpm tauri ios build"];
+    for (const build of builds) {
+      // The last of them: iOS builds for the simulator on a trial run, then for the App Store.
+      const after = release.slice(release.lastIndexOf(build));
+      const check = after.indexOf("node scripts/release/no-account.mjs");
+      expect(check, build).toBeGreaterThan(0);
+      // The very next step: no other step between the build and the check.
+      expect(after.slice(0, check).match(/- name: .*/g), build).toEqual(["- name: No account in the build"]);
+    }
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toMatch(/- run: pnpm build\n(\s*#.*\n)?\s*- run: node scripts\/release\/no-account\.mjs/);
+  });
+
+  it("is never built with ELTI_ACCOUNT by the workflows or the Tauri configuration", () => {
+    for (const path of [
+      ".github/workflows/release.yml",
+      ".github/workflows/ci.yml",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/tauri.android.conf.json",
+      "src-tauri/tauri.ios.conf.json",
+    ]) {
+      // Comments may name it; nothing may set it.
+      const code = read(path).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+      expect(code, path).not.toMatch(/ELTI_ACCOUNT\s*[:=]/);
     }
   });
 });

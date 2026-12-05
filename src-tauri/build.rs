@@ -1,6 +1,10 @@
 use std::path::Path;
 
 fn main() {
+    // Elti's account and paid service (Settings › Account, its sign-in, the
+    // customer portal, the license refresh and Team) are built only when asked for,
+    // with ELTI_ACCOUNT=1, until the service is live. Release builds leave it
+    // unset. `src/lib/features.ts` reads the same variable for the interface.
     println!("cargo:rerun-if-env-changed=ELTI_ACCOUNT");
     println!("cargo:rustc-check-cfg=cfg(elti_account)");
     if std::env::var("ELTI_ACCOUNT").as_deref() == Ok("1") {

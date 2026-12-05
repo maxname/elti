@@ -25,6 +25,20 @@ fn error(code: &'static str) -> Error {
     Error::coded(code, code, [])
 }
 
+/// Whether this build has the account at all: only one built with
+/// `ELTI_ACCOUNT=1` (see build.rs). Without it Settings has no Account pane,
+/// nothing is refreshed after launch, and every account command refuses, so
+/// nothing reaches the account service.
+pub const ENABLED: bool = cfg!(elti_account);
+
+fn available() -> Result<()> {
+    if ENABLED {
+        Ok(())
+    } else {
+        Err(error("accountUnavailable"))
+    }
+}
+
 fn time() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -614,6 +628,9 @@ fn external(url: &str, host: &str, path: Option<&str>) -> bool {
 }
 
 pub fn refresh_after_launch(app: AppHandle) {
+    if !ENABLED {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AccountState>();
         let mut interval = tokio::time::interval(Duration::from_secs(300));
@@ -640,6 +657,7 @@ pub fn refresh_after_launch(app: AppHandle) {
 
 #[tauri::command]
 pub async fn account_status(app: AppHandle, state: State<'_, AccountState>) -> Command<Status> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     account.load(&app).map_err(|e| e.describe())?;
     account.refresh(&app).await.map_err(|e| e.describe())
@@ -652,6 +670,7 @@ pub async fn account_email(
     replaces: Option<String>,
     language: String,
 ) -> Command<Challenge> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     let mut body = json!({ "email": email });
     if let Some(replaces) = replaces {
@@ -677,6 +696,7 @@ pub async fn account_verify(
     challenge: String,
     code: String,
 ) -> Command<Status> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     account.load(&app).map_err(|e| e.describe())?;
     let response = account
@@ -703,6 +723,7 @@ pub async fn account_oauth(
     provider: String,
     link: bool,
 ) -> Command<()> {
+    available().map_err(|e| e.describe())?;
     let (host, path) = match provider.as_str() {
         "apple" => ("appleid.apple.com", "/auth/authorize"),
         "google" => ("accounts.google.com", "/o/oauth2/v2/auth"),
@@ -744,6 +765,7 @@ pub async fn account_exchange(
     app: AppHandle,
     state: State<'_, AccountState>,
 ) -> Command<Option<Status>> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     let cancellation = state.1.load(Ordering::Acquire);
     let attempt = account
@@ -789,6 +811,7 @@ pub async fn account_exchange(
 
 #[tauri::command]
 pub async fn account_cancel(state: State<'_, AccountState>) -> Command<()> {
+    available().map_err(|e| e.describe())?;
     state.1.fetch_add(1, Ordering::AcqRel);
     state.0.lock().await.attempt = None;
     Ok(())
@@ -796,6 +819,7 @@ pub async fn account_cancel(state: State<'_, AccountState>) -> Command<()> {
 
 #[tauri::command]
 pub async fn account_logout(app: AppHandle, state: State<'_, AccountState>) -> Command<()> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     account.load(&app).map_err(|e| e.describe())?;
     let saved = account.saved.as_ref().map(|saved| saved.refresh.clone());
@@ -874,6 +898,7 @@ mod billing_portal_tests {
 
 #[tauri::command]
 pub async fn account_portal(app: AppHandle, state: State<'_, AccountState>) -> Command<()> {
+    available().map_err(|e| e.describe())?;
     let mut account = state.0.lock().await;
     account.load(&app).map_err(|e| e.describe())?;
     let response = account
@@ -891,4 +916,25 @@ pub async fn account_portal(app: AppHandle, state: State<'_, AccountState>) -> C
     app.opener()
         .open_url(portal.url, None::<&str>)
         .map_err(|_| error("accountUnavailable").describe())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A build without `ELTI_ACCOUNT=1`, as every release build is, has no
+    /// account: each command says the service is unavailable before it
+    /// touches storage or the network.
+    #[cfg(not(elti_account))]
+    #[test]
+    fn a_build_without_the_flag_has_no_account() {
+        let refused = available().unwrap_err().describe();
+        assert_eq!(refused.code, "accountUnavailable");
+    }
+
+    #[cfg(elti_account)]
+    #[test]
+    fn a_build_with_the_flag_has_the_account() {
+        assert!(available().is_ok());
+    }
 }

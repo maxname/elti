@@ -7,6 +7,7 @@ import { ArrowLeftRight, KeyRound, Lock, Network, RefreshCw, Settings as Setting
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ACCOUNT } from "../../lib/features";
 import { lockLine, useLock } from "../../lib/lock";
 import { useStore } from "../../lib/store";
 import { AccountPane } from "../AccountPane";
@@ -32,7 +33,8 @@ const ICONS: Record<SettingsPage, typeof KeyRound> = {
 };
 
 export function PhoneSettings({ initial = null }: { initial?: SettingsPage | null }) {
-  const [page, setPage] = useState<SettingsPage | null>(initial);
+  // Account only in a build that has it (src/lib/features.ts).
+  const [page, setPage] = useState<SettingsPage | null>(initial === "account" && !ACCOUNT ? null : initial);
   const vault = useStore((s) => s.vault);
   const os = useStore((s) => s.info?.capabilities.os);
   const lock = useLock((s) => s.lock);
@@ -67,7 +69,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
           {page === "connections" && <ConnectionsPane />}
           {page === "vault" && <VaultPane />}
           {page === "sync" && <SyncPane />}
-          {page === "account" && <AccountPane />}
+          {ACCOUNT && page === "account" && <AccountPane />}
         </div>
       </>
     );
@@ -87,7 +89,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         {row("general")}
         {row("terminal")}
         {row("connections")}
-        {row("account")}
+        {ACCOUNT && row("account")}
         <PhoneGroup name={t("phone.settingsList.vault")} />
         {row("vault", lock ? <span className="font-sans">{lockLine(lock, Date.now(), os ?? "")}</span> : undefined)}
         {row("keys", undefined, count(vault.keys.length))}

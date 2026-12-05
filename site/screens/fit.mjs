@@ -88,7 +88,6 @@ export const SCENES = {
   "settings-connections": SETTINGS,
   "settings-vault": SETTINGS,
   "settings-sync": SETTINGS,
-  "settings-account": SETTINGS,
   ...(process.env.ELTI_ACCOUNT === "1" ? { "settings-team": SETTINGS, "team-hosts": MAIN } : {}),
   menubar: MENU_BAR,
   "phone-hosts": PHONE,

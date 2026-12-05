@@ -72,6 +72,8 @@ pnpm tauri build    # build the desktop packages for this system
 
 Both commands build the `elti` command first and place it inside the app.
 
+Elti's account and paid service (**Settings › Account**: sign-in, the license and the customer portal) are left out of a build until the service is live. To work on them, build with `ELTI_ACCOUNT=1`, for example `ELTI_ACCOUNT=1 pnpm tauri dev`. Release builds never set it, and both CI and `release.yml` check that the interface they built has no account in it (`scripts/release/no-account.mjs`).
+
 ## Tests
 
 ```bash

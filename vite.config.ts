@@ -7,7 +7,10 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  define: { __ELTI_ACCOUNT__: JSON.stringify(process.env.ELTI_ACCOUNT === "1") },
+  // Build-time features: see src/lib/features.ts.
+  define: {
+    __ELTI_ACCOUNT__: JSON.stringify(process.env.ELTI_ACCOUNT === "1"),
+  },
   clearScreen: false,
   server: {
     port: 1420,
