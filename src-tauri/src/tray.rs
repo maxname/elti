@@ -1,77 +1,93 @@
 //! Elti in the macOS menu bar and in the Windows system tray: the glyph, the
 //! number of tunnels running (beside it on a Mac, in its tooltip on
-//! Windows), and a menu that turns tunnels on and off, brings back an open
-//! session or connects to a host without going through the window first.
+//! Windows), and the panel a click on it opens (tray_panel.rs), which turns
+//! tunnels on and off, brings back an open session or connects to a host
+//! without going through the window first.
 //!
-//! The menu is the system's own and is built again whenever what it shows
-//! changes: a tunnel's state (from the core), the vault or the open sessions
-//! (from the main window, through `tray_update`), or the settings.
+//! The glyph is brought up to date whenever what it says changes: a tunnel's
+//! state (from the core), the open sessions (from the main window, through
+//! `tray_update`, which the panel hears too), or the settings.
 //!
-//! The same menu on both. What differs is the system's way: a Mac opens the
-//! menu on a click and colours the template glyph itself; Windows opens it
-//! on a right click, brings the window back on a left one, and is given the
-//! glyph in the colour of the taskbar (tray_glyph.rs), drawn again when the
-//! taskbar turns light or dark.
+//! What differs is the system's way: a Mac opens the panel on a press and
+//! colours the template glyph itself; Windows opens it on a left click and
+//! keeps a short system menu (Open Elti, Quit Elti) for a right one, and is
+//! given the glyph in the colour of the taskbar (tray_glyph.rs), drawn again
+//! when the taskbar turns light or dark.
 
 use std::sync::Mutex;
 
 use serde_json::json;
 use sshterm_core::forward::ForwardStatus;
-use sshterm_core::model::Id;
 #[cfg(target_os = "macos")]
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 #[cfg(windows)]
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::i18n;
-use crate::menu_text::{HostEntry, Line, PREFIX, Rule, Session, lines, tooltip};
-use crate::{AppState, show_main};
+use crate::menu_text::{PREFIX, Session, tooltip};
+use crate::{AppState, show_main, tray_panel};
 
 const ID: &str = "elti";
 
 static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
+/// The press that opens the panel: a Mac opens the menus of its menu bar on
+/// the press, Windows its flyouts on the release.
+#[cfg(target_os = "macos")]
+const OPENS_ON: MouseButtonState = MouseButtonState::Down;
+#[cfg(windows)]
+const OPENS_ON: MouseButtonState = MouseButtonState::Up;
+
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(ID)
         .tooltip("Elti")
-        .menu(&Menu::new(app)?);
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .icon_templated(Image::from_bytes(crate::tray_glyph::TEMPLATE)?)
-        .show_menu_on_left_click(true);
-    #[cfg(windows)]
-    let builder = builder
-        .icon(crate::tray_glyph::glyph(taskbar::light())?)
-        // The menu on a right click; a left click brings the window back.
+        // The panel on a (left) click; on Windows the short menu on a right one.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
+                button_state,
+                rect,
                 ..
             } = event
+                && button_state == OPENS_ON
             {
-                show_main(tray.app_handle());
+                tray_panel::toggle(tray.app_handle(), rect);
             }
         });
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(Image::from_bytes(crate::tray_glyph::TEMPLATE)?);
+    #[cfg(windows)]
+    let builder = builder
+        .icon(crate::tray_glyph::glyph(taskbar::light())?)
+        .menu(&short_menu(app)?);
     builder.build(app)?;
     #[cfg(windows)]
     taskbar::watch(app);
+    if let Err(e) = tray_panel::create(app) {
+        log::error!("the menu bar panel could not be made: {e}");
+    }
     refresh(app);
     Ok(())
 }
 
-/// The sessions open in the main window have changed.
+/// The sessions open in the main window have changed; the panel lists them.
 pub fn set_sessions(app: &AppHandle, sessions: Vec<Session>) {
-    *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = sessions;
+    *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = sessions.clone();
+    // The panel reads the vault again too: the main window says this after changing it.
+    let _ = app.emit_to(tray_panel::LABEL, "tray-sessions", sessions);
     refresh(app);
 }
 
-/// Builds the menu again from the state of things now. Safe to call from any
-/// thread: the work is done on the main one.
+/// The sessions open in the main window, for the panel.
+pub fn sessions() -> Vec<Session> {
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Brings the glyph up to date with the state of things now. Safe to call
+/// from any thread: the work is done on the main one.
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -90,10 +106,14 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
     };
     let Ok(core) = state.core.clone() else {
         tray.set_visible(false)?;
+        tray_panel::hide(app);
         return Ok(());
     };
     let shown = core.settings.get().general.menu_bar;
     tray.set_visible(shown)?;
+    if !shown {
+        tray_panel::hide(app);
+    }
     // On Windows the icon is the only way back to a hidden window: taken
     // away while the window is hidden, it brings the window back first.
     #[cfg(windows)]
@@ -105,62 +125,47 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
         show_main(app);
     }
 
-    let vault = core.vault.snapshot();
     let statuses = core.forwards.statuses();
-    let rules: Vec<Rule> = vault
+    let running = core
+        .vault
+        .snapshot()
         .forwards
         .iter()
-        .map(|f| Rule {
-            id: f.id,
-            label: &f.label,
-            status: statuses
-                .get(&f.id)
-                .cloned()
-                .unwrap_or(ForwardStatus::Stopped),
-        })
-        .collect();
-    let hosts: Vec<HostEntry> = vault
-        .hosts
-        .iter()
-        .map(|h| HostEntry {
-            id: h.id,
-            label: &h.label,
-            last_connected_at: h.last_connected_at,
-        })
-        .collect();
-    let sessions = SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let (lines, running) = lines(i18n::current(), &rules, &hosts, &sessions);
-
+        .filter(|f| matches!(statuses.get(&f.id), Some(ForwardStatus::Active { .. })))
+        .count();
     set_count(&tray, running)?;
+    tray_panel::rename(app);
     #[cfg(windows)]
-    taskbar::paint(&tray)?;
-    let menu = Menu::new(app)?;
-    for line in lines {
-        match line {
-            Line::Note(text) => menu.append(&MenuItem::new(app, text, false, None::<&str>)?)?,
-            Line::Toggle { id, title, on } => menu.append(&CheckMenuItem::with_id(
-                app,
-                id,
-                title,
-                true,
-                on,
-                None::<&str>,
-            )?)?,
-            Line::Item { id, title } => {
-                menu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?
-            }
-            Line::Submenu { title, items } => {
-                let submenu = Submenu::new(app, title, true)?;
-                for (id, title) in items {
-                    submenu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?;
-                }
-                menu.append(&submenu)?
-            }
-            Line::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
-        }
+    {
+        taskbar::paint(&tray)?;
+        // In the language of the moment.
+        tray.set_menu(Some(short_menu(app)?))?;
     }
-    tray.set_menu(Some(menu))?;
     Ok(())
+}
+
+/// The short menu a right click on the icon opens on Windows: back to the
+/// window, and out, for when the panel is not what is wanted.
+#[cfg(windows)]
+fn short_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let text = crate::menu_text::tray_menu(i18n::current());
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        format!("{PREFIX}open"),
+        text.open,
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        format!("{PREFIX}quit"),
+        text.quit,
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
 }
 
 /// The number beside the glyph: tunnels running, none when there are none.
@@ -170,14 +175,20 @@ fn set_count(tray: &TrayIcon<Wry>, running: usize) -> tauri::Result<()> {
     tray.set_tooltip(Some(tooltip(i18n::current(), running)))
 }
 
-/// Acts on a click in the menu; `false` when the item is not one of ours.
+/// Acts on a click in the Windows icon's short menu; `false` when the item
+/// is not one of ours.
 pub fn handle(app: &AppHandle, id: &str) -> bool {
     let Some(action) = id.strip_prefix(PREFIX) else {
         return false;
     };
     let (what, arg) = action.split_once(':').unwrap_or((action, ""));
+    act(app, what, arg);
+    true
+}
+
+/// Does what was chosen in the panel or the short menu.
+pub fn act(app: &AppHandle, what: &str, arg: &str) {
     match what {
-        "forward" => toggle_forward(app, arg),
         "tab" => {
             show_main(app);
             let _ = app.emit_to("main", "tray", json!({ "action": "tab", "id": arg }));
@@ -191,36 +202,15 @@ pub fn handle(app: &AppHandle, id: &str) -> bool {
             let _ = app.emit_to("main", "tray", json!({ "action": "forwards" }));
         }
         "open" => show_main(app),
-        "quit" => crate::quit::request(app, crate::quit::Path::Menu),
-        _ => {}
-    }
-    true
-}
-
-/// Starts a rule that is off or failed, stops one that runs. A question the
-/// start needs (a host key, a password) brings the main window up.
-fn toggle_forward(app: &AppHandle, id: &str) {
-    let Ok(id) = id.parse::<Id>() else { return };
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let Ok(core) = state.core.clone() else { return };
-    let running = matches!(
-        core.forwards.statuses().get(&id),
-        Some(ForwardStatus::Active { .. } | ForwardStatus::Starting)
-    );
-    if running {
-        core.forwards.stop(id);
-    } else {
-        tauri::async_runtime::spawn(async move {
-            // A failure is kept as the rule's state, and shown in the menu and the window.
-            if let Err(e) = core.forwards.start(&core.ssh(), id).await {
-                log::info!("a tunnel started from the menu bar failed: {e}");
+        "settings" => {
+            if let Err(e) = crate::settings_window::open(app) {
+                log::error!("the Settings window could not be opened: {e}");
             }
-        });
+        }
+        // The same way out as Cmd+Q: with sessions open, Elti may ask first.
+        "quit" => crate::quit::request(app, crate::quit::Path::Menu),
+        _ => log::warn!("the menu bar panel asked for {what}, which is not a thing it does"),
     }
-    // The check mark flips on click; the menu is built again to show the real state.
-    refresh(app);
 }
 
 /// Whether the Windows taskbar is light or dark, and the glyph in its colour.

@@ -35,21 +35,12 @@
       }
     },
     "window": {
-      "settings": "Настройки"
+      "settings": "Настройки",
+      "menuBarPanel": "Elti в строке меню",
+      "trayPanel": "Elti в области уведомлений"
     },
     "tray": {
-      "noRules": "Правил проброса портов нет",
-      "noneRunning": "Туннели не запущены",
-      "running_one": "Запущено туннелей: {{running}} из {{count}}",
-      "running_few": "Запущено туннелей: {{running}} из {{count}}",
-      "running_many": "Запущено туннелей: {{running}} из {{count}}",
-      "running_other": "Запущено туннелей: {{running}} из {{count}}",
-      "starting": "{{label}} (запускается…)",
-      "failed": "{{label}} (сбой)",
-      "openSessions": "Открытые сеансы",
-      "connectTo": "Подключиться к",
       "open": "Открыть Elti",
-      "forwards": "Проброс портов…",
       "quit": "Завершить Elti",
       "tooltip_one": "Elti, запущен {{count}} туннель",
       "tooltip_few": "Elti, запущено {{count}} туннеля",
@@ -2600,5 +2591,24 @@
       "lookOn": "Искать на {{host}}",
       "noContainers": "У {{name}} на {{host}} нет контейнеров."
     }
+  },
+  "menuBar": {
+    "title": "Elti в строке меню",
+    "titleTray": "Elti в области уведомлений",
+    "tunnels": "Туннели",
+    "noRules": "Правил проброса портов пока нет.",
+    "sessions": "Открытые сеансы",
+    "sessionFor": "{{title}}, открыт {{time}}",
+    "justOpened": "< 1 мин",
+    "search": "Подключиться к хосту",
+    "found": "Хосты",
+    "noMatch": "Нет хостов по запросу «{{query}}».",
+    "open": "Открыть Elti",
+    "forwards": "Проброс портов…",
+    "settings": "Настройки…",
+    "quit": "Завершить Elti",
+    "locked": "Хранилище заблокировано",
+    "lockedHint": "Разблокируйте его в Elti, чтобы увидеть туннели и хосты.",
+    "notRead": "Elti не смог прочитать хранилище: {{reason}}"
   }
 }

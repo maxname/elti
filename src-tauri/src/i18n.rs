@@ -1,15 +1,15 @@
-//! The words the shell says itself: the menu bar, the menu bar item, window
-//! titles, and an error shown in a menu. They come from the frontend's own
-//! catalogues (`src/locales/*.json`), so that there is one place to translate
-//! and one test that the languages agree; the shell reads the `native` and
-//! `errors` parts of them. The syntax is i18next's, as far as it is used
+//! The words the shell says itself: the menu bar, the tooltip of the menu bar
+//! item and the short menu of the tray icon on Windows, window titles. They
+//! come from the frontend's own catalogues (`src/locales/*.json`), so that
+//! there is one place to translate and one test that the languages agree;
+//! the shell reads the `native` part of them (the menu bar item's panel is a
+//! page, and says its words, errors included, itself). The syntax is i18next's, as far as it is used
 //! here: `{{name}}` for a value and `_one`/`_few`/`_many`/`_other` after a key
 //! for the forms of a number (Chinese has one form, `_other`).
 
 use std::sync::{OnceLock, RwLock};
 
 use serde_json::Value;
-use sshterm_core::error::Described;
 use sshterm_core::settings::Language;
 
 const EN: &str = include_str!("../../src/locales/en.json");
@@ -77,65 +77,6 @@ pub fn text_count(language: Language, key: &str, count: usize, args: &[(&str, &s
         return text(language, &exact, &all);
     }
     text(language, &format!("{key}_other"), &all)
-}
-
-/// An error from the core in `language`: the most specific sentence the
-/// catalogues have for its code (`io.timedOut`, else `io` where that is a
-/// sentence rather than a family of them), else the English message the core
-/// sent, else a plain "something went wrong". Never a catalogue key, never a
-/// `{{name}}` left unfilled and never nothing: the frontend's `errorMessage`
-/// (`src/lib/api.ts`) says errors the same way.
-pub fn error_text(language: Language, error: &Described) -> String {
-    if error.code != "invalid" {
-        // The error underneath, in its own words, stands for the English reason.
-        let cause = error
-            .cause
-            .as_deref()
-            .map(|cause| error_text(language, cause));
-        let mut args: Vec<(&str, &str)> = error
-            .args
-            .iter()
-            .filter(|(name, _)| cause.is_none() || name.as_str() != "reason")
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
-        if let Some(cause) = &cause {
-            args.push(("reason", cause.as_str()));
-        }
-        if let Some(words) = known_words(language, &error.code, &args) {
-            return words;
-        }
-    }
-    let message = error.message.trim();
-    if message.is_empty() {
-        text(language, "errors.unknown", &[])
-    } else {
-        message.to_owned()
-    }
-}
-
-/// The sentence for the most specific part of `code` that has one, in
-/// `language` or else in English, with `args` put in. A key that names a
-/// family of sentences, or one that asks for a value not in `args`, is passed
-/// over.
-fn known_words(language: Language, code: &str, args: &[(&str, &str)]) -> Option<String> {
-    let parts: Vec<&str> = code.split('.').collect();
-    (1..=parts.len()).rev().find_map(|length| {
-        let key = format!("errors.{}", parts[..length].join("."));
-        let template = lookup(catalogue(language), &key)
-            .or_else(|| lookup(catalogue(Language::English), &key))?;
-        let given = |name: &str| args.iter().any(|(n, _)| *n == name);
-        placeholders(template)
-            .all(given)
-            .then(|| fill(template, args))
-    })
-}
-
-/// The names a template asks for: `{{path}}`, `{{ size, number }}`.
-fn placeholders(template: &str) -> impl Iterator<Item = &str> {
-    template.split("{{").skip(1).filter_map(|piece| {
-        let (inside, _) = piece.split_once("}}")?;
-        Some(inside.split(',').next().unwrap_or_default().trim())
-    })
 }
 
 /// The CLDR plural category of a whole number, as `Intl.PluralRules` (and so
@@ -235,199 +176,6 @@ mod tests {
             text(ChineseSimplified, "native.window.settings", &[]),
             "设置"
         );
-    }
-
-    #[test]
-    fn core_errors_are_said_by_their_code_and_unknown_ones_in_english() {
-        let error = sshterm_core::Error::AuthFailed {
-            user: "deploy".into(),
-            host: "web-01".into(),
-        }
-        .describe();
-        assert_eq!(
-            error_text(English, &error),
-            "authentication failed for deploy@web-01",
-            "English says what the core says"
-        );
-        assert_eq!(
-            error_text(Russian, &error),
-            "не удалось войти как deploy@web-01"
-        );
-
-        // The reason underneath is said in the same language.
-        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let error = sshterm_core::Error::coded(
-            "cannotWriteFile",
-            "cannot write /tmp/key: permission denied",
-            [
-                ("path", "/tmp/key".into()),
-                ("reason", "permission denied".into()),
-            ],
-        )
-        .because(&sshterm_core::Error::Io(denied))
-        .describe();
-        assert_eq!(
-            error_text(Russian, &error),
-            "не удалось записать /tmp/key: отказано в доступе"
-        );
-
-        // A cause stands for `{{reason}}` even where the English gave no reason value.
-        let mut bare = error.clone();
-        bare.args.remove("reason");
-        assert_eq!(
-            error_text(Russian, &bare),
-            "не удалось записать /tmp/key: отказано в доступе"
-        );
-
-        assert_eq!(
-            error_text(ChineseSimplified, &error),
-            "无法写入 /tmp/key：权限不足"
-        );
-
-        let plain = Described::plain("something only English knows");
-        assert_eq!(error_text(Russian, &plain), "something only English knows");
-        let unknown = Described {
-            code: "noSuchCode".into(),
-            ..Described::plain("the English")
-        };
-        assert_eq!(error_text(Russian, &unknown), "the English");
-    }
-
-    fn coded(code: &str, args: &[(&str, &str)], message: &str) -> Described {
-        Described {
-            code: code.into(),
-            args: args
-                .iter()
-                .map(|(name, value)| ((*name).into(), (*value).into()))
-                .collect(),
-            message: message.into(),
-            cause: None,
-        }
-    }
-
-    #[test]
-    fn an_error_takes_the_most_specific_sentence_there_is() {
-        let kex = error_text(English, &coded("ssh.kex", &[], "kex"));
-        assert_eq!(
-            error_text(English, &coded("ssh.kex.newAlgorithm", &[], "kex: new")),
-            kex
-        );
-        assert_ne!(kex, "kex", "ssh.kex has a sentence of its own");
-        assert_eq!(
-            error_text(Russian, &coded("io.connectionRefused.again", &[], "x")),
-            error_text(Russian, &coded("io.connectionRefused", &[], "y")),
-        );
-    }
-
-    #[test]
-    fn a_family_or_an_unknown_code_is_said_in_the_cores_english() {
-        for code in [
-            "io",
-            "sftp",
-            "cli",
-            "ssh",
-            "notFound",
-            "io.newKind",
-            "noSuchCode",
-            "a.b.c",
-        ] {
-            assert_eq!(
-                error_text(Russian, &coded(code, &[], "the core's own words")),
-                "the core's own words",
-                "{code}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_sentence_that_would_keep_a_gap_is_passed_over() {
-        // `cannotList` reads "cannot list {{path}}: {{reason}}": without a path it is not said.
-        assert_eq!(
-            error_text(English, &coded("cannotList", &[], "cannot list the folder")),
-            "cannot list the folder"
-        );
-        // A value with braces of its own is not a gap.
-        assert_eq!(
-            error_text(
-                English,
-                &coded(
-                    "cannotReadFile",
-                    &[("path", "/tmp/{{x}}"), ("reason", "gone")],
-                    "x"
-                )
-            ),
-            "cannot read /tmp/{{x}}: gone"
-        );
-    }
-
-    #[test]
-    fn nothing_from_the_core_is_said_as_something_went_wrong() {
-        assert_eq!(
-            error_text(English, &coded("io", &[], "")),
-            "something went wrong"
-        );
-        assert_eq!(
-            error_text(English, &coded("noSuchCode", &[], "   ")),
-            "something went wrong"
-        );
-        assert_eq!(
-            error_text(English, &Described::plain("")),
-            "something went wrong"
-        );
-        assert_eq!(
-            error_text(Russian, &coded("io", &[], "")),
-            "что-то пошло не так"
-        );
-        assert_eq!(
-            error_text(ChineseSimplified, &coded("io", &[], "")),
-            "出了点问题"
-        );
-    }
-
-    #[test]
-    fn the_cause_is_said_whatever_step_its_words_come_from() {
-        let mut error = coded("cannotReadFile", &[("path", "a")], "x");
-        error.cause = Some(Box::new(coded("io", &[], "odd failure")));
-        assert_eq!(error_text(English, &error), "cannot read a: odd failure");
-        error.cause = Some(Box::new(coded("io", &[], "")));
-        assert_eq!(
-            error_text(English, &error),
-            "cannot read a: something went wrong"
-        );
-    }
-
-    #[test]
-    fn an_error_never_shows_a_key_or_a_gap() {
-        for code in [
-            "io",
-            "io.",
-            ".io",
-            "errors",
-            "errors.io",
-            "",
-            "sftp.other.x",
-            "required",
-            "key",
-            "cannotList",
-        ] {
-            for message in ["", "words"] {
-                for language in [English, Russian, ChineseSimplified] {
-                    let said = error_text(language, &coded(code, &[], message));
-                    assert!(!said.is_empty(), "{code:?} said nothing");
-                    assert!(
-                        !said.contains("errors.") && !said.contains("{{"),
-                        "{code:?} said {said:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_template_names_what_it_asks_for() {
-        let names: Vec<_> = placeholders("{{a}} → {{ b, number }} and {{c").collect();
-        assert_eq!(names, ["a", "b"]);
-        assert_eq!(placeholders("no values").count(), 0);
     }
 
     /// Every key the shell asks for is in both catalogues, in every form a

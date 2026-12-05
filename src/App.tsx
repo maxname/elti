@@ -24,7 +24,7 @@ import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
-import { HOME, type Section, notifyError, useStore } from "./lib/store";
+import { HOME, type Section, notifyError, openSince, tabColor, useStore } from "./lib/store";
 import { watchForUpdates } from "./lib/updates";
 import { EnvironmentsView } from "./views/EnvironmentsView";
 import { FilesView } from "./views/FilesView";
@@ -269,7 +269,7 @@ export function App() {
           .getState()
           // A split tab is one line, named after its hosts.
           .tabs.filter((tab) => tab.kind === "terminal" && tab.panes.some((pane) => pane.status === "open"))
-          .map((tab) => ({ tabId: tab.id, title: tabLabel(tab) }));
+          .map((tab) => ({ tabId: tab.id, title: tabLabel(tab), color: tabColor(tab), since: openSince(tab) }));
         void api.trayUpdate(sessions).catch(() => undefined);
       }, 150);
     };

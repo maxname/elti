@@ -231,14 +231,16 @@ export function Switch({
   on,
   onChange,
   disabled,
+  ...rest
 }: {
   label: string;
   on: boolean;
   onChange(on: boolean): void;
   disabled?: boolean;
-}) {
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onChange" | "role" | "type" | "className">) {
   return (
     <button
+      {...rest}
       type="button"
       role="switch"
       aria-checked={on}

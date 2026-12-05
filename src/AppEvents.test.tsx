@@ -268,12 +268,14 @@ describe("the menu bar item", () => {
     expect(useStore.getState().section).toBe("forwards");
   });
 
-  it("hears of the sessions that are open, named after their hosts, once things settle", async () => {
+  it("hears of the sessions that are open, named after their hosts, with their colour and when they opened", async () => {
     await start();
     const [web] = twoTabs();
-    act(() => useStore.getState().updateTerminal(web, { status: "open" }));
+    act(() => useStore.getState().updateTerminal(web, { status: "open", openedAt: 1_700_000_000_000 }));
     await waitFor(() =>
-      expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([{ tabId: web, title: "web-01" }]),
+      expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([
+        { tabId: web, title: "web-01", color: expect.stringMatching(/./), since: 1_700_000_000_000 },
+      ]),
     );
   });
 
@@ -283,7 +285,9 @@ describe("the menu bar item", () => {
     const [web] = twoTabs();
     act(() => useStore.getState().updateTerminal(web, { status: "open" }));
     await waitFor(() =>
-      expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([{ tabId: web, title: "web-01" }]),
+      expect(sent.filter((s) => s.cmd === "tray_update").at(-1)?.args.sessions).toEqual([
+        { tabId: web, title: "web-01", color: expect.stringMatching(/./), since: null },
+      ]),
     );
   });
 

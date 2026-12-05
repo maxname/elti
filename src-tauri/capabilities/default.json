@@ -4,7 +4,8 @@
   "description": "What the windows may ask the shell to do, besides the app's own commands",
   "windows": [
     "main",
-    "settings"
+    "settings",
+    "tray"
   ],
   "permissions": [
     "core:default",

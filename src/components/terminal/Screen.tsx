@@ -620,7 +620,9 @@ export function Screen({
           const time = clock(Date.now());
           term.write(`${notice(remote ? t("terminal.notice.reconnected", { time }) : t("terminal.notice.restarted", { time }))}\r\n`);
         }
-        updateTerminal(pane.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
+        // Back after a drop, it is the same session as far as the time open goes.
+        const openedAt = pane.lostAt !== null && pane.openedAt ? pane.openedAt : Date.now();
+        updateTerminal(pane.id, { status: "open", note: null, opened: true, openedAt, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
         // Connecting may have added a known host and stamped the host's last use.
         if (pane.hostId) void useStore.getState().refreshVault();
         // The window may have been resized while the connection was being made.
