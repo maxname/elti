@@ -4,7 +4,7 @@ How to build and test the app is in the [README](README.md#building). This file 
 
 ## The site
 
-[elti.sh](https://elti.sh) is the landing page and the documentation, in English (at the root) and Russian (under `/ru/`), built with Astro and Starlight from `site/`. Cloudflare Pages builds it from `main`. [`site/README.md`](site/README.md) says where everything is.
+[elti.sh](https://elti.sh) is the landing page and the documentation, in English (at the root), Russian (under `/ru/`) and Simplified Chinese (under `/zh/`), built with Astro and Starlight from `site/`. Cloudflare Pages builds it from `main`. [`site/README.md`](site/README.md) says where everything is.
 
 ```bash
 pnpm install --frozen-lockfile   # at the root; one lockfile for the app and the site
@@ -27,12 +27,12 @@ These parts of the docs are made from the app's sources at build time. Change th
 The readers are in `site/src/reference/`, the components that show them in `site/src/components/reference/`. Some things they cannot know and you tell them:
 
 - **A new setting**: which words of the Settings window name it, in `SETTING_DOCS` (`site/src/reference/settings.ts`). Until then the page lists it by its name.
-- **A new or reworded command, argument or MCP tool**: its Russian, in `site/src/reference/translations.ts`. Until then the Russian page shows the English.
-- **A new key**: add it to `src/lib/shortcuts.ts` and match it with `isShortcut()` rather than reading `event.key` by hand; say what it does in `shortcuts` of both catalogues. A key the macOS menu carries also needs its `menu` accelerator, which a test holds to `src-tauri/src/menu.rs`.
+- **A new or reworded command, argument or MCP tool**: its Russian and Chinese, in `site/src/reference/translations.ts`. Until then those pages show the English.
+- **A new key**: add it to `src/lib/shortcuts.ts` and match it with `isShortcut()` rather than reading `event.key` by hand; say what it does in `shortcuts` of every catalogue. A key the macOS menu carries also needs its `menu` accelerator, which a test holds to `src-tauri/src/menu.rs`.
 
 ### What you write
 
-Everything else is written by hand, in both languages: what a feature is for, how to use it, what to look out for. When a pull request changes what users see, change the page that describes it in the same pull request, in English (`site/src/content/docs/docs/`) and Russian (`site/src/content/docs/ru/docs/`). The words on the pages quote the interface: if you rename a button, search the docs for the old name.
+Everything else is written by hand, in every language: what a feature is for, how to use it, what to look out for. When a pull request changes what users see, change the page that describes it in the same pull request, in English (`site/src/content/docs/docs/`), Russian (`site/src/content/docs/ru/docs/`) and Simplified Chinese (`site/src/content/docs/zh/docs/`, terms from `docs/i18n-glossary.md`). The words on the pages quote the interface: if you rename a button, search the docs for the old name.
 
 ### The Docs check
 
@@ -57,7 +57,7 @@ pnpm --dir site docs-check --base origin/main
 
 ### Screenshots
 
-The pictures of the app on the site are of the real interface: `site/screens/` renders `src/App.tsx` with the Tauri API stubbed and demo data in the vault, and shoots each scene in headless Chromium in both languages.
+The pictures of the app on the site are of the real interface: `site/screens/` renders `src/App.tsx` with the Tauri API stubbed and demo data in the vault, and shoots each scene in headless Chromium in every language.
 
 ```bash
 pnpm --dir site screenshots              # every scene; CHROME=/path/to/chromium if it is not found

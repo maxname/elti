@@ -3,6 +3,9 @@ title: "elti 命令与 MCP"
 description: "在脚本中，以及通过 Model Context Protocol 在 AI 智能体中，对你共享的主机运行命令、读写文件和启动隧道。"
 ---
 
+import CliCommands from "../../../../components/reference/CliCommands.astro";
+import McpTools from "../../../../components/reference/McpTools.astro";
+
 Elti 附带一个命令行工具 `elti`，用于你选择共享的主机。它与正在运行的应用并行工作，而不是取代应用：保管库归应用所有，`elti` 只以只读方式打开它。
 
 ## 智能体可以做什么
@@ -20,17 +23,11 @@ Elti 附带一个命令行工具 `elti`，用于你选择共享的主机。它�
 
 ## 命令
 
-```text
-elti hosts [--json]                         列出共享的主机
-elti exec <host> [--timeout <s>] <command>  运行命令，原样传回其输出和退出码
-elti log [-n <count>]                       显示通过 elti 执行过的操作
-elti mcp                                    在标准输入和输出上提供 Model Context Protocol 服务
-```
+<CliCommands lang="zh" />
 
-- `<host>` 是主机的名称或 id。
-- `elti exec` 在没有终端、没有输入的情况下运行命令，并原样传回其输出和退出码。如果无法访问主机，`elti` 以 255 退出；被 `--timeout` 中断的命令以 124 退出，且可能仍在主机上运行。
-- `elti log` 默认显示最近 20 条记录。
-- `--data-dir <dir>`（或 `ELTI_DATA_DIR`）会使用该目录中的保管库及旁边的 `master.key`，而不是应用的保管库。
+上面的列表和表格读取自命令本身的定义，因此与此版本的 `elti` 一致；`elti help <command>` 给出相同的说明，但用英文。
+
+被 `--timeout` 中断的命令可能仍在主机上运行：`elti` 只是不再等待它，并不会停止该命令。
 
 ```console
 $ elti hosts
@@ -51,16 +48,7 @@ active
 
 `elti mcp` 在标准输入和输出上提供 Model Context Protocol 服务，包含以下工具：
 
-| 工具 | 作用 |
-| --- | --- |
-| `list_hosts` | 共享给智能体的主机。 |
-| `run_command` | 在共享主机上运行命令，返回其输出和退出码。没有终端、没有输入，因此任何会提问的程序都会失败或立即结束。默认限时 60 秒，可另行指定，最长 600 秒；过长的输出会从中间截断。 |
-| `list_directory` | 列出目录：每个条目的类型、权限、大小、最后修改时间和名称。 |
-| `read_file` | 读取文本文件，默认最多 256 KiB，可请求更多，最多 1 MiB。 |
-| `write_file` | 写入最大 1 MiB 的文本文件，如已存在则替换。其所在目录必须已存在。 |
-| `list_port_forwards` | 共享主机的端口转发规则，以及每条规则是否正在此服务器中运行。 |
-| `start_port_forward` | 启动其中一条规则。它在 MCP 服务器内运行，并随服务器停止。 |
-| `stop_port_forward` | 停止由 `start_port_forward` 启动的规则。 |
+<McpTools lang="zh" />
 
 规则只能在 Elti 中创建和编辑，不能通过 MCP。5 分钟内无人使用的主机连接会被关闭。
 

@@ -8,9 +8,27 @@ interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
-const ru = lang === "ru";
-const head = ru ? ["Инструмент", "Что делает", "Параметры"] : ["Tool", "What it does", "Parameters"];
-const types: Record<string, string> = ru ? { string: "строка", integer: "целое", number: "число", boolean: "да/нет", array: "список" } : {};
+const W = {
+  en: { head: ["Tool", "What it does", "Parameters"], types: {} as Record<string, string>, readOnly: "read-only", optional: ", optional", open: "(", close: ")" },
+  ru: {
+    head: ["Инструмент", "Что делает", "Параметры"],
+    types: { string: "строка", integer: "целое", number: "число", boolean: "да/нет", array: "список" } as Record<string, string>,
+    readOnly: "только читает",
+    optional: ", необязательный",
+    open: "(",
+    close: ")",
+  },
+  zh: {
+    head: ["工具", "作用", "参数"],
+    types: { string: "字符串", integer: "整数", number: "数字", boolean: "是/否", array: "列表" } as Record<string, string>,
+    readOnly: "只读",
+    optional: "，可选",
+    open: "（",
+    close: "）",
+  },
+}[lang];
+const head = W.head;
+const types = W.types;
 // `code` in the words of the Rust doc comments.
 const inline = (words: string) => words.split(/`([^`]+)`/);
 ---
@@ -25,7 +43,7 @@ const inline = (words: string) => words.split(/`([^`]+)`/);
         <tr>
           <td>
             <code>{tool.name}</code>
-            {tool.readOnly && <span class="ref-note">{ru ? "только читает" : "read-only"}</span>}
+            {tool.readOnly && <span class="ref-note">{W.readOnly}</span>}
           </td>
           <td>{translate(tool.description, lang)}</td>
           <td>
@@ -37,8 +55,10 @@ const inline = (words: string) => words.split(/`([^`]+)`/);
                   <li>
                     <code>{p.name}</code>{" "}
                     <span class="ref-muted">
-                      ({types[p.type] ?? p.type}
-                      {!p.required && (ru ? ", необязательный" : ", optional")})
+                      {W.open}
+                      {types[p.type] ?? p.type}
+                      {!p.required && W.optional}
+                      {W.close}
                     </span>{" "}
                     {inline(translate(p.help, lang)).map((part, at) => (at % 2 ? <code>{part}</code> : part))}
                   </li>

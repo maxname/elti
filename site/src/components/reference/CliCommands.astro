@@ -10,14 +10,19 @@ interface Props {
 }
 const { lang } = Astro.props;
 const { commands, global } = cli();
-const ru = lang === "ru";
+const W = {
+  en: { any: "any command", command: ["Command", "What it does"], arg: ["Argument", "What it means"], byDefault: "Default: ", env: "Or the environment variable ", stop: ".", gap: " " },
+  ru: { any: "любая команда", command: ["Команда", "Что делает"], arg: ["Аргумент", "Что значит"], byDefault: "По умолчанию: ", env: "Или переменная окружения ", stop: ".", gap: " " },
+  zh: { any: "任意命令", command: ["命令", "作用"], arg: ["参数", "含义"], byDefault: "默认值：", env: "也可用环境变量 ", stop: "。", gap: "" },
+}[lang];
 const synopsis = commands.map((c) => c.usage).join("\n");
-const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
+// Words left in English (no translation yet) keep the English full stop.
+const sentence = (words: string) => (/[.!?。！？]$/.test(words) ? words : `${words}${/[\u4e00-\u9fff]/.test(words) ? "。" : "."}`);
 // `code` in the words of the Rust doc comments.
 const inline = (words: string) => words.split(/`([^`]+)`/);
-const rows = [...commands.flatMap((command) => command.args.map((arg) => ({ where: `elti ${command.name}`, arg }))), ...global.map((arg) => ({ where: ru ? "любая команда" : "any command", arg }))];
-const commandHead = ru ? ["Команда", "Что делает"] : ["Command", "What it does"];
-const argHead = ru ? ["Аргумент", "Что значит"] : ["Argument", "What it means"];
+const rows = [...commands.flatMap((command) => command.args.map((arg) => ({ where: `elti ${command.name}`, arg }))), ...global.map((arg) => ({ where: W.any, arg }))];
+const commandHead = W.command;
+const argHead = W.arg;
 ---
 
 <Code code={synopsis} lang="text" />
@@ -33,7 +38,7 @@ const argHead = ru ? ["Аргумент", "Что значит"] : ["Argument", 
           <td><code>elti {command.name}</code></td>
           <td>
             {sentence(translate(command.about, lang))}
-            {command.details && <> {translate(command.details, lang)}</>}
+            {command.details && <>{W.gap}{translate(command.details, lang)}</>}
           </td>
         </tr>
       ))
@@ -55,8 +60,8 @@ const argHead = ru ? ["Аргумент", "Что значит"] : ["Argument", 
           </td>
           <td>
             {inline(sentence(translate(arg.help, lang))).map((part, at) => (at % 2 ? <code>{part}</code> : part))}
-            {arg.default !== null && <span class="ref-muted"> {ru ? "По умолчанию" : "Default"}: <code>{arg.default}</code>.</span>}
-            {arg.env && <span class="ref-muted"> {ru ? "Или переменная окружения" : "Or the environment variable"} <code>{arg.env}</code>.</span>}
+            {arg.default !== null && <span class="ref-muted">{W.gap}{W.byDefault}<code>{arg.default}</code>{W.stop}</span>}
+            {arg.env && <span class="ref-muted">{W.gap}{W.env}<code>{arg.env}</code>{W.stop}</span>}
           </td>
         </tr>
       ))

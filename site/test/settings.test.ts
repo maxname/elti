@@ -70,7 +70,7 @@ describe("the rows", () => {
   const row = (path: string) => rows.find((r) => r.path === path)!;
 
   it("name each setting with the window's words, values and default", () => {
-    assert.deepEqual(row("general.language"), { path: "general.language", pane: "general", row: null, label: "Language", values: "System, English or Русский", switch: false, value: "System", note: "Takes effect when Elti is opened again.", undescribed: false });
+    assert.deepEqual(row("general.language"), { path: "general.language", pane: "general", row: null, label: "Language", values: "System, English, Русский or 简体中文", switch: false, value: "System", note: "Takes effect when Elti is opened again.", undescribed: false });
     assert.equal(row("general.menuBar").row, "Menu bar");
     assert.equal(row("general.menuBar").value, "On");
     assert.equal(row("terminal.fontSize").values, "9 pt to 28 pt");
@@ -102,6 +102,29 @@ describe("the rows", () => {
     const ru = { ...catalogue, terminal: undefined, units: { seconds: "{{count}} с" }, settings: { ...catalogue.settings, connections: { ...catalogue.settings.connections, keepAliveSeconds: "Секунд" } } };
     const [r] = settingRows({ defaults: { "connections.keepAliveSeconds": 30 }, ranges, catalogue: ru as never, lang: "ru", look, mac: true });
     assert.equal(r.values, "от 5 с до 600 с");
+  });
+
+  it("speak Chinese: a list with the enumeration comma, one plural form, quotes where a choice has a comma", () => {
+    const zh = { ...catalogue, units: { seconds_other: "{{count}} 秒" }, settings: { ...catalogue.settings, connections: { ...catalogue.settings.connections, keepAliveSeconds: "秒数" } } };
+    const docs = {
+      "connections.keepAliveSeconds": { pane: "connections", label: "settings.connections.keepAliveSeconds", unit: "units.seconds" },
+      "terminal.cursor": { pane: "terminal", label: "=光标形状", choices: { block: "=方块", bar: "=竖线", underline: "=下划线" } },
+      "connections.agentForwarding": { pane: "connections", label: "=代理转发", choices: { perHost: "=关闭，除非主机单独开启", never: "=对所有主机关闭" } },
+      "terminal.blink": { pane: "terminal", label: "=闪烁" },
+    } as const;
+    const [seconds, cursor, forwarding, blink] = settingRows({
+      defaults: { "connections.keepAliveSeconds": 30, "terminal.cursor": "block", "connections.agentForwarding": "perHost", "terminal.blink": false },
+      ranges,
+      catalogue: zh as never,
+      lang: "zh",
+      look,
+      mac: true,
+      docs,
+    });
+    assert.deepEqual([seconds.values, seconds.value], ["5 秒到 600 秒", "30 秒"]);
+    assert.equal(cursor.values, "方块、竖线或下划线");
+    assert.equal(forwarding.values, "“关闭，除非主机单独开启”或“对所有主机关闭”");
+    assert.equal(blink.value, "关");
   });
 
   it("word a switch shown as a choice, an empty value that means something, and choices with commas", () => {

@@ -9,26 +9,26 @@ interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
-const ru = lang === "ru";
-const FAMILIES: Record<string, [en: string, ru: string]> = {
-  "": ["Elti's own", "Сообщения самого Elti"],
-  notFound: ["Not found", "Не найдено"],
-  unsupported: ["Not on this platform", "Нет на этой платформе"],
-  ssh: ["The SSH connection", "Соединение SSH"],
-  io: ["The system and the network", "Система и сеть"],
-  required: ["Fields to fill in", "Обязательные поля"],
-  cli: ["Installing the command-line tool", "Установка инструмента командной строки"],
-  key: ["Keys", "Ключи"],
-  sftp: ["Files on the server", "Файлы на сервере"],
+const FAMILIES: Record<string, Record<Lang, string>> = {
+  "": { en: "Elti's own", ru: "Сообщения самого Elti", zh: "Elti 自身的信息" },
+  notFound: { en: "Not found", ru: "Не найдено", zh: "找不到" },
+  unsupported: { en: "Not on this platform", ru: "Нет на этой платформе", zh: "此平台不支持" },
+  ssh: { en: "The SSH connection", ru: "Соединение SSH", zh: "SSH 连接" },
+  io: { en: "The system and the network", ru: "Система и сеть", zh: "系统与网络" },
+  required: { en: "Fields to fill in", ru: "Обязательные поля", zh: "必填栏" },
+  cli: { en: "Installing the command-line tool", ru: "Установка инструмента командной строки", zh: "安装命令行工具" },
+  key: { en: "Keys", ru: "Ключи", zh: "密钥" },
+  sftp: { en: "Files on the server", ru: "Файлы на сервере", zh: "服务器上的文件" },
 };
-const head = ru ? ["Код", "Сообщение", "Что предлагает Elti"] : ["Code", "Message", "What Elti offers"];
+const head = { en: ["Code", "Message", "What Elti offers"], ru: ["Код", "Сообщение", "Что предлагает Elti"], zh: ["代码", "信息", "Elti 提供的操作"] }[lang];
+const comma = lang === "zh" ? "、" : ", ";
 const action = (key: string) => text(catalogue(lang), `errorActions.${key}`) ?? key;
 ---
 
 {
   byFamily(errors()).map(([family, entries]) => (
     <>
-      <h3 id={`errors-${family || "elti"}`}>{FAMILIES[family]?.[ru ? 1 : 0] ?? family}</h3>
+      <h3 id={`errors-${family || "elti"}`}>{FAMILIES[family]?.[lang] ?? family}</h3>
       <table class="ref-table ref-errors" data-generated="errors">
         <thead>
           <tr>{head.map((h) => <th>{h}</th>)}</tr>
@@ -38,10 +38,10 @@ const action = (key: string) => text(catalogue(lang), `errorActions.${key}`) ?? 
             <tr>
               <td><code>{entry.code}</code></td>
               <td>
-                <span set:html={messageHtml(ru ? entry.ru : entry.en)} />
-                {ru && entry.ru !== entry.en && <span class="ref-note" lang="en" set:html={messageHtml(entry.en)} />}
+                <span set:html={messageHtml(entry[lang])} />
+                {lang !== "en" && entry[lang] !== entry.en && <span class="ref-note" lang="en" set:html={messageHtml(entry.en)} />}
               </td>
-              <td>{entry.actions.length ? entry.actions.map(action).join(", ") : <span class="ref-muted">—</span>}</td>
+              <td>{entry.actions.length ? entry.actions.map(action).join(comma) : <span class="ref-muted">—</span>}</td>
             </tr>
           ))}
         </tbody>

@@ -192,6 +192,23 @@ mockIPC(
         return lockStatus;
       case "local_shells":
         return { login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] };
+      case "environments_list": {
+        // The shells of this Mac, as Environments finds them (Settings › General › New local terminal).
+        const found = (id: string, name: string, program: string, version: string, foundBy: string, firstChoice = false) => ({
+          id, name, foundName: null, foundKey: program, group: "local", groupLabel: null, program, args: "", cwd: "", env: [], version, foundBy,
+          hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice, wsl: null, lastOpenedAt: null,
+        });
+        return {
+          profiles: [
+            found("env-zsh", "zsh", "/bin/zsh", "5.9", "$SHELL", true),
+            found("env-bash", "bash", "/bin/bash", "3.2.57", "/etc/shells"),
+            found("env-fish", "fish", "/opt/homebrew/bin/fish", "3.7.1", "/etc/shells"),
+          ],
+          defaultProfile: "env-zsh",
+          checkedAt: Date.now() - 3 * 60_000,
+          loginMissing: null,
+        };
+      }
       case "vault_location":
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
       case "vault_snapshot":

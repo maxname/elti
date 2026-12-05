@@ -15,7 +15,8 @@
       "shell": {
         "title": "Shell",
         "newLocalTerminal": "新建本地终端",
-        "closeTab": "关闭标签页"
+        "closeTab": "关闭标签页",
+        "showEnvironments": "显示环境"
       },
       "edit": {
         "title": "编辑",
@@ -67,7 +68,8 @@
       "portForwardingRule": "找不到端口转发规则",
       "knownHost": "找不到已知主机",
       "sftpSession": "找不到 SFTP 会话",
-      "terminalSession": "找不到终端会话"
+      "terminalSession": "找不到终端会话",
+      "profile": "找不到配置文件"
     },
     "vault": "保管库出错：{{detail}}",
     "readOnly": "保管库在此处以只读方式打开：请在 Elti 中进行此更改",
@@ -156,7 +158,9 @@
       "address": "必须填写地址",
       "username": "必须填写用户名",
       "keyName": "必须填写密钥名称",
-      "snippetName": "必须填写代码片段名称"
+      "snippetName": "必须填写代码片段名称",
+      "profileName": "必须填写配置文件名称",
+      "command": "必须填写命令"
     },
     "cannotReadFile": "无法读取 {{path}}：{{reason}}",
     "cannotWriteFile": "无法写入 {{path}}：{{reason}}",
@@ -220,7 +224,17 @@
     "noFreeName": "该处已没有可用于 {{name}} 新副本的名称。请重命名或移除部分副本，然后重试",
     "hostKeyNewRefused": "{{host}}:{{port}} 不在已知主机中，而 Elti 被设置为只连接已有密钥的主机。请在“已知主机”中导入它的密钥，或在“设置 › 连接”中更改此设置。",
     "loginItemNotAdded": "系统未允许在登录时打开 Elti：{{reason}}",
-    "loginItemNotRemoved": "系统未允许停止在登录时打开 Elti：{{reason}}"
+    "loginItemNotRemoved": "系统未允许停止在登录时打开 Elti：{{reason}}",
+    "argsUnclosedQuote": "参数中的引号（{{quote}}）没有闭合",
+    "envNameEmpty": "有一个变量没有名称",
+    "envNameInvalid": "{{name}} 不能用作变量名：名称中不能有“=”",
+    "folderMissing": "文件夹 {{path}} 不存在",
+    "profileNoCommand": "{{name}} 没有要运行的命令",
+    "commandNotFound": "{{program}} 不存在，因此无法启动 {{name}}",
+    "environmentGone": "{{program}} 已不存在：请重新查找 shell",
+    "cannotStart": "无法启动 {{name}}：{{reason}}",
+    "exitedAtOnce": "{{name}} 刚启动就结束了，退出代码为 {{code}}",
+    "noEnvironment": "这台电脑上没有可以打开的 shell"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -399,6 +413,12 @@
     "clearSearch": "清除搜索",
     "searchOrJump": "搜索或跳转到…"
   },
+  "window": {
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "向下还原",
+    "close": "关闭"
+  },
   "sidebar": {
     "allHosts": "所有主机",
     "forwards": "端口转发",
@@ -408,11 +428,14 @@
     "rulesRunning_other": "{{count}} 条规则正在运行",
     "vault": "保管库",
     "groups": "分组",
-    "tags": "标签"
+    "tags": "标签",
+    "environments": "环境",
+    "sources": "来源"
   },
   "status": {
     "vaultEncryptedMac": "保管库已在这台 Mac 上加密",
     "vaultEncrypted": "保管库已在这台电脑上加密",
+    "vaultEncryptedWindows": "保管库已在这台电脑上加密",
     "sessionsOpen_other": "{{count}} 个会话已打开",
     "tunnelsRunning_other": "{{count}} 个隧道正在运行"
   },
@@ -616,10 +639,14 @@
       "hosts": "主机",
       "snippets": "代码片段",
       "forwards": "端口转发",
-      "commands": "命令"
+      "commands": "命令",
+      "environments": "环境"
     },
     "move": "移动",
-    "resultCount_other": "{{count}} 个结果"
+    "resultCount_other": "{{count}} 个结果",
+    "goEnvironments": "前往环境",
+    "splitRight": "向右分屏",
+    "commandIn": "{{folder}} 中的 {{command}}"
   },
   "cli": {
     "alreadyInstalled": "elti 命令已安装",
@@ -675,6 +702,7 @@
       "import": "导入 ~/.ssh/config",
       "footnoteMac": "主机、密钥和密码保存在这台 Mac 上的加密保管库中。",
       "footnote": "主机、密钥和密码保存在这台电脑上的加密保管库中。",
+      "footnoteWindows": "主机、密钥和密码保存在这台电脑上的加密保管库中。",
       "text": "添加要连接的服务器，或导入你在 OpenSSH 配置中已有的主机。",
       "found_other": "Elti 在 ~/.ssh/config 中找到 {{count}} 台主机。可以导入它们，或手动添加主机。",
       "importHosts_other": "导入 {{count}} 台主机…"
@@ -871,10 +899,6 @@
       "showHosts": "显示主机",
       "openAtLogin": "登录时打开 Elti",
       "newLocalTerminal": "新建本地终端",
-      "loginShell": "登录 shell，{{path}}",
-      "defaultShell": "默认，{{path}}",
-      "loginShellPlain": "登录 shell",
-      "shellMissing": "{{path}} — 未找到",
       "closing": "关闭",
       "askBeforeClosingTab": "关闭有会话正在运行的标签页前询问",
       "askBeforeQuitting": "有会话打开时退出前询问"
@@ -1211,8 +1235,10 @@
     "openTerminal": "在 {{host}} 上打开终端",
     "onThisMac": "这台 Mac 上的文件",
     "onThisComputer": "这台电脑上的文件",
+    "onThisPc": "这台电脑上的文件",
     "thisMac": "这台 Mac",
     "thisComputer": "这台电脑",
+    "thisPc": "此电脑",
     "uploadItems_other": "上传 {{count}} 项",
     "upload": "上传",
     "on": "{{host}} 上的文件",
@@ -1413,7 +1439,10 @@
       "closePaneButton": "关闭窗格",
       "divider": "{{before}} 与 {{after}} 之间",
       "dividerHint": "拖动以调整窗格大小；连按两下以平分空间"
-    }
+    },
+    "onMac": "这台 Mac",
+    "onComputer": "这台电脑",
+    "onPhone": "这部手机"
   },
   "connect": {
     "title": "正在连接 {{host}}",
@@ -1550,6 +1579,7 @@
         "keys_other": "{{count}} 个密钥",
         "snippets_other": "{{count}} 个代码片段",
         "forwards_other": "{{count}} 条端口转发规则",
+        "profiles_other": "{{count}} 个环境配置文件",
         "knownHosts_other": "{{count}} 个已知主机",
         "groups_other": "{{count}} 个分组"
       },
@@ -1637,5 +1667,181 @@
     "paneTitle": "关闭 {{name}} 的窗格？",
     "paneText": "其会话仍在运行。关闭窗格会结束该会话。",
     "closePane": "关闭窗格"
+  },
+  "shortcuts": {
+    "groups": {
+      "everywhere": "任何位置",
+      "lists": "列表",
+      "files": "文件",
+      "terminal": "终端",
+      "palette": "命令面板",
+      "snippets": "代码片段"
+    },
+    "palette": "打开或关闭命令面板",
+    "settings": "设置",
+    "quit": "退出 Elti，有会话打开时先询问",
+    "lockVault": "锁定保管库",
+    "newLocalTerminal": "新建本地终端",
+    "showEnvironments": "显示环境",
+    "closeTab": "关闭标签页，其会话仍在运行时先询问",
+    "goToTab": "前往第 1 到第 9 个标签页",
+    "nextTab": "下一个标签页",
+    "previousTab": "上一个标签页",
+    "searchList": "搜索当前列表（主机、代码片段等）",
+    "closeSettings": "关闭设置窗口",
+    "listMove": "移动所选项",
+    "listOpen": "打开所选项：连接到主机、运行代码片段、启动或停止规则",
+    "listDelete": "询问后删除所选项",
+    "filesOpen": "打开所选文件夹",
+    "filesUp": "前往上一级文件夹",
+    "filesSelectRange": "选择一个范围",
+    "filesToggle": "添加到所选内容，或从中移除",
+    "filesSelectAll": "选择文件夹中的全部内容",
+    "filesSelectNone": "取消全部选择",
+    "filesDelete": "询问后删除所选内容",
+    "splitRight": "向右分屏，连接同一台主机",
+    "splitDown": "向下分屏，连接同一台主机",
+    "paneToward": "移到该方向上的窗格",
+    "nextPane": "下一个窗格",
+    "previousPane": "上一个窗格",
+    "findInTerminal": "在输出中查找",
+    "findNext": "下一个匹配项",
+    "findPrevious": "上一个匹配项",
+    "clearTerminal": "清除终端",
+    "openLink": "在浏览器中打开链接",
+    "paletteMove": "在结果中移动",
+    "paletteFirst": "第一个操作：连接到主机、运行代码片段、启动或停止规则、运行命令",
+    "paletteSecond": "第二个操作：打开主机的文件、粘贴代码片段而不运行",
+    "paletteClose": "关闭命令面板",
+    "snippetSave": "在命令栏中保存代码片段"
+  },
+  "environments": {
+    "title": "环境",
+    "newProfile": "新建配置文件",
+    "refresh": "重新查找 shell",
+    "columns": {
+      "name": "名称",
+      "command": "命令",
+      "cwd": "起始位置",
+      "status": "状态",
+      "last": "上次打开"
+    },
+    "groups": {
+      "local": {
+        "macos": "这台 Mac",
+        "windows": "Windows",
+        "linux": "这台电脑",
+        "android": "这部手机"
+      },
+      "wsl": "WSL",
+      "visualStudio": "Visual Studio",
+      "unixTools": "Git、MSYS2、Cygwin",
+      "custom": "自定义"
+    },
+    "foundFrom": "来自 {{sources}}",
+    "tabsOpen_other": "{{count}} 个标签页已打开",
+    "defaultDistro": "默认",
+    "notFound": "未找到",
+    "hiddenCount_other": "{{count}} 个已隐藏",
+    "showHidden": "显示已隐藏项",
+    "hideHidden": "不显示已隐藏项",
+    "count_other": "{{count}} 个环境",
+    "none": "没有环境",
+    "localTabs_other": "{{count}} 个本地标签页已打开",
+    "looking": "正在查找 shell…",
+    "checked": {
+      "justNow": "刚刚查找过 shell",
+      "minutesAgo": "{{count}} 分钟前查找过 shell",
+      "today": "今天 {{time}} 查找过 shell",
+      "yesterday": "昨天 {{time}} 查找过 shell",
+      "date": "{{date}}查找过 shell"
+    },
+    "loginMissing": "$SHELL 指向 {{path}}，但它不存在",
+    "addLabel": "添加配置文件",
+    "removeLabel": "隐藏或删除配置文件",
+    "noneSelected": "选择一个配置文件以在此查看。",
+    "noMatch": "没有与“{{query}}”匹配的配置文件。",
+    "noneHere": "这里还没有内容。",
+    "empty": {
+      "title": "这里没有 shell",
+      "text": "Elti 在这台电脑上没有找到 shell。可以通过“新建配置文件”添加你自己的程序。"
+    },
+    "details": {
+      "open": "打开",
+      "splitRight": "在右侧分屏中打开",
+      "shell": "shell",
+      "distribution": "发行版",
+      "command": "命令",
+      "program": "程序",
+      "version": "版本",
+      "arguments": "参数",
+      "startsIn": "起始位置",
+      "environment": "环境变量",
+      "asElti": "与 Elti 相同",
+      "variables_other": "已添加 {{count}} 个变量",
+      "homeFolder": "~，个人文件夹",
+      "none": "无",
+      "wslVersion": "WSL",
+      "wslDefault": "默认",
+      "wslDefaultYes": "只运行 wsl.exe 时打开它",
+      "newTabs": "新标签页",
+      "newTabsThis": "{{keys}} 和标签栏中的 + 会打开 {{name}}。",
+      "newTabsLogin": "{{keys}} 和标签栏中的 + 会打开 {{name}}。它是你的登录 shell，因此被优先选中。",
+      "newTabsOther": "{{keys}} 会打开 {{name}}。",
+      "useFor": "用于 {{keys}}",
+      "found": "发现",
+      "source": "来源",
+      "checked": "检查时间",
+      "foundAs": "发现位置",
+      "hiddenDocker": "{{name}} 已隐藏：它属于 Docker Desktop，没有供你使用的 shell。",
+      "missing": "上次查找时未找到：此后已被移除或移动。",
+      "forget": "忘记",
+      "activity": "活动",
+      "openNow": "当前打开",
+      "lastOpened": "上次打开",
+      "show": "显示",
+      "hide": "隐藏",
+      "welcomeTitle": "欢迎使用环境",
+      "welcome_other": "Elti 在这台电脑上找到了 {{count}} 个 shell，并将每一个保存为配置文件。你可以重命名、隐藏从不使用的，或通过“新建配置文件”添加你自己的。",
+      "welcomeKeys": "{{keys}} 会打开 {{name}}。若要让 {{keys}} 打开另一个，请选中它并选择“用于 {{keys}}”。"
+    },
+    "sheet": {
+      "newTitle": "新建配置文件",
+      "editTitle": "编辑 {{name}}",
+      "name": "名称",
+      "command": "命令",
+      "choose": "选取…",
+      "commandHint": "这台电脑上的程序。Elti 会直接运行它，而不是通过另一个 shell。",
+      "commandHintMac": "这台 Mac 上的程序。Elti 会直接运行它，而不是通过另一个 shell。",
+      "arguments": "参数",
+      "argumentsHint": "按 shell 的方式拆分：引号内的空格会保留在同一个参数中。",
+      "startsIn": "起始位置",
+      "startsInHint": "留空表示个人文件夹；~ 也表示个人文件夹。",
+      "environment": "环境变量",
+      "envName": "名称",
+      "envValue": "值",
+      "addVar": "添加变量",
+      "removeVar": "移除变量",
+      "envHint": "添加到 Elti 已有的变量中。值中可以使用 $HOME 等变量。",
+      "envHintWindows": "添加到 Elti 已有的变量中。值中可以使用 %USERPROFILE% 等变量。",
+      "useForNew": "用 {{keys}} 和标签栏中的 + 打开",
+      "inMenu": "在 + 菜单和命令面板中显示",
+      "hidden": "在列表中隐藏",
+      "foundNote": "由 Elti 发现。命令保持发现时的样子；名称和显示位置可以更改。",
+      "chooseFolder": "选取起始文件夹",
+      "chooseProgram": "选取程序"
+    },
+    "delete": {
+      "title": "删除 {{name}}？",
+      "text": "配置文件会被删除；用它打开的标签页仍保持打开。",
+      "confirm": "删除"
+    },
+    "menu": {
+      "label": "新标签页使用",
+      "showEnvironments": "显示环境",
+      "opensInSplitMac": "按住 ⌥ 在分屏中打开",
+      "opensInSplit": "按住 Alt 在分屏中打开",
+      "newTab": "新建标签页"
+    }
   }
 }

@@ -10,7 +10,12 @@ interface Props {
 }
 const { lang, pane } = Astro.props;
 const rows = settings(lang).filter((row) => row.pane === pane);
-const head = lang === "ru" ? ["Настройка", "Значения", "По умолчанию"] : ["Setting", "Values", "Default"];
+const WORDS = {
+  en: { head: ["Setting", "Values", "Default"], onOff: "On or off", colon: ": " },
+  ru: { head: ["Настройка", "Значения", "По умолчанию"], onOff: "Вкл. или выкл.", colon: ": " },
+  zh: { head: ["设置", "可选值", "默认值"], onOff: "开或关", colon: "：" },
+}[lang];
+const head = WORDS.head;
 ---
 
 <table class="ref-table" data-generated="settings">
@@ -22,11 +27,11 @@ const head = lang === "ru" ? ["Настройка", "Значения", "По у
       rows.map((row) => (
         <tr>
           <td>
-            {row.row && <span class="ref-muted">{row.row}: </span>}
+            {row.row && <span class="ref-muted">{row.row}{WORDS.colon}</span>}
             <strong>{row.label}</strong>
             {row.note && <span class="ref-note">{row.note}</span>}
           </td>
-          <td>{row.values ?? (row.switch ? (lang === "ru" ? "Вкл. или выкл." : "On or off") : <span class="ref-muted">—</span>)}</td>
+          <td>{row.values ?? (row.switch ? WORDS.onOff : <span class="ref-muted">—</span>)}</td>
           <td>{row.value}</td>
         </tr>
       ))

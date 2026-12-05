@@ -52,6 +52,9 @@ What is not translated, anywhere: **Elti**, **SSH**, **SFTP**, **SOCKS5**, **MCP
 | agent forwarding | пересылка агента | 代理转发 | |
 | agents (AI, through the elti CLI and MCP) | агенты | 智能体 | Never 代理, which is the SSH agent |
 | command-line tool | инструмент командной строки | 命令行工具 | |
+| Environments (the shells of this computer) | окружения | 环境 | The variables of a profile are 环境变量 |
+| profile (an environment) | профиль | 配置文件 | As Windows Terminal says it |
+| Starts in (a profile's folder) | папка | 起始位置 | |
 
 ## Files
 
@@ -85,6 +88,8 @@ Short, as macOS itself labels them. In Chinese, macOS's own words where it has t
 | Quit Elti | Завершить Elti | 退出 Elti |
 | Show in Finder | Показать в Finder | 在访达中显示 |
 | Keychain | Связка ключей | 钥匙串 |
+| This PC (Windows) | Этот компьютер | 此电脑 (in a sentence: 这台电脑) |
+| Minimize / Maximize / Restore Down / Close (Windows) | Свернуть / Развернуть / Свернуть в окно / Закрыть | 最小化 / 最大化 / 向下还原 / 关闭 |
 
 ## How Chinese is written
 

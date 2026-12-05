@@ -8,7 +8,8 @@ import { type Tree, readCatalogue, readSource } from "./repo.ts";
 import { type Defaults, type Range, type SettingRow, parseDefaults, parsePresets, parseRanges, settingRows } from "./settings.ts";
 import { type ShortcutGroupRows, shortcutGroups } from "./shortcuts.ts";
 
-export type Lang = "en" | "ru";
+/** The languages of the site: Chinese is Simplified, its catalogue src/locales/zh-Hans.json. */
+export type Lang = "en" | "ru" | "zh";
 
 const once = <T>(make: () => T) => {
   let value: T | undefined;
@@ -16,8 +17,8 @@ const once = <T>(make: () => T) => {
 };
 
 export const catalogue = (() => {
-  const both = once(() => ({ en: readCatalogue("en"), ru: readCatalogue("ru") }));
-  return (lang: Lang): Tree => both()[lang];
+  const all = once(() => ({ en: readCatalogue("en"), ru: readCatalogue("ru"), zh: readCatalogue("zh") }));
+  return (lang: Lang): Tree => all()[lang];
 })();
 
 const settingsSources = once(() => ({
@@ -37,7 +38,7 @@ export function settings(lang: Lang): SettingRow[] {
 
 export const cli = once((): Cli => parseCli(readSource("cli")));
 export const mcp = once((): McpTool[] => parseMcp(readSource("mcp")));
-export const errors = once((): ErrorEntry[] => errorEntries(catalogue("en"), catalogue("ru"), parseRemedies(readSource("errors"))));
+export const errors = once((): ErrorEntry[] => errorEntries(catalogue("en"), catalogue("ru"), parseRemedies(readSource("errors")), catalogue("zh")));
 
 /** The shortcuts of the Mac app. */
 export function shortcuts(lang: Lang): ShortcutGroupRows[] {

@@ -293,6 +293,7 @@ export function compare(base: Model, head: Model, changed: readonly string[]): R
     ...(head.mcp ?? []).flatMap((t) => [t.description, ...t.params.map((p) => p.help)]),
   ];
   for (const words of untranslated(english)) wanting.push(`No Russian for ${quote(words)} in \`site/src/reference/translations.ts\`: the Russian page shows it in English.`);
+  for (const words of untranslated(english, "zh")) wanting.push(`No Chinese for ${quote(words)} in \`site/src/reference/translations.ts\`: the Chinese page shows it in English.`);
   const pages = new Set(findings.flatMap((f) => f.pages));
   return {
     findings,
@@ -335,7 +336,7 @@ export function markdown(report: Report, labels: readonly string[], site = "http
     const lines = report.pages.map((page) => {
       const generated = GENERATED[page];
       const note = generated ? ` — ${generated} are made from the code and follow by themselves; check the words around them` : "";
-      return `- [${page}](${site}/docs/${page}/): \`site/src/content/docs/{,ru/}docs/${page}.*\`${note}`;
+      return `- [${page}](${site}/docs/${page}/): \`site/src/content/docs/{,ru/,zh/}docs/${page}.*\`${note}`;
     });
     out.push("**Pages that probably need a look**\n\n" + lines.join("\n"));
   }
