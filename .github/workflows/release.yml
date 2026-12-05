@@ -424,7 +424,8 @@ jobs:
             echo "### Android"
             echo
             echo '```'
-            grep -E "Signer #1 certificate (DN|SHA-256)" signature.txt
+            # "Signer #1 certificate DN: …" or "V2 Signer: certificate DN: …", by build-tools version.
+            grep -E "certificate (DN|SHA-256 digest):" signature.txt | head -n 2
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
