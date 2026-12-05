@@ -2130,7 +2130,11 @@
       "search": "Search environments",
       "open": "Open {{name}}",
       "delete": "Delete Profile",
-      "androidNote": "Without root, the shell runs as Elti in Elti’s own folder. ls, cat, ping and top are there; su, apt and sudo are not."
+      "androidNote": "Without root, the shell runs as Elti in Elti’s own folder. ls, cat, ping and top are there; su, apt and sudo are not.",
+      "lookFor": "Look for Containers",
+      "lookForDetail": "Asks Docker and Podman on {{host}}",
+      "iosEmpty": "No containers yet",
+      "iosEmptyText": "Save a host under Hosts, and the containers on it show here."
     },
     "terminal": {
       "answersIn": "{{state}}, {{ms}} ms"

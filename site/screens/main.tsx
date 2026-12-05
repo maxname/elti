@@ -31,8 +31,8 @@ import { t } from "../../src/lib/i18n";
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "hosts";
 const lang = params.get("lang") ?? "en";
-/** The phone the scene is on, or null on a Mac: Environments is Android's alone. */
-const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "android" : (params.get("os") ?? "ios")) : null;
+/** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
+const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "android" : scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")) : null;
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -193,7 +193,7 @@ mockIPC(
           const android = phone === "android";
           return {
             version: "0.1.0",
-            capabilities: { os: phone, mobile: true, localTerminal: android, environments: android, sshAgent: false, sshConfigImport: false, cli: false, backgroundSessions: android },
+            capabilities: { os: phone, mobile: true, localTerminal: android, environments: true, sshAgent: false, sshConfigImport: false, cli: false, backgroundSessions: android },
             home: android ? "/data/user/0/sh.elti.app/files" : "/var/mobile/Containers/Data/Application/Elti",
             vaultError: null,
             systemLanguages: [lang],
@@ -207,14 +207,44 @@ mockIPC(
       case "local_shells":
         return { login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] };
       case "environments_list": {
-        if (phone === "android") {
-          // The phone's own shell, as Elti finds it on Android.
+        if (phone) {
+          // The containers on the saved hosts (PhoneEnvIOS.dc.html): Docker on staging-api, Podman on db-primary, nas not looked at yet.
+          const box = (id: string, name: string, image: string, engine: string, label: string, running = true, program = "bash") => ({
+            id, name, foundName: null, foundKey: `container:${engine}/name:${name}`, group: "container", groupLabel: label, program, args: "", cwd: "", env: [], version: null, foundBy: label,
+            hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: false, wsl: null, lastOpenedAt: null, engine,
+            container: {
+              target: `name:${name}`, project: null, service: null, shell: { kind: "bashThenSh" }, user: "", root: false,
+              current: { id: name, name, image, state: running ? "running" : "exited", exitCode: running ? null : 0, oomKilled: false, restarts: 0, startedAt: running ? NOW - 3 * 3600_000 : null,
+                finishedAt: running ? null : NOW - 2 * 3600_000, ports: [], compose: null, user: "", workdir: "", hasBash: program === "bash" },
+            },
+          });
+          const engine = (host: string, label: string, kind: string, version: string, running: number, stopped: number) => ({
+            id: `ssh:${host}:${kind}`, name: label, kind, context: null, connection: null, socket: null, rootless: false, machine: false, startWith: null, desktop: false,
+            host, sudo: false, version, problem: null, running, stopped,
+          });
+          const onHosts = {
+            engines: [engine("stg", "staging-api", "docker", "27.3.1", 2, 1), engine("db", "db-primary", "podman", "5.2.2", 1, 0)],
+            hosts: [
+              { host: "stg", label: "staging-api", state: "looked", checkedAt: NOW - 60_000, session: true },
+              { host: "db", label: "db-primary", state: "looked", checkedAt: NOW - 60_000, session: false },
+              { host: "nas", label: "nas", state: "notLooked", session: false },
+            ],
+            sweep: null, lookingForContainers: false, containersCheckedAt: NOW - 60_000,
+          };
+          const boxes = [
+            box("c-api", "api", "ghcr.io/acme/api:1.42", "ssh:stg:docker", "staging-api"),
+            box("c-nginx", "nginx", "nginx:1.27", "ssh:stg:docker", "staging-api"),
+            box("c-worker", "worker", "ghcr.io/acme/api:1.42", "ssh:stg:docker", "staging-api", false),
+            box("c-exporter", "pg-exporter", "postgres-exporter", "ssh:db:podman", "db-primary", true, "sh"),
+          ];
+          if (phone === "ios") return { profiles: boxes, defaultProfile: null, checkedAt: NOW - 60_000, loginMissing: null, ...onHosts };
+          // And on Android, the phone's own shell first (PhoneEnvAndroid.dc.html).
           return {
+            ...onHosts,
             profiles: [
+              ...boxes,
               { id: "env-sh", name: "sh", foundName: null, foundKey: "android-sh", group: "local", groupLabel: null, program: "/system/bin/sh", args: "", cwd: "", env: [], version: null, foundBy: null,
                 hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: true, wsl: null, lastOpenedAt: NOW - 2 * DAY },
-              { id: "env-busybox", name: "busybox ash", foundName: null, foundKey: null, group: "custom", groupLabel: null, program: "/data/local/tmp/busybox", args: "ash", cwd: "", env: [], version: "1.36.1", foundBy: null,
-                hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: false, wsl: null, lastOpenedAt: null },
             ],
             defaultProfile: "env-sh",
             checkedAt: Date.now() - 3 * 60_000,
@@ -551,6 +581,7 @@ async function main() {
       await wait(700);
       break;
     case "phone-environments":
+    case "phone-environments-ios":
       await wait(100);
       press(t("phone.environments"));
       break;

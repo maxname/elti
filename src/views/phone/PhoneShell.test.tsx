@@ -43,7 +43,7 @@ function info(os: string): AppInfo {
       os,
       mobile,
       localTerminal: !ios,
-      environments: !ios,
+      environments: true,
       sshAgent: !mobile,
       sshConfigImport: !mobile,
       cli: !mobile,
@@ -90,7 +90,22 @@ afterEach(() => {
 const sections = () => within(screen.getByRole("tablist", { name: "Sections" }));
 
 describe("the phone shell", () => {
-  it("is what an iPhone gets: Hosts, Snippets and Settings, no Environments, and no tab strip", async () => {
+  it("is what an iPhone gets: the four sections, Environments with the hosts' containers, and no tab strip", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    expect(
+      sections()
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Hosts", "Environments", "Snippets", "Settings"]);
+    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    // Nor the desktop's sidebar.
+    expect(screen.queryByText("Known Hosts")).toBeNull();
+    expect(document.querySelector('[data-shell="phone"]')).not.toBeNull();
+  });
+
+  it("has no Environments with a core from before them", async () => {
+    answers.app_info = { ...info("ios"), capabilities: { ...info("ios").capabilities, environments: undefined } };
     render(<App />);
     await screen.findByText("the hosts");
     expect(
@@ -98,13 +113,9 @@ describe("the phone shell", () => {
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
     ).toEqual(["Hosts", "Snippets", "Settings"]);
-    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
-    // Nor the desktop's sidebar.
-    expect(screen.queryByText("Known Hosts")).toBeNull();
-    expect(document.querySelector('[data-shell="phone"]')).not.toBeNull();
   });
 
-  it("has Environments on Android, which has a shell", async () => {
+  it("has Environments on Android", async () => {
     answers.app_info = info("android");
     render(<App />);
     await screen.findByText("the hosts");

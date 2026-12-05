@@ -2,7 +2,7 @@
 // its action and a search field under it, groups with their counts, rows a
 // finger can hit, and for a page opened from another a bar with Back.
 
-import { ChevronLeft, ChevronRight, Info, Plus, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -172,11 +172,18 @@ export function PhoneState({ tone, hollow, children }: { tone: "good" | "warn" |
   );
 }
 
-/** What a list says about itself, between its groups: why there is no shell, what a shell can do. */
-export function PhoneNote({ children }: { children: ReactNode }) {
+/**
+ * What a list says about itself, between its groups: why there is no shell,
+ * what a shell can do; with `tone`, what went wrong (a host Elti could not look on).
+ */
+export function PhoneNote({ tone, children }: { tone?: "warn" | "bad"; children: ReactNode }) {
   return (
     <p className="phone-note">
-      <Info aria-hidden size={15} className="mt-px flex-none text-ink3" />
+      {tone ? (
+        <TriangleAlert aria-hidden size={15} className={cx("mt-px flex-none", tone === "bad" ? "text-bad" : "text-warn")} />
+      ) : (
+        <Info aria-hidden size={15} className="mt-px flex-none text-ink3" />
+      )}
       <span className="min-w-0">{children}</span>
     </p>
   );

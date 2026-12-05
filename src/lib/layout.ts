@@ -45,11 +45,11 @@ export function useShell(os: Os): Shell {
 export type PhoneSection = "hosts" | "environments" | "snippets" | "settings";
 
 /**
- * The sections there are on this system: Environments only where there are
- * shells to open (not on iOS).
+ * The sections there are on this system: Environments where the core lists
+ * them (everywhere now: on iOS, the containers on the saved hosts), not with a
+ * core from before them.
  */
 export function phoneSections(capabilities: Pick<Capabilities, "environments"> | null | undefined): PhoneSection[] {
-  // iOS has no shell to start, and containers are not here yet: a section of nothing but that would mislead.
   return capabilities?.environments ? ["hosts", "environments", "snippets", "settings"] : ["hosts", "snippets", "settings"];
 }
 

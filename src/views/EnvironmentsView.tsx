@@ -616,22 +616,19 @@ function ProblemNote({ engine, onTryAgain }: { engine: ContainerEngine; onTryAga
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const problem = engine.problem;
-  if (!problem) return null;
-  const code = problem.reason.code as keyof typeof ENGINE_WORDS;
-  const words = ENGINE_WORDS[code] ?? ENGINE_WORDS.engineFailed;
-  const args = { ...problem.reason.args, name: engineProduct(engine), host: engine.host ? engine.name : (problem.reason.args.host ?? "") };
-  const command = problem.actions.find((a) => a.kind === "copyCommand");
+  const words = engineProblem(engine);
+  if (!problem || !words) return null;
   return (
     <EngineNote
-      tone={problemTone(engine)}
-      title={t(words.title, args)}
+      tone={words.tone}
+      title={words.title}
       text={
         <>
-          {t(words.text, args)}
-          {command?.kind === "copyCommand" && (
+          {words.text}
+          {words.command && (
             <>
               {" "}
-              <span className="font-mono text-ink">{command.command}</span>
+              <span className="font-mono text-ink">{words.command}</span>
             </>
           )}
         </>
@@ -662,6 +659,17 @@ function ProblemNote({ engine, onTryAgain }: { engine: ContainerEngine; onTryAga
       )}
     />
   );
+}
+
+/** What an engine's trouble is, in words: how bad, a title, what to do, and the command that helps, if one does. */
+export function engineProblem(engine: ContainerEngine): { tone: "bad" | "warn"; title: string; text: string; command: string | null } | null {
+  const problem = engine.problem;
+  if (!problem) return null;
+  const code = problem.reason.code as keyof typeof ENGINE_WORDS;
+  const words = ENGINE_WORDS[code] ?? ENGINE_WORDS.engineFailed;
+  const args = { ...problem.reason.args, name: engineProduct(engine), host: engine.host ? engine.name : (problem.reason.args.host ?? "") };
+  const command = problem.actions.find((a) => a.kind === "copyCommand");
+  return { tone: problemTone(engine), title: t(words.title, args), text: t(words.text, args), command: command?.kind === "copyCommand" ? command.command : null };
 }
 
 /** The words of each engine's trouble: a title and what to do. */
@@ -817,7 +825,7 @@ function engineVersion(engine: ContainerEngine): string {
 }
 
 /** The inspector of a container: the container now there, its shell, what the profile follows, and where. */
-function ContainerDetails({
+export function ContainerDetails({
   profile,
   engine,
   open,

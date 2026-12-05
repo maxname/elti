@@ -2372,7 +2372,11 @@
       "search": "Поиск окружений",
       "open": "Открыть {{name}}",
       "delete": "Удалить профиль",
-      "androidNote": "Без root оболочка работает от имени Elti в его собственной папке. ls, cat, ping и top есть; su, apt и sudo нет."
+      "androidNote": "Без root оболочка работает от имени Elti в его собственной папке. ls, cat, ping и top есть; su, apt и sudo нет.",
+      "lookFor": "Найти контейнеры",
+      "lookForDetail": "Спросит Docker и Podman на {{host}}",
+      "iosEmpty": "Контейнеров пока нет",
+      "iosEmptyText": "Сохраните хост в разделе «Хосты», и контейнеры на нём появятся здесь."
     },
     "terminal": {
       "answersIn": "{{state}}, {{ms}} мс"

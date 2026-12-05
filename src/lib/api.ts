@@ -14,7 +14,7 @@ export interface Capabilities {
   mobile?: boolean;
   /** A shell on this device: not on iOS; on Android, the system's `sh`. */
   localTerminal: boolean;
-  /** Environments to list: shells on this device (not on iOS). Left out by cores from before them. */
+  /** Environments to list: shells on this device (none on iOS) and containers on the saved hosts. Left out by cores from before them. */
   environments?: boolean;
   sshAgent: boolean;
   sshConfigImport: boolean;

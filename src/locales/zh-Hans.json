@@ -2009,7 +2009,11 @@
       "search": "搜索环境",
       "open": "打开 {{name}}",
       "delete": "删除配置",
-      "androidNote": "没有 root，shell 以 Elti 的身份在 Elti 自己的文件夹中运行。有 ls、cat、ping 和 top；没有 su、apt 和 sudo。"
+      "androidNote": "没有 root，shell 以 Elti 的身份在 Elti 自己的文件夹中运行。有 ls、cat、ping 和 top；没有 su、apt 和 sudo。",
+      "lookFor": "查找容器",
+      "lookForDetail": "询问 {{host}} 上的 Docker 和 Podman",
+      "iosEmpty": "还没有容器",
+      "iosEmptyText": "在“主机”中保存一台主机，它上面的容器就会显示在这里。"
     },
     "terminal": {
       "answersIn": "{{state}}，{{ms}} 毫秒"

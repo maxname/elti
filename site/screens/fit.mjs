@@ -65,6 +65,7 @@ export const SCENES = {
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,
   "phone-environments": PHONE,
+  "phone-environments-ios": PHONE,
   "phone-hostEditor": PHONE,
   "phone-snippets": PHONE,
   "phone-settings": PHONE,

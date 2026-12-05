@@ -1,7 +1,7 @@
 // The phone's pages (PhoneHosts.dc.html, PhoneTerminal.dc.html,
-// PhoneEnvAndroid.dc.html): hosts in their groups with what is connected, a
+// PhoneEnvAndroid.dc.html, PhoneEnvIOS.dc.html): hosts in their groups with what is connected, a
 // session with the key row over the keyboard, the phone's shell with what it
-// can do, and the vault's lists as pages of Settings.
+// can do, the containers on the saved hosts, and the vault's lists as pages of Settings.
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { RefObject } from "react";
@@ -12,6 +12,7 @@ import { type AppInfo, type EnvironmentList, type Host, type Snippet, type SshKe
 import { applyLanguageSetting } from "../../lib/i18n";
 import { lockLine } from "../../lib/lock";
 import { HOME, newPane, singlePaneTab, useStore } from "../../lib/store";
+import { SAVED_HOSTS, hostsList } from "../../test/environments";
 import { KeysView } from "../KeysView";
 import { PhoneEnvironments } from "./PhoneEnvironments";
 import { PhoneHosts, hostGroups } from "./PhoneHosts";
@@ -257,6 +258,53 @@ describe("environments on Android", () => {
     expect(openEnvironment).toHaveBeenCalledWith("sh");
     // Its details on a page of their own, with Back.
     fireEvent.click(phone.getByRole("button", { name: "Details of sh" }));
+    expect(screen.getByRole("button", { name: "Back to Environments" })).toBeInTheDocument();
+  });
+
+  it("lists the containers on the saved hosts on an iPhone, and looks on a host when asked (PhoneEnvIOS.dc.html)", () => {
+    // An iPhone: no shell of its own, nor engines; the hosts' containers and one's own profile.
+    const all = hostsList();
+    const list: EnvironmentList = {
+      ...all,
+      profiles: all.profiles.filter((p) => p.group === "custom" || p.engine?.startsWith("ssh:")),
+      engines: all.engines.filter((e) => e.host),
+    };
+    vi.spyOn(api, "environments").mockResolvedValue(list);
+    const look = vi.spyOn(api, "containerLookHost").mockResolvedValue();
+    const openEnvironment = vi.fn();
+    useStore.setState({
+      environments: list,
+      openEnvironment,
+      info: info("ios"),
+      vault: { ...EMPTY, hosts: SAVED_HOSTS.map((h) => host(h.label, { id: h.id, color: h.color })) },
+    });
+    render(<PhoneEnvironments />);
+    expect(screen.getByText(/iOS lets no app start a shell/)).toBeInTheDocument();
+    // A host's group with its engine, its containers with how they are.
+    const staging = within(screen.getByRole("group", { name: "staging-api" }));
+    expect(staging.getByText("Docker")).toBeInTheDocument();
+    expect(staging.getByText("ghcr.io/acme/api:1.42", { exact: false })).toBeInTheDocument();
+    expect(staging.getAllByText("Running")).toHaveLength(2);
+    fireEvent.click(staging.getByRole("button", { name: "Open api" }));
+    expect(openEnvironment).toHaveBeenCalledWith("s-api");
+    // An engine that refused: why, and Try Again.
+    const db = within(screen.getByRole("group", { name: "db-primary" }));
+    expect(db.getByText("Podman")).toBeInTheDocument();
+    fireEvent.click(db.getByRole("button", { name: "Try Again" }));
+    expect(look).toHaveBeenLastCalledWith("h-db");
+    // A host not looked at yet: a row that looks.
+    const nas = within(screen.getByRole("group", { name: "nas" }));
+    fireEvent.click(nas.getByRole("button", { name: /Look for Containers/ }));
+    expect(look).toHaveBeenLastCalledWith("h-nas");
+    // Neither engine there: said, with Look Again.
+    const pi = within(screen.getByRole("group", { name: "pi-hole" }));
+    expect(pi.getByText(/Neither Docker nor Podman/)).toBeInTheDocument();
+    expect(pi.getByRole("button", { name: "Look Again" })).toBeInTheDocument();
+    // One's own profile last.
+    const groups = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
+    expect(groups.at(-1)).toBe("Custom");
+    // A container's details on a page of their own.
+    fireEvent.click(staging.getByRole("button", { name: "Details of nginx" }));
     expect(screen.getByRole("button", { name: "Back to Environments" })).toBeInTheDocument();
   });
 });
