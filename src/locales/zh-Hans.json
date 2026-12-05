@@ -472,6 +472,7 @@
       "passwordText": "{{host}} 需要密码。密码通过加密连接发送到服务器，不会发往其他任何地方。",
       "password": "密码",
       "refused_other": "服务器未接受该密码。还可尝试 {{count}} 次。",
+      "answerRefused_other": "服务器未接受该回答。还可尝试 {{count}} 次。",
       "remember": "将密码保存到保管库",
       "question": "{{host}} 提出了一个问题",
       "questionAfterKey": "{{host}} 还有一个问题",
@@ -1364,6 +1365,7 @@
       "sessionEnded": "{{host}} 上的会话已结束。",
       "shellEnded": "shell 已结束。",
       "reconnect": "重新连接",
+      "reopen": "重新打开",
       "restart": "重启 Shell",
       "closeTab": "关闭标签页"
     },
@@ -1411,6 +1413,8 @@
     "notice": {
       "lost": "连接于 {{time}} 断开。",
       "exited": "shell 已退出，代码 {{code}}。",
+      "endedBySignal": "Shell 被信号 {{signal}} 终止，没有退出代码。连接并未中断。",
+      "noExitCode": "服务器关闭了会话，但未给出退出代码。连接并未中断。",
       "reconnected": "已于 {{time}} 重新连接。",
       "restarted": "已于 {{time}} 重启。"
     },

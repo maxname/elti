@@ -456,11 +456,72 @@ describe("a connection that fails", () => {
     expect(api.terminalOpenSsh).toHaveBeenCalledTimes(2);
   });
 
+  it("tells a session the server ended without an exit code from a lost one, and offers Reopen", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true }));
+    await tick();
+    // Ended, not lost: no reconnecting banner, nothing tried by itself, and the pane stays to read.
+    expect(screen.queryByText(/Connection to db-primary lost/)).toBeNull();
+    const banner = screen.getByText("The session on db-primary has ended.").closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("The server closed the session without an exit code. The connection was not lost.");
+    expect(within(banner).queryByRole("button", { name: /Reconnect/ })).toBeNull();
+    const [tab] = useStore.getState().tabs;
+    expect(tab.kind === "terminal" && tab.panes[0]).toMatchObject({ status: "closed", lostAt: null, withoutStatus: true });
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Reopen" }));
+    await tick();
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("The session on db-primary has ended.")).toBeNull();
+    const [reopened] = useStore.getState().tabs;
+    expect(reopened.kind === "terminal" && reopened.panes[0]).toMatchObject({ status: "open", withoutStatus: false });
+  });
+
+  it("names the signal that ended the shell, when the server says", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "KILL" }));
+    await tick();
+    expect(screen.queryByText(/Connection to db-primary lost/)).toBeNull();
+    const banner = screen.getByText("The session on db-primary has ended.").closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("The shell was ended by signal KILL, without an exit code. The connection was not lost.");
+    expect(within(banner).getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+  });
+
+  it("still closes a pane whose shell exited on purpose", async () => {
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: 0, error: null, withoutStatus: false }));
+    await tick();
+    expect(useStore.getState().tabs).toHaveLength(0);
+  });
+
   it("says it in Russian", async () => {
     await i18n.changeLanguage("ru");
     vi.mocked(api.terminalOpenSsh).mockRejectedValueOnce(REFUSED);
     await openOn(DB);
     expect(await screen.findByRole("heading", { name: "Не удалось подключиться к db-primary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Повторить/ })).toBeInTheDocument();
+  });
+
+  it("says a session ended without an exit code in Russian and Chinese", async () => {
+    await i18n.changeLanguage("ru");
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true }));
+    await tick();
+    expect(screen.getByText("Сервер закрыл сеанс, не сообщив код завершения. Связь не прерывалась.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Открыть снова" })).toBeInTheDocument();
+    await act(() => i18n.changeLanguage("zh-Hans"));
+    expect(screen.getByRole("button", { name: "重新打开" })).toBeInTheDocument();
+  });
+
+  it("names the signal in Russian and Chinese", async () => {
+    await i18n.changeLanguage("ru");
+    await openOn(DB);
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "HUP" }));
+    await tick();
+    expect(screen.getByText("Оболочка завершена сигналом HUP, без кода завершения. Связь не прерывалась.")).toBeInTheDocument();
+    await i18n.changeLanguage("zh-Hans");
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: null, withoutStatus: true, signal: "HUP" }));
+    await tick();
+    expect(screen.getByText("Shell 被信号 HUP 终止，没有退出代码。连接并未中断。")).toBeInTheDocument();
   });
 });

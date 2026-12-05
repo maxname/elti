@@ -8,7 +8,10 @@
 //! everything a client asks of it, in order, for the tests to compare.
 
 use std::borrow::Cow;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
 use russh::keys::{Algorithm, Certificate, HashAlg, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, PublicKeyOffer, Response, Session, VerifiedPublicKey};
@@ -85,6 +88,8 @@ pub(crate) struct Script {
     pub answers: Vec<String>,
     /// Refused passwords after which password is no longer listed.
     pub passwords_allowed: usize,
+    /// Refused answers after which keyboard-interactive is no longer listed.
+    pub answers_allowed: usize,
     /// Lets anyone in without asking for anything ("none").
     pub anyone: bool,
 }
@@ -109,6 +114,7 @@ impl Default for Script {
             rounds: Vec::new(),
             answers: Vec::new(),
             passwords_allowed: usize::MAX,
+            answers_allowed: usize::MAX,
             anyone: false,
         }
     }
@@ -176,8 +182,11 @@ impl TestServer {
                     round: 0,
                     answers: Vec::new(),
                     passwords_refused: 0,
+                    answers_refused: 0,
                     key_taken: false,
+                    deaf: Arc::default(),
                 };
+                let deaf = handler.deaf.clone();
                 // A second handle on the socket, to shut it down from outside.
                 let socket = socket.into_std().unwrap();
                 accepting
@@ -185,7 +194,10 @@ impl TestServer {
                     .lock()
                     .unwrap()
                     .push(socket.try_clone().unwrap());
-                let socket = tokio::net::TcpStream::from_std(socket).unwrap();
+                let socket = Deafened {
+                    socket: tokio::net::TcpStream::from_std(socket).unwrap(),
+                    deaf,
+                };
                 let config = config.clone();
                 tokio::spawn(async move {
                     if let Ok(session) = server::run_stream(config, socket, handler).await {
@@ -247,8 +259,49 @@ struct Connection {
     round: usize,
     answers: Vec<String>,
     passwords_refused: usize,
+    answers_refused: usize,
     /// The key was taken as a first step.
     key_taken: bool,
+    /// The server stopped reading from this connection (`hang`).
+    deaf: Arc<AtomicBool>,
+}
+
+/// A connection's socket that can stop being read from while what is
+/// written still goes out: a server that stopped listening.
+struct Deafened {
+    socket: tokio::net::TcpStream,
+    deaf: Arc<AtomicBool>,
+}
+
+impl tokio::io::AsyncRead for Deafened {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if self.deaf.load(Ordering::SeqCst) {
+            return Poll::Pending;
+        }
+        Pin::new(&mut self.socket).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for Deafened {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.socket).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.socket).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.socket).poll_shutdown(cx)
+    }
 }
 
 impl Connection {
@@ -268,6 +321,9 @@ impl Connection {
         };
         if self.passwords_refused >= self.script().passwords_allowed {
             methods.retain(|m| *m != MethodKind::Password);
+        }
+        if self.answers_refused >= self.script().answers_allowed {
+            methods.retain(|m| *m != MethodKind::KeyboardInteractive);
         }
         MethodSet::from(&methods[..])
     }
@@ -300,6 +356,7 @@ impl Connection {
         if answers == self.script().answers {
             Auth::Accept
         } else {
+            self.answers_refused += 1;
             self.reject()
         }
     }
@@ -427,8 +484,10 @@ impl server::Handler for Connection {
         Ok(())
     }
 
-    /// A shell that understands two lines: `exit N`, and `drop`, after
-    /// which the channel closes without an exit status.
+    /// A shell that understands a few lines: `exit N`; `drop`, after which
+    /// the channel closes without an exit status; `signal NAME`, the shell
+    /// killed by that signal; and `hang`, the channel closed and the server
+    /// no longer listening, as one going down.
     async fn data(
         &mut self,
         channel: ChannelId,
@@ -442,6 +501,18 @@ impl server::Handler for Connection {
             session.eof(channel)?;
             session.close(channel)?;
         } else if line == "drop" {
+            session.close(channel)?;
+        } else if let Some(name) = line.strip_prefix("signal ") {
+            session.exit_signal_request(
+                channel,
+                russh::Sig::Custom(name.to_owned()),
+                false,
+                "",
+                "",
+            )?;
+            session.close(channel)?;
+        } else if line == "hang" {
+            self.deaf.store(true, Ordering::SeqCst);
             session.close(channel)?;
         } else {
             session.data(channel, format!("{line}\r\n$ ").into_bytes())?;
@@ -503,7 +574,6 @@ pub(crate) fn pattern(offset: usize, len: usize) -> Vec<u8> {
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 

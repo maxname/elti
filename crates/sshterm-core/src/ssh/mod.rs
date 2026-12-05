@@ -367,6 +367,20 @@ impl SshClient {
         self.handle.is_closed()
     }
 
+    /// Whether the server still answers a ping within `within`. A connection
+    /// that went away does not, and neither does a server going down that
+    /// stopped listening before the socket closed.
+    pub async fn still_answers(&self, within: std::time::Duration) -> bool {
+        // A connection that went away drops the reply instead of sending
+        // one, and the ping looks answered: the state after it tells.
+        !self.handle.is_closed()
+            && matches!(
+                tokio::time::timeout(within, self.handle.send_ping()).await,
+                Ok(Ok(()))
+            )
+            && !self.handle.is_closed()
+    }
+
     /// Closes the connection and the jump hosts behind it.
     pub async fn disconnect(&self) {
         let _ = self

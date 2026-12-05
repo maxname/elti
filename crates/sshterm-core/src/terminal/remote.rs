@@ -44,6 +44,10 @@ pub(super) async fn spawn(
     tokio::spawn(async move {
         let mut exit_code = None;
         let mut closed_by_user = false;
+        // The server closed the channel itself, rather than the connection
+        // going away under it.
+        let mut closed_by_server = false;
+        let mut signal = None;
         // How quickly the server answers, for the status bar.
         let mut latency = std::pin::pin!(client.watch_latency(&ctx));
         loop {
@@ -55,7 +59,14 @@ pub(super) async fn spawn(
                         sink(TerminalEvent::Output(data.to_vec()));
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status),
-                    Some(ChannelMsg::Close) | None => break,
+                    Some(ChannelMsg::ExitSignal { signal_name, .. }) => {
+                        signal = Some(signal_text(signal_name));
+                    }
+                    Some(ChannelMsg::Close) => {
+                        closed_by_server = true;
+                        break;
+                    }
+                    None => break,
                     Some(_) => {}
                 },
                 command = commands.recv() => match command {
@@ -79,19 +90,45 @@ pub(super) async fn spawn(
         }
 
         manager.forget(id);
+        // A shell that exits reports a status first. A channel the server
+        // closed without one, on a connection still up, ended without saying
+        // how (some servers do so on logout, or when the shell is killed);
+        // a channel that just disappears means the connection went away
+        // underneath it. A server going down may close the channel just
+        // before the connection: it is still there only if it answers.
+        let without_status = exit_code.is_none()
+            && !closed_by_user
+            && closed_by_server
+            && client.still_answers(STILL_THERE_WITHIN).await;
         client.disconnect().await;
-        // A shell that exits reports a status first; a channel that just
-        // disappears means the connection went away underneath it.
-        let error = (exit_code.is_none() && !closed_by_user).then(|| Described {
-            code: "terminalConnectionLost".into(),
-            args: [("target".to_owned(), client.target.clone())].into(),
-            message: format!("Connection to {} was lost", client.target),
-            cause: None,
+        let error =
+            (exit_code.is_none() && !closed_by_user && !without_status).then(|| Described {
+                code: "terminalConnectionLost".into(),
+                args: [("target".to_owned(), client.target.clone())].into(),
+                message: format!("Connection to {} was lost", client.target),
+                cause: None,
+            });
+        sink(TerminalEvent::Closed {
+            exit_code,
+            error,
+            without_status,
+            signal: signal.filter(|_| without_status),
         });
-        sink(TerminalEvent::Closed { exit_code, error });
     });
 
     Ok(id)
+}
+
+/// How long a server that closed a session without an exit status has to
+/// answer a ping before the connection counts as lost.
+const STILL_THERE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A signal's name as the server gave it, without `SIG`.
+fn signal_text(signal: russh::Sig) -> String {
+    match signal {
+        russh::Sig::Custom(name) => name,
+        other => format!("{other:?}"),
+    }
 }
 
 #[cfg(test)]

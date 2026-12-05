@@ -30,6 +30,13 @@ pub enum TerminalEvent {
     Closed {
         exit_code: Option<u32>,
         error: Option<Described>,
+        /// The server closed the session without saying how the shell ended
+        /// (no exit status), while the connection itself is still up: the
+        /// session is over, but nothing was lost.
+        without_status: bool,
+        /// The signal the shell was ended by, when the server said
+        /// (`exit-signal`): `KILL`, `HUP`, and so on.
+        signal: Option<String>,
     },
 }
 

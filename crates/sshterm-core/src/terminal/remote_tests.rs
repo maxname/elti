@@ -23,17 +23,30 @@ fn collector() -> (TerminalSink, mpsc::UnboundedReceiver<TerminalEvent>) {
     )
 }
 
-/// The output until the session ends, and how it ended.
+/// The output until the session ends, and how it ended: the exit code, the
+/// error's code, whether it ended without an exit status, and the signal
+/// that ended the shell.
 async fn until_closed(
     events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
-) -> (String, Option<u32>, Option<String>) {
+) -> (String, Option<u32>, Option<String>, bool, Option<String>) {
     let mut output = String::new();
     tokio::time::timeout(WAIT, async {
         loop {
             match events.recv().await.expect("no Closed event") {
                 TerminalEvent::Output(bytes) => output.push_str(&String::from_utf8_lossy(&bytes)),
-                TerminalEvent::Closed { exit_code, error } => {
-                    return (output, exit_code, error.map(|e| e.code));
+                TerminalEvent::Closed {
+                    exit_code,
+                    error,
+                    without_status,
+                    signal,
+                } => {
+                    return (
+                        output,
+                        exit_code,
+                        error.map(|e| e.code),
+                        without_status,
+                        signal,
+                    );
                 }
             }
         }
@@ -110,8 +123,8 @@ async fn the_terminal_has_its_size_from_the_start_and_resizes_reach_the_server()
     until_seen(&shell.server, Seen::Resize { cols: 80, rows: 24 }).await;
 
     shell.manager.write(shell.id, b"exit 3\n".to_vec()).unwrap();
-    let (_, exit_code, error) = until_closed(&mut shell.events).await;
-    assert_eq!((exit_code, error), (Some(3), None));
+    let (_, exit_code, error, without_status, _) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error, without_status), (Some(3), None, false));
     assert_eq!(shell.manager.count(), 0);
 }
 
@@ -121,9 +134,11 @@ async fn a_dropped_connection_ends_the_session_and_says_so() {
     until_seen(&shell.server, Seen::Shell).await;
 
     shell.server.cut();
-    let (_, exit_code, error) = until_closed(&mut shell.events).await;
+    let (_, exit_code, error, without_status, _) = until_closed(&mut shell.events).await;
     assert_eq!(exit_code, None);
     assert_eq!(error.as_deref(), Some("terminalConnectionLost"));
+    // Lost, not ended: the app tries again.
+    assert!(!without_status);
     // The session is gone: what comes for it now finds nothing.
     assert_eq!(shell.manager.count(), 0);
     assert!(
@@ -135,14 +150,50 @@ async fn a_dropped_connection_ends_the_session_and_says_so() {
 }
 
 #[tokio::test]
-async fn a_shell_that_ends_without_an_exit_code_is_a_lost_connection() {
+async fn a_session_the_server_closes_without_an_exit_code_ended_and_nothing_was_lost() {
     let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
     until_seen(&shell.server, Seen::Shell).await;
 
+    // The server closes the channel and says nothing of how the shell
+    // ended; the connection stays up.
     shell.manager.write(shell.id, b"drop\n".to_vec()).unwrap();
-    let (_, exit_code, error) = until_closed(&mut shell.events).await;
-    assert_eq!(exit_code, None);
-    assert_eq!(error.as_deref(), Some("terminalConnectionLost"));
+    let (_, exit_code, error, without_status, _) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error), (None, None));
+    assert!(without_status);
+    assert_eq!(shell.manager.count(), 0);
+}
+
+#[tokio::test]
+async fn a_shell_ended_by_a_signal_says_which_and_nothing_was_lost() {
+    let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
+    until_seen(&shell.server, Seen::Shell).await;
+
+    shell
+        .manager
+        .write(shell.id, b"signal KILL\n".to_vec())
+        .unwrap();
+    let (_, exit_code, error, without_status, signal) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error), (None, None));
+    assert!(without_status);
+    assert_eq!(signal.as_deref(), Some("KILL"));
+}
+
+#[tokio::test]
+async fn a_server_going_down_that_closes_the_session_first_lost_the_connection() {
+    // As a server being shut down may: the channel closes, and the server
+    // stops listening before the socket goes. A ping goes unanswered.
+    let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
+    until_seen(&shell.server, Seen::Shell).await;
+
+    shell.manager.write(shell.id, b"hang\n".to_vec()).unwrap();
+    let started = tokio::time::Instant::now();
+    let (_, exit_code, error, without_status, signal) = until_closed(&mut shell.events).await;
+    assert_eq!(
+        (exit_code, error.as_deref(), without_status, signal),
+        (None, Some("terminalConnectionLost"), false, None)
+    );
+    // It was given the time to answer.
+    assert!(started.elapsed() >= STILL_THERE_WITHIN);
 }
 
 #[tokio::test]
@@ -151,8 +202,8 @@ async fn closing_the_session_is_no_error() {
     until_seen(&shell.server, Seen::Shell).await;
 
     shell.manager.close(shell.id);
-    let (_, exit_code, error) = until_closed(&mut shell.events).await;
-    assert_eq!((exit_code, error), (None, None));
+    let (_, exit_code, error, without_status, _) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error, without_status), (None, None, false));
     assert_eq!(shell.manager.count(), 0);
     // Closed twice is still closed.
     shell.manager.close(shell.id);

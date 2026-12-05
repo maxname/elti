@@ -530,7 +530,14 @@ export function Screen({
       if (typeof message === "object" && "type" in message && message.type === "closed") {
         over = true;
         const now = Date.now();
-        if (!message.error && (message.exitCode ?? 0) === 0) {
+        if (message.withoutStatus) {
+          // Over without a word on how the shell ended, on a connection that held: nothing was lost, so nothing
+          // is tried again by itself; the banner offers to open it again.
+          const note = message.signal
+            ? t("terminal.notice.endedBySignal", { signal: message.signal })
+            : t("terminal.notice.noExitCode");
+          updateTerminal(pane.id, { status: "closed", note, failedAt: now, withoutStatus: true });
+        } else if (!message.error && (message.exitCode ?? 0) === 0) {
           // The shell was left on purpose (`exit`, Ctrl-D): the pane goes with it, and the tab with its last pane.
           closePane(pane.id);
         } else if (message.error && remote && session) {
@@ -567,7 +574,7 @@ export function Screen({
           const time = clock(Date.now());
           term.write(`${notice(remote ? t("terminal.notice.reconnected", { time }) : t("terminal.notice.restarted", { time }))}\r\n`);
         }
-        updateTerminal(pane.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0 });
+        updateTerminal(pane.id, { status: "open", note: null, opened: true, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
         // Connecting may have added a known host and stamped the host's last use.
         if (pane.hostId) void useStore.getState().refreshVault();
         // The window may have been resized while the connection was being made.

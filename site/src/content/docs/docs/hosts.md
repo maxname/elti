@@ -36,6 +36,8 @@ Elti tries the ways of signing in in the order OpenSSH users expect:
 
 A password or a question from the server that Elti has no answer for is asked in a sheet. A password typed there can be saved in the vault with **Save the password in the vault**. A key locked with a passphrase asks for it; see [Keys](/docs/keys/#keys-with-a-passphrase).
 
+A password or an answer the server turns down is asked again in the same sheet, which says how many tries are left: three in all, as in OpenSSH, or fewer if the server stops accepting tries sooner.
+
 ## Jump hosts
 
 A host with a **Jump host** is reached through that host: Elti connects to the jump host, asks it to open a channel to the next address, and signs in over that. A jump host can have a jump host of its own, so chains work; a host cannot be its own jump host, and a loop is refused.

@@ -510,7 +510,7 @@ export interface AuthPrompt {
   host: string;
   user: string;
   /** A password (again, after a wrong one), the server's own questions, or the passphrase of the host's key (again, after a wrong one). */
-  kind: "password" | "passwordAgain" | "server" | "passphrase" | "passphraseAgain";
+  kind: "password" | "passwordAgain" | "server" | "serverAgain" | "passphrase" | "passphraseAgain";
   /** For a password: tries left, this one included. */
   triesLeft: number | null;
   /** For the server's questions: the key it accepted before asking, if it did. */
@@ -551,7 +551,11 @@ export type Answer =
 /** Terminal output arrives as raw bytes, everything else as an object. */
 export type TerminalMessage =
   | ArrayBuffer
-  | { type: "closed"; exitCode: number | null; error: CoreError | null }
+  /**
+   * `withoutStatus`: the server closed the session without an exit status while the connection held; `signal`, the
+   * signal that ended the shell, when the server said.
+   */
+  | { type: "closed"; exitCode: number | null; error: CoreError | null; withoutStatus?: boolean; signal?: string | null }
   | ConnectEvent;
 
 /** A step of connecting (`sshterm_core::ssh::progress::Step`). */

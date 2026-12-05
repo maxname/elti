@@ -70,6 +70,9 @@ pub enum AuthPromptKind {
     PasswordAgain,
     /// The server's own questions (keyboard-interactive): its words are shown as they are.
     Server,
+    /// The server's questions again, after it turned the last answers down;
+    /// `tries_left` says how many tries remain.
+    ServerAgain,
     /// The passphrase that unlocks the host's key, which the vault does not keep.
     Passphrase,
     /// The passphrase again, after the last one did not unlock the key.
@@ -89,7 +92,8 @@ pub struct AuthPrompt {
     pub host: String,
     pub user: String,
     pub kind: AuthPromptKind,
-    /// For a password: how many tries are left, this one included.
+    /// For a password, and the first round of each try at the server's
+    /// questions: how many tries are left, this one included.
     pub tries_left: Option<u32>,
     /// For the server's questions: the key it accepted before asking (its
     /// name in the vault, or the agent's comment for it), when it asks for

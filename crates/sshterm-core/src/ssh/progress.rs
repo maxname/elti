@@ -642,7 +642,10 @@ impl Interaction for Watched {
     }
 
     async fn prompt(&self, prompt: AuthPrompt) -> Option<PromptReply> {
-        if prompt.kind == AuthPromptKind::Server {
+        if matches!(
+            prompt.kind,
+            AuthPromptKind::Server | AuthPromptKind::ServerAgain
+        ) {
             self.progress.question(self.hop, prompt.after_key.clone());
         }
         tokio::select! {

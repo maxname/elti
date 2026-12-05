@@ -289,7 +289,11 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const passphrase = prompt.kind === "passphrase" || prompt.kind === "passphraseAgain";
   const password = prompt.kind === "password" || prompt.kind === "passwordAgain";
   const refusal =
-    prompt.kind === "passwordAgain" && prompt.triesLeft !== null ? t("prompts.auth.refused", { count: prompt.triesLeft }) : null;
+    prompt.kind === "passwordAgain" && prompt.triesLeft !== null
+      ? t("prompts.auth.refused", { count: prompt.triesLeft })
+      : prompt.kind === "serverAgain" && prompt.triesLeft !== null
+        ? t("prompts.auth.answerRefused", { count: prompt.triesLeft })
+        : null;
   const submit = () => {
     if (waiting || ((password || passphrase) && !values[0])) return;
     setWaiting(true);
@@ -404,7 +408,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const single = prompt.fields.length === 1;
   const said = [prompt.title, prompt.instructions, single ? prompt.fields[0].label : ""].filter(Boolean).join("\n");
   return (
-    <Sheet label={t("prompts.auth.questionLabel", { host: prompt.host })} width={500} onClose={cancel} onSubmit={submit}>
+    <Sheet label={t("prompts.auth.questionLabel", { host: prompt.host })} width={500} refusal={refusal} onClose={cancel} onSubmit={submit}>
       <SheetQuestion icon={<ShieldCheck size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>{afterKey ? t("prompts.auth.questionTextAfterKey") : t("prompts.auth.questionText")}</Para>
       </SheetQuestion>
@@ -420,12 +424,18 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
               value={values[index] ?? ""}
               placeholder={t("prompts.auth.answer")}
               aria-label={t("prompts.auth.answerLabel", { host: prompt.host })}
+              aria-describedby={refusal ? "auth-refusal" : undefined}
               readOnly={waiting}
               className="w-[160px]"
               onChange={(event) => setValue(index, event.target.value)}
             />
           </div>
         ))}
+        {refusal && (
+          <p id="auth-refusal" role="alert" className="text-[12px] leading-4 break-words text-bad">
+            {refusal}
+          </p>
+        )}
         <p className="text-[11px] leading-[15px] text-ink3">{t("prompts.auth.serverWords", { host: prompt.host })}</p>
       </div>
       <SheetFooter>

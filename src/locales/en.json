@@ -488,6 +488,8 @@
       "password": "Password",
       "refused_one": "The server did not accept that password. {{count}} try left.",
       "refused_other": "The server did not accept that password. {{count}} tries left.",
+      "answerRefused_one": "The server did not accept that answer. {{count}} try left.",
+      "answerRefused_other": "The server did not accept that answer. {{count}} tries left.",
       "remember": "Save the password in the vault",
       "question": "{{host}} asks a question",
       "questionAfterKey": "{{host}} asks one more question",
@@ -1443,6 +1445,7 @@
       "sessionEnded": "The session on {{host}} has ended.",
       "shellEnded": "The shell has ended.",
       "reconnect": "Reconnect",
+      "reopen": "Reopen",
       "restart": "Restart Shell",
       "closeTab": "Close Tab"
     },
@@ -1496,6 +1499,8 @@
     "notice": {
       "lost": "Connection lost at {{time}}.",
       "exited": "The shell exited with code {{code}}.",
+      "endedBySignal": "The shell was ended by signal {{signal}}, without an exit code. The connection was not lost.",
+      "noExitCode": "The server closed the session without an exit code. The connection was not lost.",
       "reconnected": "Reconnected at {{time}}.",
       "restarted": "Restarted at {{time}}."
     },
