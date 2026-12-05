@@ -47,3 +47,25 @@ Elti also asks when this Mac's disk would take two different names as one: names
 The title bar of the Files tab has **New folder**, **Rename**, **Permissions**, **Delete** and **Refresh**, and a button that opens a terminal on the same host.
 
 **Permissions** shows who can read, write and run a file (for a folder, open it) as checkboxes for the owner, the group and others, or **As a number** such as `644`. **Delete** asks first, and deletes folders with everything inside.
+
+## Editing a remote file
+
+On desktop, select a regular file in the server pane and choose **Open in Editor** in the title bar. Elti downloads a private working copy and uploads it after each save. **File Tools** lets you choose the system’s default app for text files, VS Code, Zed, Sublime Text or a custom command. The watcher follows the working copy even if you browse to another folder.
+
+The status bar names the files Elti is watching. Click it to see which uploads are paused, choose **Try Again** to reconnect and retry, or **Stop Watching**. Stopping a watch or closing the Files tab removes its temporary files. Elti asks before closing a tab with pending edits. On Windows, close the file in the editor first so Windows can remove the working copy.
+
+If the remote file changes between saves, Elti pauses the upload and shows both copies. **Replace** sends your edit to the original path. **Keep Both** saves it under a numbered name and sends future saves to that name. **Use Host Copy** loads the server version into the working copy and discards the local changes. **Cancel** leaves the upload paused. Click the watched files in the status bar to reopen the question.
+
+Elti replaces the original with a complete file in one rename. This requires write access to the parent folder and a server that supports atomic replacement. Elti keeps the owner, group and standard permissions where the server reports them. Replacing the file can break hard links and drop ACLs or extended attributes.
+
+![Edit conflict with the working copy and the copy on the host.](../../../assets/screens/en/fileEditConflict.webp)
+
+## Comparing files
+
+Select a file in the server pane and choose **Compare**. Pick a local file, or choose **Another host** and enter the absolute path on that host. If a local file is already selected in Files, Elti fills it in for you.
+
+**File Tools** lets you choose the built-in side-by-side view, VS Code or a custom diff command. The built-in view shows line numbers, additions and removals. It reads UTF-8 files up to 512 KiB. Editing and external comparison work with regular files up to 8 MiB each. External tools get temporary copies, which Elti removes when the Files tab closes.
+
+![Side-by-side comparison of two Nginx configuration files.](../../../assets/screens/en/fileCompare.webp)
+
+For a custom tool, enter the executable and its arguments. Use double quotes around a path with spaces. Put `{file}` in its own argument for the editor, or `{left}` and `{right}` for the diff tool. If you leave them out, Elti appends the corresponding paths. The executable runs directly with those arguments.

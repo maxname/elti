@@ -66,6 +66,7 @@ export interface TabShows {
 export const ALL_OF_IT: TabShows = { folder: true, program: true, branch: true, environment: true };
 
 export interface Settings {
+  files?: FilesSettings;
   /** How the app sits on the desktop; only macOS has a use for the menu bar and keep-running. */
   general: {
     /** The language of the interface; "system" follows the system's. */
@@ -91,6 +92,8 @@ export interface Settings {
     fontSize: number;
     /** A key of `TERMINAL_COLOURS`, or "match" to follow the appearance (`MATCH_APPEARANCE`). */
     colours: string;
+    themes?: Record<string, import("./themeFiles").Palette>;
+    themeOverrides?: Record<string,string>;
     cursor: "block" | "bar" | "underline";
     cursorBlink: boolean;
     scrollback: number;
@@ -141,6 +144,32 @@ export interface Settings {
     /** Open sessions and tunnels go on while the vault is locked. */
     keepSessions: boolean;
   };
+}
+
+export interface FilesSettings {
+  editor: "system" | "vsCode" | "zed" | "sublime" | "custom";
+  editorCommand: string;
+  diff: "builtin" | "vsCode" | "custom";
+  diffCommand: string;
+}
+
+export interface FileTools {
+  vsCode: boolean;
+  zed: boolean;
+  sublime: boolean;
+}
+
+export type EditAction = "replace" | "keepBoth" | "reload" | "retry";
+export type EditEvent = { id: Id; path: string } & (
+  | { state: "watching"; saved: boolean }
+  | { state: "uploading" }
+  | { state: "conflict"; local: FileEntry; remote: FileEntry | null }
+  | { state: "failed"; error: CoreError }
+);
+export type CompareSource = { kind: "local"; path: string } | { kind: "remote"; id: Id; path: string };
+export interface Comparison {
+  left: string;
+  right: string;
 }
 
 export type BellSetting = "flash" | "off";
@@ -984,6 +1013,8 @@ export const api = {
   cliInstall: (replace: boolean) => invoke<CliInstall>("cli_install", { replace }),
 
   settings: () => invoke<Settings>("settings_get"),
+  themePick: () => invoke<{name:string;text:string}|null>("theme_pick"),
+  themeExport: (text:string) => invoke<void>("theme_export",{text}),
   settingsSave: (settings: Settings) => invoke<Settings>("settings_set", { settings }),
   settingsOpen: () => invoke<void>("settings_open"),
   /** Quits Elti, tunnels and all. */
@@ -1096,6 +1127,14 @@ export const api = {
   sftpOpen: (hostId: Id, progress: Channel<ConnectEvent> = new Channel<ConnectEvent>(), attempt?: string) =>
     invoke<{ id: Id; home: string }>("sftp_open", { hostId, progress, attempt: attempt ?? null }),
   sftpClose: (id: Id) => invoke<void>("sftp_close", { id }),
+  fileToolsAvailable: () => invoke<FileTools>("file_tools_available"),
+  fileEditOpen: (id: Id, path: string, watchId: Id, events: Channel<EditEvent>) =>
+    invoke<void>("file_edit_open", { id, path, watchId, events }),
+  fileEditAction: (id: Id, watchId: Id, action: EditAction) =>
+    invoke<void>("file_edit_action", { id, watchId, action }),
+  fileEditStop: (id: Id, watchId: Id) => invoke<void>("file_edit_stop", { id, watchId }),
+  fileCompare: (id: Id, path: string, other: CompareSource, attempt: Id) =>
+    invoke<Comparison | null>("file_compare", { id, path, other, attempt }),
   sftpList: (id: Id, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
   sftpMkdir: (id: Id, path: string) => invoke<void>("sftp_mkdir", { id, path }),
   sftpRename: (id: Id, from: string, to: string) => invoke<void>("sftp_rename", { id, from, to }),

@@ -11,6 +11,7 @@ mod ai;
 mod background;
 mod cli_install;
 mod commands;
+mod file_tools;
 mod i18n;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod local_auth;
@@ -335,6 +336,8 @@ pub fn run() {
             commands::cli_install,
             commands::settings_get,
             commands::settings_set,
+            commands::theme_pick,
+            commands::theme_export,
             commands::settings_open,
             commands::app_quit,
             commands::environments_list,
@@ -398,6 +401,11 @@ pub fn run() {
             commands::local_list,
             commands::local_clashes,
             commands::sftp_open,
+            file_tools::file_tools_available,
+            file_tools::file_edit_open,
+            file_tools::file_edit_action,
+            file_tools::file_edit_stop,
+            file_tools::file_compare,
             commands::connect_cancel,
             commands::sftp_close,
             commands::sftp_list,

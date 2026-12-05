@@ -762,7 +762,7 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
 }
 
 /// Connections being made, by the id the app gave each attempt.
-fn attempts() -> &'static Arc<Attempts> {
+pub(crate) fn attempts() -> &'static Arc<Attempts> {
     static ATTEMPTS: std::sync::OnceLock<Arc<Attempts>> = std::sync::OnceLock::new();
     ATTEMPTS.get_or_init(Arc::default)
 }
@@ -1394,4 +1394,60 @@ pub fn serial_ports() -> Cmd<Vec<String>> {
 #[tauri::command]
 pub fn terminal_break(state: State<'_, AppState>, id: TerminalId) -> Cmd<()> {
     core(&state)?.terminals.send_break(id).map_err(message)
+}
+
+/// The native selector is the authority for the path: the renderer cannot
+/// point this command at an arbitrary file. Cancellation changes nothing.
+#[tauri::command(async)]
+pub fn theme_pick(app: AppHandle) -> Cmd<Option<serde_json::Value>> {
+    use std::io::Read;
+    use tauri_plugin_dialog::DialogExt;
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("Terminal", &["itermcolors", "json", "yaml", "yml"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let invalid = || {
+        message(Error::coded(
+            "themeFile",
+            "choose a supported theme file up to 512 KiB",
+            [],
+        ))
+    };
+    let path = file.into_path().map_err(|_| invalid())?;
+    if !path.is_file() {
+        return Err(invalid());
+    }
+    let mut text = String::new();
+    std::fs::File::open(&path)
+        .and_then(|f| f.take(524289).read_to_string(&mut text))
+        .map_err(|e| file_error("cannotReadFile", "read", &path, e))?;
+    if text.len() > 524288 {
+        return Err(invalid());
+    }
+    Ok(Some(
+        json!({"name":path.file_name().and_then(|s|s.to_str()),"text":text}),
+    ))
+}
+#[tauri::command(async)]
+pub fn theme_export(app: AppHandle, text: String) -> Cmd<()> {
+    use tauri_plugin_dialog::DialogExt;
+    let invalid = || message(Error::coded("themeFile", "invalid theme file", []));
+    if text.len() > 524288 {
+        return Err(invalid());
+    }
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .set_file_name("theme.json")
+        .blocking_save_file()
+    else {
+        return Ok(());
+    };
+    let path = file.into_path().map_err(|_| invalid())?;
+    std::fs::write(&path, text).map_err(|e| file_error("cannotWriteFile", "write", &path, e))
 }

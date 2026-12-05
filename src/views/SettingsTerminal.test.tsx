@@ -38,6 +38,8 @@ describe("Settings › Terminal › Colours", () => {
       "Slate",
       "Moss",
       "Paper",
+      "Midnight",
+      "Ivory",
     ]);
     expect(chosen()).toHaveLength(1);
     expect(chosen()[0]).toMatch(/Match Appearance$/);

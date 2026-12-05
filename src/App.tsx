@@ -579,19 +579,21 @@ function VaultFailure({ error, onTryAgain }: { error: string; onTryAgain?: () =>
 function CloseQuestionSheet() {
   const closing = useStore((s) => s.closing);
   const settle = useStore((s) => s.settleClose);
-  const tab = useStore((s) => (closing?.kind === "tab" ? s.tabs.find((t) => t.id === closing.tabId) : undefined));
+  const tab = useStore((s) => (closing?.kind === "tab" || closing?.kind === "files" ? s.tabs.find((t) => t.id === closing.tabId) : undefined));
   const pane = useStore((s) =>
     closing?.kind === "pane" ? s.tabs.flatMap((t) => (t.kind === "terminal" ? t.panes : [])).find((p) => p.id === closing.paneId) : undefined,
   );
   const { t } = useTranslation();
   if (!closing) return null;
   // What it was about went away meanwhile: nothing to ask.
-  if ((closing.kind === "tab" && !tab) || (closing.kind === "pane" && !pane)) {
+  if (((closing.kind === "tab" || closing.kind === "files") && !tab) || (closing.kind === "pane" && !pane)) {
     queueMicrotask(() => useStore.getState().closing === closing && settle(false));
     return null;
   }
   const question =
-    closing.kind === "quit"
+    closing.kind === "files"
+      ? { title: t("closing.tabTitle", { name: tab ? tabLabel(tab) : "" }), text: t("fileEditor.closePending"), confirm: t("closing.closeTab") }
+      : closing.kind === "quit"
       ? { title: t("closing.quitTitle"), text: t("closing.quitText", { count: closing.sessions }), confirm: t("closing.quit") }
       : closing.kind === "tab"
         ? {

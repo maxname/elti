@@ -1,0 +1,25 @@
+{
+  "schemes": [
+    {
+      "name": "Gradient",
+      "background": "#000000",
+      "foreground": "#ffffff",
+      "black": "#000000",
+      "red": "#111111",
+      "green": "#222222",
+      "yellow": "#333333",
+      "blue": "#444444",
+      "purple": "#555555",
+      "cyan": "#666666",
+      "white": "#777777",
+      "brightBlack": "#888888",
+      "brightRed": "#999999",
+      "brightGreen": "#aaaaaa",
+      "brightYellow": "#bbbbbb",
+      "brightBlue": "#cccccc",
+      "brightPurple": "#dddddd",
+      "brightCyan": "#eeeeee",
+      "brightWhite": "#ffffff"
+    }
+  ]
+}

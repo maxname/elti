@@ -30,6 +30,8 @@ use crate::files::{self, FileEntry, FileKind, NameRules};
 use crate::model::Id;
 use crate::ssh::{SshClient, SshContext};
 
+pub mod editor;
+
 pub type SftpId = Uuid;
 pub type TransferId = Uuid;
 
@@ -121,7 +123,8 @@ pub struct BatchClash {
 const MAX_COPIES: u32 = 999;
 
 struct Session {
-    sftp: SftpSession,
+    sftp: Arc<SftpSession>,
+    edits: Mutex<editor::EditState>,
     client: SshClient,
     host: Id,
 }
@@ -166,7 +169,8 @@ impl SftpManager {
         lock(&self.sessions).insert(
             id,
             Arc::new(Session {
-                sftp,
+                sftp: Arc::new(sftp),
+                edits: Mutex::default(),
                 client,
                 host: host_id,
             }),
@@ -177,6 +181,7 @@ impl SftpManager {
     pub async fn close(&self, id: SftpId) {
         let session = lock(&self.sessions).remove(&id);
         if let Some(session) = session {
+            lock(&session.edits).close();
             let _ = session.sftp.close().await;
             session.client.disconnect().await;
         }
@@ -189,6 +194,7 @@ impl SftpManager {
         let closing: Vec<_> = sessions
             .into_iter()
             .map(|session| {
+                lock(&session.edits).close();
                 tokio::spawn(async move {
                     let _ = session.sftp.close().await;
                     session.client.disconnect().await;
@@ -206,7 +212,8 @@ impl SftpManager {
             .cloned()
             .ok_or(Error::NotFound("SFTP session"))?;
         if session.client.is_closed() {
-            lock(&self.sessions).remove(&id);
+            // The tab still owns this session until it closes. Working
+            // copies can have unsaved edits even after the connection dies.
             return Err(lost(&session.client));
         }
         Ok(session)

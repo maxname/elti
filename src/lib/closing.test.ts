@@ -66,6 +66,21 @@ describe("closing a tab with a running session", () => {
     expect((useStore.getState().tabs[0] as TerminalTab).panes.map((p) => p.id)).toEqual(["b"]);
   });
 
+  it("asks before discarding pending edits even when terminal close prompts are off", () => {
+    useStore.setState({ settings: withGeneral({ askBeforeClosingTab: false }) });
+    const state = useStore.getState();
+    state.setFileEditsPending("files", true);
+    state.requestCloseTab("files");
+    expect(useStore.getState().closing).toEqual({ kind: "files", tabId: "files" });
+    state.settleClose(false);
+    expect(tabIds()).toContain("files");
+
+    state.requestCloseTab("files");
+    state.settleClose(true);
+    expect(tabIds()).not.toContain("files");
+    expect(useStore.getState().pendingFileEdits.has("files")).toBe(false);
+  });
+
   it("asks before closing a pane whose session is open, and not before one that failed", () => {
     useStore.getState().requestClosePane("b");
     expect(useStore.getState().closing).toBeNull();

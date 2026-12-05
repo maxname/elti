@@ -521,6 +521,8 @@ interface State {
   requestVaultSheet(request: VaultRequest | null): void;
   /** A close or a quit waiting for a yes; `null` when none is. */
   closing: CloseQuestion | null;
+  pendingFileEdits: ReadonlySet<string>;
+  setFileEditsPending(tabId: string, pending: boolean): void;
   /** Closes a tab as the user asked, first asking when the settings say so and a session in it is open. */
   requestCloseTab(id: string): void;
   /** Closes a pane of a split tab as the user asked, asking first in the same way. */
@@ -542,6 +544,7 @@ export type VaultRequest = "newHost" | "importConfig";
 /** A close or a quit waiting for a yes, because sessions would go with it (Settings › General › Closing). */
 export type CloseQuestion =
   | { kind: "tab"; tabId: string; sessions: number }
+  | { kind: "files"; tabId: string }
   | { kind: "pane"; paneId: string }
   | { kind: "quit"; sessions: number };
 
@@ -577,6 +580,7 @@ export const useStore = create<State>((set, get) => ({
   paletteOpen: false,
   vaultRequest: null,
   closing: null,
+  pendingFileEdits: new Set<string>(),
   bells: {},
 
   setInfo: (info) => {
@@ -716,7 +720,9 @@ export const useStore = create<State>((set, get) => ({
       // Closing the tab in front moves to its neighbour, like a browser.
       const activeTab =
         state.activeTab === id ? (tabs[index] ?? tabs[index - 1])?.id ?? HOME : state.activeTab;
-      return { tabs, activeTab, transfers: state.transfers.filter((t) => t.tabId !== id) };
+      const pendingFileEdits = new Set(state.pendingFileEdits);
+      pendingFileEdits.delete(id);
+      return { tabs, activeTab, pendingFileEdits, transfers: state.transfers.filter((t) => t.tabId !== id) };
     }),
 
   splitPane: (paneId, direction, host, profile) =>
@@ -839,9 +845,21 @@ export const useStore = create<State>((set, get) => ({
     })),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
 
+  setFileEditsPending: (tabId, pending) => set((state) => {
+    if (state.pendingFileEdits.has(tabId) === pending) return state;
+    const pendingFileEdits = new Set(state.pendingFileEdits);
+    if (pending) pendingFileEdits.add(tabId);
+    else pendingFileEdits.delete(tabId);
+    return { pendingFileEdits };
+  }),
+
   requestCloseTab: (id) => {
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return;
+    if (tab.kind === "files" && get().pendingFileEdits.has(id)) {
+      set({ closing: { kind: "files", tabId: id } });
+      return;
+    }
     const sessions = tab.kind === "terminal" ? runningSessions(tab.panes) : 0;
     if (sessions > 0 && get().settings.general.askBeforeClosingTab) set({ closing: { kind: "tab", tabId: id, sessions } });
     else get().closeTab(id);
@@ -861,7 +879,7 @@ export const useStore = create<State>((set, get) => ({
     const closing = get().closing;
     set({ closing: null });
     if (!confirmed || !closing) return;
-    if (closing.kind === "tab") get().closeTab(closing.tabId);
+    if (closing.kind === "tab" || closing.kind === "files") get().closeTab(closing.tabId);
     else if (closing.kind === "pane") get().closePane(closing.paneId);
     else void api.appQuit();
   },

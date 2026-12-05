@@ -18,7 +18,7 @@ import { rendererFor, webglFailed } from "../../lib/renderer";
 import { isShortcut } from "../../lib/shortcuts";
 import { listenToShell, patchPane } from "./shellReports";
 import { type TerminalPane, useStore } from "../../lib/store";
-import { findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
+import { chosenTheme, findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
 import { type Scheme, useTheme } from "../../lib/theme";
 
 /** What the rest of the view can ask of a live screen. */
@@ -63,12 +63,12 @@ export interface FindResults {
 export const FIND_LIMIT = 1000;
 
 /** The options of a screen that come from the settings, in a window that is `scheme`. */
-export function lookOf(settings: Settings, scheme: Scheme): ITerminalOptions {
+export function lookOf(settings: Settings, scheme: Scheme, host?:string|null, profile?:string|null): ITerminalOptions {
   const look = settings.terminal;
   return {
     fontFamily: terminalFont(look.font).family,
     fontSize: look.fontSize,
-    theme: terminalColours(look.colours, scheme).theme,
+    theme: terminalColours(chosenTheme(look,host,profile), scheme,look.themes).theme,
     cursorStyle: look.cursor,
     cursorBlink: look.cursorBlink,
     scrollback: look.scrollback,
@@ -190,7 +190,7 @@ export function Screen({
     const mac = useStore.getState().info?.capabilities.os === "macos";
 
     const term = new Terminal({
-      ...lookOf(useStore.getState().settings, useTheme.getState().scheme),
+      ...lookOf(useStore.getState().settings, useTheme.getState().scheme,pane.hostId,pane.profileId),
       lineHeight: 1.12,
       cursorInactiveStyle: "outline",
       allowTransparency: true,
@@ -371,7 +371,7 @@ export function Screen({
     let look = useStore.getState().settings.terminal;
     let scheme = useTheme.getState().scheme;
     const restyle = () => {
-      Object.assign(term.options, lookOf(useStore.getState().settings, scheme));
+      Object.assign(term.options, lookOf(useStore.getState().settings, scheme,pane.hostId,pane.profileId));
       if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit();
     };
     const offSettings = useStore.subscribe((state) => {
@@ -447,7 +447,7 @@ export function Screen({
           regex: options.regex,
           // As the query is typed the current match stays put while it still fits.
           incremental: step === "here",
-          decorations: findDecorations(terminalColours(useStore.getState().settings.terminal.colours, useTheme.getState().scheme)),
+          decorations: findDecorations(terminalColours(chosenTheme(look,pane.hostId,pane.profileId), scheme,look.themes)),
         };
         try {
           // A pattern that does not compile is reported, before the addon trips over it.
