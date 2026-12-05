@@ -12,6 +12,7 @@ import { type Host, type Id, api } from "../../lib/api";
 import { hostColor } from "../../lib/colors";
 import { hostTarget } from "../../lib/format";
 import { allPanes, mutate, useStore } from "../../lib/store";
+import { MonitorLine, useHostMonitor } from "../hostMonitor";
 import { HostEditor } from "../HostEditor";
 import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneRow, PhoneSearch, PhoneState, matches } from "./parts";
 
@@ -62,6 +63,8 @@ export function PhoneHosts() {
     return out;
   }, [tabs]);
 
+  const samples = useHostMonitor(groups.flatMap(group => group.hosts.filter(host => !host.monitorOff && liveness.get(host.id) === "connected").map(host => host.id)));
+
   /** A tap on a host: back to its session when one is open, otherwise a new one. */
   const connect = (host: Host) => {
     const { tabs: open, activate, openTerminal } = useStore.getState();
@@ -95,12 +98,13 @@ export function PhoneHosts() {
               <PhoneGroup name={group.name} count={group.hosts.length} />
               {group.hosts.map((host) => {
                 const live = liveness.get(host.id);
+                const sample = live === "connected" && !host.monitorOff && samples[host.id];
                 return (
                   <PhoneRow
                     key={host.id}
                     lead={<HostMark color={hostColor(host)} size={12} />}
                     title={host.label}
-                    detail={hostTarget(host)}
+                    detail={<>{hostTarget(host)}{sample && <span className="block whitespace-normal"><MonitorLine sample={sample} /></span>}</>}
                     trail={
                       live === "connected" ? (
                         <PhoneState tone="good">{t("terminal.state.connected")}</PhoneState>

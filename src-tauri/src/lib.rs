@@ -336,6 +336,7 @@ pub fn run() {
             commands::vault_location,
             commands::vault_snapshot,
             commands::host_save,
+            commands::host_monitor,
             commands::host_delete,
             commands::group_save,
             commands::group_delete,

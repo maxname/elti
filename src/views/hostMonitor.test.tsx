@@ -1,0 +1,53 @@
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api, type HostSample } from "../lib/api";
+import { MonitorDetails, useHostMonitor } from "./hostMonitor";
+
+const sample: HostSample = { load: 0.25, memoryPercent: 68, disk: { percent: 91, mount: "/vol" }, uptimeSeconds: 123456 };
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("polls once per unique host every 30 seconds, pauses when hidden, and drops disconnected hosts", async () => {
+  vi.useFakeTimers();
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const poll = vi.spyOn(api, "hostMonitor").mockResolvedValue(sample);
+  const { result, rerender } = renderHook(({ ids }) => useHostMonitor(ids), { initialProps: { ids: ["h", "h"] } });
+  await act(async () => {});
+  expect(result.current.h).toEqual(sample);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  expect(poll).toHaveBeenCalledTimes(2);
+  act(() => {
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(poll).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(poll).toHaveBeenCalledTimes(3);
+  rerender({ ids: [] });
+  expect(result.current.h).toBeUndefined();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  expect(poll).toHaveBeenCalledTimes(3);
+});
+
+it("reports missing fields and warns only above 90%", () => {
+  const { rerender } = render(<MonitorDetails sample={sample} />);
+  expect(screen.getByText("Disk usage is above 90%.")).toBeInTheDocument();
+  rerender(<MonitorDetails sample={{ ...sample, memoryPercent: null, disk: { mount: "/vol", percent: 90 } }} />);
+  expect(screen.queryByText("Disk usage is above 90%.")).toBeNull();
+  expect(screen.getByText("—")).toBeInTheDocument();
+  rerender(<MonitorDetails sample={null} />);
+  expect(screen.getByText(/Readings unavailable/)).toBeInTheDocument();
+});

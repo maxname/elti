@@ -1276,3 +1276,11 @@ pub fn read_certificate(path: String) -> Cmd<String> {
     }
     Ok(text)
 }
+
+#[tauri::command]
+pub async fn host_monitor(
+    state: State<'_, AppState>,
+    id: Id,
+) -> Cmd<Option<sshterm_core::monitor::Sample>> {
+    Ok(core(&state)?.monitor_host(id).await)
+}

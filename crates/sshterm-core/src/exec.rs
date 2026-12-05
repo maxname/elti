@@ -1014,6 +1014,7 @@ mod tests {
                 forward_agent: None,
                 agent_socket: None,
                 containers_sudo: None,
+                monitor_off: None,
             })
             .unwrap()
             .id;
@@ -1075,6 +1076,7 @@ mod tests {
                         forward_agent: None,
                         agent_socket: None,
                         containers_sudo: None,
+                        monitor_off: None,
                     })
                     .unwrap()
                     .id

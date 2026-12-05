@@ -113,6 +113,7 @@ fn saved_host(sudo: bool) -> Host {
         forward_agent: false,
         agent_socket: None,
         containers_sudo: sudo,
+        monitor_off: false,
         last_connected_at: None,
         updated_at: 0,
     }
@@ -419,6 +420,7 @@ exec "$@"
                     forward_agent: None,
                     agent_socket: None,
                     containers_sudo: Some(on),
+                    monitor_off: None,
                 })
                 .unwrap();
         }

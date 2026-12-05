@@ -137,6 +137,7 @@ impl Env {
                     forward_agent: None,
                     agent_socket: None,
                     containers_sudo: None,
+                    monitor_off: None,
                 })
                 .unwrap()
                 .id
@@ -207,6 +208,7 @@ impl Env {
                 forward_agent: None,
                 agent_socket: None,
                 containers_sudo: None,
+                monitor_off: None,
             })
             .unwrap();
     }
@@ -524,6 +526,7 @@ fn says_so_while_the_app_keeps_the_vault_locked() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap();
     owner.lock(LockEvent::Idle).unwrap();

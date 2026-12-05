@@ -24,6 +24,7 @@ pub mod forward;
 pub mod interaction;
 pub mod known_hosts_import;
 pub mod model;
+pub mod monitor;
 pub mod settings;
 pub mod sftp;
 pub mod ssh;

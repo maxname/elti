@@ -74,6 +74,8 @@ pub struct Host {
     #[serde(default)]
     pub containers_sudo: bool,
     #[serde(default)]
+    pub monitor_off: bool,
+    #[serde(default)]
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -97,6 +99,8 @@ pub struct HostView {
     #[serde(default)]
     pub agent_socket: Option<String>,
     pub containers_sudo: bool,
+    #[serde(default)]
+    pub monitor_off: bool,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -119,6 +123,7 @@ impl From<&Host> for HostView {
             forward_agent: h.forward_agent,
             agent_socket: h.agent_socket.clone(),
             containers_sudo: h.containers_sudo,
+            monitor_off: h.monitor_off,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -525,6 +530,8 @@ pub struct HostInput {
     /// As `forward_agent`: `None` keeps what the host had.
     #[serde(default)]
     pub containers_sudo: Option<bool>,
+    #[serde(default)]
+    pub monitor_off: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
