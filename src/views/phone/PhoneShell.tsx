@@ -111,10 +111,15 @@ export function PhoneShell({
                     <Layer key={tab.id} active={active}>
                       {tab.kind === "terminal" ? (
                         <PhoneTerminal tab={tab} active={active} />
+                      ) : tab.kind === "files" ? (
+                        <FilesView tab={tab} active={active} phone onBack={() => {
+                          const state = useStore.getState();
+                          state.activate(state.tabs.some((item) => item.id === tab.returnTo) ? tab.returnTo! : HOME);
+                        }} />
                       ) : (
                         <PhoneChrome>
                           <BackToSections section={section} />
-                          {tab.kind === "run" ? <SnippetRunView tab={tab} /> : <FilesView tab={tab} active={active} />}
+                          <SnippetRunView tab={tab} />
                         </PhoneChrome>
                       )}
                     </Layer>
@@ -136,7 +141,7 @@ export function PhoneShell({
 function Layer({ active, children }: { active: boolean; children: ReactNode }) {
   return (
     <LayerProvider value={active}>
-      <div aria-hidden={!active} className={cx("absolute inset-0 flex flex-col", !active && "invisible")}>
+      <div aria-hidden={!active} inert={!active} className={cx("absolute inset-0 flex flex-col", !active && "invisible")}>
         {children}
       </div>
     </LayerProvider>

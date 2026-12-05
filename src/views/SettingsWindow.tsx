@@ -369,7 +369,6 @@ export function GeneralPane() {
           <ProfilePopup />
         </Row>
       )}
-      {/* The menu bar and the Dock are a Mac's; Windows has the system tray. */}
       {hasTray(os ?? "") && (
         <>
           <Rule />
@@ -381,7 +380,6 @@ export function GeneralPane() {
             />
           </Row>
           <Row>
-            {/* On Windows only the icon in the system tray brings a hidden window back (quit.rs, keeps_running). */}
             <Checkbox
               label={t("settings.general.keepRunning")}
               checked={g.keepRunning && (mac || g.menuBar)}
@@ -392,7 +390,7 @@ export function GeneralPane() {
               {mac
                 ? t("settings.general.keepRunningNote")
                 : g.menuBar
-                  ? t("settings.general.keepRunningNoteWindows")
+                  ? t(os === "linux" ? "settings.general.keepRunningNoteLinux" : "settings.general.keepRunningNoteWindows")
                   : t("settings.general.keepRunningNeedsTray")}
             </Note>
           </Row>
@@ -412,7 +410,6 @@ export function GeneralPane() {
           checked={g.askBeforeQuitting}
           onChange={(askBeforeQuitting) => general({ askBeforeQuitting })}
         />
-        {/* Without a tray icon (Linux) there is nothing to bring a hidden window back: closing it quits, and the pane says so. */}
         {desktop && !hasTray(os ?? "") && <Note>{t("settings.general.closingQuitsNote")}</Note>}
       </Row>
       {/* Phones are updated by their stores. */}

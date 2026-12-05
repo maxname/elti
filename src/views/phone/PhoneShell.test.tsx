@@ -15,7 +15,7 @@ import { useLock } from "../../lib/lock";
 import { HOME, type Tab, newPane, singlePaneTab, useStore } from "../../lib/store";
 
 vi.mock("./PhoneTerminal", () => ({ PhoneTerminal: ({ tab }: { tab: { id: string } }) => <p>terminal {tab.id}</p> }));
-vi.mock("../FilesView", () => ({ FilesView: ({ tab }: { tab: { id: string } }) => <p>files {tab.id}</p> }));
+vi.mock("../FilesView", () => ({ FilesView: ({ tab, onBack }: { tab: { id: string }; onBack?(): void }) => <><p>files {tab.id}</p><button onClick={onBack}>Back to Session</button></> }));
 vi.mock("./PhoneHosts", () => ({ PhoneHosts: () => <p>the hosts</p> }));
 vi.mock("./PhoneEnvironments", () => ({ PhoneEnvironments: () => <p>the environments</p> }));
 vi.mock("./PhoneSnippets", () => ({ PhoneSnippets: () => <p>the snippets</p> }));
@@ -199,8 +199,20 @@ describe("the phone shell", () => {
     const tab: Tab = { id: "t-files", kind: "files", hostId: "h-web", title: "web-01", target: "web.example", color: null };
     act(() => useStore.setState({ tabs: [tab], activeTab: tab.id }));
     expect(screen.getByText("files t-files")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Back to Hosts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Session" }));
     expect(useStore.getState().activeTab).toBe(HOME);
+  });
+
+  it("returns from files to the terminal that opened them, with the files still mounted", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    const terminal = singlePaneTab({ ...newPane("t-web", null, null), hostId: "h-web" });
+    const files: Tab = { id: "t-files", kind: "files", hostId: "h-web", title: "web-01", target: "web.example", color: null, returnTo: terminal.id };
+    act(() => useStore.setState({ tabs: [terminal, files], activeTab: files.id }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Session" }));
+    expect(useStore.getState().activeTab).toBe(terminal.id);
+    expect(screen.getByText("terminal t-web")).toBeVisible();
+    expect(screen.getByText("files t-files").closest('[aria-hidden="true"]')).not.toBeNull();
   });
 
   it("is under the lock screen while the vault is locked", async () => {

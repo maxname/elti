@@ -83,7 +83,7 @@ import {
 } from "../lib/format";
 import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
-import { onThisMachine, useOs } from "../lib/platform";
+import { isPhone, onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
 import { ConflictSheet } from "./ConflictSheet";
@@ -91,6 +91,7 @@ import { CompareSheet } from "./FileCompare";
 import { EditConflictSheet, WatchSheet, WatchStatus, useFileEdits } from "./FileEditTools";
 import { FileToolsSettings } from "./FileToolsSettings";
 import { PermissionsSheet } from "./PermissionsSheet";
+import { PhoneFilesPage } from "./phone/PhoneFilesPage";
 
 type Session =
   | { state: "connecting" }
@@ -129,9 +130,24 @@ export function orderEntries(entries: readonly FileEntry[], order: SortOrder<Fil
 }
 
 
-export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
-  const home = useStore((s) => s.info?.home ?? "/");
+export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTab; active: boolean; phone?: boolean; onBack?(): void }) {
+  const desktopHome = useStore((s) => s.info?.home ?? "/");
   const os = useOs();
+  const nativeFiles = phone && isPhone(os);
+  const [phoneHome, setPhoneHome] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const home = nativeFiles ? phoneHome ?? "" : desktopHome;
+  useEffect(() => {
+    if (!nativeFiles) return;
+    let up = true;
+    const root = () => api.phoneFilesRoot().then((path) => {
+      if (up) setPhoneHome(path);
+    }, (error) => {
+      if (up) notifyError(error, { tryAgain: () => void root() });
+    });
+    void root();
+    return () => { up = false; void api.phoneFilesCleanup(tab.id); };
+  }, [nativeFiles, tab.id]);
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
   const openTerminal = useStore((s) => s.openTerminal);
   const { t } = useTranslation();
@@ -185,7 +201,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
     [sessionId],
   );
 
-  const local = usePane(api.localList, home);
+  const local = usePane(api.localList, home || null);
   const remote = usePane(listRemote, session.state === "ready" ? session.home : null);
   const fileEdits = useFileEdits(tab.id, sessionId, remote.refresh);
   const closingFiles = useStore((s) => s.closing?.kind === "files");
@@ -289,6 +305,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       if (sources.length === 0 || !sessionId) return;
       const target = panes.current[direction === "upload" ? "remote" : "local"];
       const to = target.path;
+      if (!to) return;
       const batch = crypto.randomUUID();
       // Here the file system says what a name lands on; the server's rules are not known.
       const taken =
@@ -427,9 +444,32 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       { resumeFrom: failed.id, onExisting: failed.onExisting, collisions: failed.collisions },
     );
   };
+  const pendingResume = useRef(new Map<Id, Transfer>());
+  useEffect(() => {
+    if (!sessionId) return;
+    for (const failed of pendingResume.current.values()) retry(failed);
+    pendingResume.current.clear();
+  }, [sessionId]);
+
+  const importFromPhone = async () => {
+    setImporting(true);
+    try {
+      const picks = await api.phoneFilesImport(tab.id);
+      if (!useStore.getState().tabs.some((item) => item.id === tab.id)) {
+        await api.phoneFilesCleanup(tab.id);
+        return;
+      }
+      await request("upload", picks.map(fromEntry));
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   /** Forgets a stopped transfer and deletes the `.part` file it left. */
   const discard = (stopped: Transfer) => {
+    pendingResume.current.delete(stopped.id);
     useStore.getState().removeTransfer(stopped.id);
     const target = stopped.direction === "upload" ? "remote" : "local";
     // Without a connection the `.part` stays where it is, in plain sight in the list.
@@ -441,7 +481,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   // Files dragged in from Finder are uploaded to the folder the remote list shows.
   useEffect(() => {
-    if (!active || !sessionId) return;
+    if (phone || !active || !sessionId) return;
     let stop: (() => void) | null = null;
     let cancelled = false;
     void getCurrentWebview()
@@ -469,7 +509,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
       stop?.();
       setDropping(false);
     };
-  }, [active, sessionId, request]);
+  }, [phone, active, sessionId, request]);
 
   const localPicked = local.entries.filter((entry) => local.selected.has(entry.path));
   const remotePicked = remote.entries.filter((entry) => remote.selected.has(entry.path));
@@ -514,9 +554,53 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const stopped = mine.filter((t) => t.progress?.state === "failed").length;
   const rates = runningRows.map((t) => t.rate).filter((rate): rate is number => rate != null);
   const rate = rates.length > 0 ? rates.reduce((sum, each) => sum + each, 0) : null;
+  const connection = session.state === "ready" ? null : (
+    <ConnectProgress
+      host={tab.title}
+      color={color}
+      target={target}
+      connecting={connecting}
+      error={session.state === "failed" ? session.error : null}
+      active={active}
+      onTryAgain={() => setAttempt((previous) => previous + 1)}
+      onShowKnownHosts={showInKnownHosts}
+      onClose={() => useStore.getState().closeTab(tab.id)}
+    />
+  );
 
   return (
     <>
+      {phone ? (
+        <PhoneFilesPage
+          title={tab.title}
+          local={local}
+          remote={remote}
+          home={home || null}
+          nativeFiles={nativeFiles}
+          remoteHome={session.state === "ready" ? session.home : null}
+          remoteReady={ready}
+          connecting={connection}
+          importing={importing}
+          transfers={mine}
+          onBack={onBack}
+          onReconnect={() => setAttempt((previous) => previous + 1)}
+          onUpload={(entries) => void request("upload", entries.map(fromEntry))}
+          onDownload={(entries) => void request("download", entries.map(fromEntry))}
+          onImport={nativeFiles ? () => void importFromPhone() : undefined}
+          onExport={nativeFiles ? (entry) => void api.phoneFilesExport(entry.path).catch((error) => notifyError(error)) : undefined}
+          onNewFolder={() => setPrompt("newFolder")}
+          onRename={() => setPrompt("rename")}
+          onDelete={() => setPrompt("delete")}
+          onRetry={(failed) => {
+            if (!sessionId || ["connectionLost", "sftp.connectionLost"].includes(failed.progress?.error?.code ?? "")) {
+              const start = pendingResume.current.size === 0 || session.state === "failed";
+              pendingResume.current.set(failed.id, failed);
+              if (start) setAttempt((previous) => previous + 1);
+            } else retry(failed);
+          }}
+          onRemove={discard}
+        />
+      ) : <>
       <Title mark={<HostMark color={color} size={10} />} detail={t("files.title")} mono={false}>
         {tab.title}
       </Title>
@@ -601,21 +685,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           divided
           onFocus={() => setFront("remote")}
           onDelete={() => setPrompt("delete")}
-          placeholder={
-            session.state === "ready" ? null : (
-              <ConnectProgress
-                host={tab.title}
-                color={color}
-                target={target}
-                connecting={connecting}
-                error={session.state === "failed" ? session.error : null}
-                active={active}
-                onTryAgain={() => setAttempt(attempt + 1)}
-                onShowKnownHosts={showInKnownHosts}
-                onClose={() => useStore.getState().closeTab(tab.id)}
-              />
-            )
-          }
+          placeholder={connection}
           action={
             <Button
               size="sm"
@@ -685,6 +755,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           </div>
         </div>
       )}
+      </>}
 
       {!closingFiles && clashes.length > 0 && (
         <ConflictSheet
@@ -796,7 +867,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
 // ---- one list --------------------------------------------------------------
 
-interface PaneState {
+export interface PaneState {
   path: string;
   entries: FileEntry[];
   loading: boolean;

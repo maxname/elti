@@ -124,7 +124,7 @@ describe("Settings › General", () => {
     expect(keep).toBeEnabled();
   });
 
-  it("names the menu bar and the Dock on a Mac, and has neither row on Linux", async () => {
+  it("names the Dock on a Mac and the system tray on Linux", async () => {
     const { container, unmount } = render(<GeneralPane />);
     await settle();
     expect(screen.getByRole("checkbox", { name: "Show the tunnels in the menu bar" })).toBeInTheDocument();
@@ -139,7 +139,9 @@ describe("Settings › General", () => {
     const linux = render(<GeneralPane />);
     await settle();
     expect(labels(linux.container)).not.toContain("Menu bar");
-    expect(screen.queryByRole("checkbox", { name: /Keep the tunnels running/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Show the tunnels in the system tray" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Keep the tunnels running/ })).toBeEnabled();
+    expect(screen.getByText(/With a supported system tray/)).toBeInTheDocument();
   });
 
   it("speaks Russian", async () => {

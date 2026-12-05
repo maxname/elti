@@ -257,6 +257,7 @@
     "timeout": "connection to {{target}} timed out",
     "cancelled": "cancelled",
     "unsupported": {
+      "phoneFiles": "these file pickers are available on iOS and Android",
       "aLocalTerminal": "a local terminal is not available on this platform",
       "containers": "containers cannot be opened on this device",
       "dockerDesktop": "Docker Desktop cannot be opened on this device"
@@ -369,6 +370,7 @@
     "sshConfigMissing": "{{path}} does not exist",
     "knownHostsMissing": "{{path}} does not exist",
     "atPath": "{{path}}: {{reason}}",
+    "phoneFileAccess": "Phone file access failed",
     "cli": {
       "unavailable": "Installing the command-line tool is not available on this system.",
       "notBundled": "This copy of Elti does not contain the elti command. Install a complete build of Elti, then try again.",
@@ -1382,6 +1384,7 @@
       "keepRunning": "Keep the tunnels running after the window is closed",
       "keepRunningNote": "Closing the window then only hides it: tunnels and open sessions go on, and the Dock or the menu bar brings it back. Quitting Elti stops them.",
       "keepRunningNoteWindows": "Closing the window then only hides it: tunnels and open sessions go on, and the icon in the system tray brings it back. Quitting Elti stops them.",
+      "keepRunningNoteLinux": "With a supported system tray, closing the window keeps tunnels and sessions running. Reopen Elti from the tray.",
       "keepRunningNeedsTray": "Needs the icon in the system tray: without it, a hidden window could not be brought back, so closing the window quits Elti.",
       "languageNote": "System follows the language of the system; a change there takes effect when Elti is opened again.",
       "whenStarts": "When Elti starts",
@@ -2854,6 +2857,17 @@
     }
   },
   "phone": {
+    "files": {
+      "transferCount": "Transfers ({{count}})",
+      "back": "Session",
+      "host": "Host",
+      "local": "On Phone",
+      "actions": "File actions",
+      "export": "Save to Files",
+      "select": "Select {{name}}",
+      "reconnect": "Reconnect",
+      "noTransfers": "No transfers yet."
+    },
     "sections": "Sections",
     "hosts": "Hosts",
     "environments": "Environments",
@@ -2882,7 +2896,10 @@
       "iosEmptyText": "Save a host under Hosts, and the containers on it show here."
     },
     "terminal": {
-      "answersIn": "{{state}}, {{ms}} ms"
+      "answersIn": "{{state}}, {{ms}} ms",
+      "tabs": "Terminals",
+      "tab": "Terminal {{number}}",
+      "new": "New terminal"
     },
     "keys": {
       "label": "Keys the keyboard lacks",

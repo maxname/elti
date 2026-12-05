@@ -4,17 +4,17 @@
 // the keys it lacks. A dropped connection says so over the screen and comes
 // back by itself, as on the desktop (SessionPane).
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, Folder, Plus, SquareTerminal, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { HostMark, Lamp, cx } from "../../components/ui";
+import { HostMark, Lamp, LayerProvider, cx } from "../../components/ui";
 import { AssistantButton } from "../../components/terminal/Assistant";
 import { type ScreenControl, asTyped } from "../../components/terminal/Screen";
 import { type PaneReport, SessionPane } from "../../components/terminal/SessionPane";
 import { NOTHING_HEARD, sessionState } from "../../components/terminal/session";
 import { pasteAction } from "../../components/terminal/typing";
-import { type TerminalTab, HOME, focusedPane, paneTitle, reconnectDelays, useStore } from "../../lib/store";
+import { type TerminalPane, type TerminalTab, HOME, focusedPane, paneTitle, panesInOrder, reconnectDelays, useStore } from "../../lib/store";
 import { onTerminalRequest } from "../../lib/terminalRequests";
 import { PasteSheet } from "../TerminalView";
 import { CastSheet } from "../CastSheet";
@@ -23,7 +23,68 @@ import { PhoneNav } from "./parts";
 import { PhoneSnippetPicker } from "./PhoneSnippets";
 
 export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boolean }) {
+  const { t } = useTranslation();
   const pane = focusedPane(tab);
+  const host = useStore((s) => s.vault.hosts.find((host) => host.id === pane.hostId));
+  const panes = panesInOrder(tab);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  const store = useStore.getState;
+  useEffect(() => {
+    tabList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [pane.id, active]);
+  const strip = host || panes.length > 1 ? (
+    <div className="bar flex min-h-11 items-center gap-1 border-b border-edge px-1 pr-(--safe-right) pl-(--safe-left)">
+      <div ref={tabList} role="tablist" aria-label={t("phone.terminal.tabs")} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+        {panes.map((item, index) => {
+          const label = t("phone.terminal.tab", { number: index + 1 });
+          return (
+            <div key={item.id} className={cx("flex flex-none items-center border-b-2", pane.id === item.id ? "border-accent text-ink" : "border-transparent text-ink3")}>
+              <button type="button" role="tab" aria-selected={pane.id === item.id} aria-controls={`phone-terminal-${item.id}`} className="min-h-11 px-2.5 text-[13px]" onClick={() => store().focusPane(item.id)}>{label}</button>
+              {panes.length > 1 && <button type="button" aria-label={t("tabs.close", { label })} className="grid size-11 place-items-center" onClick={() => store().requestClosePane(item.id)}><X size={15} /></button>}
+            </div>
+          );
+        })}
+      </div>
+      {host && <>
+        <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("phone.terminal.new")} onClick={() => store().splitPane(pane.id, "right", host)}><Plus size={19} /></button>
+        <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("files.title")} onClick={() => store().openFiles(host, tab.id)}><Folder size={19} /></button>
+      </>}
+    </div>
+  ) : null;
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      {panes.map((item) => {
+        const shown = active && item.id === pane.id;
+        return (
+          <LayerProvider value={shown} key={item.id}>
+            <div id={`phone-terminal-${item.id}`} role={strip ? "tabpanel" : undefined} aria-hidden={!shown} inert={!shown} className={cx("absolute inset-0 flex min-h-0 flex-col", !shown && "invisible")}>
+              <PhoneTerminalPane
+                tabId={tab.id}
+                pane={item}
+                active={shown}
+                strip={shown ? strip : null}
+                swipe={{
+                  start: (x, y) => { touch.current = { x, y }; },
+                  end: (x, y) => {
+                    const start = touch.current;
+                    touch.current = null;
+                    if (!start || Math.abs(x - start.x) < 55 || Math.abs(x - start.x) < 2 * Math.abs(y - start.y)) return;
+                    const next = panes[panes.findIndex((entry) => entry.id === item.id) + (x < start.x ? 1 : -1)];
+                    if (next) store().focusPane(next.id);
+                  },
+                }}
+              />
+            </div>
+          </LayerProvider>
+        );
+      })}
+    </div>
+  );
+}
+
+function PhoneTerminalPane({ tabId, pane, active, strip, swipe }: { tabId: string; pane: TerminalPane; active: boolean; strip: ReactNode; swipe: { start(x: number, y: number): void; end(x: number, y: number): void } }) {
   const delays = reconnectDelays(useStore((s) => s.settings));
   const activate = useStore((s) => s.activate);
   const { t } = useTranslation();
@@ -45,11 +106,11 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
   useEffect(
     () =>
       onTerminalRequest((request) => {
-        if (request.tabId !== tab.id) return;
+        if (!active || request.tabId !== tabId) return;
         if (request.kind === "clear") control.current?.clear();
         else control.current?.send(asTyped(request.script, request.run));
       }),
-    [tab.id],
+    [active, tabId],
   );
 
   /** What the keyboard types, with Ctrl or Alt from the row on it. */
@@ -81,7 +142,13 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-session={pane.id}>
-      <div className="bar">
+      <div className="bar touch-pan-y" onTouchStart={(event) => {
+        const point = event.touches[0];
+        if (event.touches.length === 1 && point) swipe.start(point.clientX, point.clientY);
+      }} onTouchEnd={(event) => {
+        const point = event.changedTouches[0];
+        if (point) swipe.end(point.clientX, point.clientY);
+      }}>
         <PhoneNav
           compact
           back={pane.hostId ? t("phone.hosts") : t("phone.environments")}
@@ -114,12 +181,13 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
           </button>
         </PhoneNav>
       </div>
+      {strip}
 
       <div className="flex min-h-0 flex-1 pr-(--safe-right) pl-(--safe-left)">
         <SessionPane
           pane={pane}
           split={false}
-          focused
+          focused={active}
           active={active}
           control={control}
           receiving={null}
@@ -133,7 +201,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
 
       <KeyRow modifiers={modifiers} enabled={open} onKey={pressKey} onModifier={(which) => setModifiers((now) => tapModifier(now, which))} />
 
-      {picking && <PhoneSnippetPicker tabId={tab.id} enabled={open} onClose={() => setPicking(false)} />}
+      {picking && <PhoneSnippetPicker tabId={tabId} enabled={open} onClose={() => setPicking(false)} />}
       {recordings && <CastSheet pane={pane} size={report.size} close={() => setRecordings(false)} />}
       {pasting && (
         <PasteSheet

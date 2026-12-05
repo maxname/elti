@@ -123,7 +123,7 @@ pub fn settings_set(
         crate::apply_appearance(&app, kept.general.appearance);
     }
     let _ = app.emit("settings-changed", &kept);
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(desktop)]
     crate::tray::refresh(&app);
     match login_refused {
         // The rest is kept; the window hears what was not, and the setting as it is.
@@ -220,7 +220,7 @@ pub fn docker_desktop_open() -> Cmd<()> {
 /// Nothing to do where there is neither.
 #[tauri::command]
 pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(desktop)]
     crate::tray::set_sessions(
         &app,
         sessions
@@ -228,7 +228,7 @@ pub fn tray_update(app: AppHandle, sessions: Vec<serde_json::Value>) {
             .filter_map(|s| serde_json::from_value(s).ok())
             .collect(),
     );
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(mobile)]
     let _ = (app, sessions);
 }
 
@@ -712,7 +712,7 @@ pub fn vault_import(
     let core = core(&state)?;
     let summary = core.vault.import(&file, &password).map_err(message)?;
     let _ = app.emit("vault-changed", ());
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(desktop)]
     crate::tray::refresh(&app);
     Ok(summary)
 }
@@ -753,7 +753,7 @@ pub fn vault_erase(app: AppHandle, state: State<'_, AppState>) -> Cmd<()> {
         core.forwards.stop(id);
     }
     let _ = app.emit("vault-changed", ());
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(desktop)]
     crate::tray::refresh(&app);
     Ok(())
 }

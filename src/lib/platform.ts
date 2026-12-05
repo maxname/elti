@@ -51,7 +51,7 @@ export function drawsWindowButtons(os: Os): boolean {
  * on a Mac, the icon in the system tray on Windows (src-tauri/src/tray.rs).
  */
 export function hasTray(os: Os): boolean {
-  return os === "macos" || os === "windows";
+  return os === "macos" || os === "windows" || os === "linux";
 }
 
 /**

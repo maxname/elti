@@ -10,6 +10,8 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=dev.sshterm.app.SingleInstance
 modules:
   - name: elti
     only-arches: [x86_64]
