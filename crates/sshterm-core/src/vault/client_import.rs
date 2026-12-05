@@ -159,6 +159,7 @@ impl Vault {
                 agent_socket: None,
                 containers_sudo: false,
                 shell_integration: true,
+                journal: false,
                 monitor_off: false,
                 transport: Default::default(),
                 persistent_session: Default::default(),

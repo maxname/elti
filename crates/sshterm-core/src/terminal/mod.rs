@@ -63,6 +63,9 @@ pub enum TerminalEvent {
         program: Option<String>,
         cwd: Option<PathBuf>,
     },
+    /// A command in the session's journal started or ended
+    /// ([`crate::journal`]): the entry as it is now.
+    Journal(crate::journal::Entry),
 }
 
 pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
@@ -112,6 +115,10 @@ pub struct TerminalManager {
     /// which may end any moment and is not the user's session to the host.
     connections: Mutex<HashMap<TerminalId, Connection>>,
     recordings: Mutex<HashMap<TerminalId, crate::recording::Writer>>,
+    /// The command journals of the sessions that keep one.
+    journals: Mutex<HashMap<TerminalId, crate::journal::Journal>>,
+    /// Where a journal goes when its session is not being recorded.
+    journal_folder: Mutex<Option<PathBuf>>,
     on_connected: Mutex<Option<OnConnected>>,
     /// Hosts whose session ran something else in place of Elti's launcher
     /// (a command of the server's own): plain shells there while the app
@@ -585,6 +592,43 @@ impl TerminalManager {
             all.remove(&id);
         }
     }
+    /// Where command journals go when their session is not being
+    /// recorded: Elti's own folder for them.
+    pub fn set_journal_folder(&self, folder: PathBuf) {
+        *lock(&self.journal_folder) = Some(folder);
+    }
+
+    /// Session `id` keeps a journal of its commands, marked by its hooks
+    /// with `token`, on the host named `host`.
+    fn start_journal(&self, id: TerminalId, token: &str, host: &str) {
+        let folder = lock(&self.journal_folder).clone();
+        lock(&self.journals).insert(id, crate::journal::Journal::new(token, host, folder));
+    }
+
+    /// The session's output, for its journal: the commands that started or
+    /// ended in it.
+    fn journal(&self, id: TerminalId, bytes: &[u8]) -> Vec<crate::journal::Entry> {
+        let mut journals = lock(&self.journals);
+        let Some(journal) = journals.get_mut(&id) else {
+            return Vec::new();
+        };
+        let recording = || {
+            lock(&self.recordings)
+                .get(&id)
+                .map(|writer| crate::journal::Recording {
+                    journal_path: writer.journal_path(),
+                    moment: writer.moment(),
+                })
+        };
+        journal.feed(bytes, crate::model::now_ms(), recording)
+    }
+
+    /// The session is over: its journal ends, with a command still running.
+    fn end_journal(&self, id: TerminalId) -> Option<crate::journal::Entry> {
+        let mut journal = lock(&self.journals).remove(&id)?;
+        journal.finish(crate::model::now_ms())
+    }
+
     fn register(&self) -> (TerminalId, mpsc::UnboundedReceiver<Command>) {
         let id = TerminalId::new_v4();
         let (tx, rx) = mpsc::unbounded_channel();
@@ -594,6 +638,7 @@ impl TerminalManager {
 
     fn forget(&self, id: TerminalId) {
         self.lock().remove(&id);
+        let _ = self.end_journal(id);
         self.stop_recording(id);
         lock(&self.connections).remove(&id);
     }

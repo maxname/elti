@@ -191,7 +191,7 @@ async fn expect_output(
                     }
                 }
                 TerminalEvent::Note(note) => notes.push(note.code),
-                TerminalEvent::Process { .. } => {}
+                TerminalEvent::Process { .. } | TerminalEvent::Journal(_) => {}
                 TerminalEvent::Closed {
                     exit_code, error, ..
                 } => {

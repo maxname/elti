@@ -13,6 +13,7 @@ import { Channel, type ConnectEvent, type CoreError, type Id, type RendererSetti
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { i18n, locale, t } from "../../lib/i18n";
+import { useJournal } from "../../lib/journal";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { rendererFor, webglFailed } from "../../lib/renderer";
 import { isShortcut } from "../../lib/shortcuts";
@@ -607,6 +608,11 @@ export function Screen({
       if (typeof message === "object" && "type" in message && message.type === "process") {
         // What runs in a terminal here, as the core sees it.
         patchPane(pane.id, { program: message.program, seenCwd: message.cwd, ...(message.program ? {} : { command: null }) });
+        return;
+      }
+      if (typeof message === "object" && "type" in message && message.type === "journal") {
+        // A command the shell's hooks said, for the pane's Journal.
+        useJournal.getState().note(pane.id, message.entry);
         return;
       }
       if (typeof message === "object" && "type" in message && message.type === "note") {

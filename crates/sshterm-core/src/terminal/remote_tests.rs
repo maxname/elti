@@ -34,7 +34,9 @@ async fn until_closed(
         loop {
             match events.recv().await.expect("no Closed event") {
                 TerminalEvent::Output(bytes) => output.push_str(&String::from_utf8_lossy(&bytes)),
-                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
+                TerminalEvent::Note(_)
+                | TerminalEvent::Process { .. }
+                | TerminalEvent::Journal(_) => {}
                 TerminalEvent::Closed {
                     exit_code,
                     error,

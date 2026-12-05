@@ -62,3 +62,39 @@ it("starts SSH recording with input disabled, even when the destination chooser 
     await act(async()=>{fireEvent.click(button);});expect(start).toHaveBeenCalledWith("session","/chosen",100,30,false);expect(close).toHaveBeenCalledOnce();
   } finally {overlay.remove();chosen.mockRestore();start.mockRestore();}
 });
+
+it("opens at the moment of a journal's command, and says when that part of the recording rotated away", async () => {
+  const { CastSheet } = await import("./CastSheet");
+  const { api } = await import("../lib/api");
+  const { newPane } = await import("../lib/store");
+  const read = vi.spyOn(api, "castRead").mockResolvedValueOnce({
+    header: { width: 80, height: 24 },
+    events: [
+      [0, "o", "before"],
+      [5, "o", "journal-42"],
+      [9, "o", "after"],
+    ],
+  });
+  const overlay = document.createElement("div");
+  overlay.id = "overlay";
+  document.body.append(overlay);
+  try {
+    const pane = { ...newPane("pane", null, null), hostId: "host", sessionId: "session", status: "open" as const };
+    const { unmount } = render(<CastSheet pane={pane} size={null} moment={{ path: "/casts/a-0002.cast", at: 5 }} close={vi.fn()} />);
+    await act(async () => {});
+    expect(read).toHaveBeenCalledWith("/casts/a-0002.cast");
+    expect(screen.getByRole("slider")).toHaveValue("5");
+    expect(io.write).toHaveBeenCalledWith("journal-42");
+    expect(io.write).not.toHaveBeenCalledWith("after");
+    unmount();
+
+    read.mockRejectedValueOnce({ code: "io.notFound", args: {}, message: "gone" });
+    render(<CastSheet pane={pane} size={null} moment={{ path: "/casts/a-0001.cast", at: 1 }} close={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText(/This part of the recording is no longer there/)).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).toBeNull();
+  } finally {
+    overlay.remove();
+    read.mockRestore();
+  }
+});

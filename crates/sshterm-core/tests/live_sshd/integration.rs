@@ -21,7 +21,9 @@ async fn output_until(
                     }
                 }
                 TerminalEvent::Closed { .. } => return,
-                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
+                TerminalEvent::Note(_)
+                | TerminalEvent::Process { .. }
+                | TerminalEvent::Journal(_) => {}
             }
         }
     })
@@ -86,11 +88,11 @@ async fn a_shell_with_the_hooks_tells_its_folder_and_branch() {
     assert!(seen.contains(&branch), "no branch: {seen:?}");
     // The command as bash runs it: `cd` may be a function of the user's.
     assert!(
-        seen.contains("\x1b]133;C;cmdline_url="),
+        seen.contains("\x1b]133;C;elti=") && seen.contains(";cmdline_url="),
         "no command line: {seen:?}"
     );
     assert!(
-        seen.contains("\x1b]133;D;0\x07"),
+        seen.contains("\x1b]133;D;0;elti="),
         "no end of the command: {seen:?}"
     );
 
@@ -104,10 +106,7 @@ async fn a_shell_with_the_hooks_tells_its_folder_and_branch() {
     })
     .await;
     // bash tells the first command of the line (its DEBUG trap sees one at a time).
-    assert!(
-        seen.contains("\x1b]133;C;cmdline_url=sh -c 'exit 7'"),
-        "{seen:?}"
-    );
+    assert!(seen.contains(";cmdline_url=sh -c 'exit 7'"), "{seen:?}");
     for wrong in [
         "__elti",
         "command not found",
@@ -176,6 +175,7 @@ async fn without_the_setting_or_for_a_host_that_turned_it_off_the_shell_is_plain
             agent_socket: None,
             containers_sudo: None,
             shell_integration: Some(false),
+            journal: None,
             persistent_session: None,
             monitor_off: None,
             transport: None,

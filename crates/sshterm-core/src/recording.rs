@@ -70,9 +70,16 @@ fn parse(text: &str) -> Result<Playback> {
     }
     let mut events = Vec::new();
     let mut last = 0.;
-    for line in lines {
-        let (at, kind, data): (f64, String, String) =
-            serde_json::from_str(line).map_err(|_| invalid())?;
+    // A recording still being written may end in a line not yet whole.
+    let whole = text.ends_with('\n');
+    let mut lines = lines.peekable();
+    while let Some(line) = lines.next() {
+        let parsed: std::result::Result<(f64, String, String), _> = serde_json::from_str(line);
+        let (at, kind, data) = match parsed {
+            Ok(event) => event,
+            Err(_) if !whole && lines.peek().is_none() => break,
+            Err(_) => return Err(invalid()),
+        };
         if !at.is_finite() || at < last || at > 31536000. || events.len() >= 200000 {
             return Err(invalid());
         }
@@ -171,9 +178,12 @@ impl Writer {
             }
             line = serde_json::to_string(&(0., kind, data))?;
         }
-        writeln!(self.file, "{line}")?;
+        // One write for the whole line: a reader never sees half of it
+        // but at the very end.
+        line.push('\n');
+        self.file.write_all(line.as_bytes())?;
         self.events += 1;
-        self.used += line.len() + 1;
+        self.used += line.len();
         Ok(())
     }
     pub fn output(&mut self, bytes: &[u8]) -> Result<()> {
@@ -194,6 +204,24 @@ impl Writer {
     pub fn resize(&mut self, size: TerminalSize) -> Result<()> {
         self.size = size;
         self.event("r", &format!("{}x{}", size.cols, size.rows))
+    }
+    /// The file being written now and how far into it, in seconds: a
+    /// moment the journal can point at.
+    pub fn moment(&self) -> crate::journal::CastMoment {
+        crate::journal::CastMoment {
+            path: self
+                .paths
+                .back()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            at: self.since.elapsed().as_secs_f64(),
+        }
+    }
+    /// Where this recording's command journal goes: beside its files, by
+    /// the same name.
+    pub fn journal_path(&self) -> PathBuf {
+        self.folder
+            .join(format!("{}{}", self.prefix, crate::journal::SUFFIX))
     }
     pub fn wants_input(&self) -> bool {
         self.input
