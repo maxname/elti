@@ -3,7 +3,9 @@
 //! terminal which folder it is in (OSC 7), where prompts and commands begin
 //! and end (OSC 133, with the command line) and the Git branch (OSC 1337
 //! `SetUserVar=gitBranch`), as iTerm2, WezTerm and VS Code have their
-//! shells do. The tab's name is made of these.
+//! shells do. The tab's name is made of these, and the command journal
+//! (`crate::journal`) of the command marks: those carry a token of the
+//! session's own (`elti=…`), which a program's output cannot know.
 //!
 //! Nothing on the host is changed, and nothing runs there but the session
 //! itself: in place of the bare login shell the session runs one command,
@@ -68,9 +70,19 @@ fn write_file(name: &str, text: &str) -> String {
     format!("  cat >\"$__elti_dir/{name}\" <<'{END}' || __elti_plain\n{text}\n{END}\n")
 }
 
+/// A token for one session's command marks: 32 hex digits, which every
+/// shell takes as one word without quotes.
+pub fn new_token() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
 /// What `/bin/sh` runs: the login shell (`$SHELL`) with Elti's hooks where
-/// it is bash, zsh or fish, else as it is.
-fn script() -> String {
+/// it is bash, zsh or fish, else as it is. The hooks get `token` in
+/// `ELTI_MARK`, and take it out of the environment before anything else
+/// runs; a shell started without hooks never sees it.
+fn script(token: &str) -> String {
+    debug_assert!(token.chars().all(|c| c.is_ascii_alphanumeric()));
+    let token: String = token.chars().filter(char::is_ascii_alphanumeric).collect();
     let mut out = String::from("# Elti: shell integration for this session only.\n");
     out += "printf '\\033]1337;SetUserVar=eltiIntegration=MQ==\\007'\n";
     out += "__elti_shell=${SHELL:-/bin/sh}\n";
@@ -83,8 +95,9 @@ fn script() -> String {
     out += "case $__elti_name in\nbash)\n";
     out += folder;
     out += &write_file("bashrc", BASH_RC);
-    out +=
-        "  ELTI_DIR=$__elti_dir exec \"$__elti_shell\" --rcfile \"$__elti_dir/bashrc\" -i\n  ;;\n";
+    out += &format!(
+        "  ELTI_DIR=$__elti_dir ELTI_MARK={token} exec \"$__elti_shell\" --rcfile \"$__elti_dir/bashrc\" -i\n  ;;\n"
+    );
     out += "zsh)\n";
     out += folder;
     for (name, text) in zsh_files() {
@@ -93,23 +106,25 @@ fn script() -> String {
     // The user's own ZDOTDIR, if one was set, is put back once the hooks'
     // files have been read.
     out += "  if [ -n \"${ZDOTDIR+x}\" ]; then export ELTI_USER_ZDOTDIR=\"$ZDOTDIR\"; fi\n";
-    out += "  ZDOTDIR=$__elti_dir exec \"$__elti_shell\" -l\n  ;;\n";
+    out += &format!("  ZDOTDIR=$__elti_dir ELTI_MARK={token} exec \"$__elti_shell\" -l\n  ;;\n");
     out += "fish)\n";
     out += &format!("  __elti_hooks=$(cat <<'{END}'\n{FISH_HOOKS}\n{END}\n)\n");
-    out += "  exec \"$__elti_shell\" -l --init-command \"$__elti_hooks\"\n  ;;\nesac\n";
+    out += &format!(
+        "  ELTI_MARK={token} exec \"$__elti_shell\" -l --init-command \"$__elti_hooks\"\n  ;;\nesac\n"
+    );
     out += "__elti_plain\n";
     out
 }
 
 /// The command the session runs in place of the login shell: one line that
 /// every login shell sshd may hand it to (sh, bash, zsh, fish, ksh, csh)
-/// reads alike, giving [`script`] to `/bin/sh`. The script goes through
+/// reads alike, giving [`script`] (with the session's `token`) to `/bin/sh`. The script goes through
 /// `printf %b` with what any of them would read otherwise written as octal:
 /// the line has two single quotes, no line break, no `!` and no backslash
 /// that fish's or csh's single quotes would take.
-pub fn launcher() -> String {
+pub fn launcher(token: &str) -> String {
     let mut text = String::new();
-    for c in script().chars() {
+    for c in script(token).chars() {
         match c {
             '\\' => text += "\\0134",
             '$' => text += "\\0044",
@@ -145,6 +160,10 @@ ZDOTDIR=$__elti_tmp
 __elti_tmp=$ZDOTDIR
 if [[ -n ${{ELTI_USER_ZDOTDIR+x}} ]]; then __elti_user=$ELTI_USER_ZDOTDIR; __elti_user_set=1; else __elti_user=; __elti_user_set=; fi
 builtin unset ELTI_USER_ZDOTDIR
+# This session's token, which the command marks carry so that Elti can tell
+# them from the same sequences in a program's output. Not passed on.
+__elti_mark=${{ELTI_MARK-}}
+builtin unset ELTI_MARK
 {}"#,
         user(".zshenv")
     );
@@ -191,7 +210,7 @@ mod tests {
     /// is not in the line: it is one single-quoted word for all of them.
     #[test]
     fn the_launcher_is_one_line_every_shell_reads_alike() {
-        let line = launcher();
+        let line = launcher(&new_token());
         assert!(line.starts_with("exec /bin/sh -c '"), "{line}");
         assert!(line.ends_with('\''));
         assert_eq!(line.matches('\'').count(), 2);
@@ -229,7 +248,7 @@ mod tests {
         // bash -i without a terminal: the prompt hooks run all the same.
         let mut child = Command::new("/bin/bash")
             .arg("-c")
-            .arg(launcher())
+            .arg(launcher("0123456789abcdef0123456789abcdef"))
             .env_clear()
             .env("SHELL", "/bin/bash")
             .env("HOME", &home)
@@ -247,6 +266,7 @@ mod tests {
             writeln!(stdin, "cd {}", repo.display()).unwrap();
             writeln!(stdin, "echo \"profile=$FROM_PROFILE\"").unwrap();
             writeln!(stdin, "true && echo both").unwrap();
+            writeln!(stdin, "sh -c 'echo \"mark=[$ELTI_MARK]\"'").unwrap();
             writeln!(stdin, "logout").unwrap();
         }
         let out = child.wait_with_output().unwrap();
@@ -266,11 +286,19 @@ mod tests {
             "{all}"
         );
         assert!(all.contains("\x1b]133;A\x07"), "{all}");
-        assert!(all.contains("\x1b]133;C;cmdline_url=cd "), "{all}");
-        assert!(all.contains("\x1b]133;D;0\x07"), "{all}");
+        let mark = "elti=0123456789abcdef0123456789abcdef";
+        assert!(
+            all.contains(&format!("\x1b]133;C;{mark};cmdline_url=cd ")),
+            "{all}"
+        );
+        assert!(all.contains(&format!("\x1b]133;D;0;{mark}\x07")), "{all}");
+        // The token is the hooks' alone: not in the environment of what runs.
+        assert!(all.contains("mark=[]"), "{all}");
         // The whole line, from history, not only its first command.
         assert!(
-            all.contains("\x1b]133;C;cmdline_url=true && echo both\x07"),
+            all.contains(&format!(
+                "\x1b]133;C;{mark};cmdline_url=true && echo both\x07"
+            )),
             "{all}"
         );
         // logout, and ~/.bash_logout read, as a login shell would.
@@ -291,7 +319,7 @@ mod tests {
         use std::process::{Command, Stdio};
         let mut child = Command::new("/bin/sh")
             .arg("-c")
-            .arg(launcher())
+            .arg(launcher("0123456789abcdef0123456789abcdef"))
             .env_clear()
             .env("SHELL", "/bin/sh")
             .env("HOME", std::env::temp_dir())

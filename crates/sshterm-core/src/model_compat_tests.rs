@@ -71,6 +71,8 @@ fn a_first_release_vault_opens_with_everything_in_it() {
     // Added since: off, as every host starts.
     assert!(!bastion.forward_agent);
     assert_eq!(bastion.persistent_session, PersistentSession::Off);
+    // Older vaults keep no journal of commands until the user turns it on.
+    assert!(!bastion.journal);
 
     let db = snapshot.hosts.iter().find(|h| h.id == id(3)).unwrap();
     assert!(db.has_password);

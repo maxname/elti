@@ -85,6 +85,7 @@ export function HostEditor({
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const [shellIntegration, setShellIntegration] = useState(host?.shellIntegration ?? true);
   const integrationAllowed = useStore((s) => s.settings.terminal.shellIntegration ?? true);
+  const [journal, setJournal] = useState(host?.journal ?? false);
   const [persistentSession, setPersistentSession] = useState<PersistentSession>(host?.persistentSession ?? "off");
   // Whether Mosh's and ET's clients are on this computer, to say so under the choice.
   const [tools, setTools] = useState<PersistentTools | null>(null);
@@ -160,6 +161,7 @@ export function HostEditor({
       ...(monitorOff !== (host?.monitorOff ?? false) ? { monitorOff } : {}),
       containersSudo,
       shellIntegration,
+      journal,
       // Telnet and serial have no shell on the host to keep: their terminals are plain.
       persistentSession: kind === "ssh" ? persistentSession : "off",
     };
@@ -413,6 +415,14 @@ export function HostEditor({
             {integrationAllowed
               ? t("hostEditor.shellIntegrationHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
               : t("hostEditor.shellIntegrationOff")}
+          </Hint>
+        </FormRow>
+        <FormRow label={t("hostEditor.journal")} top>
+          <Checkbox label={t("hostEditor.journalOn")} checked={journal} onChange={setJournal} className="h-6" />
+          <Hint>
+            {journal && (!integrationAllowed || !shellIntegration)
+              ? t("hostEditor.journalNeedsIntegration")
+              : t("hostEditor.journalHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}
           </Hint>
         </FormRow>
 

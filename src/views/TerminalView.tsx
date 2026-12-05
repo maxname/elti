@@ -2,7 +2,7 @@
 // xterm.js screen wired to a shell in the core. The title bar says whose it
 // is, the status bar how it is doing.
 
-import { Activity, ArrowDown, ArrowUp, Box, Braces, Columns2, Folder, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Box, Braces, Columns2, Folder, History, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -32,7 +32,7 @@ import {
   cx,
   useLeaveAsGhost,
 } from "../components/ui";
-import { api, type Id, type Snippet } from "../lib/api";
+import { api, type CastMoment, type Id, type Snippet } from "../lib/api";
 import { paneProfile, shortVersion } from "../lib/environments";
 import { formatSeconds, hostAddress } from "../lib/format";
 import { locale } from "../lib/i18n";
@@ -54,6 +54,7 @@ import { startSnippet } from "../lib/snippetRun";
 import { hasRecipe } from "../lib/snippetParameters";
 import { onTerminalRequest } from "../lib/terminalRequests";
 import { CastSheet } from "./CastSheet";
+import { JournalPanel, journalPaneOf } from "./JournalPanel";
 import { SnippetSheet } from "./SnippetsView";
 
 /** The name of a tab's snippets pane: unique among the panes on screen (see usePaneToggle). */
@@ -89,6 +90,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const focused = focusedPane(tab);
   const name = usePaneName(focused);
   const [castOpen,setCastOpen]=useState(false);
+  // The recording opened at a moment of the journal.
+  const [castAt, setCastAt] = useState<CastMoment | null>(null);
   const recording=tab.panes.some(p=>p.status==="open" && p.recording);
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === focused.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
@@ -131,6 +134,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   usePaneToggle(snippetsPaneOf(tab.id), snippetsOpen);
+  // The journal and the snippets take the same place beside the terminal: one at a time.
+  const [journalOpen, setJournalOpen] = useState(false);
+  usePaneToggle(journalPaneOf(tab.id), journalOpen);
   const [splitting, setSplitting] = useState<SplitDirection | null>(null);
   const room = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<PaneLayout | null>(null);
@@ -342,7 +348,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       >
         {title}
       </Title>
-      {castOpen && <CastSheet pane={focused} size={report.size} close={()=>setCastOpen(false)} />}
+      {castOpen && <CastSheet pane={focused} size={report.size} moment={castAt} close={()=>{setCastOpen(false);setCastAt(null);}} />}
       <TitleTools>
         {host?.transport?.kind === "serial" && <ToolButton label={t("hostEditor.line.sendBreak")} disabled={!focused.sessionId || focused.status!=="open"} onClick={()=>{if(focused.sessionId)void api.terminalBreak(focused.sessionId).catch(e=>notifyError(e));}}><Activity size={16}/></ToolButton>}
         {host && (!host.transport || host.transport.kind==="ssh") && (
@@ -372,10 +378,25 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <ToolButton
           label={snippetsOpen ? t("terminal.hideSnippets") : t("terminal.showSnippets")}
           pressed={snippetsOpen}
-          onClick={() => setSnippetsOpen(!snippetsOpen)}
+          onClick={() => {
+            setSnippetsOpen(!snippetsOpen);
+            setJournalOpen(false);
+          }}
         >
           <Braces size={16} />
         </ToolButton>
+        {(journalOpen || (host && (!host.transport || host.transport.kind === "ssh"))) && (
+          <ToolButton
+            label={journalOpen ? t("terminal.journal.hide") : t("terminal.journal.show")}
+            pressed={journalOpen}
+            onClick={() => {
+              setJournalOpen(!journalOpen);
+              setSnippetsOpen(false);
+            }}
+          >
+            <History size={16} />
+          </ToolButton>
+        )}
         <AssistantButton key={`${focused.id}:${focused.attempt}`} screen={() => screenOf(focused.id)} host={focused.hostId}
           note={focused.note} open={focused.status === "open"} active={active} />
         <ToolButton label={t("terminal.cast.title")} onClick={()=>setCastOpen(true)}><Radio size={16}/></ToolButton>
@@ -433,6 +454,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onSend={(text) => {
               screenOf(tab.focus)?.send(text);
               screenOf(tab.focus)?.focus();
+            }}
+          />
+        )}
+        {journalOpen && (
+          <JournalPanel
+            tabId={tab.id}
+            pane={focused}
+            onRun={(command) => {
+              screenOf(focused.id)?.send(asTyped(command, true));
+              screenOf(focused.id)?.focus();
+            }}
+            onOpenRecording={(moment) => {
+              setCastAt(moment);
+              setCastOpen(true);
             }}
           />
         )}

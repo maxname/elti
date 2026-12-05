@@ -438,6 +438,7 @@ pub fn run() {
             commands::cast_active,
             commands::cast_read,
             commands::cast_export,
+            commands::journal_export,
             commands::terminal_resize,
             commands::terminal_close,
             commands::git_head,

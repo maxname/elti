@@ -308,7 +308,7 @@ describe("TerminalView: title bar", () => {
     const { container } = renderTerminal();
     const tools = container.querySelector("header")!.lastElementChild!;
     const names = [...tools.children].map((element) => element.getAttribute("aria-label") ?? element.textContent);
-    expect(names).toEqual(["Browse files", "Split right", "Split down", "Show snippets", "Terminal Assistant", "Session recording", expect.stringContaining("Search or jump to…")]);
+    expect(names).toEqual(["Browse files", "Split right", "Split down", "Show snippets", "Show journal", "Terminal Assistant", "Session recording", expect.stringContaining("Search or jump to…")]);
   });
 });
 
@@ -382,6 +382,27 @@ describe("TerminalView: the snippets pane", () => {
     await tick();
     expect(container.querySelector("aside.leaving")).toBeNull();
     expect(fits.count).toBe(before + 2);
+  });
+});
+
+describe("TerminalView: the journal pane", () => {
+  it("takes the snippets' place beside the terminal, one at a time", async () => {
+    renderTerminal();
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Show snippets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show journal" }));
+    expect(screen.getByRole("complementary", { name: "Journal" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Snippets" })).toBeNull();
+    // The host keeps no journal: the pane says where to turn it on.
+    expect(screen.getByText(/This host keeps no journal/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show snippets" }));
+    expect(screen.queryByRole("complementary", { name: "Journal" })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Snippets" })).toBeInTheDocument();
+  });
+
+  it("is not offered for a shell on this computer", () => {
+    renderTerminal(tab({ hostId: null, title: "", target: "" }));
+    expect(screen.queryByRole("button", { name: "Show journal" })).toBeNull();
   });
 });
 

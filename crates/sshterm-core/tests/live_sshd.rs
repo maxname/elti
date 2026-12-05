@@ -71,6 +71,10 @@ mod integration;
 #[path = "live_sshd/persistent.rs"]
 mod persistent;
 
+// The command journal: each command from the hooks of a real bash.
+#[path = "live_sshd/journal.rs"]
+mod journal;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
@@ -266,6 +270,7 @@ impl Env {
                 agent_socket: None,
                 containers_sudo: None,
                 shell_integration: None,
+                journal: None,
                 monitor_off: None,
                 transport: None,
                 persistent_session: None,
@@ -450,7 +455,9 @@ async fn expect_output(events: &mut mpsc::UnboundedReceiver<TerminalEvent>, need
                     }
                 }
                 TerminalEvent::Closed { .. } => return false,
-                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
+                TerminalEvent::Note(_)
+                | TerminalEvent::Process { .. }
+                | TerminalEvent::Journal(_) => {}
             }
         }
         false
@@ -476,7 +483,8 @@ async fn expect_closed(
                 Some(
                     TerminalEvent::Output(_)
                     | TerminalEvent::Note(_)
-                    | TerminalEvent::Process { .. },
+                    | TerminalEvent::Process { .. }
+                    | TerminalEvent::Journal(_),
                 ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
@@ -750,6 +758,7 @@ async fn connects_through_a_jump_host() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -824,6 +833,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -982,6 +992,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1029,6 +1040,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1081,6 +1093,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -1280,6 +1293,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -2102,6 +2116,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -2677,6 +2692,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -2885,7 +2901,8 @@ async fn closed_with(
                 Some(
                     TerminalEvent::Output(_)
                     | TerminalEvent::Note(_)
-                    | TerminalEvent::Process { .. },
+                    | TerminalEvent::Process { .. }
+                    | TerminalEvent::Journal(_),
                 ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
@@ -3222,6 +3239,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -3376,6 +3394,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
+            journal: None,
             monitor_off: None,
             transport: None,
             persistent_session: None,
@@ -3892,6 +3911,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         agent_socket: None,
         containers_sudo: None,
         shell_integration: None,
+        journal: None,
         monitor_off: None,
         transport: None,
         persistent_session: None,

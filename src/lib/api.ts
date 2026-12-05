@@ -451,6 +451,8 @@ export interface Host {
   containersSudo?: boolean;
   /** Whether a terminal on this host starts the shell with Elti's hooks (where the settings allow it); on unless turned off. */
   shellIntegration?: boolean;
+  /** Whether a terminal on this host keeps a journal of its commands, as the shell's hooks report them; off unless turned on. */
+  journal?: boolean;
   monitorOff?: boolean;
   transport?: HostTransport;
   persistentSession?: PersistentSession;
@@ -673,6 +675,7 @@ export interface HostInput {
   agentSocket?: string | null;
   containersSudo?: boolean;
   shellIntegration?: boolean;
+  journal?: boolean;
   monitorOff?: boolean;
   transport?: HostTransport;
   persistentSession?: PersistentSession;
@@ -922,6 +925,31 @@ export type Answer =
 /** Terminal output arrives as raw bytes, everything else as an object. */
 export interface CastData { header: { width: number; height: number }; events: [number, string, string][] }
 
+/** Where in a recording something happened (`sshterm_core::journal::CastMoment`): its segment, and the seconds into it. */
+export interface CastMoment {
+  path: string;
+  at: number;
+}
+
+/**
+ * A command in a session's journal (`sshterm_core::journal::Entry`), as the shell's hooks reported it: sent when it
+ * starts and again when it ends. Times are milliseconds since 1970; `exitCode` `null` while it runs, or when the session
+ * ended under it.
+ */
+export interface JournalEntry {
+  journal: string;
+  id: number;
+  command: string;
+  startedAt: number;
+  endedAt: number | null;
+  exitCode: number | null;
+  folder: string | null;
+  host: string;
+  cast: CastMoment | null;
+  /** The journal's file. */
+  file: string | null;
+}
+
 export type TerminalMessage =
   | ArrayBuffer
   /**
@@ -933,6 +961,8 @@ export type TerminalMessage =
   | { type: "note"; note: CoreError }
   /** What runs in a local terminal changed: the program in its foreground (`null` at the prompt), and its folder where known. */
   | { type: "process"; program: string | null; cwd: string | null }
+  /** A command of the session's journal, when the host keeps one. */
+  | { type: "journal"; entry: JournalEntry }
   | ConnectEvent;
 
 /** Where a repository's HEAD points (`sshterm_core::git::GitHead`): a branch, or the short commit of a detached HEAD. */
@@ -1195,6 +1225,8 @@ export const api = {
   /** `attempt` names the attempt for `connectCancel`. */
   castRead: (path: string) => invoke<CastData>("cast_read", { path }),
   castExport: (path: string, destination: string) => invoke<void>("cast_export", { path, destination }),
+  /** The journal's commands to a file: CSV or JSON, as its name ends. */
+  journalExport: (entries: JournalEntry[], destination: string) => invoke<void>("journal_export", { entries, destination }),
   castStart: (id: Id, folder: string, cols: number, rows: number, input: boolean) => invoke<void>("cast_start", { id, folder, size:{cols,rows}, input }),
   castStop: (id: Id) => invoke<void>("cast_stop", { id }),
   castActive: (id: Id) => invoke<boolean>("cast_active", { id }),

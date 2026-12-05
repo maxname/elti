@@ -409,6 +409,7 @@ mod tests {
             transport: Default::default(),
             persistent_session: Default::default(),
             shell_integration: true,
+            journal: false,
             last_connected_at: Some(5),
             updated_at: 1,
         }

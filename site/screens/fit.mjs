@@ -64,6 +64,8 @@ export const SCENES = {
   forwards: MAIN,
   forwardStopped: MAIN,
   forwardEditor: MAIN,
+  journal: MAIN,
+  journalRerun: MAIN,
   snippets: MAIN,
   snippetEditor: MAIN,
   snippetRun: MAIN,

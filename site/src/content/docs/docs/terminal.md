@@ -99,6 +99,16 @@ Elti writes asciinema v2 `.cast` files **outside the vault**, in the selected fo
 
 Each session keeps its four newest segments, up to 8 MiB each. **Open recording…** loads a segment; play, pause, seek or change speed without sending anything to a shell. **Export copy…** copies the original segment to a new `.cast` file, including any input events it contains.
 
+## Command journal
+
+![The journal beside a terminal on staging-api: each command with its time, duration, folder and exit code, a failed curl selected.](../../../assets/screens/en/journal.webp)
+
+Turn on **Keep a command journal** in a host's settings (off by default) and Elti notes every command run in its terminals: the command line, when it started and ended, its exit code, the folder it ran in and the host. The **Show journal** button opens it beside the terminal. Search it by command, folder or exit code; **Copy** a command; **Run again** types it into the session after asking, in the folder the shell is in now; **Recording** opens the session's recording at the moment the command started, when the session was being recorded. The button in the journal's header exports what it shows to a `.csv` or `.json` file, with times in UTC (ISO 8601); in a CSV, a cell that a spreadsheet would take for a formula starts with `'`.
+
+The journal needs [shell integration](#what-a-tab-is-called): the commands come from the shell's own hooks as each starts, never from your keystrokes, so nothing you type is kept, and nothing typed while echo is off (a password at a `sudo` or `read -s` prompt) can be. Each session marks its commands with a token of its own, so a program printing the same escape sequences cannot add commands to the journal. A command still running when the session ends (`exit` itself, or a lost connection) is kept without an exit code. With bash, a line that history leaves out (`HISTCONTROL=ignorespace`, history off) is noted only as its first command.
+
+Each session's journal is a `.journal.jsonl` file readable only by you: beside the recording, named after it, when the session is being recorded as its first command runs, and otherwise in the `journals` folder of Elti's data folder. There is no journal for local shells, Telnet and serial lines, or hosts with a persistent session (tmux, screen, Mosh, Eternal Terminal), where Elti's hooks do not run.
+
 ## Terminal Assistant
 
 ![Request preview showing the local model, destination and the exact text to be sent.](../../../assets/screens/en/terminal-ai.webp)

@@ -3,6 +3,12 @@
 # prompts and commands begin and end (OSC 133) and the Git branch (OSC 1337
 # SetUserVar).
 
+# This session's token, which the command marks carry so that Elti can tell
+# them from the same sequences in a program's output. Not passed on, whether
+# the shell is interactive or not.
+set -g __elti_mark "$ELTI_MARK"
+set -e ELTI_MARK
+
 if status is-interactive; and not set -q ELTI_SHELL_INTEGRATION
     set -g ELTI_SHELL_INTEGRATION 1
 
@@ -49,7 +55,7 @@ if status is-interactive; and not set -q ELTI_SHELL_INTEGRATION
     end
 
     function __elti_postexec --on-event fish_postexec
-        __elti_osc "133;D;$status"
+        __elti_osc "133;D;$status;elti=$__elti_mark"
     end
 
     function __elti_prompt --on-event fish_prompt
@@ -61,6 +67,6 @@ if status is-interactive; and not set -q ELTI_SHELL_INTEGRATION
 
     function __elti_preexec --on-event fish_preexec
         set -l line (string escape --style=url -- $argv[1])
-        __elti_osc "133;C;cmdline_url=$line"
+        __elti_osc "133;C;elti=$__elti_mark;cmdline_url=$line"
     end
 end

@@ -505,7 +505,9 @@
     "syncRemoveSelf": "to take this device out of the sync, turn sync off on it",
     "syncRemoved": "this device was removed from the sync on another device",
     "syncStorageEmpty": "there is no sync in this folder. Turn it on first on the device that has the data",
-    "syncNewer": "the sync was set up by a newer Elti. Update Elti on this device"
+    "syncNewer": "the sync was set up by a newer Elti. Update Elti on this device",
+    "journalInvalid": "Choose a command journal of Elti's (.journal.jsonl).",
+    "journalExportFormat": "Save the journal as a .csv or .json file."
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1214,7 +1216,11 @@
     "shellIntegration": "Shell",
     "shellIntegrationHint": "Bash, zsh and fish on {{host}} tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed.",
     "shellIntegrationOff": "Shell integration is off for every host in Settings, Terminal.",
-    "shellIntegrationOn": "Shell integration"
+    "shellIntegrationOn": "Shell integration",
+    "journal": "Journal",
+    "journalOn": "Keep a command journal",
+    "journalHint": "Each command run on {{host}} is kept with its start and end time, exit code and folder, beside the session's recording or in Elti's data folder. Only what the shell runs is kept, never what you type.",
+    "journalNeedsIntegration": "The journal needs shell integration: turn it on above and in Settings, Terminal."
   },
   "clientImport": {
     "discovery": {
@@ -2381,7 +2387,40 @@
       "engineLostNote": "Once {{engine}} is running again, Reopen opens the shell anew.",
       "reopen": "Reopen"
     },
-    "gitBranch": "Git branch"
+    "gitBranch": "Git branch",
+    "journal": {
+      "title": "Journal",
+      "show": "Show journal",
+      "hide": "Hide journal",
+      "search": "Search",
+      "searchLabel": "Search the journal",
+      "export": "Export to CSV or JSON…",
+      "exported": "Journal exported: {{count}} commands",
+      "select": "Select a command",
+      "copy": "Copy",
+      "copied": "Copied",
+      "recording": "Recording",
+      "rerun": "Run again",
+      "rerunTitle": "Run this command again on {{target}}?",
+      "rerunText": "It runs as if typed now, in the folder the shell is in now.",
+      "rerunFolder": "Last time it ran in {{folder}}.",
+      "rerunConfirm": "Run",
+      "command": "Command",
+      "running": "Running",
+      "noCode": "Ended with the session, no exit code",
+      "exitCode": "Exit code {{code}}",
+      "noMatch": "No commands match “{{query}}”",
+      "recordingGone": "This part of the recording is no longer there: only the newest parts are kept.",
+      "private": "Only what the shell runs is kept: nothing typed, and nothing typed while echo is off.",
+      "empty": {
+        "waiting": "Commands you run in this session show up here as they start and end.",
+        "local": "The journal keeps commands run on SSH hosts.",
+        "notSsh": "The journal keeps commands run on SSH hosts, not over Telnet or a serial line.",
+        "off": "This host keeps no journal. Turn it on in the host's settings, under Journal.",
+        "noIntegration": "The journal needs shell integration, which is off for this host.",
+        "persistent": "Commands are not journaled on a host with a persistent session: Elti's shell hooks do not run in tmux, screen, Mosh or Eternal Terminal."
+      }
+    }
   },
   "connect": {
     "title": "Connecting to {{host}}",

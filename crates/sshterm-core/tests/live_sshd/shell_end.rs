@@ -21,7 +21,8 @@ async fn ending(
                 Some(
                     TerminalEvent::Output(_)
                     | TerminalEvent::Note(_)
-                    | TerminalEvent::Process { .. },
+                    | TerminalEvent::Process { .. }
+                    | TerminalEvent::Journal(_),
                 ) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
