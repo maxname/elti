@@ -376,27 +376,56 @@ async fn the_servers_password_question_through_pam_signs_in() {
         "{:?}",
         asked[0].fields[0].label
     );
-    // Not a password question of Elti's own: the server's words, no count.
-    assert_eq!(asked[0].tries_left, None);
+    // The server's words, with Elti's count of tries beside them.
+    assert_eq!(asked[0].tries_left, Some(3));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wrong_answer_to_the_servers_question_is_refused_and_cancel_stops() {
+async fn a_wrong_answer_to_the_servers_question_is_asked_again_as_openssh_does() {
     let Some(account) = account() else {
         return;
     };
     let sshd = RootSshd::start(
         &account,
-        "UsePAM yes\nPasswordAuthentication no\nKbdInteractiveAuthentication yes\n",
+        "UsePAM yes\nPasswordAuthentication no\nKbdInteractiveAuthentication yes\nMaxAuthTries 10\n",
     )
     .await;
     let signing = Signing::to(&sshd, &account);
 
+    // Wrong, then right: in, on the same question asked again.
     signing.typist.typing("not the password", false);
+    signing.typist.typing(&account.password, false);
+    let client = signing.connect().await.unwrap();
+    assert_eq!(whoami(&client).await, account.user);
+    client.disconnect().await;
+    assert_eq!(
+        signing.typist.asked(),
+        [
+            (AuthPromptKind::Server, Some(3)),
+            (AuthPromptKind::ServerAgain, Some(2)),
+        ]
+    );
+    let asked = signing.typist.asked.lock().unwrap().clone();
+    assert_eq!(asked[0].question, asked[1].question);
+
+    // Three wrong: refused, as with a password.
+    signing.typist.asked.lock().unwrap().clear();
+    for wrong in ["one", "two", "three"] {
+        signing.typist.typing(wrong, false);
+    }
     let refused = signing.connect().await.err().expect("signed in");
     assert!(matches!(refused, Error::AuthFailed { .. }), "{refused:?}");
+    assert_eq!(
+        signing.typist.asked(),
+        [
+            (AuthPromptKind::Server, Some(3)),
+            (AuthPromptKind::ServerAgain, Some(2)),
+            (AuthPromptKind::ServerAgain, Some(1)),
+        ]
+    );
 
     // Nothing to type: Cancel, and the attempt ends as cancelled.
+    signing.typist.replies.lock().unwrap().clear();
     let cancelled = signing.connect().await.err().expect("signed in");
     assert!(matches!(cancelled, Error::Cancelled), "{cancelled:?}");
 }

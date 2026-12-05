@@ -44,6 +44,9 @@ pub(super) async fn spawn(
     tokio::spawn(async move {
         let mut exit_code = None;
         let mut closed_by_user = false;
+        // The server closed the channel itself, rather than the connection
+        // going away under it.
+        let mut closed_by_server = false;
         // How quickly the server answers, for the status bar.
         let mut latency = std::pin::pin!(client.watch_latency(&ctx));
         loop {
@@ -55,7 +58,11 @@ pub(super) async fn spawn(
                         sink(TerminalEvent::Output(data.to_vec()));
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status),
-                    Some(ChannelMsg::Close) | None => break,
+                    Some(ChannelMsg::Close) => {
+                        closed_by_server = true;
+                        break;
+                    }
+                    None => break,
                     Some(_) => {}
                 },
                 command = commands.recv() => match command {
@@ -79,16 +86,26 @@ pub(super) async fn spawn(
         }
 
         manager.forget(id);
+        // A shell that exits reports a status first. A channel the server
+        // closed without one, on a connection still up, ended without saying
+        // how (some servers do so on logout, or when the shell is killed);
+        // a channel that just disappears means the connection went away
+        // underneath it.
+        let without_status =
+            exit_code.is_none() && !closed_by_user && closed_by_server && !client.is_closed();
         client.disconnect().await;
-        // A shell that exits reports a status first; a channel that just
-        // disappears means the connection went away underneath it.
-        let error = (exit_code.is_none() && !closed_by_user).then(|| Described {
-            code: "terminalConnectionLost".into(),
-            args: [("target".to_owned(), client.target.clone())].into(),
-            message: format!("Connection to {} was lost", client.target),
-            cause: None,
+        let error =
+            (exit_code.is_none() && !closed_by_user && !without_status).then(|| Described {
+                code: "terminalConnectionLost".into(),
+                args: [("target".to_owned(), client.target.clone())].into(),
+                message: format!("Connection to {} was lost", client.target),
+                cause: None,
+            });
+        sink(TerminalEvent::Closed {
+            exit_code,
+            error,
+            without_status,
         });
-        sink(TerminalEvent::Closed { exit_code, error });
     });
 
     Ok(id)

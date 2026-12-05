@@ -294,6 +294,54 @@ describe("the server's question", () => {
     expect(screen.getByRole("button", { name: /^Send Answer/ })).toBeEnabled();
   });
 
+  it("refused, the same sheet flinches and says how many tries are left, as for a password", async () => {
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q2", prompt: code({ triesLeft: 3 }) });
+    const sheet = screen.getByRole("dialog");
+    // The first time there is nothing to say yet.
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Answer to the question from bastion"), { target: { value: "111 111" } });
+    fireEvent.submit(sheet);
+    await settle();
+
+    ask({ kind: "auth", id: "q2", prompt: code({ kind: "serverAgain", triesLeft: 2 }) });
+    expect(useStore.getState().questions).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toBe(sheet);
+    expect(sheet).toHaveClass("sheet-refused");
+    expect(screen.getByRole("alert")).toHaveTextContent("The server did not accept that answer. 2 tries left.");
+    // The server's words stay, and the answer starts empty.
+    expect(screen.getByRole("note", { name: "The question from the server" })).toHaveTextContent("Verification code:");
+    const field = screen.getByLabelText("Answer to the question from bastion");
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription("The server did not accept that answer. 2 tries left.");
+
+    fireEvent.change(field, { target: { value: "222 222" } });
+    fireEvent.submit(sheet);
+    await settle();
+    sheet.classList.remove("sheet-refused");
+    ask({ kind: "auth", id: "q2", prompt: code({ kind: "serverAgain", triesLeft: 1 }) });
+    expect(sheet).toHaveClass("sheet-refused");
+    expect(screen.getByRole("alert")).toHaveTextContent("The server did not accept that answer. 1 try left.");
+    expect(answers.map((a) => a.answer)).toEqual([
+      { kind: "auth", reply: { values: ["111 111"], remember: false } },
+      { kind: "auth", reply: { values: ["222 222"], remember: false } },
+    ]);
+  });
+
+  it("counts the tries left for an answer in Russian and Chinese", () => {
+    applyLanguageSetting("ru");
+    render(<Prompts />);
+    ask({ kind: "auth", id: "q2", prompt: code({ kind: "serverAgain", triesLeft: 1 }) });
+    expect(screen.getByRole("alert")).toHaveTextContent("Сервер не принял этот ответ. Осталась 1 попытка.");
+    ask({ kind: "auth", id: "q2", prompt: code({ kind: "serverAgain", triesLeft: 2 }) });
+    expect(screen.getByRole("alert")).toHaveTextContent("Сервер не принял этот ответ. Осталось 2 попытки.");
+    ask({ kind: "auth", id: "q2", prompt: code({ kind: "serverAgain", triesLeft: 5 }) });
+    expect(screen.getByRole("alert")).toHaveTextContent("Сервер не принял этот ответ. Осталось 5 попыток.");
+    act(() => applyLanguageSetting("zh-Hans"));
+    expect(screen.getByRole("alert")).toHaveTextContent("服务器未接受该回答。还可尝试 5 次。");
+  });
+
   it("keeps very long words in a box that scrolls", () => {
     render(<Prompts />);
     const long = "Read this carefully. ".repeat(400);

@@ -48,6 +48,10 @@ use uuid::Uuid;
 #[path = "live_sshd/password.rs"]
 mod password;
 
+// How a shell ends: with a code, or without one on a connection still up.
+#[path = "live_sshd/shell_end.rs"]
+mod shell_end;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
@@ -424,7 +428,9 @@ async fn expect_closed(
     timeout(WAIT, async {
         loop {
             match events.recv().await {
-                Some(TerminalEvent::Closed { exit_code, error }) => {
+                Some(TerminalEvent::Closed {
+                    exit_code, error, ..
+                }) => {
                     return (exit_code, error.map(|e| e.message));
                 }
                 Some(TerminalEvent::Output(_)) => {}
@@ -2772,7 +2778,9 @@ async fn closed_with(
     timeout(WAIT, async {
         loop {
             match events.recv().await {
-                Some(TerminalEvent::Closed { exit_code, error }) => {
+                Some(TerminalEvent::Closed {
+                    exit_code, error, ..
+                }) => {
                     return (exit_code, error.map(|e| e.code));
                 }
                 Some(TerminalEvent::Output(_)) => {}

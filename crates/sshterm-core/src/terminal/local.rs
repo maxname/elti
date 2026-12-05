@@ -164,7 +164,11 @@ pub(super) fn spawn(
                 )
                 .describe()
             });
-            sink(TerminalEvent::Closed { exit_code, error });
+            sink(TerminalEvent::Closed {
+                exit_code,
+                error,
+                without_status: false,
+            });
         })?;
 
     std::thread::Builder::new()

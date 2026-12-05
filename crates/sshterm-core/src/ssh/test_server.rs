@@ -85,6 +85,8 @@ pub(crate) struct Script {
     pub answers: Vec<String>,
     /// Refused passwords after which password is no longer listed.
     pub passwords_allowed: usize,
+    /// Refused answers after which keyboard-interactive is no longer listed.
+    pub answers_allowed: usize,
     /// Lets anyone in without asking for anything ("none").
     pub anyone: bool,
 }
@@ -109,6 +111,7 @@ impl Default for Script {
             rounds: Vec::new(),
             answers: Vec::new(),
             passwords_allowed: usize::MAX,
+            answers_allowed: usize::MAX,
             anyone: false,
         }
     }
@@ -176,6 +179,7 @@ impl TestServer {
                     round: 0,
                     answers: Vec::new(),
                     passwords_refused: 0,
+                    answers_refused: 0,
                     key_taken: false,
                 };
                 // A second handle on the socket, to shut it down from outside.
@@ -247,6 +251,7 @@ struct Connection {
     round: usize,
     answers: Vec<String>,
     passwords_refused: usize,
+    answers_refused: usize,
     /// The key was taken as a first step.
     key_taken: bool,
 }
@@ -268,6 +273,9 @@ impl Connection {
         };
         if self.passwords_refused >= self.script().passwords_allowed {
             methods.retain(|m| *m != MethodKind::Password);
+        }
+        if self.answers_refused >= self.script().answers_allowed {
+            methods.retain(|m| *m != MethodKind::KeyboardInteractive);
         }
         MethodSet::from(&methods[..])
     }
@@ -300,6 +308,7 @@ impl Connection {
         if answers == self.script().answers {
             Auth::Accept
         } else {
+            self.answers_refused += 1;
             self.reject()
         }
     }

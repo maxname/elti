@@ -92,6 +92,12 @@ export interface TerminalPane {
    * than putting questions up at the start.
    */
   held?: boolean;
+  /**
+   * The server closed the session without saying how the shell ended (no
+   * exit status) while the connection held: it ended, nothing was lost, and
+   * the banner offers to open it again.
+   */
+  withoutStatus?: boolean;
 }
 
 /** Where a new pane goes beside the one it is split from. */

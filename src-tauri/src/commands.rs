@@ -620,8 +620,18 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
     Arc::new(move |event| {
         let body = match event {
             TerminalEvent::Output(bytes) => InvokeResponseBody::Raw(bytes),
-            TerminalEvent::Closed { exit_code, error } => InvokeResponseBody::Json(
-                json!({ "type": "closed", "exitCode": exit_code, "error": error }).to_string(),
+            TerminalEvent::Closed {
+                exit_code,
+                error,
+                without_status,
+            } => InvokeResponseBody::Json(
+                json!({
+                    "type": "closed",
+                    "exitCode": exit_code,
+                    "error": error,
+                    "withoutStatus": without_status,
+                })
+                .to_string(),
             ),
         };
         let _ = channel.send(body);

@@ -78,6 +78,8 @@ async fn the_ways_in_come_in_order_key_saved_password_questions_typed_password()
         password: Some("typed".into()),
         rounds: vec![Round::asking(&[("Code: ", false)])],
         answers: vec!["right code".into()],
+        // One wrong answer and the server is done with questions.
+        answers_allowed: 1,
         ..Script::default()
     })
     .await;
@@ -101,7 +103,7 @@ async fn the_ways_in_come_in_order_key_saved_password_questions_typed_password()
     assert_eq!(
         kinds(&client),
         [
-            (AuthPromptKind::Server, None),
+            (AuthPromptKind::Server, Some(3)),
             (AuthPromptKind::PasswordAgain, Some(3)),
         ]
     );
@@ -328,23 +330,149 @@ async fn a_key_that_is_only_the_first_step_is_named_beside_the_questions() {
     );
 }
 
-#[tokio::test]
-async fn wrong_answers_to_the_servers_questions_are_a_refusal() {
-    // Unlike a typed password, the server's questions are put once: what
-    // they ask for (a code, a token) is the server's to retry, not Elti's.
-    let client = Client::new();
-    let server = TestServer::start(Script {
+fn code_server(answers_allowed: usize) -> Script {
+    Script {
         methods: vec![QUESTIONS],
         rounds: vec![Round::asking(&[("Code: ", false)])],
         answers: vec!["42".into()],
+        answers_allowed,
         ..Script::default()
-    })
-    .await;
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_answer_is_asked_again_in_the_same_question_saying_so() {
+    let client = Client::new();
+    let server = TestServer::start(code_server(usize::MAX)).await;
+    let host = client.host(&server, None, None);
+    client.person.answering(&[&["41"], &["42"]]);
+
+    assert_eq!(
+        sign_in(&client, host).await.unwrap(),
+        SignedIn::Answers { after_key: None }
+    );
+    assert_eq!(
+        kinds(&client),
+        [
+            (AuthPromptKind::Server, Some(3)),
+            (AuthPromptKind::ServerAgain, Some(2)),
+        ]
+    );
+    // The same question both times (the sheet stays and flinches), the
+    // server's words with it, closed once at the end.
+    let asked = client.person.asked();
+    assert_eq!(asked[0].question, asked[1].question);
+    assert_eq!(asked[1].fields[0].label, "Code:");
+    assert_eq!(*client.person.closed.lock().unwrap(), [asked[0].question]);
+    assert_eq!(
+        server.seen_where(is_auth),
+        [
+            Seen::None,
+            Seen::Questions,
+            answers(&["41"]),
+            Seen::Questions,
+            answers(&["42"]),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn three_wrong_answers_and_the_question_gives_up() {
+    let client = Client::new();
+    let server = TestServer::start(code_server(usize::MAX)).await;
+    let host = client.host(&server, None, None);
+    client.person.answering(&[&["1"], &["2"], &["3"], &["42"]]);
+
+    refused(sign_in(&client, host).await);
+    assert_eq!(
+        kinds(&client),
+        [
+            (AuthPromptKind::Server, Some(3)),
+            (AuthPromptKind::ServerAgain, Some(2)),
+            (AuthPromptKind::ServerAgain, Some(1)),
+        ]
+    );
+    assert_eq!(client.person.closed.lock().unwrap().len(), 1);
+    assert_eq!(
+        server.seen_where(|s| matches!(s, Seen::Answers(_))).len(),
+        3
+    );
+}
+
+#[tokio::test]
+async fn a_server_done_with_questions_ends_the_tries_early() {
+    let client = Client::new();
+    let server = TestServer::start(code_server(1)).await;
     let host = client.host(&server, None, None);
     client.person.answering(&[&["41"], &["42"]]);
 
     refused(sign_in(&client, host).await);
-    assert_eq!(client.person.asked().len(), 1);
+    assert_eq!(kinds(&client), [(AuthPromptKind::Server, Some(3))]);
+    assert_eq!(client.person.closed.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn after_a_refusal_only_the_first_round_says_so() {
+    let client = Client::new();
+    let server = TestServer::start(Script {
+        methods: vec![QUESTIONS],
+        rounds: vec![
+            Round::asking(&[("Name: ", true)]),
+            Round::asking(&[("Code: ", false)]),
+        ],
+        answers: vec!["me".into(), "42".into()],
+        ..Script::default()
+    })
+    .await;
+    let host = client.host(&server, None, None);
+    client
+        .person
+        .answering(&[&["me"], &["41"], &["me"], &["42"]]);
+
+    assert_eq!(
+        sign_in(&client, host).await.unwrap(),
+        SignedIn::Answers { after_key: None }
+    );
+    assert_eq!(
+        kinds(&client),
+        [
+            (AuthPromptKind::Server, Some(3)),
+            (AuthPromptKind::Server, None),
+            (AuthPromptKind::ServerAgain, Some(2)),
+            (AuthPromptKind::Server, None),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_after_rounds_with_nothing_to_ask_is_not_tried_again() {
+    // Nothing was put to the user, so another try would fail the same way.
+    let client = Client::new();
+    let server = TestServer::start(Script {
+        methods: vec![QUESTIONS],
+        rounds: vec![Round::empty()],
+        answers: vec!["never given".into()],
+        ..Script::default()
+    })
+    .await;
+    let host = client.host(&server, None, None);
+
+    refused(sign_in(&client, host).await);
+    assert!(client.person.asked().is_empty());
+    assert_eq!(server.seen_where(|s| *s == Seen::Questions).len(), 1);
+}
+
+#[tokio::test]
+async fn cancelling_a_question_asked_again_stops_signing_in() {
+    let client = Client::new();
+    let server = TestServer::start(code_server(usize::MAX)).await;
+    let host = client.host(&server, None, None);
+    // One wrong answer, then Cancel.
+    client.person.answering(&[&["41"]]);
+
+    let result = sign_in(&client, host).await;
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    assert_eq!(client.person.asked().len(), 2);
     assert_eq!(client.person.closed.lock().unwrap().len(), 1);
 }
 

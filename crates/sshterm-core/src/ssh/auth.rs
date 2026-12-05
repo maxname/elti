@@ -467,9 +467,12 @@ fn server_words(text: &str) -> String {
         .to_owned()
 }
 
-/// Runs a keyboard-interactive exchange, relaying each round of questions to
-/// the user as one question. Returns `None` on success, or the methods still
-/// open on failure.
+/// Runs keyboard-interactive, relaying each round of questions to the user as
+/// one question. Answers the server turns down are asked for again, as one
+/// question that says so and how many tries are left, up to
+/// [`PASSWORD_ATTEMPTS`] times, as OpenSSH does: the server may stop sooner
+/// by no longer offering the method. Returns `None` on success, or the
+/// methods still open on failure.
 async fn keyboard_interactive(
     handle: &mut Handle<ClientHandler>,
     who: &Who,
@@ -477,50 +480,79 @@ async fn keyboard_interactive(
     interaction: &dyn Interaction,
 ) -> Result<Option<MethodSet>> {
     let mut asking = Asking::new(interaction);
-    let mut response = handle
-        .authenticate_keyboard_interactive_start(who.user.clone(), None)
-        .await?;
+    let mut tries_left = PASSWORD_ATTEMPTS;
+    let mut refused = false;
     loop {
-        match response {
-            KeyboardInteractiveAuthResponse::Success => return Ok(None),
-            KeyboardInteractiveAuthResponse::Failure {
-                remaining_methods, ..
-            } => {
-                return Ok(Some(remaining_methods));
+        // Whether this try put anything to the user.
+        let mut asked = false;
+        let mut response = handle
+            .authenticate_keyboard_interactive_start(who.user.clone(), None)
+            .await?;
+        let (remaining, partial) = loop {
+            match response {
+                KeyboardInteractiveAuthResponse::Success => return Ok(None),
+                KeyboardInteractiveAuthResponse::Failure {
+                    remaining_methods,
+                    partial_success,
+                } => break (remaining_methods, partial_success),
+                KeyboardInteractiveAuthResponse::InfoRequest {
+                    name,
+                    instructions,
+                    prompts,
+                } => {
+                    // Servers may send rounds without questions; those are
+                    // answered with nothing and must not bother the user.
+                    let answers = if prompts.is_empty() {
+                        Vec::new()
+                    } else {
+                        // The first round of a try after a refusal says so.
+                        let kind = if refused && !asked {
+                            AuthPromptKind::ServerAgain
+                        } else {
+                            AuthPromptKind::Server
+                        };
+                        let mut prompt = who.prompt(asking.id, kind);
+                        if !asked {
+                            prompt.tries_left = Some(tries_left);
+                        }
+                        prompt.after_key = after_key.clone();
+                        // Empty when the server gave the round no name.
+                        prompt.title = server_words(&name);
+                        prompt.instructions = server_words(&instructions);
+                        prompt.fields = prompts
+                            .into_iter()
+                            .map(|p| PromptField {
+                                label: server_words(&p.prompt),
+                                secret: !p.echo,
+                            })
+                            .collect();
+                        let count = prompt.fields.len();
+                        let mut values = asking.ask(prompt).await.ok_or(Error::Cancelled)?.values;
+                        asked = true;
+                        // The server wants exactly one answer per question.
+                        values.resize(count, String::new());
+                        values
+                    };
+                    response = handle
+                        .authenticate_keyboard_interactive_respond(answers)
+                        .await?;
+                }
             }
-            KeyboardInteractiveAuthResponse::InfoRequest {
-                name,
-                instructions,
-                prompts,
-            } => {
-                // Servers may send rounds without questions; those are
-                // answered with nothing and must not bother the user.
-                let answers = if prompts.is_empty() {
-                    Vec::new()
-                } else {
-                    let mut prompt = who.prompt(asking.id, AuthPromptKind::Server);
-                    prompt.after_key = after_key.clone();
-                    // Empty when the server gave the round no name.
-                    prompt.title = server_words(&name);
-                    prompt.instructions = server_words(&instructions);
-                    prompt.fields = prompts
-                        .into_iter()
-                        .map(|p| PromptField {
-                            label: server_words(&p.prompt),
-                            secret: !p.echo,
-                        })
-                        .collect();
-                    let count = prompt.fields.len();
-                    let mut values = asking.ask(prompt).await.ok_or(Error::Cancelled)?.values;
-                    // The server wants exactly one answer per question.
-                    values.resize(count, String::new());
-                    values
-                };
-                response = handle
-                    .authenticate_keyboard_interactive_respond(answers)
-                    .await?;
-            }
+        };
+        if asked {
+            tries_left -= 1;
         }
+        // Another try only for answers the user gave and the server turned
+        // down, while it still takes them and tries are left. A try that
+        // asked nothing would only fail the same way again.
+        let again = asked
+            && !partial
+            && tries_left > 0
+            && allows(&remaining, MethodKind::KeyboardInteractive);
+        if !again {
+            return Ok(Some(remaining));
+        }
+        refused = true;
     }
 }
 

@@ -235,9 +235,16 @@ export function SessionPane({
             </p>
             {pane.note && <p className="selectable text-[11px] leading-[14px] break-words text-ink2">{pane.note}</p>}
           </div>
-          {/* A connection that failed is tried again (ui-rules §11); one that ended is reconnected. */}
+          {/* A connection that failed is tried again (ui-rules §11); one that ended is reconnected, or reopened when the
+              server ended it without an exit code on a connection that held. */}
           <Button size="sm" onClick={() => reconnect(pane.id)}>
-            {!remote ? t("terminal.ended.restart") : pane.status === "failed" ? t("common.tryAgain") : t("terminal.ended.reconnect")}
+            {!remote
+              ? t("terminal.ended.restart")
+              : pane.status === "failed"
+                ? t("common.tryAgain")
+                : pane.withoutStatus
+                  ? t("terminal.ended.reopen")
+                  : t("terminal.ended.reconnect")}
           </Button>
           {endedActions.map((offered) => (
             <Button key={offered.action} size="sm" onClick={offered.run}>

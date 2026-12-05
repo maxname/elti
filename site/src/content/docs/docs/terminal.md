@@ -57,6 +57,8 @@ A reconnected session is a new shell. Programs that ran outside `tmux` or `scree
 
 The output that was there stays above the new prompt, with a line saying when the connection was lost and when it came back.
 
+A session the server closes without an exit code, for example a shell killed by a signal, while the connection itself is still up, is not marked as lost and is not reconnected: the tab says that the session ended without an exit code and that the connection was not lost, and **Reopen** opens a new shell in it.
+
 ## Snippets in the terminal
 
 The **Show snippets** button opens a panel of your snippets beside the terminal; double-click one to run it in this session. See [Snippets](/docs/snippets/).
