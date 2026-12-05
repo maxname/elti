@@ -1,7 +1,7 @@
 {
   "name": "ssh-term",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.",
   "license": "MIT",
   "type": "module",
