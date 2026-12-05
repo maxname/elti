@@ -1,0 +1,52 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti uses Face ID to unlock your vault of hosts, keys and passwords."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti использует Face ID, чтобы разблокировать хранилище хостов, ключей и паролей."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti 使用面容 ID 解锁保存主机、密钥和密码的保管库。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti connects to the SSH servers on your local network that you add."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti подключается к добавленным вами SSH-серверам в локальной сети."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elti 连接到你添加的本地网络 SSH 服务器。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

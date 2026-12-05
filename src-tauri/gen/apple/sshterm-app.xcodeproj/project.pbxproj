@@ -19,6 +19,7 @@
 		E8CED900DB2E161A799CF499 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 92CE615A340F0DD4B331F56A /* LaunchScreen.storyboard */; };
 		EEA96F9FE94E17095A048FE8 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 201D7B6EC8F531C0168FF6F3 /* UIKit.framework */; };
 		FBE62941C849719A954FC174 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DBDED26C43308DC0A0E016C /* Security.framework */; };
+		6C420A8C52FBC28EDBA52303 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -59,6 +60,7 @@
 		EA795D4937ACE588A390DFAB /* android.rs */ = {isa = PBXFileReference; path = android.rs; sourceTree = "<group>"; };
 		F2E95174175ABEA99BC8EE07 /* menu.rs */ = {isa = PBXFileReference; path = menu.rs; sourceTree = "<group>"; };
 		FFACE393F012DEC16614FF8C /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -156,6 +158,7 @@
 			isa = PBXGroup;
 			children = (
 				CC0451E3477F5F4B49746F68 /* Info.plist */,
+				987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */,
 				A3B735BD01977F5B112F81F3 /* sshterm-app_iOS.entitlements */,
 			);
 			path = "sshterm-app_iOS";
@@ -236,6 +239,8 @@
 			knownRegions = (
 				Base,
 				en,
+				ru,
+				"zh-Hans",
 			);
 			mainGroup = CC6CEA6F2B1AA28F55BC2F47;
 			minimizedProjectReferenceProxies = 1;
@@ -257,6 +262,7 @@
 				30B6E7BE5CD714CE38D9ED35 /* Assets.xcassets in Resources */,
 				E8CED900DB2E161A799CF499 /* LaunchScreen.storyboard in Resources */,
 				C3C11CD3171E386834247F9F /* assets in Resources */,
+				6C420A8C52FBC28EDBA52303 /* InfoPlist.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -84,11 +84,26 @@ const browser = await launch(findChrome());
 /** One scene, shot and encoded as it would be kept (WebP). */
 async function shoot(scene, lang) {
   const page = await browser.page({ ...SCENES[scene], scale: 2 });
-  await page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${LANGS[lang]}`, 2500);
   const png = join(out, lang, `${scene}.png`);
-  await page.shot(png);
-  if (page.errors.length) console.warn(`${lang}/${scene}:`, page.errors.join("\n"));
-  await page.close();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${LANGS[lang]}`, 400);
+    // The fixture marks the scene ready after fonts load and its sheets open, as in fit.mjs.
+    const ready = await page.eval(`new Promise((resolve) => {
+      const deadline = Date.now() + 20000;
+      function check() {
+        if (window.sceneReady) resolve(true);
+        else if (Date.now() > deadline) resolve(false);
+        else setTimeout(check, 25);
+      }
+      check();
+    })`);
+    if (!ready) throw new Error(`${lang}/${scene} did not get ready: ${page.errors.join(" ")}`);
+    await page.eval("new Promise((resolve) => setTimeout(resolve, 350))");
+    await page.shot(png);
+    if (page.errors.length) console.warn(`${lang}/${scene}:`, page.errors.join("\n"));
+  } finally {
+    await page.close();
+  }
   const webp = await sharp(png).webp({ quality: 90, effort: 6 }).toBuffer();
   rmSync(png);
   return webp;

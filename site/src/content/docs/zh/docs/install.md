@@ -11,7 +11,7 @@ description: "在 macOS、Windows、Linux、iOS 或 Android 上安装 Elti，并
 | --- | --- | --- |
 | macOS | `Elti_<version>_universal.dmg`：打开后将 Elti 拖到“应用程序” | macOS 11 或更高版本，Apple 芯片或 Intel |
 | Windows | `Elti_<version>_x64-setup.exe`（或 `_arm64-setup.exe`，或 `.msi`） | Windows 10 或 11（x64），或 Windows 11 on Arm（Arm64），需要 WebView2 |
-| Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、WebKitGTK 4.1、Secret Service |
+| Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、Secret Service |
 | Android | `Elti_<version>_android.apk`：在手机上打开并允许安装 | Android 8.0 或更高版本 |
 | iOS / iPadOS | [从源代码构建](/zh/docs/mobile/) | iOS 16 或 iPadOS 16 及更高版本，需要装有 Xcode 的 Mac |
 
@@ -21,7 +21,7 @@ description: "在 macOS、Windows、Linux、iOS 或 Android 上安装 Elti，并
 
 ### Linux
 
-- AppImage 可在兼容的 Linux 系统上运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。
+- AppImage 可在兼容的 Linux 系统上运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。 AppImage 自带 WebKitGTK 4.1，挂载时需要 FUSE。请参阅 [FUSE 设置](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。`.deb` 和 `.rpm` 依赖系统的 WebKitGTK 4.1。
 - `.deb`（`sudo apt install ./Elti_*_amd64.deb`）和 `.rpm`（`sudo dnf install ./Elti-*.x86_64.rpm`）还会把 `elti` 命令放到 `/usr/bin`。
 - Elti 将保管库的密钥保存在 Secret Service 中，GNOME（GNOME Keyring）和 KDE（KWallet）都提供它。在没有它的桌面环境中，请安装 `gnome-keyring`；没有它时，Elti 会提示没有 Secret Service 响应，并且不会打开保管库。
 - Linux 上暂时没有托盘图标：关闭主窗口会退出 Elti，其会话和隧道也随之停止。

@@ -11,7 +11,7 @@ The [download page](/download/) has the latest public installers, with its check
 | --- | --- | --- |
 | macOS | `Elti_<version>_universal.dmg`: open it and drag Elti to Applications | macOS 11 or later, Apple silicon or Intel |
 | Windows | `Elti_<version>_x64-setup.exe` (or `_arm64-setup.exe`, or the `.msi`) | Windows 10 or 11 (x64), or Windows 11 on Arm (Arm64), with WebView2 |
-| Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, a Secret Service |
+| Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), a Secret Service |
 | Android | `Elti_<version>_android.apk`: open it on the phone and allow the install | Android 8.0 or later |
 | iOS / iPadOS | [Build from source](/docs/mobile/) | iOS 16 or iPadOS 16 or later, Mac with Xcode |
 
@@ -21,7 +21,7 @@ Desktop builds can check for updates and install them with your approval. Instal
 
 ### Linux
 
-- The AppImage works on compatible Linux systems. Run `chmod +x Elti_*.AppImage`, then start it. It updates itself in place.
+- The AppImage works on compatible Linux systems. Run `chmod +x Elti_*.AppImage`, then start it. It updates itself in place. It includes WebKitGTK 4.1 and needs FUSE to mount. See [FUSE setup](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The `.deb` and `.rpm` depend on the system’s WebKitGTK 4.1.
 - The `.deb` (`sudo apt install ./Elti_*_amd64.deb`) and `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) also put the `elti` command in `/usr/bin`.
 - Elti keeps the vault's key in the Secret Service, which GNOME (GNOME Keyring) and KDE (KWallet) provide. On a desktop without one, install `gnome-keyring`; without it Elti says that no Secret Service answered and does not open the vault.
 - There is no tray icon on Linux yet: closing the main window quits Elti, and its sessions and tunnels stop.

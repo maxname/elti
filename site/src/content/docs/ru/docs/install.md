@@ -11,7 +11,7 @@ description: "Установка Elti на macOS, Windows, Linux, iOS или And
 | --- | --- | --- |
 | macOS | `Elti_<версия>_universal.dmg`: откройте и перетащите Elti в «Программы» | macOS 11 или новее, Apple silicon или Intel |
 | Windows | `Elti_<версия>_x64-setup.exe` (или `_arm64-setup.exe`, или `.msi`) | Windows 10 или 11 (x64) либо Windows 11 на Arm (Arm64), с WebView2 |
-| Linux | `.AppImage`, `.deb` или `.rpm`, x64 | glibc 2.35 или новее (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, Secret Service |
+| Linux | `.AppImage`, `.deb` или `.rpm`, x64 | glibc 2.35 или новее (Ubuntu 22.04, Debian 12, Fedora 36), Secret Service |
 | Android | `Elti_<version>_android.apk`: откройте его на телефоне и разрешите установку | Android 8.0 или новее |
 | iOS / iPadOS | [Сборка из исходников](/ru/docs/mobile/) | iOS 16 или iPadOS 16 и новее, Mac с Xcode |
 
@@ -21,7 +21,7 @@ description: "Установка Elti на macOS, Windows, Linux, iOS или And
 
 ### Linux
 
-- AppImage работает в совместимых системах Linux: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте.
+- AppImage работает в совместимых системах Linux: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте. В AppImage уже включён WebKitGTK 4.1, а для монтирования нужен FUSE. См. [настройку FUSE](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Пакетам `.deb` и `.rpm` нужен системный WebKitGTK 4.1.
 - Пакеты `.deb` (`sudo apt install ./Elti_*_amd64.deb`) и `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) заодно кладут команду `elti` в `/usr/bin`.
 - Ключ хранилища Elti держит в Secret Service — его дают GNOME (GNOME Keyring) и KDE (KWallet). На рабочем столе без него установите `gnome-keyring`; иначе Elti скажет, что Secret Service не ответил, и не откроет хранилище.
 - Значка в трее в Linux пока нет: закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.

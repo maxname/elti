@@ -55,7 +55,7 @@ const en: Words = {
   requires: {
     macos: "macOS 11 Big Sur or later. One app for Macs with Apple silicon and with Intel.",
     windows: "Windows 10 or 11 (x64), or Windows 11 on Arm (Arm64). Requires Microsoft Edge WebView2, which the installer adds if needed.",
-    linux: "x64 with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 and later. WebKitGTK 4.1, and a Secret Service (GNOME Keyring or KWallet) for the vault's key.",
+    linux: "x64 with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 and later. Requires a Secret Service (GNOME Keyring or KWallet) for the vault's key.",
     android: "Android 8.0 or later. The signed APK includes arm64-v8a, armeabi-v7a and x86_64.",
   },
   arch: { universal: "Apple silicon and Intel", x64: "x64", arm64: "Arm" },
@@ -79,7 +79,7 @@ const en: Words = {
   },
   unsigned: {
     title: "Opening an unsigned build",
-    intro: "This version is not signed by a verified developer yet, so the system asks before it first opens. It is the same app as the source on GitHub, and its checksums are below.",
+    intro: "This version is not signed by a verified developer yet, so the system asks before it first opens. The release checksums are listed above.",
     macos: [
       "Open the disk image and drag Elti to Applications.",
       "Open Elti. macOS says it cannot check it: click Done.",
@@ -90,7 +90,7 @@ const en: Words = {
   linux: {
     title: "Installing on Linux",
     steps: [
-      { label: "AppImage: make it executable and run it. Update it from Settings.", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
+      { label: "AppImage: requires FUSE and includes WebKitGTK. Make it executable and run it.", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
       { label: "Debian and Ubuntu:", code: "sudo apt install ./Elti_*_amd64.deb" },
       { label: "Fedora:", code: "sudo dnf install ./Elti-*.x86_64.rpm" },
     ],
@@ -131,7 +131,7 @@ const ru: Words = {
   requires: {
     macos: "macOS 11 Big Sur или новее. Одно приложение для Mac на Apple silicon и на Intel.",
     windows: "Windows 10 или 11 (x64) либо Windows 11 на Arm (Arm64). Нужен Microsoft Edge WebView2. При необходимости его добавит установщик.",
-    linux: "x64 с glibc 2.35 или новее: Ubuntu 22.04, Debian 12, Fedora 36 и новее. WebKitGTK 4.1 и Secret Service (GNOME Keyring или KWallet) для ключа хранилища.",
+    linux: "x64 с glibc 2.35 или новее: Ubuntu 22.04, Debian 12, Fedora 36 и новее. Для ключа хранилища нужен Secret Service (GNOME Keyring или KWallet).",
     android: "Android 8.0 или новее. Подписанный APK включает arm64-v8a, armeabi-v7a и x86_64.",
   },
   arch: { universal: "Apple silicon и Intel", x64: "x64", arm64: "Arm" },
@@ -155,7 +155,7 @@ const ru: Words = {
   },
   unsigned: {
     title: "Как открыть неподписанную сборку",
-    intro: "Эта версия пока не подписана проверенным разработчиком, поэтому система спросит разрешения при первом запуске. Это то же приложение, что и исходники на GitHub; контрольные суммы — ниже.",
+    intro: "Эта версия пока не подписана проверенным разработчиком, поэтому система спросит разрешения при первом запуске. Контрольные суммы файлов релиза указаны выше.",
     macos: [
       "Откройте образ диска и перетащите Elti в «Программы».",
       "Откройте Elti. macOS скажет, что не может его проверить: нажмите «Готово».",
@@ -166,7 +166,7 @@ const ru: Words = {
   linux: {
     title: "Установка в Linux",
     steps: [
-      { label: "AppImage: сделайте файл исполняемым и запустите. Обновляется через настройки.", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
+      { label: "AppImage: требуется FUSE, WebKitGTK уже в комплекте. Сделайте файл исполняемым и запустите его.", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
       { label: "Debian и Ubuntu:", code: "sudo apt install ./Elti_*_amd64.deb" },
       { label: "Fedora:", code: "sudo dnf install ./Elti-*.x86_64.rpm" },
     ],
@@ -207,7 +207,7 @@ const zh: Words = {
   requires: {
     macos: "macOS 11 Big Sur 或更高版本。同一个应用适用于 Apple 芯片和 Intel 芯片的 Mac。",
     windows: "Windows 10 或 11（x64），或 Windows 11 on Arm（Arm64）。需要 Microsoft Edge WebView2，安装程序会在需要时安装。",
-    linux: "x64，glibc 2.35 或更高版本：Ubuntu 22.04、Debian 12、Fedora 36 及更高版本。需要 WebKitGTK 4.1，以及用于保存保管库密钥的 Secret Service（GNOME Keyring 或 KWallet）。",
+    linux: "x64，glibc 2.35 或更高版本：Ubuntu 22.04、Debian 12、Fedora 36 及更高版本。需要 Secret Service（GNOME Keyring 或 KWallet）保存保管库密钥。",
     android: "Android 8.0 或更高版本。已签名的 APK 包含 arm64-v8a、armeabi-v7a 和 x86_64。",
   },
   arch: { universal: "Apple 芯片和 Intel", x64: "x64", arm64: "Arm" },
@@ -231,7 +231,7 @@ const zh: Words = {
   },
   unsigned: {
     title: "打开未签名的版本",
-    intro: "此版本尚未由经过验证的开发者签名，因此系统会在首次打开前询问。它与 GitHub 上的源代码是同一个应用，校验和见下方。",
+    intro: "此版本尚未由经过验证的开发者签名，因此系统会在首次打开前询问。发布文件的校验和见上方。",
     macos: [
       "打开磁盘映像，将 Elti 拖到“应用程序”文件夹。",
       "打开 Elti。macOS 提示无法验证它：点按“完成”。",
@@ -242,7 +242,7 @@ const zh: Words = {
   linux: {
     title: "在 Linux 上安装",
     steps: [
-      { label: "AppImage：添加可执行权限后运行。可在设置中更新。", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
+      { label: "AppImage 需要 FUSE，自带 WebKitGTK。添加可执行权限后运行。", code: "chmod +x Elti_*.AppImage && ./Elti_*.AppImage" },
       { label: "Debian 和 Ubuntu：", code: "sudo apt install ./Elti_*_amd64.deb" },
       { label: "Fedora：", code: "sudo dnf install ./Elti-*.x86_64.rpm" },
     ],
