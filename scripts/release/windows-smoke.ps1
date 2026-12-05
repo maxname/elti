@@ -199,6 +199,9 @@ Save-Screen "1-started"
 # (Core-AAM) and among its AriaProperties.
 $script:Step = "sort"
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+# AriaProperties (UIA_AriaPropertiesPropertyId) has no name in .NET Framework's
+# UI Automation: looked up by its number, where this runtime knows it.
+$ariaProperty = [System.Windows.Automation.AutomationProperty]::LookupById(30102)
 function Find-NameButton {
   Find-Named $window ($Type::Button) { param($name) $name -eq "Name" }
 }
@@ -207,9 +210,11 @@ function Get-Sort {
   if (-not $button) { Fail "the Name header of the Hosts table is not a button" }
   $header = $walker.GetParent($button)
   $status = [string]$header.GetCurrentPropertyValue($AE::ItemStatusProperty)
-  $aria = [string]$header.GetCurrentPropertyValue($AE::AriaPropertiesProperty)
   if ($status -match "ascending|descending") { return $Matches[0] }
-  if ($aria -match "sort=(ascending|descending)") { return $Matches[1] }
+  if ($ariaProperty) {
+    $aria = [string]$header.GetCurrentPropertyValue($ariaProperty)
+    if ($aria -match "sort=(ascending|descending)") { return $Matches[1] }
+  }
   return "none"
 }
 function Assert-Sort([string]$want, [string]$after) {
