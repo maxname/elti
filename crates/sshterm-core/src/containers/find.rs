@@ -166,15 +166,20 @@ pub(super) fn from_place(
             continue;
         }
         let is_default = context.name == "default";
+        // Whether the socket or named pipe is there to be asked.
+        let present = socket
+            .clone()
+            .or_else(|| pipe_of(&context.host))
+            .is_some_and(|path| exists(&path));
         // The default socket where nothing is installed is no engine.
-        if is_default && place.docker_cli.is_none() && !socket.as_deref().is_some_and(exists) {
+        if is_default && place.docker_cli.is_none() && !present {
             continue;
         }
         // Docker Desktop's own context is the default one, reached by name.
         if is_default
             && cfg!(any(target_os = "macos", windows))
             && contexts.iter().any(|c| is_desktop_context(&c.name))
-            && !socket.as_deref().is_some_and(exists)
+            && !present
         {
             continue;
         }
@@ -280,6 +285,12 @@ fn name_of_context(context: &str, desktop: bool, socket: Option<&str>) -> (Strin
 /// The socket file of a host: `unix:///var/run/docker.sock` → `/var/run/docker.sock`.
 fn socket_of(host: &str) -> Option<String> {
     host.strip_prefix("unix://").map(str::to_owned)
+}
+
+/// The path of a named pipe: `npipe:////./pipe/docker_engine` → `\\.\pipe\docker_engine`.
+fn pipe_of(host: &str) -> Option<String> {
+    let (_, name) = host.strip_prefix("npipe://")?.split_once("pipe/")?;
+    Some(format!(r"\\.\pipe\{name}"))
 }
 
 /// The contexts the Docker CLI keeps under `config` (`~/.docker`).
@@ -489,8 +500,14 @@ mod tests {
     fn nothing_installed_is_no_engine() {
         let place = Place::default();
         assert!(from_place(&place, &same, &|_| false).is_empty());
-        // A socket without the CLI is an engine still: Elti lists it.
+        // A socket (or, on Windows, a named pipe) without the CLI is an
+        // engine still: Elti lists it.
         assert_eq!(from_place(&place, &same, &|_| true).len(), 1);
+        assert_eq!(
+            pipe_of("npipe:////./pipe/docker_engine").as_deref(),
+            Some(r"\\.\pipe\docker_engine")
+        );
+        assert_eq!(pipe_of("unix:///var/run/docker.sock"), None);
     }
 
     #[test]
