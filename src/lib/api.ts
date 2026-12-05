@@ -552,6 +552,7 @@ export interface ClientImportRow {
   port: number;
   group: string;
   jump: string;
+  jumpIndex: number | null;
   key: string | null;
   forwards: number;
   duplicate: boolean;

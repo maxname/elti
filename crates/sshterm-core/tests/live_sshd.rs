@@ -4223,14 +4223,14 @@ async fn imports_an_encrypted_ppk_and_signs_in_with_the_openssh_copy() {
     std::fs::write(&path, &export).unwrap();
     let location: Location =
         serde_json::from_value(serde_json::json!({ "source": "putty", "path": path })).unwrap();
-    let preview = client_import::preview(&env.core.vault, &location, &user).unwrap();
+    let preview = client_import::preview(&env.core.vault, &location, &user, &env.dir).unwrap();
     let choice = |phrase| -> Choice {
         serde_json::from_value(serde_json::json!({
             "revision": preview.revision,
             "hosts": [0],
             "snippets": [],
             "copyKeys": true,
-            "passphrases": { "fixture.ppk": phrase }
+            "passphrases": { "0": phrase }
         }))
         .unwrap()
     };

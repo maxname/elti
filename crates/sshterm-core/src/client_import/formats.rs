@@ -944,23 +944,47 @@ fn ssh_command(command: &str) -> Option<(Session, String, String)> {
             .get(1..)
             .filter(|s| !s.is_empty())
             .or_else(|| args.next())?;
+        let (flag, value) = if flag == "o" {
+            let (name, value) = value
+                .split_once('=')
+                .or_else(|| value.split_once(char::is_whitespace))?;
+            let flag = match name.trim().to_ascii_lowercase().as_str() {
+                "port" => "p",
+                "user" => "l",
+                "hostname" => "hostname",
+                "identityfile" => "i",
+                "proxyjump" => "J",
+                "localforward" => "L",
+                "remoteforward" => "R",
+                "dynamicforward" => "D",
+                _ => return None,
+            };
+            (flag, value.trim())
+        } else {
+            (flag, value)
+        };
         match flag {
+            "hostname" => host.address = value.to_string(),
             "p" => host.port = value.parse().ok().filter(|n| *n != 0)?,
             "l" => host.user = value.to_string(),
             "i" => host.key = key_file(value),
             "J" => jump = value,
             "L" | "R" => {
+                let kind = if flag == "L" {
+                    ForwardKind::Local
+                } else {
+                    ForwardKind::Remote
+                };
+                if let Some((listen, dest)) = value.split_once(char::is_whitespace) {
+                    host.forwards.push(forward(kind, listen, dest.trim())?);
+                    continue;
+                }
                 let (prefix, target_port) = value.rsplit_once(':')?;
                 let (listen, target_address) = if prefix.ends_with(']') {
                     let i = prefix.rfind('[')?;
                     (prefix[..i].strip_suffix(':')?, &prefix[i..])
                 } else {
                     prefix.rsplit_once(':')?
-                };
-                let kind = if flag == "L" {
-                    ForwardKind::Local
-                } else {
-                    ForwardKind::Remote
                 };
                 host.forwards.push(forward(
                     kind,
@@ -976,7 +1000,9 @@ fn ssh_command(command: &str) -> Option<(Session, String, String)> {
     }
     let target = target?;
     let (user, address, port) = target_parts(target.strip_prefix("ssh://").unwrap_or(target));
-    host.address = address.to_string();
+    if host.address.is_empty() {
+        host.address = address.to_string();
+    }
     if host.user.is_empty() {
         host.user = user.to_string();
     }

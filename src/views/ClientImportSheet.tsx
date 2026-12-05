@@ -34,7 +34,7 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
   const [page, setPage] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [keyPrompt, setKeyPrompt] = useState<string | null>(null);
+  const [keyPrompt, setKeyPrompt] = useState<{ index: string; label: string } | null>(null);
   const [passphrases, setPassphrases] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const cancelled = useRef(false);
@@ -84,7 +84,7 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
   };
 
   const save = async () => {
-    if (!preview || !chosen.size || busy) return;
+    if (!preview || !chosen.size || busy || blocked) return;
     setFailure(null);
     setBusy("saving");
     try {
@@ -101,7 +101,7 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
       onImported(report);
     } catch (error) {
       const described = asCoreError(error);
-      setKeyPrompt(described.code === "clientImportPhrase" ? described.args.key : null);
+      setKeyPrompt(described.code === "clientImportPhrase" ? { index: described.args.keyIndex, label: described.args.key } : null);
       setStale(described.code === "clientImportChanged");
       setFailure(errorText(error));
       setBusy(null);
@@ -125,6 +125,7 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
     ...data.snippets.map((item) => ({ ...item, target: t("clientImport.snippet"), group: "", jump: "", key: null, forwards: 0 })),
   ] : [];
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
+  const blocked = data?.hosts.find((row, i) => row.jumpIndex !== null && chosen.has(i) && !chosen.has(row.jumpIndex));
   const keyCount = data?.hosts.filter((row, i) => row.key !== null && chosen.has(i)).length ?? 0;
 
   return (
@@ -216,21 +217,21 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
             </div>
             {copyKeys && keyPrompt && (
               <label className="flex flex-col gap-1">
-                <span className="break-all">{t("clientImport.passphrase", { key: keyPrompt })}</span>
-                <TextField type="password" autoFocus autoComplete="off" disabled={!!busy} value={passphrases[keyPrompt] ?? ""}
-                  onChange={(event) => setPassphrases({ ...passphrases, [keyPrompt]: event.target.value })} />
+                <span className="break-all">{t("clientImport.passphrase", { key: keyPrompt.label })}</span>
+                <TextField type="password" autoFocus autoComplete="off" disabled={!!busy} value={passphrases[keyPrompt.index] ?? ""}
+                  onChange={(event) => setPassphrases({ ...passphrases, [keyPrompt.index]: event.target.value })} />
               </label>
             )}
           </>
         )}
         {!!data?.skipped && <p className="text-ink2">{t("clientImport.skipped", { count: data.skipped })}</p>}
         {busy && <p role="status" className="flex items-center gap-2 text-ink2"><Spinner />{t(busy === "reading" ? "importConfig.reading" : "clientImport.saving")}</p>}
-        <Refusal className="flex-none !basis-auto">{failure}</Refusal>
+        <Refusal className="flex-none !basis-auto">{failure ?? (blocked ? t("errors.clientImportJump", { host: blocked.name }) : null)}</Refusal>
       </div>
       <SheetFooter danger={data && <span className="text-[12px] text-ink2">{t("clientImport.selected", { count: chosen.size })}</span>}>
         {data && <Button size="lg" disabled={!!busy} onClick={back}>{t("clientImport.back")}</Button>}
         <Button size="lg" keys="esc" onClick={close} disabled={busy === "saving"}>{t("common.cancel")}</Button>
-        <Button size="lg" kind="primary" type="submit" keys="↵" disabled={!!busy || (!!preview && !stale && chosen.size === 0)} data-autofocus={preview ? true : undefined}>
+        <Button size="lg" kind="primary" type="submit" keys="↵" disabled={!!busy || (!!preview && !stale && (chosen.size === 0 || !!blocked))} data-autofocus={preview ? true : undefined}>
           {preview ? t(stale ? "common.tryAgain" : "importConfig.import") : t(method === "registry" || source === "sshConfig" ? "clientImport.continue" : "clientImport.choose")}
         </Button>
       </SheetFooter>

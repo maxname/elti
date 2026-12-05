@@ -4,34 +4,66 @@ use super::*;
 use crate::client_import::{Batch, Choice, KeySource, Report, Session, endpoint};
 
 impl Vault {
-    pub(crate) fn apply_client_import(
-        &self,
-        batch: Batch,
-        choice: Choice,
-        source: Option<&Path>,
-        home: &Path,
-    ) -> Result<Report> {
+    pub(crate) fn apply_client_import(&self, batch: Batch, choice: Choice) -> Result<Report> {
         if self.is_read_only() {
             return Err(Error::ReadOnly);
         }
-        let mut data = self.data();
-        self.ensure_unlocked()?;
-        let mut next = data.clone();
+        let mut known: HashSet<_> = {
+            let data = self.data();
+            self.ensure_unlocked()?;
+            data.hosts
+                .iter()
+                .map(|host| endpoint(&host.address, host.port, &host.username))
+                .collect()
+        };
+        let mut selected = Vec::new();
         let mut report = Report {
             skipped: batch.skipped,
             ..Report::default()
         };
+        for index in &choice.hosts {
+            let host = batch
+                .hosts
+                .get(*index)
+                .ok_or_else(crate::client_import::invalid)?;
+            if known.insert(host.endpoint()) {
+                selected.push(*index);
+            } else {
+                report.skipped += 1;
+            }
+        }
+        // File reads and passphrase derivation can take time. Keep that
+        // work outside the write transaction and check for races at commit.
+        let key_rows = batch.key_rows();
+        let mut prepared = BTreeMap::new();
+        if choice.copy_keys {
+            for index in &selected {
+                let Some(key) = &batch.hosts[*index].key else {
+                    continue;
+                };
+                let row = key_rows[key];
+                if let std::collections::btree_map::Entry::Vacant(entry) = prepared.entry(row) {
+                    let session = &batch.hosts[row];
+                    entry.insert(prepare_key(
+                        key,
+                        session,
+                        row,
+                        choice.passphrases.get(&row),
+                    )?);
+                }
+            }
+        }
+        let mut data = self.data();
+        self.ensure_unlocked()?;
+        let mut next = data.clone();
         let mut endpoints: HashMap<_, _> = next
             .hosts
             .iter()
             .map(|host| (endpoint(&host.address, host.port, &host.username), host.id))
             .collect();
         let mut accepted = BTreeMap::new();
-        for index in choice.hosts {
-            let session = batch
-                .hosts
-                .get(index)
-                .ok_or_else(crate::client_import::invalid)?;
+        for index in selected {
+            let session = &batch.hosts[index];
             if let std::collections::hash_map::Entry::Vacant(entry) =
                 endpoints.entry(session.endpoint())
             {
@@ -83,17 +115,13 @@ impl Vault {
             };
             let key_id = match (&session.key, choice.copy_keys) {
                 (Some(key), true) => {
-                    let label = key.label(session);
-                    let material = match copied.entry(key) {
+                    let row = key_rows[key];
+                    let material = match copied.entry(row) {
                         std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
                         std::collections::btree_map::Entry::Vacant(entry) => {
-                            let key = prepare_key(
-                                key,
-                                session,
-                                source,
-                                home,
-                                choice.passphrases.get(&label),
-                            )?;
+                            let key = prepared
+                                .remove(&row)
+                                .ok_or_else(crate::client_import::invalid)?;
                             let id = if let Some(saved) = next
                                 .keys
                                 .iter()
@@ -233,8 +261,7 @@ fn check_import_jumps(hosts: &[Host], imported_from: usize) -> Result<()> {
 fn prepare_key(
     key: &KeySource,
     session: &Session,
-    source: Option<&Path>,
-    home: &Path,
+    row: usize,
     passphrase: Option<&String>,
 ) -> Result<SshKey> {
     let name = key.label(session);
@@ -249,10 +276,10 @@ fn prepare_key(
         Error::coded(
             "clientImportPhrase",
             "the key needs its correct passphrase",
-            [("key", name.clone())],
+            [("key", name.clone()), ("keyIndex", row.to_string())],
         )
     };
-    let text = key.read(source, home).map_err(|_| unreadable())?;
+    let text = key.read().map_err(|_| unreadable())?;
     let (private, passphrase) = match decode_secret_key(&text, None) {
         Ok(private) => (private, None),
         Err(error) if needs_passphrase(&text, &error) => {

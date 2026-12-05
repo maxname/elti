@@ -289,9 +289,9 @@ mockIPC(
           skipped: 0,
           snippets: [{ name: "Disk usage", duplicate: false }],
           hosts: [
-            { name: "lab-gateway", address: "edge.example.net", user: "deploy", port: 22, group: "Lab", jump: "", key: null, forwards: 0, duplicate: false },
-            { name: "lab-db", address: "10.0.4.12", user: "postgres", port: 2222, group: "Lab/Databases", jump: "lab-gateway", key: "database.ppk", forwards: 0, duplicate: false },
-            { name: "staging-api", address: "staging.northwind.dev", user: "deploy", port: 22, group: "Staging", jump: "", key: null, forwards: 0, duplicate: true },
+            { name: "lab-gateway", address: "edge.example.net", user: "deploy", port: 22, group: "Lab", jump: "", jumpIndex: null, key: null, forwards: 0, duplicate: false },
+            { name: "lab-db", address: "10.0.4.12", user: "postgres", port: 2222, group: "Lab/Databases", jump: "lab-gateway", jumpIndex: 0, key: "database.ppk", forwards: 0, duplicate: false },
+            { name: "staging-api", address: "staging.northwind.dev", user: "deploy", port: 22, group: "Staging", jump: "", jumpIndex: null, key: null, forwards: 0, duplicate: true },
           ],
         };
       case "vault_location":

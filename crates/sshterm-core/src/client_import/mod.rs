@@ -143,6 +143,7 @@ struct Row {
     port: u16,
     group: String,
     jump: String,
+    jump_index: Option<usize>,
     key: Option<String>,
     forwards: usize,
     duplicate: bool,
@@ -161,7 +162,7 @@ pub struct Choice {
     pub(crate) hosts: Vec<usize>,
     pub(crate) snippets: Vec<usize>,
     pub(crate) copy_keys: bool,
-    pub(crate) passphrases: BTreeMap<String, String>,
+    pub(crate) passphrases: BTreeMap<usize, String>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -174,17 +175,25 @@ pub struct Report {
     pub skipped: usize,
 }
 
-pub fn preview(vault: &Vault, location: &Location, user: &str) -> Result<Preview> {
+pub fn preview(vault: &Vault, location: &Location, user: &str, home: &Path) -> Result<Preview> {
     vault.ensure_unlocked()?;
-    let batch = load(location, user)?;
+    let batch = load(location, user, home)?;
     let saved = vault.snapshot();
     let mut existing: HashSet<_> = saved.hosts.iter().map(view_endpoint).collect();
     let mut scripts: HashSet<_> = saved.snippets.iter().map(|s| s.script.trim()).collect();
-    let names: HashMap<_, _> = batch
-        .hosts
-        .iter()
-        .map(|host| (host.reference(), host.name.as_str()))
-        .collect();
+    let first = first_host_rows(&batch.hosts);
+    let mut references: HashMap<&str, Option<&Session>> = HashMap::new();
+    for host in &batch.hosts {
+        references
+            .entry(host.reference())
+            .and_modify(|previous| {
+                if previous.is_some_and(|earlier| earlier.endpoint() != host.endpoint()) {
+                    *previous = None;
+                }
+            })
+            .or_insert(Some(host));
+    }
+    let saved_endpoints = existing.clone();
     let hosts = batch
         .hosts
         .iter()
@@ -194,11 +203,18 @@ pub fn preview(vault: &Vault, location: &Location, user: &str) -> Result<Preview
             user: host.user.clone(),
             port: host.port,
             group: host.group.clone(),
-            jump: names
+            jump: references
                 .get(host.jump.as_str())
                 .copied()
-                .unwrap_or(&host.jump)
-                .to_string(),
+                .flatten()
+                .map_or_else(|| host.jump.clone(), |jump| jump.name.clone()),
+            jump_index: references
+                .get(host.jump.as_str())
+                .copied()
+                .flatten()
+                .map(Session::endpoint)
+                .filter(|endpoint| !saved_endpoints.contains(endpoint))
+                .and_then(|endpoint| first.get(&endpoint).copied()),
             key: host.key.as_ref().map(|key| key.label(host)),
             forwards: host.forwards.len(),
             duplicate: !existing.insert(host.endpoint()),
@@ -220,6 +236,28 @@ pub fn preview(vault: &Vault, location: &Location, user: &str) -> Result<Preview
     })
 }
 
+fn first_host_rows(hosts: &[Session]) -> HashMap<Endpoint, usize> {
+    let mut first = HashMap::new();
+    for (index, host) in hosts.iter().enumerate() {
+        first.entry(host.endpoint()).or_insert(index);
+    }
+    first
+}
+
+impl Batch {
+    /// Equal inline keys and references to the same resolved file share the
+    /// first row's ID. This ID can be passed over IPC without exposing keys.
+    pub(crate) fn key_rows(&self) -> BTreeMap<&KeySource, usize> {
+        let mut keys = BTreeMap::new();
+        for (index, host) in self.hosts.iter().enumerate() {
+            if let Some(key) = &host.key {
+                keys.entry(key).or_insert(index);
+            }
+        }
+        keys
+    }
+}
+
 pub(crate) fn view_endpoint(host: &HostView) -> Endpoint {
     endpoint(&host.address, host.port, &host.username)
 }
@@ -231,7 +269,7 @@ pub fn apply(
     home: &Path,
     choice: Choice,
 ) -> Result<Report> {
-    let batch = load(location, user)?;
+    let batch = load(location, user, home)?;
     if revision(&batch)? != choice.revision {
         return Err(Error::coded(
             "clientImportChanged",
@@ -239,14 +277,14 @@ pub fn apply(
             [],
         ));
     }
-    vault.apply_client_import(batch, choice, location.path.as_deref(), home)
+    vault.apply_client_import(batch, choice)
 }
 
 fn revision(batch: &Batch) -> Result<String> {
     Ok(data_encoding::HEXLOWER.encode(&Sha256::digest(serde_json::to_vec(batch)?)))
 }
 
-fn load(location: &Location, user: &str) -> Result<Batch> {
+fn load(location: &Location, user: &str, home: &Path) -> Result<Batch> {
     let mut batch = formats::read(location)?;
     if batch.hosts.len() + batch.snippets.len() > MAX_ROWS {
         return Err(too_large());
@@ -269,6 +307,23 @@ fn load(location: &Location, user: &str) -> Result<Batch> {
         batch.skipped += usize::from(!accepted);
         accepted
     });
+    let source = location.path.as_deref();
+    let base = source.map(|path| {
+        if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        }
+    });
+    let mut paths = HashMap::new();
+    for host in &mut batch.hosts {
+        if let Some(KeySource::File(path)) = &mut host.key {
+            *path = paths
+                .entry(path.clone())
+                .or_insert_with(|| resolve_key_path(path, base, home))
+                .clone();
+        }
+    }
     batch.snippets.retain(|s| !s.script.trim().is_empty());
     Ok(batch)
 }
@@ -313,37 +368,67 @@ impl KeySource {
         }
     }
 
-    pub fn read(&self, source: Option<&Path>, home: &Path) -> Result<String> {
+    pub fn read(&self) -> Result<String> {
         match self {
             Self::Inline(text) => Ok(text.clone()),
-            Self::File(raw) => {
-                let base = source.map(|p| {
-                    if p.is_dir() {
-                        p
-                    } else {
-                        p.parent().unwrap_or(p)
-                    }
-                });
-                let path = if let Some(subpath) = raw.strip_prefix("~/") {
-                    home.join(subpath)
-                } else if Path::new(raw).is_absolute() {
-                    PathBuf::from(raw)
-                } else {
-                    base.unwrap_or(home).join(raw)
-                };
-                let bytes = match read_file(&path, 256 * 1024) {
-                    Err(Error::Io(error))
-                        if error.kind() == std::io::ErrorKind::NotFound && base.is_some() =>
-                    {
-                        let name = raw.rsplit(['/', '\\']).next().ok_or_else(invalid)?;
-                        read_file(&base.unwrap_or(home).join(name), 256 * 1024)?
-                    }
-                    result => result?,
-                };
+            Self::File(path) => {
+                let path = Path::new(path);
+                if !local_key_path(path) {
+                    return Err(invalid());
+                }
+                let bytes = read_file(path, 256 * 1024)?;
                 String::from_utf8(bytes).map_err(|_| invalid())
             }
         }
     }
+}
+
+fn resolve_key_path(raw: &str, base: Option<&Path>, home: &Path) -> String {
+    let path = if let Some(subpath) = raw.strip_prefix("~/") {
+        home.join(subpath)
+    } else if Path::new(raw).is_absolute() {
+        PathBuf::from(raw)
+    } else {
+        base.unwrap_or(home).join(raw)
+    };
+    if local_key_path(&path)
+        && let Ok(resolved) = fs::canonicalize(&path)
+    {
+        return resolved.to_string_lossy().into_owned();
+    }
+    if let Some(base) = base
+        && let Some(name) = raw
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+    {
+        let fallback = base.join(name);
+        if local_key_path(&fallback)
+            && fallback.is_file()
+            && let Ok(resolved) = fs::canonicalize(fallback)
+        {
+            return resolved.to_string_lossy().into_owned();
+        }
+    }
+    path.to_string_lossy().into_owned()
+}
+
+// A path in an export must not trigger an SMB request just by appearing in
+// the preview. The user can put the local copy beside the export instead.
+#[cfg(windows)]
+fn local_key_path(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => true,
+    }
+}
+
+#[cfg(not(windows))]
+fn local_key_path(_: &Path) -> bool {
+    true
 }
 
 #[cfg(test)]
@@ -401,7 +486,8 @@ mod tests {
                 source,
                 path: Some(fixture(filename)),
             };
-            let batch = load(&location, "local").unwrap_or_else(|e| panic!("{filename}: {e}"));
+            let batch = load(&location, "local", &fixture(""))
+                .unwrap_or_else(|e| panic!("{filename}: {e}"));
             let host = batch
                 .hosts
                 .iter()
@@ -418,6 +504,31 @@ mod tests {
     }
 
     #[test]
+    fn previews_the_resolved_export_key_and_shares_its_row_id() {
+        let home = fixture("");
+        let batch = load(
+            &Location {
+                source: Source::Termius,
+                path: Some(fixture("key-paths.json")),
+            },
+            "local",
+            &home,
+        )
+        .unwrap();
+        let paths: Vec<_> = batch
+            .hosts
+            .iter()
+            .map(|host| host.key.as_ref().unwrap().label(host))
+            .collect();
+        let resolved = fs::canonicalize(fixture("fixture.ppk")).unwrap();
+        assert_eq!(
+            paths,
+            [resolved.to_string_lossy(), resolved.to_string_lossy()]
+        );
+        assert_eq!(batch.key_rows().len(), 1);
+    }
+
+    #[test]
     fn validates_selection_and_imports_once() {
         let dir = std::env::temp_dir().join(format!("elti-client-import-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
@@ -429,8 +540,9 @@ mod tests {
             source: Source::ITerm2,
             path: Some(path.clone()),
         };
-        let found = preview(&vault, &location, "local").unwrap();
+        let found = preview(&vault, &location, "local", &dir).unwrap();
         assert_eq!(found.hosts[1].jump, "edge.example.test");
+        assert_eq!(found.hosts[1].jump_index, Some(0));
         let choice = |hosts| Choice {
             revision: found.revision.clone(),
             hosts,
@@ -465,7 +577,7 @@ mod tests {
         assert!(snapshot.snippets[0].ask_before_running);
         assert!(snapshot.forwards.iter().all(|f| !f.start_on_launch));
         assert!(
-            preview(&vault, &location, "local")
+            preview(&vault, &location, "local", &dir)
                 .unwrap()
                 .hosts
                 .iter()

@@ -1202,8 +1202,13 @@ pub fn client_import_preview(
     state: State<'_, AppState>,
     location: sshterm_core::client_import::Location,
 ) -> Cmd<sshterm_core::client_import::Preview> {
-    sshterm_core::client_import::preview(&core(&state)?.vault, &location, &local_user())
-        .map_err(message)
+    sshterm_core::client_import::preview(
+        &core(&state)?.vault,
+        &location,
+        &local_user(),
+        &state.home,
+    )
+    .map_err(message)
 }
 
 #[tauri::command(async)]
