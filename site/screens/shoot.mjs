@@ -54,6 +54,7 @@ const SCENES = {
   forwards: MAIN,
   kubernetes: MAIN,
   kubeLogs: MAIN,
+  journal: MAIN,
   snippets: MAIN,
   snippetRun: MAIN,
   snippetParameters: MAIN,

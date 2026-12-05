@@ -164,6 +164,7 @@ describe("a new host", () => {
         forwardAgent: false,
         containersSudo: false,
         shellIntegration: true,
+        journal: false,
         persistentSession: "off",
       },
     ]);
@@ -398,6 +399,33 @@ describe("sudo for containers", () => {
   it("shows what the host has", () => {
     open({ ...BASTION, containersSudo: true });
     expect(screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" })).toBeChecked();
+  });
+});
+
+describe("the command journal", () => {
+  it("is off until turned on for the host, says what it keeps and what never, and is saved", async () => {
+    open(BASTION);
+    const journal = screen.getByRole("checkbox", { name: "Keep a command journal" });
+    expect(journal).not.toBeChecked();
+    expect(screen.getByText(/Each command run on bastion is kept .* never what you type/)).toBeInTheDocument();
+    fireEvent.click(journal);
+    await submit();
+    expect(saved.at(-1)?.journal).toBe(true);
+  });
+
+  it("shows what the host has, and says it needs shell integration where that is off", async () => {
+    open({ ...BASTION, journal: true });
+    expect(screen.getByRole("checkbox", { name: "Keep a command journal" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Shell integration" }));
+    expect(screen.getByText(/The journal needs shell integration/)).toBeInTheDocument();
+    await submit();
+    expect(saved.at(-1)).toMatchObject({ journal: true, shellIntegration: false });
+  });
+
+  it("says so when the settings turn shell integration off for every host", () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, terminal: { ...DEFAULT_SETTINGS.terminal, shellIntegration: false } } });
+    open({ ...BASTION, journal: true });
+    expect(screen.getByText(/The journal needs shell integration/)).toBeInTheDocument();
   });
 });
 

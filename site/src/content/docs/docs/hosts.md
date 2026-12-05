@@ -27,6 +27,7 @@ A host is a server you connect to: an address with the user, port and way of sig
 | Session | **Plain shell**, or a session that outlives a lost connection: **tmux** or **screen** on the host, **Mosh** or **Eternal Terminal**. See [Sessions that outlive the connection](/docs/terminal/#sessions-that-outlive-the-connection). |
 | Containers | **Run docker and podman with sudo -n**: for a user on the host who is not in the `docker` group but may use sudo without a password. Elti never types a password for sudo. Off by default. See [Containers on your hosts](/docs/environments/#containers-on-your-hosts). |
 | Shell | **Shell integration**: bash, zsh and fish on the host tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed. On by default; Settings › Terminal can turn it off for every host. See [What a tab is called](/docs/terminal/#what-a-tab-is-called). |
+| Journal | **Keep a command journal**: each command run on the host is kept with its start and end time, exit code and folder, from the shell's hooks, never from what you type. Off by default; needs shell integration. See [Command journal](/docs/terminal/#command-journal). |
 
 ## How Elti signs in
 

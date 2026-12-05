@@ -784,6 +784,9 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
             TerminalEvent::Note(note) => {
                 InvokeResponseBody::Json(json!({ "type": "note", "note": note }).to_string())
             }
+            TerminalEvent::Journal(entry) => {
+                InvokeResponseBody::Json(json!({ "type": "journal", "entry": entry }).to_string())
+            }
             TerminalEvent::Process { program, cwd } => InvokeResponseBody::Json(
                 json!({
                     "type": "process",
@@ -1633,6 +1636,13 @@ pub fn cast_read(path: PathBuf) -> Cmd<sshterm_core::recording::Playback> {
 #[tauri::command(async)]
 pub fn cast_export(path: PathBuf, destination: PathBuf) -> Cmd<()> {
     sshterm_core::recording::export(&path, &destination).map_err(message)
+}
+
+/// The commands of a terminal's journal, written to `destination` as CSV
+/// or JSON by its extension.
+#[tauri::command(async)]
+pub fn journal_export(entries: Vec<sshterm_core::journal::Entry>, destination: PathBuf) -> Cmd<()> {
+    sshterm_core::journal::export(&entries, &destination).map_err(message)
 }
 
 #[tauri::command(async)]

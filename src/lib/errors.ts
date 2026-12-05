@@ -260,6 +260,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   discoveryInvalid: [],
   discoveryUnavailable: ["tryAgain"],
   castInvalid: [],
+  journalInvalid: [],
+  journalExportFormat: [],
   agentSocketPath: ["editHost"],
   keyCertificate: [],
   enclaveUnavailable: ["tryAgain"],

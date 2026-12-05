@@ -84,13 +84,20 @@ pub(super) async fn spawn(
             .get(SERVER_NAMED_WITHIN)
             .await
             .is_some_and(|named| integration::server_runs_it(&named));
+    // The token the hooks mark this session's commands with.
+    let token = integration::new_token();
     match &run.command {
         Some(command) => channel.exec(false, command.as_str()).await?,
-        None if integrate => channel.exec(false, integration::launcher()).await?,
+        None if integrate => channel.exec(false, integration::launcher(&token)).await?,
         None => channel.request_shell(false).await?,
     }
 
     let (id, mut commands) = manager.register();
+    // The command journal, where the host keeps one: only with the hooks,
+    // which say the commands.
+    if integrate && let Some(host) = ctx.vault.host(host_id).filter(|h| h.journal) {
+        manager.start_journal(id, &token, &host.label);
+    }
     if let Some(folder) = run.record_folder
         && let Err(e) = manager.start_recording(id, &folder, size, false)
     {
@@ -137,7 +144,11 @@ pub(super) async fn spawn(
                             }
                         }
                         manager.record(id, |w| w.output(&data));
+                        let journal = manager.journal(id, &data);
                         sink(TerminalEvent::Output(data.to_vec()));
+                        for entry in journal {
+                            sink(TerminalEvent::Journal(entry));
+                        }
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
                         manager.record(id, |w| w.output(&data));
@@ -175,6 +186,9 @@ pub(super) async fn spawn(
             }
         }
 
+        if let Some(entry) = manager.end_journal(id) {
+            sink(TerminalEvent::Journal(entry));
+        }
         manager.forget(id);
         // Something else ran in place of the launcher: the server's own
         // command, or a shell that could not read it. The next session to

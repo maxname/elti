@@ -12,8 +12,9 @@ import { asTyped, cwdOfOsc7, pastedLines } from "../components/terminal/Screen";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
 import { assistant } from "../lib/assistant";
 import { i18n } from "../lib/i18n";
+import { useJournal } from "../lib/journal";
 import { dockerList, macList } from "../test/environments";
-import { type TerminalTab, useStore } from "../lib/store";
+import { type TerminalTab, allPanes, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
 
 // The screen is xterm.js, which jsdom cannot draw: a stand-in keeps what it
@@ -726,6 +727,34 @@ describe("the tab's name", () => {
     expect(theTab().title).toBe("vim\nFolder: ~/projects/acme-api\nRunning: sudo vim /etc/hosts\nBranch: main\ndb-primary (deploy@10.0.4.12)");
     osc(133, "D;0");
     expect(theTab()).toHaveTextContent("~/projects/acme-api · main · db-primary");
+  });
+
+  it("on a host keeping a journal, reads the marks with the session's token as any, and keeps the commands for the pane", async () => {
+    await openWithTabs(() => useStore.getState().openTerminal(DB));
+    act(() => channel!.onmessage(new TextEncoder().encode("$ ") as unknown as TerminalMessage));
+    osc(7, "file://db/srv/app");
+    osc(133, "A");
+    osc(133, "C;elti=0123456789abcdef0123456789abcdef;cmdline_url=sudo vim%20%2Fetc%2Fhosts");
+    await wait(350);
+    expect(theTab()).toHaveTextContent("vim · db-primary");
+    const entry = {
+      journal: "elti-1-a",
+      id: 1,
+      command: "sudo vim /etc/hosts",
+      startedAt: 1000,
+      endedAt: null,
+      exitCode: null,
+      folder: "/srv/app",
+      host: "db-primary",
+      cast: null,
+      file: null,
+    };
+    act(() => channel!.onmessage({ type: "journal", entry }));
+    osc(133, "D;0;elti=0123456789abcdef0123456789abcdef");
+    act(() => channel!.onmessage({ type: "journal", entry: { ...entry, endedAt: 2000, exitCode: 0 } }));
+    expect(theTab()).toHaveTextContent("/srv/app · db-primary");
+    const paneId = allPanes(useStore.getState().tabs)[0].id;
+    expect(useJournal.getState().byPane[paneId]).toEqual([{ ...entry, endedAt: 2000, exitCode: 0 }]);
   });
 
   it("on a host without hooks, takes the folder from the prompt's title", async () => {

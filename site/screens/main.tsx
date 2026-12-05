@@ -23,6 +23,7 @@ import { createRoot } from "react-dom/client";
 import "../../src/styles.css";
 import { App } from "../../src/App";
 import { DEFAULT_SETTINGS, type FileEntry, type Host, type Snippet, type Vault } from "../../src/lib/api";
+import { useJournal } from "../../src/lib/journal";
 import { useStore } from "../../src/lib/store";
 import { MenuBarPanel } from "../../src/views/MenuBarPanel";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
@@ -66,7 +67,7 @@ const HOSTS: Host[] = [
   host("web1", "web-01", "10.0.4.21", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, persistentSession: "tmux", lastConnectedAt: NOW - 3 * MIN }),
   host("web2", "web-02", "10.0.4.22", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, lastConnectedAt: NOW - 3 * MIN }),
   host("db", "db-primary", "10.0.4.12", { groupId: "g-prod", jumpHostId: "bastion", port: 5022, username: "postgres", tags: ["postgres"], color: "blue", persistentSession: "tmux", lastConnectedAt: NOW - 2 * DAY }),
-  host("stg", "staging-api", "staging.northwind.dev", { groupId: "g-stg", tags: ["api"], color: "teal", agentAccess: true, lastConnectedAt: NOW - 1 * DAY }),
+  host("stg", "staging-api", "staging.northwind.dev", { groupId: "g-stg", tags: ["api"], color: "teal", agentAccess: true, journal: true, lastConnectedAt: NOW - 1 * DAY }),
   host("ci", "ci-runner", "ci.northwind.dev", { groupId: "g-stg", username: "runner", tags: ["ci"], color: "yellow", lastConnectedAt: NOW - 5 * DAY }),
   host("pi", "raspberry", "192.168.1.40", { groupId: "g-home", username: "pi", keyId: "k-home", hasPassword: true, color: "pink", lastConnectedAt: NOW - 9 * DAY }),
   host("nas", "nas", "nas.local", { groupId: "g-home", username: "admin", keyId: "k-home", color: "grey" }),
@@ -753,6 +754,55 @@ async function main() {
       await wait(300);
       const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t("terminal.find.label")}"]`);
       if (input) type(input, "orders");
+      break;
+    }
+    case "journal":
+    case "journalRerun": {
+      // A morning's work on staging-api, kept by its journal; one command still running.
+      store.openTerminal(HOSTS[1]);
+      store.openTerminal(HOSTS[4]);
+      await wait(700);
+      const tab = useStore.getState().tabs.at(-1)!;
+      const paneId = tab.kind === "terminal" ? tab.panes[0].id : "";
+      const at = NOW - 40 * MIN;
+      const cast = { path: "/demo/recordings/elti-1-a-0001.cast", at: 0 };
+      const lines: [string, number, number | null, string][] = [
+        ["cd /srv/api", 120, 0, "/home/deploy"],
+        ["git pull --ff-only", 2_300, 0, "/srv/api"],
+        ["docker compose build api", 94_000, 0, "/srv/api"],
+        ["docker compose up -d api", 6_100, 0, "/srv/api"],
+        ["curl -fsS localhost:8080/health", 380, 7, "/srv/api"],
+        ["journalctl -u api --since '10 min ago' | grep -i error", 1_200, 1, "/srv/api"],
+        ["docker compose logs --tail=200 api", 900, 0, "/srv/api"],
+        ["sudo systemctl restart nginx", 1_700, 0, "/srv/api"],
+        ["curl -fsS localhost:8080/health", 210, 0, "/srv/api"],
+        ["tail -f /var/log/nginx/access.log", -1, null, "/srv/api"],
+      ];
+      let started = at;
+      lines.forEach(([command, took, exitCode, folder], index) => {
+        useJournal.getState().note(paneId, {
+          journal: "elti-1-a",
+          id: index + 1,
+          command,
+          startedAt: started,
+          endedAt: took < 0 ? null : started + took,
+          exitCode,
+          folder,
+          host: "staging-api",
+          cast: { ...cast, at: (started - at) / 1000 },
+          file: "/demo/recordings/elti-1-a.journal.jsonl",
+        });
+        started += Math.max(took, 0) + 45_000;
+      });
+      press(t("terminal.journal.show"));
+      await wait(300);
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+      rows[5]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      await wait(100);
+      if (scene === "journalRerun") {
+        press(t("terminal.journal.rerun"));
+        await wait(200);
+      }
       break;
     }
     case "tabNames": {
