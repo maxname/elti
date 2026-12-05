@@ -519,11 +519,13 @@ impl Engines for Local {
 
 /// What asks a container's `sh` whether there is a bash: it prints one of
 /// two words, as exit codes differ (busybox says 127 where bash says 1).
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) const BASH_PROBE: &str =
     "if command -v bash >/dev/null 2>&1; then echo elti-bash-yes; else echo elti-bash-no; fi";
 
 /// What [`BASH_PROBE`] printed: `None` when it printed neither word (no
 /// `sh` to ask with).
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) fn bash_answer(printed: &str) -> Option<bool> {
     if printed.contains("elti-bash-yes") {
         Some(true)
@@ -537,6 +539,7 @@ pub(crate) fn bash_answer(printed: &str) -> Option<bool> {
 /// Whether an event of an engine changes its list: a container made,
 /// started, stopped, renamed or removed; not what `exec` does inside one
 /// (asking for bash would otherwise list again, and again).
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) fn changes_list(action: &str) -> bool {
     let action = action.split(':').next().unwrap_or(action).trim();
     matches!(
