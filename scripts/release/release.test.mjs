@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
@@ -242,5 +243,40 @@ describe("a release build has no account", () => {
       const code = read(path).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
       expect(code, path).not.toMatch(/ELTI_ACCOUNT\s*[:=]/);
     }
+  });
+});
+
+describe("the iOS build without its signing", () => {
+  const workflow = parse(readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"));
+  const steps = workflow.jobs.ios.steps;
+  const named = (name) => steps.find((step) => step.name === name);
+
+  it("checks first that every Apple secret the job reads is set", () => {
+    expect(steps[0].id).toBe("signing");
+    const read = new Set(
+      steps
+        .slice(1)
+        .flatMap((step) => Object.values(step.env ?? {}))
+        .flatMap((value) => [...String(value).matchAll(/secrets\.(APPLE_\w+)/g)].map((m) => m[1])),
+    );
+    // The hand-made certificate and profile (IOS_*) are optional; the APPLE_* ones are not.
+    const checked = Object.keys(steps[0].env).filter((name) => name.startsWith("APPLE_"));
+    expect([...read].sort()).toEqual(checked.sort());
+    expect(steps[0].run).toContain("::notice title=iOS build skipped::");
+  });
+
+  it("signs and uploads only with the secrets, and builds nothing on a release without them", () => {
+    for (const name of ["The API key", "Build for the App Store", "Upload to TestFlight"]) {
+      expect(named(name).if, name).toContain("steps.signing.outputs.signed == 'true'");
+    }
+    // The rest runs whenever there is something to build: always on a trial run, on a release only when signed.
+    for (const step of steps.slice(1)) {
+      const name = step.name ?? step.uses ?? step.run;
+      if (step.if === "always()" || String(step.if).includes("signed ==") || name === "Build for the simulator on a trial run") continue;
+      expect(String(step.if), name).toContain("steps.signing.outputs.build == 'true'");
+    }
+    // A trial run's simulator build needs no secret, so the check does not hold it back.
+    expect(named("Build for the simulator on a trial run").if).toBe("needs.prepare.outputs.publish != 'true'");
+    expect(steps.at(-1).if).toBe("always()");
   });
 });

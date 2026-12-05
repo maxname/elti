@@ -80,7 +80,7 @@ What the owner does once, in the Apple Developer account and App Store Connect:
 4. **Answer export compliance** in App Store Connect when the first build arrives: Elti uses encryption (SSH) with standard algorithms. Or set `ITSAppUsesNonExemptEncryption` in `src-tauri/Info.ios.plist` once the answer is known, so that each build does not ask.
 5. **Add testers** in TestFlight (internal testers need no review).
 
-`APPLE_TEAM_ID` is the team the build is signed for.
+`APPLE_TEAM_ID` is the team the build is signed for. The job's first step checks that `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_PRIVATE_KEY` are set. If `IOS_RELEASE` is `true` but any of them is missing, a release builds nothing for iOS and says which ones in a notice on the run, rather than failing. A trial run still builds for the simulator, which needs none of them, and says in a notice that a release would skip the App Store build.
 
 ```yaml
   ios:
