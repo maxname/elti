@@ -1,6 +1,7 @@
 name = "elti-api-sandbox"
 main = "src/index.ts"
 compatibility_date = "2026-11-20"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 preview_urls = false
 
@@ -11,6 +12,7 @@ ENTITLEMENT_AUDIENCE = "elti-sandbox"
 ENTITLEMENT_KID = "sandbox-1"
 PADDLE_PRO_CHECKOUT_ENABLED = "false"
 AI_PROXY_ENABLED = "false"
+MAIL_PROVIDER = "resend"
 
 [[d1_databases]]
 binding = "DB"
