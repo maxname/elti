@@ -1,0 +1,95 @@
+---
+import Base from "../../layouts/Base.astro";
+import Header from "../landing/Header.astro";
+import Footer from "../landing/Footer.astro";
+import { copy, pathsOf, TAG, type Lang } from "../../i18n/landing";
+import { pricing, pricingHref } from "../../i18n/pricing";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const words = pricing[lang];
+const hrefs = pathsOf(pricingHref("en"));
+const flag = import.meta.env.PUBLIC_PRO_SANDBOX_CHECKOUT;
+const token = import.meta.env.PUBLIC_PADDLE_SANDBOX_TOKEN;
+---
+
+<Base lang={lang} title={words.title} description={words.description} hrefs={hrefs}>
+  <a class="skip" href="#main">{copy[lang].nav.skip}</a>
+  <Header lang={lang} hrefs={hrefs} />
+  <main id="main" class="wrap pricing" data-pricing data-flag={flag} data-token={token} data-locale={TAG[lang]} data-messages={JSON.stringify(words.status)}>
+    <h1>{words.heading}</h1>
+    <p class="lead">{words.lead}</p>
+
+    <div class="plans">
+      <section class="plan" aria-labelledby="plan-pro">
+        <h2 id="plan-pro">{words.pro}</h2>
+        <fieldset>
+          <legend class="sr-only">{words.chooseTerm}</legend>
+          <label><input type="radio" name="term" value="pro_monthly" checked />{words.month}</label>
+          <label><input type="radio" name="term" value="pro_annual" />{words.year}</label>
+        </fieldset>
+        <ul>{words.proDetails.map((feature) => <li>{feature}</li>)}</ul>
+        <button type="button" class="btn btn-accent" data-buy disabled aria-describedby="pro-availability">{words.buy}</button>
+        <p id="pro-availability" data-unavailable>{words.unavailable}</p>
+        <p data-sandbox hidden>{words.sandbox}</p>
+      </section>
+
+      <section class="plan" aria-labelledby="plan-team">
+        <h2 id="plan-team">{words.team}</h2>
+        <p class="seat">{words.perSeat}</p>
+        <ul>{words.teamDetails.map((feature) => <li>{feature}</li>)}</ul>
+        <button type="button" class="btn" disabled aria-describedby="team-availability">{words.teamBuy}</button>
+        <p id="team-availability">{words.teamUnavailable}</p>
+      </section>
+    </div>
+
+    <div class="account" data-account hidden>
+      <form data-send>
+        <label>{words.email}<input name="email" type="email" autocomplete="email" maxlength="254" required /></label>
+        <button class="btn" type="submit">{words.send}</button>
+      </form>
+      <form data-verify hidden>
+        <label>{words.code}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required /></label>
+        <button class="btn" type="submit">{words.confirm}</button>
+        <button class="btn" type="button" data-resend>{words.resend}</button>
+      </form>
+      <button class="btn" type="button" data-cancel>{words.cancel}</button>
+    </div>
+    <p role="status" aria-live="polite" data-status></p>
+    <p class="note">{words.taxes}</p>
+  </main>
+
+  <Footer lang={lang} hrefs={hrefs} />
+</Base>
+
+<script>
+  import { mountPricing } from "./checkout";
+
+  const root = document.querySelector<HTMLElement>("[data-pricing]");
+  if (root) mountPricing(root);
+</script>
+
+<style>
+  .pricing { max-width: 900px; padding-block: clamp(44px, 8vw, 104px); }
+  h1 { font-size: clamp(2.5rem, 5vw, 4.25rem); line-height: 1.05; margin: 0 0 0.6em; }
+  .pricing > .lead { margin-inline: 0; }
+  .plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-block: 36px 22px; }
+  .plan { min-width: 0; background: var(--panel); border: 1px solid var(--hair); border-radius: 17px; padding: 24px; }
+  h2 { font-size: 1.4rem; margin: 0 0 14px; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 10px 16px; border: 0; margin: 0; padding: 0; }
+  fieldset label { display: flex; align-items: center; gap: 6px; }
+  input[type="radio"] { accent-color: var(--accent); }
+  .seat { margin: 0; }
+  ul { color: var(--ink2); padding-inline-start: 1.2em; margin: 1.2em 0; }
+  li + li { margin-top: 6px; }
+  .plan button + p, [data-sandbox] { color: var(--ink2); font-size: .9rem; }
+  .btn:disabled { opacity: .63; cursor: default; }
+  .account { border: 1px solid var(--hair); border-radius: 12px; padding: 16px; }
+  form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  form label { display: grid; gap: 4px; max-width: 100%; }
+  input:not([type="radio"]) { background: var(--well); border: 1px solid var(--hair); border-radius: 6px; padding: 6px 8px; min-height: 34px; font: inherit; max-width: 100%; }
+  [hidden] { display: none; }
+  [data-status]:empty { margin: 0; }
+  @media (max-width: 640px) { .plans { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .pricing :global(*) { transition: none; } }
+</style>

@@ -50,3 +50,7 @@ Elti 支持 macOS、Windows、Linux、iOS 和 Android。系统要求见[安装](
 ## 它是开源的吗？
 
 是的，采用 MIT 许可证：[github.com/maxname/elti](https://github.com/maxname/elti)。
+
+## 订阅费用是多少？
+
+Pro 每月 5 美元，或每年 48 美元。Team 每人每月 9 美元。请在[定价](/zh/pricing/)页面查看方案详情及结账是否开放。Paddle 负责税费和收据。

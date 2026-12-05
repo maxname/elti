@@ -50,3 +50,7 @@ A reconnected session is a new shell, and the server stops programs that ran in 
 ## Is it open source?
 
 Yes, under the MIT licence: [github.com/maxname/elti](https://github.com/maxname/elti).
+
+## What will a subscription cost?
+
+Pro is $5 per month or $48 per year. Team is $9 per person per month. See [Pricing](/pricing/) for plan details and Checkout availability. Paddle handles taxes and receipts.
