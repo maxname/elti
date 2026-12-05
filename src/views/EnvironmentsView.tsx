@@ -52,6 +52,7 @@ import { commandLine, groupLabel, groupProfiles, homeShort, newTabKeys, openCoun
 import { errorText } from "../lib/errors";
 import { formatWhen, whenStep } from "../lib/format";
 import { locale, t } from "../lib/i18n";
+import { onThisMachine, useOs } from "../lib/platform";
 import { allPanes, notifyError, useStore } from "../lib/store";
 
 const COLUMNS = {
@@ -204,7 +205,7 @@ export function EnvironmentsView() {
                     </Button>
                   }
                 >
-                  {t("environments.empty.text")}
+                  {onThisMachine(os ?? "", { mac: t("environments.empty.textMac"), windows: t("environments.empty.textWindows"), other: t("environments.empty.text") })}
                 </EmptyState>
               ) : list !== null && ids.length === 0 && groups.length === 0 ? (
                 <ListNote>{t("environments.noneHere")}</ListNote>
@@ -424,6 +425,7 @@ function ProfileDetails({
   onForget(): void;
 }) {
   const { t } = useTranslation();
+  const os = useOs();
   const isDefault = profile.id === list.defaultId;
   const defaultName = useStore((s) => s.environments?.profiles.find((p) => p.id === list.defaultId)?.name ?? "");
   const section = profile.group === "wsl" ? t("environments.details.distribution") : profile.foundKey ? t("environments.details.shell") : t("environments.details.command");
@@ -448,7 +450,9 @@ function ProfileDetails({
 
       {welcome && (
         <InspectorSection title={t("environments.details.welcomeTitle")}>
-          <Para className="px-3.5 !text-[12px] !leading-4">{t("environments.details.welcome", { count: list.count })}</Para>
+          <Para className="px-3.5 !text-[12px] !leading-4">{t(onThisMachine(os ?? "", { mac: "environments.details.welcomeMac", windows: "environments.details.welcomeWindows", other: "environments.details.welcome" } as const), {
+              count: list.count,
+            })}</Para>
           <Para className="px-3.5 pt-2 !text-[12px] !leading-4">{t("environments.details.welcomeKeys", { keys, name: defaultName })}</Para>
         </InspectorSection>
       )}
@@ -639,7 +643,7 @@ export function ProfileSheet({
             <FormRow label={t("environments.sheet.command")} htmlFor="profile-command">
               <TextField id="profile-command" mono className="!w-auto min-w-0 flex-1" value={program} spellCheck={false} onChange={(event) => setProgram(event.target.value)} />
               <Button onClick={() => void pick(false)}>{t("environments.sheet.choose")}</Button>
-              <Hint>{os === "macos" ? t("environments.sheet.commandHintMac") : t("environments.sheet.commandHint")}</Hint>
+              <Hint>{onThisMachine(os ?? "", { mac: t("environments.sheet.commandHintMac"), windows: t("environments.sheet.commandHintWindows"), other: t("environments.sheet.commandHint") })}</Hint>
             </FormRow>
             <FormRow label={t("environments.sheet.arguments")} htmlFor="profile-args">
               <TextField id="profile-args" mono value={args} spellCheck={false} onChange={(event) => setArgs(event.target.value)} />

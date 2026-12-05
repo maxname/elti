@@ -237,7 +237,7 @@
     "environmentGone": "{{program}} is not there any more: look for shells again",
     "cannotStart": "{{name}} could not be started: {{reason}}",
     "exitedAtOnce": "{{name}} ended as soon as it started, with code {{code}}",
-    "noEnvironment": "there is no shell on this computer to open"
+    "noEnvironment": "there is no local shell to open"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1909,7 +1909,9 @@
     "noneHere": "Nothing here yet.",
     "empty": {
       "title": "No shells here",
-      "text": "Elti found no shell on this computer. Add a program of your own with New Profile."
+      "text": "Elti found no shell on this computer. Add a program of your own with New Profile.",
+      "textMac": "Elti found no shell on this Mac. Add a program of your own with New Profile.",
+      "textWindows": "Elti found no shell on this PC. Add a program of your own with New Profile."
     },
     "details": {
       "open": "Open",
@@ -1950,6 +1952,10 @@
       "welcomeTitle": "Welcome to Environments",
       "welcome_one": "Elti found {{count}} shell on this computer and keeps it as a profile. Rename it, hide it, or add your own with New Profile.",
       "welcome_other": "Elti found {{count}} shells on this computer and keeps each one as a profile. Rename one, hide the ones you never use, or add your own with New Profile.",
+      "welcomeMac_one": "Elti found {{count}} shell on this Mac and keeps it as a profile. Rename it, hide it, or add your own with New Profile.",
+      "welcomeMac_other": "Elti found {{count}} shells on this Mac and keeps each one as a profile. Rename one, hide the ones you never use, or add your own with New Profile.",
+      "welcomeWindows_one": "Elti found {{count}} shell on this PC and keeps it as a profile. Rename it, hide it, or add your own with New Profile.",
+      "welcomeWindows_other": "Elti found {{count}} shells on this PC and keeps each one as a profile. Rename one, hide the ones you never use, or add your own with New Profile.",
       "welcomeKeys": "{{keys}} opens {{name}}. To open another one with {{keys}}, select it and choose Use for {{keys}}."
     },
     "sheet": {
@@ -1959,6 +1965,7 @@
       "command": "Command",
       "choose": "Choose…",
       "commandHint": "A program on this computer. Elti runs it as it is, not through another shell.",
+      "commandHintWindows": "A program on this PC. Elti runs it as it is, not through another shell.",
       "commandHintMac": "A program on this Mac. Elti runs it as it is, not through another shell.",
       "arguments": "Arguments",
       "argumentsHint": "Split as a shell would: quotes keep spaces in one argument.",

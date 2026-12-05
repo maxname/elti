@@ -28,13 +28,17 @@ function texts(catalogue: Catalogue, prefix = ""): Map<string, string> {
 
 const COMPUTER = /\b(?:this|This|the) [Cc]omputer\b/;
 
-/** Where the Windows words of a key are: `…Windows`, `…Computer` as `…Pc`, a `computer` group as `pc`. */
+/** Words for a system of their own, beside those of the others: Windows has its own already. */
+const PER_SYSTEM = new Set(["environments.groups.local.linux"]);
+
+/** Where the Windows words of a key are: `…Windows` (before a plural's `_one`), `…Computer` as `…Pc`, a `computer` group as `pc`. */
 function twins(path: string): string[] {
   const parts = path.split(".");
   const last = parts.at(-1) ?? "";
   const swap = (name: string) => [...parts.slice(0, -1), name].join(".");
+  const [stem, plural] = last.split(/(?=_(?:zero|one|two|few|many|other)$)/);
   return [
-    swap(`${last}Windows`),
+    swap(`${stem}Windows${plural ?? ""}`),
     swap(last.replace(/Computer$/, "Pc")),
     parts.map((part) => (part === "computer" ? "pc" : part)).join("."),
   ].filter((twin) => twin !== path);
@@ -50,7 +54,7 @@ function asOnAPc(text: string): string {
 describe("a text naming this computer", () => {
   const english = texts(en);
   const russian = texts(ru);
-  const named = [...english].filter(([, text]) => COMPUTER.test(text));
+  const named = [...english].filter(([path, text]) => COMPUTER.test(text) && !PER_SYSTEM.has(path));
 
   it("is found: the check below has something to check", () => {
     expect(named.length).toBeGreaterThan(20);
@@ -69,9 +73,12 @@ describe("a text naming this computer", () => {
     const group = twin.split(".").slice(0, -2).join(".");
     // An error's words are picked by the code the core gives it.
     const code = twin.startsWith("errors.") ? twin.slice("errors.".length) : null;
+    // A plural is picked by its stem.
+    const stem = twin.replace(/_(?:zero|one|two|few|many|other)$/, "");
     const used = SOURCES.some(
       (text) =>
         text.includes(`"${twin}"`) ||
+        text.includes(`"${stem}"`) ||
         (code !== null && text.includes(`"${code}"`)) ||
         (group !== "" && text.includes(`\`${group}.\${`) && text.includes('windows: "pc"')),
     );
