@@ -41,6 +41,8 @@ export const SCENES = {
   serialEditor: MAIN,
   clientImport: MAIN,
   hostEditor: MAIN,
+  "timed-access": MAIN,
+  "phone-timed-access": PHONE,
   newHost: MAIN,
   importConfig: MAIN,
   split: MAIN,

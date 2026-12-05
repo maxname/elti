@@ -146,6 +146,9 @@ impl Vault {
                 }
                 let group_id = super::client_import::import_group(d, &h.group, now);
                 if let Some(old) = existing.and_then(|id| d.hosts.iter_mut().find(|h| h.id == id)) {
+                    let changed_target = old.address != h.address
+                        || old.port != h.port
+                        || old.username != h.username;
                     old.address = h.address;
                     old.port = h.port;
                     old.username = h.username;
@@ -153,6 +156,10 @@ impl Vault {
                     old.tags = h.tags;
                     old.group_id = group_id;
                     old.updated_at = now;
+                    if changed_target {
+                        let host_id = old.id;
+                        super::agent_access::end_grant(d, host_id, now);
+                    }
                     continue;
                 }
                 let host_id = Id::new_v4();
@@ -174,6 +181,7 @@ impl Vault {
                     containers_sudo: false,
                     monitor_off: false,
                     transport: Default::default(),
+                    persistent_session: Default::default(),
                     last_connected_at: None,
                     updated_at: now,
                 });
@@ -187,5 +195,69 @@ impl Vault {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{agent_access::Action, discovery::Provider, vault::keystore::MemoryKeyStore};
+
+    #[test]
+    fn changing_a_discovered_endpoint_revokes_its_temporary_access() {
+        let path = std::env::temp_dir().join(format!("elti-discovery-{}", Id::new_v4()));
+        let vault = Vault::open(&path, &MemoryKeyStore::default()).unwrap();
+        let source_id = Id::new_v4();
+        vault
+            .save_discovery_source(Source {
+                id: source_id,
+                name: "Inventory".into(),
+                provider: Provider::Ansible,
+                location: String::new(),
+                username: "test".into(),
+                profile: String::new(),
+                private_ip: false,
+                periodic: false,
+                token: String::new(),
+            })
+            .unwrap();
+        let mut candidate = Candidate {
+            key: "vm-1".into(),
+            name: "Original".into(),
+            address: "example.test".into(),
+            port: 22,
+            username: "test".into(),
+            group: String::new(),
+            tags: vec![],
+        };
+        vault
+            .apply_discovery(source_id, vec![candidate.clone()])
+            .unwrap();
+        let host = vault.snapshot().hosts[0].id;
+        assert_eq!(
+            vault.host(host).unwrap().persistent_session,
+            PersistentSession::Off
+        );
+        let grant = vault
+            .grant_agent_access(host, 15, None)
+            .unwrap()
+            .grant
+            .unwrap();
+
+        candidate.name = "Renamed".into();
+        vault
+            .apply_discovery(source_id, vec![candidate.clone()])
+            .unwrap();
+        assert_eq!(
+            vault.agent_access(host).unwrap().grant.unwrap().id,
+            grant.id
+        );
+
+        candidate.address = "different.example.test".into();
+        vault.apply_discovery(source_id, vec![candidate]).unwrap();
+        let access = vault.agent_access(host).unwrap();
+        assert!(access.grant.is_none());
+        assert_eq!(access.events[0].action, Action::Revoked);
+        std::fs::remove_dir_all(path).unwrap();
     }
 }

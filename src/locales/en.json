@@ -63,6 +63,27 @@
       "both": "{{sessions}} and {{tunnels}}"
     }
   },
+  "timedAccess": {
+    "shared": "Temporary access",
+    "back": "Back",
+    "open": "Temporary Agent Access…",
+    "title": "Temporary Agent Access",
+    "loading": "Checking access…",
+    "minutes": "Access in minutes (1–1,440)",
+    "record": "Require recording",
+    "recordHint": "Commands save their output to this folder. File operations and port forwarding are unavailable with this grant.",
+    "folder": "Choose Recording Folder…",
+    "grant": "Grant Temporary Access",
+    "revoke": "Revoke Access",
+    "ends": "Access ends {{time}}",
+    "required": "Command output recording required",
+    "audit": "Recent access changes",
+    "event": {
+      "granted": "Granted · {{time}}",
+      "revoked": "Revoked · {{time}}",
+      "expired": "Expired · {{time}}"
+    }
+  },
   "assistant": {
     "title": "Terminal Assistant",
     "settings": "Assistant Settings…",
@@ -148,6 +169,8 @@
     "requiresTeam": "Requires Team"
   },
   "errors": {
+    "agentAccessDuration": "choose a duration from one minute to one day",
+    "agentAccessSsh": "choose a saved SSH host",
     "aiInput": "enter some text within the allowed limit",
     "aiResponse": "the provider returned an unsupported response",
     "aiProvider": "the provider could not complete the request",

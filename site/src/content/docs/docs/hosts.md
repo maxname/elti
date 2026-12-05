@@ -104,3 +104,11 @@ Choose **Import → Cloud and inventory sources…**. Name the source, choose th
 API tokens stay in the encrypted vault. The optional 15-minute check runs while Elti is visible and unlocked and offers changes for review. A failed fetch never removes hosts.
 
 ![Review a discovery source before adding or removing hosts](../../../assets/screens/en/discovery.webp)
+
+## Temporary agent access
+
+![The saved host shows the end of temporary agent access, its recording requirement and the last grant in the audit trail.](../../../assets/screens/en/timed-access.webp)
+
+Open **Edit Host → Agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
+
+To require an asciinema recording of command output, select **Require recording** and choose a folder on this device before granting access. File operations and port forwarding are unavailable with a recording requirement. See [CLI and MCP](/docs/cli/) for the scope of local access. Temporary access for colleagues needs Teams and is currently unavailable.

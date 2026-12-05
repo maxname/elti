@@ -8,6 +8,7 @@ import { startEmail, verifyEmail } from './email';
 import { exchangeOAuth, oauthCallback, startOAuth } from './oauth';
 import { scheduledWork } from './reconcile';
 import { refresh, requireSession, revoke } from './session';
+import { requireTeamHostAccess } from './team-access';
 import { webhook } from './webhook';
 import { base64url, encoder, fromBase64url } from './common';
 
@@ -50,6 +51,8 @@ app.post('/v1/billing/checkout', checkout);
 app.post('/v1/billing/portal', portal);
 app.post('/v1/webhooks/paddle', webhook);
 app.post('/v1/ai/requests', runAi);
+app.on(['GET', 'POST'], '/v1/workspaces/:workspace_id/host-access', requireTeamHostAccess);
+app.delete('/v1/workspaces/:workspace_id/host-access/:grant_id', requireTeamHostAccess);
 
 async function billingStatus(ctx: Ctx, scope: string) {
   return ctx.env.DB.prepare(`

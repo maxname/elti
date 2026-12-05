@@ -546,3 +546,24 @@ describe('AI proxy against Miniflare D1', () => {
     expect(aiProvider).toHaveBeenCalledTimes(2);
   });
 });
+
+it('reserves Team host access without accepting anonymous or personal Pro sessions', async () => {
+  const path = '/workspaces/team-workspace-001/host-access';
+  expect((await request(path)).status).toBe(401);
+  const { access_token } = await login();
+  await buy(access_token);
+  activatePurchase();
+  await scheduledWork(env);
+  expect(await billingStatus(access_token)).toBe('active');
+
+  const headers = authHeader(access_token);
+  const responses = await Promise.all([
+    request(path, undefined, headers),
+    request(path, { host_id: 'a-host', recipient_id: 'a-member', duration_seconds: 900, recording_required: true }, headers),
+    request(path + '/grant', undefined, headers, 'DELETE'),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: 'team_entitlement_required' } });
+  }
+});

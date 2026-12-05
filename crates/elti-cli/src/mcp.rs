@@ -121,6 +121,15 @@ impl Server {
             if let Some(jump) = &host.through {
                 text.push_str(&format!(", reached through {jump}"));
             }
+            if let Some(expiry) = host.expires_at {
+                text.push_str(&format!(
+                    ", access ends {}",
+                    crate::agent::expiry_label(expiry)
+                ));
+            }
+            if host.recording_required {
+                text.push_str(", command output must be recorded");
+            }
             text.push_str(&format!(", id {}\n", host.id));
         }
         if list.not_shared > 0 {

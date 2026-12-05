@@ -60,6 +60,27 @@
       "both": "{{sessions}}，{{tunnels}}"
     }
   },
+  "timedAccess": {
+    "shared": "临时访问",
+    "back": "返回",
+    "open": "临时代理访问…",
+    "title": "临时代理访问",
+    "loading": "正在检查访问权限…",
+    "minutes": "有效期（1–1440 分钟）",
+    "record": "要求录制",
+    "recordHint": "命令输出会保存到此文件夹。使用此授权时，文件操作和端口转发不可用。",
+    "folder": "选择录制文件夹…",
+    "grant": "授予临时访问权限",
+    "revoke": "撤销访问权限",
+    "ends": "访问截止于 {{time}}",
+    "required": "必须录制命令输出",
+    "audit": "最近的访问权限变更",
+    "event": {
+      "granted": "已授予 · {{time}}",
+      "revoked": "已撤销 · {{time}}",
+      "expired": "已过期 · {{time}}"
+    }
+  },
   "assistant": {
     "title": "终端助手",
     "settings": "助手设置…",
@@ -144,6 +165,8 @@
     "requiresTeam": "需要 Team"
   },
   "errors": {
+    "agentAccessDuration": "请选择一分钟至一天的有效期",
+    "agentAccessSsh": "请选择已保存的 SSH 主机",
     "aiInput": "请输入长度符合要求的文本",
     "aiResponse": "服务商返回了不受支持的响应",
     "aiProvider": "服务商无法完成请求",

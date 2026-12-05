@@ -333,6 +333,38 @@ pub fn host_delete(state: State<'_, AppState>, id: Id) -> Cmd<()> {
     core(&state)?.vault.delete_host(id).map_err(message)
 }
 
+#[tauri::command]
+pub fn agent_access_get(
+    state: State<'_, AppState>,
+    host: Id,
+) -> Cmd<sshterm_core::agent_access::Access> {
+    core(&state)?.vault.agent_access(host).map_err(message)
+}
+
+#[tauri::command(async)]
+pub fn agent_access_grant(
+    state: State<'_, AppState>,
+    host: Id,
+    minutes: u32,
+    recording_folder: Option<PathBuf>,
+) -> Cmd<sshterm_core::agent_access::Access> {
+    core(&state)?
+        .vault
+        .grant_agent_access(host, minutes, recording_folder)
+        .map_err(message)
+}
+
+#[tauri::command(async)]
+pub fn agent_access_revoke(
+    state: State<'_, AppState>,
+    host: Id,
+) -> Cmd<sshterm_core::agent_access::Access> {
+    core(&state)?
+        .vault
+        .revoke_agent_access(host)
+        .map_err(message)
+}
+
 #[tauri::command(async)]
 pub fn group_save(state: State<'_, AppState>, input: GroupInput) -> Cmd<Group> {
     core(&state)?.vault.save_group(input).map_err(message)

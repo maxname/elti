@@ -389,6 +389,70 @@ paths:
       responses:
         '204': { description: The member has no further workspace access. }
         default: { $ref: '#/components/responses/Error' }
+  /v1/workspaces/{workspace_id}/host-access:
+    x-required-capability: team
+    description: Reserved for active Team workspaces. Until Teams can verify membership, seats and the current entitlement, authenticated calls return team_entitlement_required.
+    parameters:
+      - { $ref: '#/components/parameters/WorkspaceId' }
+    get:
+      operationId: listTeamHostAccess
+      summary: List host grants visible to the caller
+      description: Owners and admins can see workspace grants, and other members can see their own.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: A page of grants.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/TeamHostGrant' } }
+                  next_cursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: grantTeamHostAccess
+      summary: Grant an active team member temporary access to one host
+      description: Owners and admins grant access. The server verifies both parties and the host's workspace, fixes the expiry, and commits the grant and audit event together.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host_id, recipient_id, duration_seconds, recording_required]
+              properties:
+                host_id: { $ref: '#/components/schemas/Id' }
+                recipient_id: { $ref: '#/components/schemas/Id' }
+                duration_seconds: { type: integer, minimum: 60, maximum: 86400 }
+                recording_required: { type: boolean }
+      responses:
+        '201':
+          description: Temporary access granted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamHostGrant' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/workspaces/{workspace_id}/host-access/{grant_id}:
+    x-required-capability: team
+    parameters:
+      - { $ref: '#/components/parameters/WorkspaceId' }
+      - { name: grant_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    delete:
+      operationId: revokeTeamHostAccess
+      summary: Revoke a host grant as workspace owner or admin
+      responses:
+        '204': { description: The grant is revoked and the audit event is recorded once. }
+        '403': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /v1/workspaces/{workspace_id}/audit:
     parameters:
       - { $ref: '#/components/parameters/WorkspaceId' }
@@ -650,6 +714,17 @@ components:
         text/html:
           schema: { type: string }
   schemas:
+    TeamHostGrant:
+      type: object
+      required: [id, host_id, recipient_id, issued_at, expires_at, state, recording_required]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        host_id: { $ref: '#/components/schemas/Id' }
+        recipient_id: { $ref: '#/components/schemas/Id' }
+        issued_at: { $ref: '#/components/schemas/NumericDate' }
+        expires_at: { $ref: '#/components/schemas/NumericDate' }
+        state: { enum: [active, expired, revoked] }
+        recording_required: { type: boolean }
     Id: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
     Email: { type: string, format: email, maxLength: 254 }
     Secret: { type: string, minLength: 32, maxLength: 512 }

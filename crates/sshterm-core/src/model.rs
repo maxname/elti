@@ -113,6 +113,7 @@ pub struct HostView {
     pub tags: Vec<String>,
     pub color: Option<String>,
     pub agent_access: bool,
+    pub agent_grant: Option<crate::agent_access::Grant>,
     pub forward_agent: bool,
     #[serde(default)]
     pub agent_socket: Option<String>,
@@ -141,6 +142,7 @@ impl From<&Host> for HostView {
             tags: h.tags.clone(),
             color: h.color.clone(),
             agent_access: h.agent_access,
+            agent_grant: None,
             forward_agent: h.forward_agent,
             agent_socket: h.agent_socket.clone(),
             containers_sudo: h.containers_sudo,
@@ -551,6 +553,8 @@ pub(crate) struct VaultData {
     pub unlock_password: Option<crate::vault::password::PasswordCheck>,
     pub discovery_sources: crate::discovery::Sources,
     pub discovery_hosts: crate::discovery::Bindings,
+    pub(crate) agent_grants: HashMap<Id, crate::agent_access::Grant>,
+    pub(crate) agent_access_events: Vec<crate::agent_access::Event>,
     pub(crate) ai_config: Option<crate::ai::Config>,
     pub(crate) ai_disabled_hosts: std::collections::HashSet<Id>,
 }
