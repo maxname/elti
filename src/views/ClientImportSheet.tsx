@@ -19,7 +19,8 @@ const EXTENSIONS: Record<ClientImportSource, string[]> = {
 };
 const PAGE_SIZE = 100;
 
-export function ClientImportSheet({ onConfig, onImported, onClose }: {
+export function ClientImportSheet({ onConfig, onImported, onClose, onDiscovery }: {
+  onDiscovery?():void;
   onConfig(): void;
   onImported(report: ClientImportReport): void;
   onClose(): void;
@@ -137,6 +138,7 @@ export function ClientImportSheet({ onConfig, onImported, onClose }: {
       <div className="flex min-h-0 flex-col gap-3 px-6 pb-5 text-[13px]">
         {!data ? (
           <>
+            {onDiscovery && <Button onClick={onDiscovery}>{t("clientImport.discovery.title")}</Button>}
             <label className="flex items-center justify-between gap-3">
               {t("clientImport.source")}
               <Popup className="w-56" disabled={!!busy} value={source} onChange={(event) => {

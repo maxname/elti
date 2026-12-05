@@ -3,6 +3,7 @@
 // as narrow as one) the same tabs go in the phone shell instead
 // (src/views/phone/PhoneShell.tsx, chosen by src/lib/layout.ts).
 
+import {useDiscoveryRefresh} from "./lib/discoveryRefresh";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Lock, PanelLeft } from "lucide-react";
@@ -109,6 +110,7 @@ export function App() {
   const tabs = useStore((s) => s.tabs);
   const activeTab = useStore((s) => s.activeTab);
   const locked = useLock((s) => s.lock?.locked ?? false);
+  useDiscoveryRefresh(!!info && !locked);
   const [startError, setStartError] = useState<string | null>(null);
   useTranslation();
 

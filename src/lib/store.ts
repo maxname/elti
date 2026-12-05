@@ -533,7 +533,7 @@ interface State {
   release(paneId: string): void;
 }
 
-export type VaultRequest = "newHost" | "importConfig";
+export type VaultRequest = "newHost" | "importConfig" | "discovery";
 
 /** A close or a quit waiting for a yes, because sessions would go with it (Settings › General › Closing). */
 export type CloseQuestion =

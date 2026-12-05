@@ -576,6 +576,7 @@ export interface KnownHost {
 }
 
 export interface Vault {
+  discoveryLabels?: Record<Id,string>;
   groups: Group[];
   hosts: Host[];
   keys: SshKey[];
@@ -1053,6 +1054,13 @@ export const api = {
   hostMonitor: (id: Id) => invoke<HostSample | null>("host_monitor", { id }),
   serialPorts: () => invoke<string[]>("serial_ports"),
   terminalBreak: (id:Id) => invoke<void>("terminal_break",{id}),
+  discoverySources: () => invoke<import("./discovery").Source[]>("sources"),
+  sourceSave: (source:import("./discovery").Source & {token:string}) => invoke<void>("source_save", {source}),
+  sourceForget: (id:Id) => invoke<void>("source_forget",{id}),
+  sourcePeriodic: (id:Id,on:boolean) => invoke<void>("source_periodic",{id,on}),
+  sourcePreview: (id:Id) => invoke<import("./discovery").Batch>("source_preview",{id}),
+  sourceApply: (id:Id,nonce:Id,selected:string[],remove:string[]) => invoke<void>("source_apply",{id,nonce,selected,remove}),
+  awsProfiles: () => invoke<string[]>("aws_profiles"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),
