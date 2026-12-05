@@ -5632,6 +5632,7 @@ dependencies = [
  "plist",
  "portable-pty",
  "rand 0.10.4",
+ "regex",
  "roxmltree",
  "russh",
  "russh-sftp",

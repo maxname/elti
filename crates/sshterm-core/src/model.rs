@@ -526,6 +526,8 @@ pub(crate) struct VaultData {
     /// the account password). Never exported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlock_password: Option<crate::vault::password::PasswordCheck>,
+    pub(crate) ai_config: Option<crate::ai::Config>,
+    pub(crate) ai_disabled_hosts: std::collections::HashSet<Id>,
 }
 
 /// What the UI sees of the vault: no passwords, no private keys.

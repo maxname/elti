@@ -9,6 +9,7 @@ import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, 
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AssistantSettings } from "../components/terminal/Assistant";
 import { WindowButtons, useSystemMenu } from "../components/chrome";
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
 import {
@@ -536,6 +537,7 @@ export function updateLine({
 // ---- Terminal -------------------------------------------------------------------
 
 export function TerminalPane() {
+  const [editingAssistant, setEditingAssistant] = useState(false);
   const { settings, terminal } = useSettings();
   const os = useStore((s) => s.info?.capabilities.os);
   const look = settings.terminal;
@@ -611,12 +613,16 @@ export function TerminalPane() {
       <Row label={t("settings.terminal.selecting")}>
         <Checkbox label={t("settings.terminal.copyOnSelect")} checked={look.copyOnSelect} onChange={(copyOnSelect) => terminal({ copyOnSelect })} />
       </Row>
+      <Row label={t("assistant.title")}>
+        <Button onClick={() => setEditingAssistant(true)}>{t("assistant.settings")}</Button>
+      </Row>
       <Row label={t("settings.terminal.bell")} htmlFor="set-bell">
         <Popup id="set-bell" className="!w-[200px] flex-none" value={look.bell} onChange={(e) => terminal({ bell: e.target.value as BellSetting })}>
           <option value="flash">{t("settings.terminal.bellFlash")}</option>
           <option value="off">{t("settings.terminal.bellOff")}</option>
         </Popup>
       </Row>
+      {editingAssistant && <AssistantSettings onClose={() => setEditingAssistant(false)} />}
     </>
   );
 }

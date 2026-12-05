@@ -11,6 +11,7 @@
 //! system's `sh`) and the SSH agent lookup in `ssh::auth`. [`Capabilities`]
 //! tells the UI what is available.
 
+pub mod ai;
 pub mod authorized_keys;
 pub mod client_import;
 pub mod containers;

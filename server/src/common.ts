@@ -21,6 +21,8 @@ export interface Env {
   PADDLE_PRICE_PRO_MONTHLY?: string;
   PADDLE_PRICE_PRO_ANNUAL?: string;
   PADDLE_PRO_CHECKOUT_ENABLED?: string;
+  AI_PROXY_ENABLED?: string;
+  AI_ANTHROPIC_KEY?: string;
   ENTITLEMENT_PRIVATE_KEY?: string;
   ENTITLEMENT_AUDIENCE: string;
   ENTITLEMENT_KID: string;

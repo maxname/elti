@@ -203,21 +203,10 @@ impl Account {
 
     fn client(&mut self) -> Result<&Client> {
         if self.client.is_none() {
-            let builder = Client::builder()
-                .https_only(true)
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(8));
-            // Android's platform verifier requires a separate JVM bridge.
-            // Use public WebPKI roots for the account service on that platform.
-            #[cfg(target_os = "android")]
-            let builder = builder.tls_certs_only(
-                webpki_root_certs::TLS_SERVER_ROOT_CERTS
-                    .iter()
-                    .map(|certificate| reqwest::Certificate::from_der(certificate.as_ref()))
-                    .collect::<std::result::Result<Vec<_>, _>>()
+            self.client = Some(
+                http_client(Duration::from_secs(8), false)
                     .map_err(|_| error("accountUnavailable"))?,
             );
-            self.client = Some(builder.build().map_err(|_| error("accountUnavailable"))?);
         }
         self.client
             .as_ref()
@@ -425,6 +414,81 @@ impl Account {
         self.keep(app)?;
         self.status(app, connection)
     }
+}
+
+pub(crate) fn http_client(timeout: Duration, loopback: bool) -> reqwest::Result<Client> {
+    let builder = Client::builder()
+        .https_only(!loopback)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout);
+    let builder = if loopback {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .map(|certificate| reqwest::Certificate::from_der(certificate.as_ref()))
+            .collect::<reqwest::Result<Vec<_>>>()?,
+    );
+    builder.build()
+}
+
+pub(crate) async fn ai_available(app: &AppHandle, state: &AccountState) -> bool {
+    if option_env!("ELTI_HOSTED_AI") != Some("true") {
+        return false;
+    }
+    let mut account = state.0.lock().await;
+    if account.load(app).is_err() {
+        return false;
+    }
+    account.saved.as_ref().is_some_and(|saved| {
+        saved
+            .profile
+            .as_ref()
+            .zip(saved.token.as_deref())
+            .is_some_and(|(profile, token)| {
+                verify(token, &profile.id, saved.trusted_time)
+                    .is_ok_and(|license| license.capabilities().contains(&Capability::AiProxy))
+            })
+    })
+}
+
+pub(crate) async fn ai_proxy(
+    app: &AppHandle,
+    state: &AccountState,
+    request: &str,
+    body: Value,
+) -> Result<reqwest::Response> {
+    if !ai_available(app, state).await {
+        return Err(sshterm_core::ai::refusal("aiHosted"));
+    }
+    let mut account = state.0.lock().await;
+    let token = match account.access.clone() {
+        Some(token) => token,
+        None => account.rotate(app).await?,
+    };
+    let client = http_client(Duration::from_secs(120), false)
+        .map_err(|_| sshterm_core::ai::refusal("aiNetwork"))?;
+    let send = |token: String| {
+        client
+            .post(format!("{API}/v1/ai/requests"))
+            .bearer_auth(token)
+            .header("Idempotency-Key", request)
+            .json(&body)
+            .send()
+    };
+    let mut response = send(token)
+        .await
+        .map_err(|_| sshterm_core::ai::refusal("aiNetwork"))?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        response = send(account.rotate(app).await?)
+            .await
+            .map_err(|_| sshterm_core::ai::refusal("aiNetwork"))?;
+    }
+    Ok(response)
 }
 
 fn verify(token: &str, account: &str, trusted: u64) -> Result<License> {

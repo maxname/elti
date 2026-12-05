@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
+import { runAi } from './ai';
 import { checkout, portal } from './billing';
 import { ApiError, day, id, now, type App, type Ctx } from './common';
 import { startEmail, verifyEmail } from './email';
@@ -48,6 +49,7 @@ app.delete('/v1/auth/session', revoke);
 app.post('/v1/billing/checkout', checkout);
 app.post('/v1/billing/portal', portal);
 app.post('/v1/webhooks/paddle', webhook);
+app.post('/v1/ai/requests', runAi);
 
 async function billingStatus(ctx: Ctx, scope: string) {
   return ctx.env.DB.prepare(`

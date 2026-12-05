@@ -57,6 +57,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   importKnownHosts: ["keys"],
   settings: ["settings"],
   account: ["settings"],
+  assistant: ["terminal", "settings"],
   knownHosts: ["keys", "security"],
   snippets: ["snippets"],
   snippetRecipe: ["snippets"],
@@ -76,6 +77,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
 
 /** Which page describes a Tauri command, by the start of its name. */
 const COMMAND_PAGES: [prefix: string, pages: Page[]][] = [
+  ["ai_", ["terminal", "settings"]],
   ["settings_", ["settings"]],
   ["cli_", ["cli"]],
   ["tray_", ["port-forwarding"]],

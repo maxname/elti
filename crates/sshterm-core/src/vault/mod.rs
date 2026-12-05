@@ -390,6 +390,101 @@ impl Vault {
         }
     }
 
+    pub fn ai_config(&self) -> Result<crate::ai::Config> {
+        let data = self.data();
+        self.ensure_unlocked()?;
+        Ok(data.ai_config.clone().unwrap_or_default())
+    }
+
+    pub fn save_ai_config(&self, input: crate::ai::ConfigInput) -> Result<crate::ai::ConfigView> {
+        if input.model.len() > 160
+            || input.endpoint.len() > 512
+            || input
+                .key
+                .as_ref()
+                .is_some_and(|key| key.len() > 2048 || key.chars().any(char::is_control))
+        {
+            return Err(crate::ai::refusal("aiInput"));
+        }
+        self.mutate(|data| {
+            let previous = data.ai_config.take().unwrap_or_default();
+            let key = if input.clear_key {
+                None
+            } else if let Some(key) = input.key.filter(|key| !key.trim().is_empty()) {
+                Some(key)
+            } else if previous.provider == input.provider
+                && (previous.provider != crate::ai::Provider::Local
+                    || previous.endpoint == input.endpoint)
+            {
+                previous.key
+            } else {
+                None
+            };
+            let config = crate::ai::Config {
+                provider: input.provider,
+                model: input.model,
+                endpoint: input.endpoint,
+                key,
+            };
+            let view = config.view();
+            data.ai_config = Some(config);
+            Ok(view)
+        })
+    }
+
+    pub fn ai_allowed(&self, host: Option<Id>) -> Result<bool> {
+        let data = self.data();
+        self.ensure_unlocked()?;
+        Ok(host.is_none_or(|id| {
+            data.hosts.iter().any(|entry| entry.id == id) && !data.ai_disabled_hosts.contains(&id)
+        }))
+    }
+
+    pub fn set_host_ai(&self, host: Id, allowed: bool) -> Result<()> {
+        self.mutate(|data| {
+            if !data.hosts.iter().any(|entry| entry.id == host) {
+                return Err(Error::NotFound("host"));
+            }
+            if allowed {
+                data.ai_disabled_hosts.remove(&host);
+            } else {
+                data.ai_disabled_hosts.insert(host);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn ai_prompt(
+        &self,
+        host: Option<Id>,
+        action: crate::ai::Action,
+        input: &str,
+    ) -> Result<String> {
+        let data = self.data();
+        self.ensure_unlocked()?;
+        if host.is_some_and(|id| {
+            data.ai_disabled_hosts.contains(&id) || !data.hosts.iter().any(|entry| entry.id == id)
+        }) {
+            return Err(crate::ai::refusal("aiHostOff"));
+        }
+        if input.len() > crate::ai::MAX_INPUT {
+            return Err(crate::ai::refusal("aiInput"));
+        }
+        let mut secrets: Vec<&str> = data
+            .hosts
+            .iter()
+            .filter_map(|host| host.password.as_deref())
+            .collect();
+        for key in &data.keys {
+            secrets.extend(key.passphrase.as_deref());
+            secrets.extend(key.private_key.lines().filter(|line| line.len() >= 20));
+        }
+        secrets.extend(data.ai_config.as_ref().and_then(crate::ai::Config::key));
+        secrets.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
+        secrets.dedup();
+        crate::ai::prompt(action, &crate::ai::redact(input, &secrets))
+    }
+
     // ---- groups -----------------------------------------------------------
 
     pub fn save_group(&self, input: GroupInput) -> Result<Group> {
@@ -535,6 +630,7 @@ impl Vault {
     pub fn delete_host(&self, id: Id) -> Result<()> {
         self.mutate(|data| {
             remove(&mut data.hosts, |h| h.id == id, "host")?;
+            data.ai_disabled_hosts.remove(&id);
             let now = now_ms();
             for host in data.hosts.iter_mut().filter(|h| h.jump_host_id == Some(id)) {
                 host.jump_host_id = None;
@@ -1896,6 +1992,61 @@ mod tests {
         let db = vault.host(db.id).unwrap();
         assert_eq!((db.key_id, db.jump_host_id), (None, None));
         assert!(vault.snapshot().forwards.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn assistant_key_and_host_choice_survive_reopening_the_vault() {
+        use crate::ai::{Action, ConfigInput, Provider};
+
+        let dir = temp_dir();
+        let keys = MemoryKeyStore::default();
+        let vault = Vault::open(&dir, &keys).unwrap();
+        let host = vault.save_host(host_input("private")).unwrap();
+        let config = |provider, key| ConfigInput {
+            provider,
+            key,
+            model: String::new(),
+            endpoint: String::new(),
+            clear_key: false,
+        };
+        let view = vault
+            .save_ai_config(config(Provider::Openai, Some("provider-secret".into())))
+            .unwrap();
+        assert!(view.has_key);
+        assert!(
+            !serde_json::to_string(&view)
+                .unwrap()
+                .contains("provider-secret")
+        );
+        let preview = vault
+            .ai_prompt(
+                Some(host.id),
+                Action::Explain,
+                "SSH said hunter2 and provider-secret",
+            )
+            .unwrap();
+        assert!(preview.ends_with("SSH said [redacted] and [redacted]"));
+        vault.set_host_ai(host.id, false).unwrap();
+        drop(vault);
+
+        let vault = Vault::open(&dir, &keys).unwrap();
+        assert_eq!(vault.ai_config().unwrap().key(), Some("provider-secret"));
+        assert!(!vault.ai_allowed(Some(host.id)).unwrap());
+        assert!(
+            vault
+                .ai_prompt(Some(host.id), Action::Explain, "error")
+                .is_err()
+        );
+        assert!(vault.ai_allowed(None).unwrap());
+        assert!(
+            !vault
+                .save_ai_config(config(Provider::Anthropic, None))
+                .unwrap()
+                .has_key
+        );
+        vault.set_host_ai(host.id, true).unwrap();
+        assert!(vault.ai_allowed(Some(host.id)).unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
