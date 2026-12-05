@@ -15,6 +15,10 @@ description: "本地、远程和动态（SOCKS5）规则，与主机一起保存
 | **远程** | 发往主机上某个地址和端口的连接会经隧道返回，到达从这台 Mac 看到的目标。相当于 `ssh -R`。是否允许监听 `127.0.0.1` 以外的地址由服务器决定。 |
 | **动态（SOCKS5 代理）** | 这台 Mac 上的 SOCKS5 代理。通过它的流量都从主机访问网络。相当于 `ssh -D`。 |
 
+## 转发到 Kubernetes Pod
+
+在桌面版的 [环境 › Kubernetes](/zh/docs/environments/#kubernetes) 中选择 Pod，然后点击 **转发端口**。填写 Pod 的 TCP 端口和本地端口。保存的规则类型为 **Pod**，**经由**一栏会显示 kubeconfig 上下文。可在此页面启动或停止规则。监听器绑定到回环地址，并通过 Kubernetes API 将连接转发到所选 Pod。启动规则时，Elti 会读取本地 kubeconfig。
+
 ## 新建规则
 
 **新建规则** 需要填写：

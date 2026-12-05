@@ -325,7 +325,8 @@ fn repair_references(data: &mut VaultData) {
             .jump_host_id
             .filter(|id| hosts.contains(id) && *id != host.id);
     }
-    data.forwards.retain(|f| hosts.contains(&f.host_id));
+    data.forwards
+        .retain(|f| f.kind == crate::model::ForwardKind::Kubernetes || hosts.contains(&f.host_id));
 }
 
 #[cfg(test)]
@@ -404,6 +405,7 @@ mod tests {
                 label: "Postgres".into(),
                 host_id: db.id,
                 kind: ForwardKind::Local,
+                kubernetes: None,
                 bind_address: String::new(),
                 bind_port: 5432,
                 dest_host: "127.0.0.1".into(),
@@ -820,6 +822,7 @@ mod tests {
                 label: String::new(),
                 host_id: web.id,
                 kind: ForwardKind::Local,
+                kubernetes: None,
                 bind_address: String::new(),
                 bind_port: 5432,
                 dest_host: "127.0.0.1".into(),

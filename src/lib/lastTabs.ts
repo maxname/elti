@@ -54,7 +54,13 @@ export function snapshotTabs(tabs: readonly Tab[], activeTab: string): SavedTabs
   let active = -1;
   for (const tab of tabs) {
     if (tab.kind === "terminal") {
-      kept.push({ kind: "terminal", layout: tab.layout, panes: tab.panes.map(savePane), focus: tab.focus });
+      // Kubernetes connections may execute a credential plugin. Open these
+      // explicitly after restart, instead of restoring them as local panes.
+      const panes = tab.panes.filter((pane) => !pane.kubernetes);
+      if (panes.length === 0) continue;
+      const layout = tab.panes.filter((pane) => pane.kubernetes)
+        .reduce<PaneLayout | null>((layout, pane) => layout && removeFromLayout(layout, pane.id), tab.layout);
+      if (layout) kept.push({ kind: "terminal", layout, panes: panes.map(savePane), focus: layoutOrder(layout).includes(tab.focus) ? tab.focus : layoutOrder(layout)[0] });
     } else if (tab.kind === "files") {
       kept.push({ kind: "files", hostId: tab.hostId });
     } else {

@@ -576,13 +576,46 @@ export interface SnippetInput {
   askBeforeRunning: boolean;
 }
 
-export type ForwardKind = "local" | "remote" | "dynamic";
+export type ForwardKind = "local" | "remote" | "dynamic" | "kubernetes";
+
+export interface KubeTarget {
+  context: string;
+  namespace: string;
+  pod: string;
+  container?: string;
+}
+
+export interface KubeContext {
+  name: string;
+  cluster: string;
+  namespace: string;
+}
+
+export interface KubePod {
+  name: string;
+  phase: string;
+  containers: { name: string; image: string; running: boolean }[];
+  ports: number[];
+}
+
+export type KubeChange<T> =
+  | { kind: "snapshot"; items: T[] }
+  | { kind: "applied"; item: T }
+  | { kind: "deleted"; name: string };
+
+export type KubeEvent =
+  | { type: "namespaces"; change: KubeChange<string> }
+  | { type: "pods"; change: KubeChange<KubePod> }
+  | { type: "failure"; scope: "namespaces" | "pods"; error: CoreError };
+
+export type KubeLogEvent = { type: "ready" } | ArrayBuffer;
 
 export interface PortForward {
   id: Id;
   label: string;
   hostId: Id;
   kind: ForwardKind;
+  kubernetes?: KubeTarget;
   bindAddress: string;
   bindPort: number;
   destHost: string;
@@ -648,8 +681,9 @@ export interface HostInput {
 export interface ForwardInput {
   id?: Id;
   label: string;
-  hostId: Id;
+  hostId?: Id;
   kind: ForwardKind;
+  kubernetes?: KubeTarget;
   bindAddress: string;
   bindPort: number;
   destHost: string;
@@ -1077,6 +1111,13 @@ export const api = {
   /** Look on Hosts: every saved host, four at a time; how far it got comes with the list. */
   containerLookHosts: () => invoke<void>("container_look_hosts"),
   containerLookCancel: () => invoke<void>("container_look_cancel"),
+  kubeContexts: () => invoke<{ current: string | null; contexts: KubeContext[] }>("kube_contexts"),
+  kubeWatch: (context: string, namespace: string, attempt: Id, events: Channel<KubeEvent>) =>
+    invoke<void>("kube_watch", { context, namespace, attempt, events }),
+  kubeLogs: (target: KubeTarget, previous: boolean, attempt: Id, events: Channel<KubeLogEvent>) =>
+    invoke<void>("kube_logs", { target, previous, attempt, events }),
+  terminalOpenKube: (target: KubeTarget, cols: number, rows: number, events: Channel<TerminalMessage>, attempt: Id) =>
+    invoke<Id>("terminal_open_kube", { target, cols, rows, events, attempt }),
   dockerDesktopOpen: () => invoke<void>("docker_desktop_open"),
   /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
   windowSnapLayouts: () => invoke<void>("window_snap_layouts"),

@@ -1123,7 +1123,20 @@ impl Vault {
             ));
         }
         let needs_destination = input.kind != ForwardKind::Dynamic;
-        let dest_host = input.dest_host.trim().to_string();
+        let kubernetes = if input.kind == ForwardKind::Kubernetes {
+            let mut pod = input
+                .kubernetes
+                .ok_or_else(crate::kubernetes::invalid_target)?;
+            pod.container = None;
+            pod.validate()?;
+            Some(pod)
+        } else {
+            None
+        };
+        let dest_host = kubernetes.as_ref().map_or_else(
+            || input.dest_host.trim().to_string(),
+            |pod| format!("{}/{}", pod.namespace, pod.pod),
+        );
         if needs_destination && (dest_host.is_empty() || input.dest_port == 0) {
             return Err(Error::coded(
                 "destinationRequired",
@@ -1135,9 +1148,15 @@ impl Vault {
             "" => "127.0.0.1".to_string(),
             address => address.to_string(),
         };
+        if kubernetes.is_some() {
+            crate::kubernetes::validate_bind(&bind_address)?;
+        }
 
         self.mutate(|data| {
-            check_ref(Some(input.host_id), &data.hosts, |h| h.id, "host")?;
+            let ssh = kubernetes.is_none();
+            if ssh {
+                check_ref(Some(input.host_id), &data.hosts, |h| h.id, "host")?;
+            }
             let label = match input.label.trim() {
                 "" => match input.kind {
                     ForwardKind::Dynamic => format!("SOCKS :{}", input.bind_port),
@@ -1148,8 +1167,9 @@ impl Vault {
             let forward = PortForward {
                 id: input.id.unwrap_or_else(Id::new_v4),
                 label,
-                host_id: input.host_id,
+                host_id: if ssh { input.host_id } else { Id::nil() },
                 kind: input.kind,
+                kubernetes,
                 bind_address,
                 bind_port: input.bind_port,
                 dest_host: if needs_destination {
@@ -1162,7 +1182,7 @@ impl Vault {
                 } else {
                     0
                 },
-                start_on_launch: input.start_on_launch,
+                start_on_launch: ssh && input.start_on_launch,
                 updated_at: now_ms(),
             };
             upsert(&mut data.forwards, forward.clone(), |f| f.id);
@@ -1795,6 +1815,7 @@ mod tests {
                     label: String::new(),
                     host_id: host.id,
                     kind: ForwardKind::Dynamic,
+                    kubernetes: None,
                     bind_address: String::new(),
                     bind_port: 1080,
                     dest_host: String::new(),
@@ -2038,6 +2059,7 @@ mod tests {
                 label: String::new(),
                 host_id: jump.id,
                 kind: ForwardKind::Local,
+                kubernetes: None,
                 bind_address: String::new(),
                 bind_port: 8080,
                 dest_host: "localhost".into(),
