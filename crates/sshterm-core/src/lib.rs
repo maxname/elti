@@ -12,6 +12,7 @@
 //! tells the UI what is available.
 
 pub mod authorized_keys;
+pub mod containers;
 pub mod environments;
 pub mod error;
 pub mod exec;
@@ -36,7 +37,8 @@ use serde::Serialize;
 
 pub use error::{Error, Result};
 
-use environments::{EnvironmentList, Environments};
+use containers::Containers;
+use environments::{EnvironmentList, Environments, Group, ProfileView};
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
 use model::Id;
@@ -68,8 +70,14 @@ pub struct Core {
     pub forwards: Arc<ForwardManager>,
     /// What a local terminal tab can run, as last looked for.
     pub environments: Arc<Environments>,
+    /// Containers of Docker and Podman on this computer, kept up to date.
+    pub containers: Arc<Containers>,
     interaction: Arc<dyn Interaction>,
 }
+
+/// How long the list waits for the engines before it shows what it has; a
+/// slow one is listed when it answers.
+const CONTAINERS_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 impl Core {
     /// Ends every session before Elti goes: tunnels stop, file sessions and
@@ -116,6 +124,7 @@ impl Core {
             sftp: Arc::default(),
             forwards: Arc::new(ForwardManager::new(config.on_forward_status)),
             environments: Arc::default(),
+            containers: Containers::new(containers::local_engines()),
             interaction: config.interaction,
         }
     }
@@ -152,11 +161,15 @@ impl Core {
     /// before there were profiles becomes the default profile.
     pub async fn environments(&self, again: bool) -> Result<EnvironmentList> {
         self.vault.ensure_unlocked()?;
-        let discovery = self.environments.discover(again).await;
+        let (discovery, look) = tokio::join!(
+            self.environments.discover(again),
+            self.containers.look(again, CONTAINERS_WAIT)
+        );
         self.carry_over_local_shell(&discovery);
         let kept = self.vault.profiles();
         Ok(environments::list(
             &discovery,
+            look.as_deref(),
             &kept.profiles,
             kept.default_profile,
         ))
@@ -199,8 +212,12 @@ impl Core {
             .iter()
             .find(|p| p.id == id)
             .ok_or(Error::NotFound("profile"))?;
-        let launch = environments::launch_for(view, home, &|name| std::env::var(name).ok())?;
-        let terminal = self.terminals.open_launch(size, launch, sink)?;
+        let terminal = if view.group == Group::Container {
+            self.open_container(view, home, size, sink).await?
+        } else {
+            let launch = environments::launch_for(view, home, &|name| std::env::var(name).ok())?;
+            self.terminals.open_launch(size, launch, sink)?
+        };
         if let Err(e) = self
             .vault
             .record_profile_opened(view.id, view.found_key.clone())
@@ -208,6 +225,108 @@ impl Core {
             log::warn!("when {} was opened could not be noted: {e}", view.name);
         }
         Ok(terminal)
+    }
+
+    /// A shell in the container a profile follows: `exec -it` of the
+    /// engine's command line in a PTY. Refused when the container is not
+    /// running; told, when it stops under the shell, as `containerStopped`.
+    async fn open_container(
+        &self,
+        view: &ProfileView,
+        home: &Path,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let container = view.container.as_ref().ok_or(Error::NotFound("profile"))?;
+        let spec = view
+            .engine
+            .as_deref()
+            .and_then(|engine| self.containers.engine(engine));
+        let current = container.current.as_ref().filter(|c| c.running());
+        let (Some(spec), Some(current)) = (spec, current) else {
+            return Err(Error::coded(
+                "containerNotRunning",
+                format!("{} is not running", view.name),
+                [
+                    ("name", view.name.clone()),
+                    ("engine", view.group_label.clone().unwrap_or_default()),
+                ],
+            ));
+        };
+        let (shell, no_bash) = match &container.shell {
+            model::ContainerShell::BashThenSh => {
+                let has = match current.has_bash {
+                    Some(known) => Some(known),
+                    None => self.containers.has_bash(&spec, &current.id).await,
+                };
+                containers::bash_then_sh(has)
+            }
+            model::ContainerShell::Sh => (vec!["sh".to_owned()], false),
+            model::ContainerShell::Other { command } => {
+                (environments::split_args(command, false)?, false)
+            }
+        };
+        let user = if container.root {
+            "0"
+        } else {
+            container.user.as_str()
+        };
+        let launch = containers::exec_launch(
+            &spec,
+            &current.id,
+            &view.name,
+            user,
+            &view.cwd,
+            &shell,
+            home,
+        )?;
+        if no_bash {
+            sink(terminal::TerminalEvent::Note(
+                Error::coded(
+                    "noBash",
+                    format!("bash is not in {}, so Elti opened sh", view.name),
+                    [("name", view.name.clone())],
+                )
+                .describe(),
+            ));
+        }
+        let check = {
+            let containers = self.containers.clone();
+            let runtime = tokio::runtime::Handle::current();
+            let (id, name) = (current.id.clone(), view.name.clone());
+            Box::new(move |_code: Option<u32>| {
+                let now = runtime.block_on(containers.inspect(&spec, &id));
+                containers::stopped_under(&name, now.as_ref())
+            }) as terminal::EndCheck
+        };
+        self.terminals
+            .open_launch_checked(size, launch, sink, Some(check))
+    }
+
+    /// Starts the stopped container a profile follows, when the user asks
+    /// (Start and Reopen): Elti never starts one by itself.
+    pub async fn start_container(&self, profile: Id) -> Result<()> {
+        let list = self.environments(false).await?;
+        let view = list
+            .profiles
+            .iter()
+            .find(|p| p.id == profile)
+            .ok_or(Error::NotFound("profile"))?;
+        let spec = view
+            .engine
+            .as_deref()
+            .and_then(|engine| self.containers.engine(engine));
+        let current = view.container.as_ref().and_then(|c| c.current.as_ref());
+        match (spec, current) {
+            // Started since, by someone else: nothing to do.
+            (Some(_), Some(current)) if current.running() => Ok(()),
+            (Some(spec), Some(current)) => self.containers.start(&spec, &current.id).await,
+            _ => Err(Error::coded(
+                "containerGone",
+                format!("there is no container for {} any more", view.name),
+                [("name", view.name.clone())],
+            )),
+        }
     }
 }
 

@@ -38,9 +38,17 @@ pub enum TerminalEvent {
         /// (`exit-signal`): `KILL`, `HUP`, and so on.
         signal: Option<String>,
     },
+    /// A line of Elti's own to show before the output, worded by the app
+    /// from its code: `noBash` when a container had only sh.
+    Note(Described),
 }
 
 pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
+
+/// Asked when a local session ends by itself, with its exit code: an error
+/// to tell instead of the plain end (the container it ran in stopped), or
+/// `None`.
+pub type EndCheck = Box<dyn FnOnce(Option<u32>) -> Option<Described> + Send>;
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct TerminalSize {
@@ -82,7 +90,7 @@ impl TerminalManager {
     ) -> Result<TerminalId> {
         #[cfg(not(target_os = "ios"))]
         {
-            local::spawn(self, size, local::login_launch(cwd), sink)
+            local::spawn(self, size, local::login_launch(cwd), sink, None)
         }
         #[cfg(target_os = "ios")]
         {
@@ -98,13 +106,25 @@ impl TerminalManager {
         launch: crate::environments::Launch,
         sink: TerminalSink,
     ) -> Result<TerminalId> {
+        self.open_launch_checked(size, launch, sink, None)
+    }
+
+    /// Starts what a profile runs, with `check` asked when it ends by
+    /// itself ([`EndCheck`]).
+    pub fn open_launch_checked(
+        self: &Arc<Self>,
+        size: TerminalSize,
+        launch: crate::environments::Launch,
+        sink: TerminalSink,
+        check: Option<EndCheck>,
+    ) -> Result<TerminalId> {
         #[cfg(not(target_os = "ios"))]
         {
-            local::spawn(self, size, launch, sink)
+            local::spawn(self, size, launch, sink, check)
         }
         #[cfg(target_os = "ios")]
         {
-            let _ = (size, launch, sink);
+            let _ = (size, launch, sink, check);
             Err(Error::Unsupported("a local terminal"))
         }
     }

@@ -9,9 +9,9 @@
 //!
 //! What is found becomes a profile ([`crate::model::Profile`]) the moment the
 //! user changes anything about it; profiles of the user's own run a command.
-//! [`list`] puts the two together for the UI, and [`launch_for`] says what to
-//! start for one of them. Containers (Docker, Podman) are to come as another
-//! kind of source beside these, with the same profile and the same list.
+//! Containers of Docker and Podman ([`crate::containers`]) are listed beside
+//! them, each a profile too. [`list`] puts them together for the UI, and
+//! [`launch_for`] says what to start for a shell or a command.
 
 mod launch;
 mod probe;
@@ -22,14 +22,15 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use crate::model::{EnvVar, Id, Profile, ProfileSource, now_ms};
+use crate::containers::{self, Container, EngineReport, Look};
+use crate::model::{ContainerShell, EnvVar, Id, Profile, ProfileSource, now_ms};
 
 pub use launch::{
     Launch, expand_value, find_program, launch_for, resolve_cwd, split_args, validate_env,
 };
 pub use windows::{VsInstance, parse_vswhere, wsl_names};
 
-/// The groups the list is divided into. Containers will add their own.
+/// The groups the list is divided into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Group {
@@ -44,6 +45,8 @@ pub enum Group {
     UnixTools,
     /// Profiles of the user's own.
     Custom,
+    /// Containers of an engine: one group for each ([`ProfileView::engine`]).
+    Container,
 }
 
 /// Something found on this computer that a terminal tab can run.
@@ -199,6 +202,39 @@ pub struct ProfileView {
     pub first_choice: bool,
     pub wsl: Option<WslInfo>,
     pub last_opened_at: Option<i64>,
+    /// For a container: its engine ([`containers::EngineSpec::id`]).
+    pub engine: Option<String>,
+    pub container: Option<ContainerView>,
+}
+
+/// What a container profile follows and runs, and the container it finds.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerView {
+    /// `compose:acme-api/api` or `name:redis`.
+    pub target: String,
+    /// The compose project and service it follows, if it follows one.
+    pub project: Option<String>,
+    pub service: Option<String>,
+    /// The container now there for it; `None` when there is none.
+    pub current: Option<Container>,
+    pub shell: ContainerShell,
+    /// Empty for the image's.
+    pub user: String,
+    pub root: bool,
+}
+
+/// An engine as the list shows it: what it is, whether it answered, and
+/// how many containers it has.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineView {
+    #[serde(flatten)]
+    pub spec: containers::EngineSpec,
+    pub version: Option<String>,
+    pub problem: Option<containers::Problem>,
+    pub running: usize,
+    pub stopped: usize,
 }
 
 /// Every profile, for the Environments screen, the + menu and the palette.
@@ -210,21 +246,91 @@ pub struct EnvironmentList {
     pub default_profile: Option<Id>,
     pub checked_at: i64,
     pub login_missing: Option<String>,
+    /// The container engines found, in the order they are listed.
+    pub engines: Vec<EngineView>,
+    /// The first look for containers is still going.
+    pub looking_for_containers: bool,
+    pub containers_checked_at: Option<i64>,
 }
 
 /// The found environments with what the user changed about them, then the
 /// profiles of the user's own, in the order they were made. A found one the
 /// user changed but that was not found this time stays, marked missing, so
 /// that it can be hidden or forgotten.
-pub fn list(discovery: &Discovery, profiles: &[Profile], default: Option<Id>) -> EnvironmentList {
+pub fn list(
+    discovery: &Discovery,
+    look: Option<&Look>,
+    profiles: &[Profile],
+    default: Option<Id>,
+) -> EnvironmentList {
     let mut out = Vec::new();
     for found in &discovery.found {
         let id = found_id(&found.key);
         let kept = profiles.iter().find(|p| p.id == id);
         out.push(found_view(found, kept, false));
     }
+    // Containers, as their engines listed them; a profile changed about one
+    // shows what was changed.
+    for report in look.map(|l| l.engines.as_slice()).unwrap_or_default() {
+        for container in &report.containers {
+            let target = container.target();
+            let key = containers::container_key(&report.spec.id, &target);
+            let id = found_id(&key);
+            if out.iter().any(|p: &ProfileView| p.id == id) {
+                continue;
+            }
+            // Of a stopped and a running one for the same service, the running one.
+            let current = look
+                .and_then(|l| l.container(&report.spec.id, &target))
+                .unwrap_or(container);
+            let kept = profiles.iter().find(|p| p.id == id);
+            out.push(container_view(
+                id,
+                Some(key),
+                report,
+                &target,
+                Some(current),
+                kept,
+                false,
+            ));
+        }
+    }
     for profile in profiles {
         match &profile.source {
+            ProfileSource::Found { key } if key.starts_with(containers::KEY_PREFIX) => {
+                if out.iter().any(|p| p.id == profile.id) {
+                    continue;
+                }
+                let Some((engine, target)) = containers::split_key(key) else {
+                    continue;
+                };
+                out.push(gone_container(
+                    profile,
+                    Some(key.clone()),
+                    engine,
+                    target,
+                    look,
+                ));
+            }
+            ProfileSource::Container { engine, target, .. } => {
+                if out.iter().any(|p| p.id == profile.id) {
+                    continue;
+                }
+                let found_key = containers::container_key(engine, target);
+                let found = (found_id(&found_key) == profile.id).then_some(found_key);
+                match look.and_then(|l| Some((l.engine(engine)?, l.container(engine, target)?))) {
+                    Some((report, current)) => out.push(container_view(
+                        profile.id,
+                        found,
+                        report,
+                        target,
+                        Some(current),
+                        Some(profile),
+                        false,
+                    )),
+                    None => out.push(gone_container(profile, found, engine, target, look)),
+                }
+            }
             ProfileSource::Found { key } => {
                 if discovery.found.iter().any(|f| &f.key == key) {
                     continue;
@@ -272,18 +378,166 @@ pub fn list(discovery: &Discovery, profiles: &[Profile], default: Option<Id>) ->
                 first_choice: false,
                 wsl: None,
                 last_opened_at: profile.last_opened_at,
+                engine: None,
+                container: None,
             }),
         }
     }
     let default_profile = default
         .filter(|id| out.iter().any(|p| p.id == *id && !p.missing))
         .or_else(|| first_choice(&out));
+    let engines = look
+        .map(|l| l.engines.iter().map(engine_view).collect())
+        .unwrap_or_default();
     EnvironmentList {
         profiles: out,
         default_profile,
         checked_at: discovery.checked_at,
         login_missing: discovery.login_missing.clone(),
+        engines,
+        looking_for_containers: look.is_none(),
+        containers_checked_at: look.map(|l| l.checked_at),
     }
+}
+
+fn engine_view(report: &EngineReport) -> EngineView {
+    let running = report.containers.iter().filter(|c| c.running()).count();
+    EngineView {
+        spec: report.spec.clone(),
+        version: report.version.clone(),
+        problem: report.problem.clone(),
+        running,
+        stopped: report.containers.len() - running,
+    }
+}
+
+/// A container profile with the container there for it (`current`), or none.
+fn container_view(
+    id: Id,
+    found_key: Option<String>,
+    report: &EngineReport,
+    target: &str,
+    current: Option<&Container>,
+    kept: Option<&Profile>,
+    missing: bool,
+) -> ProfileView {
+    let (shell, user, root, cwd) = match kept.map(|p| &p.source) {
+        Some(ProfileSource::Container {
+            shell,
+            user,
+            root,
+            cwd,
+            ..
+        }) => (shell.clone(), user.clone(), *root, cwd.clone()),
+        _ => (
+            ContainerShell::BashThenSh,
+            String::new(),
+            false,
+            String::new(),
+        ),
+    };
+    let found_name = current
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| containers::name_of_target(target));
+    let renamed = kept.map(|p| p.name.trim()).filter(|name| !name.is_empty());
+    let program = match &shell {
+        ContainerShell::BashThenSh if current.and_then(|c| c.has_bash) == Some(false) => {
+            "sh".into()
+        }
+        ContainerShell::BashThenSh => "bash".into(),
+        ContainerShell::Sh => "sh".into(),
+        ContainerShell::Other { command } => command.clone(),
+    };
+    let compose = containers::compose_of_target(target);
+    ProfileView {
+        id,
+        name: renamed.unwrap_or(&found_name).to_owned(),
+        found_name: renamed.map(|_| found_name.clone()),
+        found_key,
+        group: Group::Container,
+        group_label: Some(report.spec.name.clone()),
+        program,
+        args: String::new(),
+        cwd,
+        env: Vec::new(),
+        version: None,
+        found_by: Some(report.spec.name.clone()),
+        hidden: kept.and_then(|p| p.hidden).unwrap_or(false),
+        hidden_why: None,
+        in_menu: kept.is_none_or(|p| p.in_menu),
+        missing,
+        first_choice: false,
+        wsl: None,
+        last_opened_at: kept.and_then(|p| p.last_opened_at),
+        engine: Some(report.spec.id.clone()),
+        container: Some(ContainerView {
+            target: target.to_owned(),
+            project: compose.as_ref().map(|c| c.0.clone()),
+            service: compose.map(|c| c.1),
+            current: current.cloned(),
+            shell,
+            user,
+            root,
+        }),
+    }
+}
+
+/// A container profile with no container for it now: removed (missing), or
+/// its engine did not answer (then it is not called missing: it may well
+/// be there).
+fn gone_container(
+    profile: &Profile,
+    found_key: Option<String>,
+    engine: &str,
+    target: &str,
+    look: Option<&Look>,
+) -> ProfileView {
+    let report = look.and_then(|l| l.engine(engine));
+    let answered = report.is_some_and(|r| r.problem.is_none());
+    let placeholder;
+    let report = match report {
+        Some(report) => report,
+        None => {
+            placeholder = EngineReport {
+                spec: containers::EngineSpec {
+                    id: engine.to_owned(),
+                    kind: if engine.starts_with("podman:") {
+                        containers::EngineKind::Podman
+                    } else {
+                        containers::EngineKind::Docker
+                    },
+                    name: engine
+                        .split_once(':')
+                        .map_or(engine, |(_, name)| name)
+                        .to_owned(),
+                    context: None,
+                    connection: None,
+                    socket: None,
+                    rootless: false,
+                    machine: false,
+                    endpoint: containers::Endpoint::Cli,
+                    cli: None,
+                    start_with: None,
+                    desktop: false,
+                },
+                version: None,
+                problem: None,
+                containers: Vec::new(),
+            };
+            &placeholder
+        }
+    };
+    // An engine no longer found at all: the profile's container is gone with it.
+    let missing = answered || (look.is_some() && look.and_then(|l| l.engine(engine)).is_none());
+    container_view(
+        profile.id,
+        found_key,
+        report,
+        target,
+        None,
+        Some(profile),
+        missing,
+    )
 }
 
 /// What new tabs open until the user chooses: the one found as the first
@@ -292,7 +546,12 @@ fn first_choice(profiles: &[ProfileView]) -> Option<Id> {
     profiles
         .iter()
         .find(|p| p.first_choice && !p.hidden && !p.missing)
-        .or_else(|| profiles.iter().find(|p| !p.hidden && !p.missing))
+        // A container is opened when chosen, never by itself.
+        .or_else(|| {
+            profiles
+                .iter()
+                .find(|p| !p.hidden && !p.missing && p.group != Group::Container)
+        })
         .map(|p| p.id)
 }
 
@@ -320,6 +579,8 @@ fn found_view(found: &Found, kept: Option<&Profile>, missing: bool) -> ProfileVi
         first_choice: found.first_choice,
         wsl: found.wsl.clone(),
         last_opened_at: kept.and_then(|p| p.last_opened_at),
+        engine: None,
+        container: None,
     }
 }
 
@@ -469,7 +730,7 @@ mod tests {
             last_opened_at: None,
             updated_at: 2,
         };
-        let listed = list(&discovery, &[renamed, custom.clone()], None);
+        let listed = list(&discovery, None, &[renamed, custom.clone()], None);
         let names: Vec<_> = listed.profiles.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["zsh", "Bash at work", "acme-api"]);
         let bash = &listed.profiles[1];
@@ -484,7 +745,12 @@ mod tests {
         // Nothing chosen: the login shell.
         assert_eq!(listed.default_profile, Some(found_id("shell:/bin/zsh")));
         // Chosen: that one.
-        let listed = list(&discovery, std::slice::from_ref(&custom), Some(custom.id));
+        let listed = list(
+            &discovery,
+            None,
+            std::slice::from_ref(&custom),
+            Some(custom.id),
+        );
         assert_eq!(listed.default_profile, Some(custom.id));
     }
 
@@ -492,7 +758,7 @@ mod tests {
     fn a_shell_removed_since_stays_listed_as_missing_and_is_not_the_default() {
         let discovery = found(vec![shell("/bin/zsh", true)]);
         let gone = kept("shell:/opt/homebrew/bin/fish");
-        let listed = list(&discovery, std::slice::from_ref(&gone), Some(gone.id));
+        let listed = list(&discovery, None, std::slice::from_ref(&gone), Some(gone.id));
         let fish = &listed.profiles[1];
         assert!(fish.missing);
         assert_eq!(fish.name, "fish");
@@ -506,12 +772,12 @@ mod tests {
         distro.key = "wsl:docker-desktop".into();
         distro.hidden_why = Some("dockerDesktop".into());
         let discovery = found(vec![distro]);
-        assert!(list(&discovery, &[], None).profiles[0].hidden);
+        assert!(list(&discovery, None, &[], None).profiles[0].hidden);
         // Hidden ones are not opened by default either.
-        assert_eq!(list(&discovery, &[], None).default_profile, None);
+        assert_eq!(list(&discovery, None, &[], None).default_profile, None);
         let mut shown = kept("wsl:docker-desktop");
         shown.hidden = Some(false);
-        assert!(!list(&discovery, &[shown], None).profiles[0].hidden);
+        assert!(!list(&discovery, None, &[shown], None).profiles[0].hidden);
     }
 
     #[test]

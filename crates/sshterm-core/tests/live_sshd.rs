@@ -415,6 +415,7 @@ async fn expect_output(events: &mut mpsc::UnboundedReceiver<TerminalEvent>, need
                     }
                 }
                 TerminalEvent::Closed { .. } => return false,
+                TerminalEvent::Note(_) => {}
             }
         }
         false
@@ -437,7 +438,7 @@ async fn expect_closed(
                 }) => {
                     return (exit_code, error.map(|e| e.message));
                 }
-                Some(TerminalEvent::Output(_)) => {}
+                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }
@@ -2787,7 +2788,7 @@ async fn closed_with(
                 }) => {
                     return (exit_code, error.map(|e| e.code));
                 }
-                Some(TerminalEvent::Output(_)) => {}
+                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }

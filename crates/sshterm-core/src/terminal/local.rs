@@ -12,7 +12,9 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use crate::environments::Launch;
 
-use super::{Command, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize};
+use super::{
+    Command, EndCheck, TerminalEvent, TerminalId, TerminalManager, TerminalSink, TerminalSize,
+};
 use crate::error::{Error, Result};
 
 fn pty_size(size: TerminalSize) -> PtySize {
@@ -106,6 +108,7 @@ pub(super) fn spawn(
     size: TerminalSize,
     launch: Launch,
     sink: TerminalSink,
+    check: Option<EndCheck>,
 ) -> Result<TerminalId> {
     let pair = native_pty_system()
         .openpty(pty_size(size))
@@ -139,6 +142,9 @@ pub(super) fn spawn(
     // the user's doing, not a failure to start.
     let typed = Arc::new(AtomicBool::new(false));
     let typed_in = typed.clone();
+    // Closed from here: nothing to find out about why it ended.
+    let closed = Arc::new(AtomicBool::new(false));
+    let closed_in = closed.clone();
 
     // PTY I/O is blocking, so each direction gets a thread. The reader owns
     // the end of the session: when the shell exits it sees EOF, reaps the
@@ -156,16 +162,27 @@ pub(super) fn spawn(
                 }
             }
             let exit_code = child.wait().ok().map(|status| status.exit_code());
+            let closed_here = closed.load(Ordering::Relaxed);
+            // What it ran in may have ended under it (a container that
+            // stopped): that is the news, not the shell's end. Asked before
+            // the session is forgotten, so that it still counts as open.
+            let underneath = if closed_here {
+                None
+            } else {
+                check.and_then(|check| check(exit_code))
+            };
             manager.forget(id);
             let typed = typed.load(Ordering::Relaxed);
-            let error = ended_at_once(exit_code, started.elapsed(), typed).then(|| {
-                let code = exit_code.unwrap_or_default();
-                Error::coded(
-                    "exitedAtOnce",
-                    format!("{name} ended as soon as it started, with code {code}"),
-                    [("name", name.clone()), ("code", code.to_string())],
-                )
-                .describe()
+            let error = underneath.or_else(|| {
+                ended_at_once(exit_code, started.elapsed(), typed).then(|| {
+                    let code = exit_code.unwrap_or_default();
+                    Error::coded(
+                        "exitedAtOnce",
+                        format!("{name} ended as soon as it started, with code {code}"),
+                        [("name", name.clone()), ("code", code.to_string())],
+                    )
+                    .describe()
+                })
             });
             sink(TerminalEvent::Closed {
                 exit_code,
@@ -195,6 +212,7 @@ pub(super) fn spawn(
                     }
                     Command::Close => {
                         typed_in.store(true, Ordering::Relaxed);
+                        closed_in.store(true, Ordering::Relaxed);
                         let _ = killer.kill();
                         break;
                     }

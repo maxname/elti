@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
@@ -32,6 +32,11 @@ unicode-normalization = "0.1"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"
+# Containers on this computer: the Docker Engine API (Podman answers it too)
+# on its Unix socket, Windows named pipe or plain HTTP. No TLS: a context
+# that needs it, or SSH, goes through the command line instead.
+bollard = { version = "0.21", default-features = false, features = ["http", "pipe"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 # The vault's master key in the iOS Keychain, kept on this device only
 # (vault/keystore.rs).

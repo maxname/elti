@@ -28,7 +28,8 @@ impl Vault {
     /// Saves a profile from the sheet, or what the user changed about a
     /// found one (its name, whether it is hidden, whether the menus offer
     /// it). A command needs a program, arguments that close their quotes
-    /// and variables with names. Returns the profile's id.
+    /// and variables with names; a container profile names its engine and
+    /// container. Returns the profile's id.
     pub fn save_profile(&self, input: ProfileInput) -> Result<Id> {
         let source = input.source.clone().ok_or(Error::NotFound("profile"))?;
         let (id, name, source) = match source {
@@ -80,12 +81,66 @@ impl Vault {
                 };
                 (input.id.unwrap_or_else(Id::new_v4), name, source)
             }
+            ProfileSource::Container {
+                engine,
+                target,
+                shell,
+                user,
+                root,
+                cwd,
+            } => {
+                let (engine, target) = (engine.trim().to_owned(), target.trim().to_owned());
+                if engine.is_empty() || target.is_empty() {
+                    return Err(Error::coded(
+                        "required.container",
+                        "which container is required",
+                        [],
+                    ));
+                }
+                let shell = match shell {
+                    ContainerShell::Other { command } => {
+                        let command = command.trim().to_owned();
+                        if command.is_empty() {
+                            return Err(Error::coded(
+                                "required.shellCommand",
+                                "the shell to run is required",
+                                [],
+                            ));
+                        }
+                        // Split for the container's Linux, not for this computer.
+                        environments::split_args(&command, false)?;
+                        ContainerShell::Other { command }
+                    }
+                    shell => shell,
+                };
+                let source = ProfileSource::Container {
+                    engine,
+                    target,
+                    shell,
+                    user: user.trim().to_owned(),
+                    root,
+                    cwd: cwd.trim().to_owned(),
+                };
+                // A found container's profile keeps the id it was found
+                // under; another for the same container gets one of its own.
+                (
+                    input.id.unwrap_or_else(Id::new_v4),
+                    input.name.trim().to_owned(),
+                    source,
+                )
+            }
         };
         self.mutate(|data| {
             let before = data.profiles.iter().find(|p| p.id == id);
-            // A found one and one of the user's own never share an id.
+            // A found one and one of the user's own never share an id. A
+            // found container, once changed, is a container profile.
             if let Some(before) = before
                 && std::mem::discriminant(&before.source) != std::mem::discriminant(&source)
+                && !matches!(
+                    (&before.source, &source),
+                    (ProfileSource::Found { key }, ProfileSource::Container { .. })
+                        if key.starts_with(crate::containers::KEY_PREFIX)
+                )
             {
                 return Err(Error::NotFound("profile"));
             }
@@ -357,6 +412,97 @@ mod tests {
         vault.delete_profile(own).unwrap();
         assert!(vault.data().tombstones.contains_key(&own));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_container_profile_follows_its_service_and_takes_over_the_found_record() {
+        let (vault, dir) = new_vault();
+        let key = crate::containers::container_key("docker:desktop-linux", "compose:acme-api/api");
+        let id = found_id(&key);
+        // Opened once: a found record.
+        vault.record_profile_opened(id, Some(key.clone())).unwrap();
+        let container = |shell: ContainerShell| ProfileInput {
+            id: Some(id),
+            name: " API ".into(),
+            source: Some(ProfileSource::Container {
+                engine: " docker:desktop-linux ".into(),
+                target: "compose:acme-api/api".into(),
+                shell,
+                user: " node ".into(),
+                root: false,
+                cwd: " /app ".into(),
+            }),
+            hidden: None,
+            in_menu: true,
+            make_default: false,
+        };
+        // Edited: the record becomes a container profile, and keeps when it was opened.
+        assert_eq!(
+            vault
+                .save_profile(container(ContainerShell::BashThenSh))
+                .unwrap(),
+            id
+        );
+        let kept = vault.profiles();
+        assert_eq!(kept.profiles.len(), 1);
+        let profile = &kept.profiles[0];
+        assert_eq!(profile.name, "API");
+        assert!(profile.last_opened_at.is_some());
+        match &profile.source {
+            ProfileSource::Container {
+                engine, user, cwd, ..
+            } => {
+                assert_eq!(engine, "docker:desktop-linux");
+                assert_eq!(user, "node");
+                assert_eq!(cwd, "/app");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Another shell of one's own needs a command that splits.
+        let code = |shell| {
+            vault
+                .save_profile(container(shell))
+                .unwrap_err()
+                .describe()
+                .code
+        };
+        assert_eq!(
+            code(ContainerShell::Other {
+                command: "  ".into()
+            }),
+            "required.shellCommand"
+        );
+        assert_eq!(
+            code(ContainerShell::Other {
+                command: "zsh -c 'x".into()
+            }),
+            "argsUnclosedQuote"
+        );
+        let mut nowhere = container(ContainerShell::Sh);
+        nowhere.source = Some(ProfileSource::Container {
+            engine: String::new(),
+            target: "name:redis".into(),
+            shell: ContainerShell::Sh,
+            user: String::new(),
+            root: true,
+            cwd: String::new(),
+        });
+        assert_eq!(
+            vault.save_profile(nowhere).unwrap_err().describe().code,
+            "required.container"
+        );
+        // Forgotten: no tombstone, as it never travels.
+        vault.delete_profile(id).unwrap();
+        assert!(vault.data().tombstones.is_empty());
+        // A shell's found record cannot become a container profile.
+        let shell = found_id("shell:/bin/zsh");
+        vault
+            .record_profile_opened(shell, Some("shell:/bin/zsh".into()))
+            .unwrap();
+        let mut stolen = container(ContainerShell::Sh);
+        stolen.id = Some(shell);
+        assert!(vault.save_profile(stolen).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

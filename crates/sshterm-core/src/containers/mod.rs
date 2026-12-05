@@ -1,0 +1,1048 @@
+//! Containers on this computer: Docker (every context) and Podman.
+//!
+//! Elti finds the engines without asking them ([`Engines::find`]): the
+//! contexts of the Docker CLI and the socket each points at, the default
+//! socket, Podman's rootless socket, a Podman machine. Each is then asked for
+//! its containers, running and stopped: over the Engine API where it can be
+//! reached (a Unix socket, a Windows named pipe, plain HTTP; Podman answers
+//! the same API), with the command line where only that works (a Podman
+//! machine, a context over SSH or TLS). What an engine says when it cannot
+//! answer becomes a note with what helps ([`Problem`]).
+//!
+//! The list is kept ([`Containers::look`]) and follows the engines by
+//! itself: a running engine tells of every container that starts, stops or
+//! goes ([`Engines::watch`]), and one that is not running is asked again
+//! now and then, so that it is noticed when it starts.
+//!
+//! A container becomes an environment profile ([`crate::environments`]) by
+//! its compose service, or by its name when it has none ([`Container::target`]):
+//! a container made anew for the same service opens the same way. A shell in
+//! it runs through the engine's command line (`docker exec -it`) in a
+//! pseudo-terminal, like any local shell ([`exec_launch`]).
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod api;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod cli;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod find;
+mod inspect;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde::Serialize;
+use tokio::sync::{mpsc, watch};
+
+use crate::environments::Launch;
+use crate::error::{Described, Error, Result};
+use crate::model::now_ms;
+
+pub use inspect::{from_inspect, parse_time};
+
+/// How the keys of found containers begin: `container:docker:desktop-linux/compose:acme-api/api`.
+pub const KEY_PREFIX: &str = "container:";
+
+/// How long an engine may take to list its containers.
+const LIST_LIMIT: Duration = Duration::from_secs(8);
+/// How long finding out whether a container has bash may take.
+const BASH_LIMIT: Duration = Duration::from_secs(3);
+/// How often an engine that is not running is asked again.
+const RECHECK: Duration = Duration::from_secs(10);
+/// How long to wait for a burst of events to end before listing again.
+const SETTLE: Duration = Duration::from_millis(300);
+/// How many containers are asked about bash at once.
+const PROBES_AT_ONCE: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineKind {
+    Docker,
+    Podman,
+}
+
+impl EngineKind {
+    /// The engine's command-line program.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+        }
+    }
+}
+
+/// How Elti reaches an engine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Endpoint {
+    /// The Engine API: `unix:///var/run/docker.sock`,
+    /// `npipe:////./pipe/docker_engine`, `tcp://127.0.0.1:2375`.
+    Api { address: String },
+    /// Only through the command line: a Podman machine, a context over SSH
+    /// or TLS.
+    Cli,
+}
+
+/// An engine on this computer, as found without asking it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineSpec {
+    /// The same every time it is found: `docker:desktop-linux`,
+    /// `docker:default`, `podman:rootless`, `podman:machine`.
+    pub id: String,
+    pub kind: EngineKind,
+    /// As the list names it: "Docker Desktop", "colima", "Docker", "Podman".
+    pub name: String,
+    /// The Docker context it is (`--context`).
+    pub context: Option<String>,
+    /// The Podman connection it is (`--connection`), where not the default.
+    pub connection: Option<String>,
+    /// The socket it listens on, where it is a file here.
+    pub socket: Option<String>,
+    pub rootless: bool,
+    /// A Podman machine: a virtual machine of Podman's own.
+    pub machine: bool,
+    #[serde(skip)]
+    pub endpoint: Endpoint,
+    /// The command-line program, for `exec` and for what the API cannot reach.
+    #[serde(skip)]
+    pub cli: Option<PathBuf>,
+    /// What starts it, where Elti knows: `colima start`, `podman machine start`.
+    pub start_with: Option<String>,
+    /// It is Docker Desktop, which Elti can open.
+    pub desktop: bool,
+}
+
+impl EngineSpec {
+    /// The arguments that make the command line speak to this engine.
+    pub fn cli_args(&self) -> Vec<String> {
+        match (self.kind, &self.context, &self.connection) {
+            (EngineKind::Docker, Some(context), _) => vec!["--context".into(), context.clone()],
+            (EngineKind::Podman, _, Some(connection)) => {
+                vec!["--connection".into(), connection.clone()]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContainerState {
+    Created,
+    Running,
+    Paused,
+    Restarting,
+    Removing,
+    Exited,
+    Dead,
+}
+
+impl ContainerState {
+    /// As Docker and Podman say it (`State.Status`).
+    pub fn parse(text: &str) -> Self {
+        match text.to_ascii_lowercase().as_str() {
+            "running" => Self::Running,
+            "paused" => Self::Paused,
+            "restarting" => Self::Restarting,
+            "removing" => Self::Removing,
+            "created" | "configured" | "initialized" => Self::Created,
+            "dead" => Self::Dead,
+            _ => Self::Exited,
+        }
+    }
+}
+
+/// The compose project and service a container was made for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compose {
+    pub project: String,
+    pub service: String,
+    /// Which of the service's containers it is, from 1.
+    pub number: u32,
+}
+
+/// A container, running or not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Container {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: ContainerState,
+    pub exit_code: Option<i64>,
+    /// Stopped because it ran out of memory.
+    pub oom_killed: bool,
+    pub restarts: u32,
+    /// In milliseconds since the Unix epoch.
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    /// `3000→3000`, or the container's port alone where it is not published.
+    pub ports: Vec<String>,
+    pub compose: Option<Compose>,
+    /// The image's user and folder, where it sets them.
+    pub user: String,
+    pub workdir: String,
+    /// Whether it has bash, once asked; only running ones are asked.
+    pub has_bash: Option<bool>,
+}
+
+impl Container {
+    /// What its profile follows: its compose service, or its name.
+    pub fn target(&self) -> String {
+        match &self.compose {
+            Some(compose) if compose.number > 1 => {
+                format!(
+                    "compose:{}/{}#{}",
+                    compose.project, compose.service, compose.number
+                )
+            }
+            Some(compose) => format!("compose:{}/{}", compose.project, compose.service),
+            None => format!("name:{}", self.name),
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        matches!(self.state, ContainerState::Running)
+    }
+}
+
+/// The key of a found container: its engine and what it follows.
+pub fn container_key(engine: &str, target: &str) -> String {
+    format!("{KEY_PREFIX}{engine}/{target}")
+}
+
+/// The engine and the target of a found container's key.
+pub fn split_key(key: &str) -> Option<(&str, &str)> {
+    key.strip_prefix(KEY_PREFIX)?.split_once('/')
+}
+
+/// The compose project and service a target names.
+pub fn compose_of_target(target: &str) -> Option<(String, String)> {
+    let rest = target.strip_prefix("compose:")?;
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let (project, service) = rest.split_once('/')?;
+    Some((project.to_owned(), service.to_owned()))
+}
+
+/// The name a target shows when there is no container for it.
+pub fn name_of_target(target: &str) -> String {
+    if let Some((_, service)) = compose_of_target(target) {
+        return service;
+    }
+    target.strip_prefix("name:").unwrap_or(target).to_owned()
+}
+
+/// Why an engine did not list its containers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Its socket is not there, or nothing listens on it.
+    NotRunning,
+    /// The socket is there, and the user may not use it.
+    NoAccess,
+    /// It did not answer in time.
+    NotAnswering,
+    /// Anything else, in the engine's words.
+    Failed(String),
+}
+
+/// Something the user can do about an engine that did not answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EngineAction {
+    OpenDockerDesktop,
+    TryAgain,
+    /// A command to copy and run in a terminal.
+    CopyCommand {
+        command: String,
+    },
+}
+
+/// An engine that did not answer: why, said with a code the UI words, and
+/// what helps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub reason: Described,
+    pub actions: Vec<EngineAction>,
+}
+
+/// What usermod line gives the user the Docker socket on Linux.
+pub const DOCKER_GROUP_COMMAND: &str = "sudo usermod -aG docker $USER";
+
+/// Words and actions for `failure` of `engine`.
+pub fn problem(engine: &EngineSpec, failure: &Failure) -> Problem {
+    let name = engine.name.clone();
+    let socket = engine.socket.clone().unwrap_or_default();
+    let coded = |code: &str, args: Vec<(&'static str, String)>, message: String| Described {
+        code: code.to_owned(),
+        args: args
+            .into_iter()
+            .chain([("name", name.clone())])
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+        message,
+        cause: None,
+    };
+    match failure {
+        Failure::NotRunning if engine.desktop => Problem {
+            reason: coded(
+                "dockerDesktopNotRunning",
+                vec![],
+                format!("{name} is not running"),
+            ),
+            actions: vec![EngineAction::OpenDockerDesktop],
+        },
+        Failure::NotRunning => Problem {
+            reason: match &engine.start_with {
+                Some(start) => coded(
+                    "engineNotRunningStart",
+                    vec![("start", start.clone())],
+                    format!("{name} is not running: start it with {start}"),
+                ),
+                None => coded("engineNotRunning", vec![], format!("{name} is not running")),
+            },
+            actions: vec![EngineAction::TryAgain],
+        },
+        // The docker group is how Linux gives the socket out.
+        Failure::NoAccess if engine.kind == EngineKind::Docker && cfg!(target_os = "linux") => {
+            Problem {
+                reason: coded(
+                    "engineNoAccessGroup",
+                    vec![
+                        ("path", socket.clone()),
+                        ("command", DOCKER_GROUP_COMMAND.into()),
+                    ],
+                    format!("no access to {socket}: add yourself to the docker group"),
+                ),
+                actions: vec![
+                    EngineAction::CopyCommand {
+                        command: DOCKER_GROUP_COMMAND.into(),
+                    },
+                    EngineAction::TryAgain,
+                ],
+            }
+        }
+        Failure::NoAccess => Problem {
+            reason: coded(
+                "engineNoAccess",
+                vec![("path", socket.clone())],
+                format!("no access to {socket}"),
+            ),
+            actions: vec![EngineAction::TryAgain],
+        },
+        Failure::NotAnswering => Problem {
+            reason: coded(
+                "engineNotAnswering",
+                vec![],
+                format!("{name} did not answer in time"),
+            ),
+            actions: vec![EngineAction::TryAgain],
+        },
+        Failure::Failed(reason) => Problem {
+            reason: coded(
+                "engineFailed",
+                vec![("reason", reason.clone())],
+                format!("{name} did not list its containers: {reason}"),
+            ),
+            actions: vec![EngineAction::TryAgain],
+        },
+    }
+}
+
+/// What an engine said when asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// "Docker Desktop 4.37.1", "27.3.1", "5.2.0".
+    pub version: Option<String>,
+    pub containers: Vec<Container>,
+}
+
+/// One engine, asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineReport {
+    #[serde(flatten)]
+    pub spec: EngineSpec,
+    pub version: Option<String>,
+    /// Set when it did not list its containers.
+    pub problem: Option<Problem>,
+    pub containers: Vec<Container>,
+}
+
+/// One look at every engine.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Look {
+    pub engines: Vec<EngineReport>,
+    /// When, in milliseconds since the Unix epoch.
+    pub checked_at: i64,
+    /// Which request for a look it answers: a look asked for after it began
+    /// needs another.
+    #[serde(skip)]
+    pub(crate) ticket: u64,
+}
+
+impl Look {
+    pub fn engine(&self, id: &str) -> Option<&EngineReport> {
+        self.engines.iter().find(|e| e.spec.id == id)
+    }
+
+    /// The container a profile follows: a running one first, as there may
+    /// be a stopped one of the same name or service beside it.
+    pub fn container(&self, engine: &str, target: &str) -> Option<&Container> {
+        let containers = &self.engine(engine)?.containers;
+        let mut matching = containers.iter().filter(|c| c.target() == target);
+        let first = matching.next()?;
+        Some(
+            std::iter::once(first)
+                .chain(matching)
+                .find(|c| c.running())
+                .unwrap_or(first),
+        )
+    }
+}
+
+/// Reaching the engines: the real ones on this computer, or a fake one in
+/// tests.
+#[async_trait]
+pub trait Engines: Send + Sync {
+    /// The engines on this computer, as far as can be told without asking
+    /// them: files and programs only. May block.
+    fn find(&self) -> Vec<EngineSpec>;
+    async fn list(&self, engine: &EngineSpec) -> std::result::Result<Listing, Failure>;
+    /// Whether a running container has bash; `None` when that could not be
+    /// told (no answer, no `sh` to ask with).
+    async fn has_bash(&self, engine: &EngineSpec, container: &str) -> Option<bool>;
+    /// One container as it is now; `None` when it is gone.
+    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container>;
+    async fn start(&self, engine: &EngineSpec, container: &str) -> Result<()>;
+    /// A message for each change to the engine's containers, until it stops
+    /// telling (it went away). `None` when it cannot tell at all.
+    async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>>;
+}
+
+/// The engines of this computer. On iOS and Android there are none.
+pub fn local_engines() -> Arc<dyn Engines> {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        Arc::new(Local)
+    }
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        Arc::new(NoEngines)
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+pub struct NoEngines;
+
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+#[async_trait]
+impl Engines for NoEngines {
+    fn find(&self) -> Vec<EngineSpec> {
+        Vec::new()
+    }
+    async fn list(&self, _: &EngineSpec) -> std::result::Result<Listing, Failure> {
+        Err(Failure::NotRunning)
+    }
+    async fn has_bash(&self, _: &EngineSpec, _: &str) -> Option<bool> {
+        None
+    }
+    async fn inspect(&self, _: &EngineSpec, _: &str) -> Option<Container> {
+        None
+    }
+    async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
+        Err(Error::Unsupported("containers"))
+    }
+    async fn watch(&self, _: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+        None
+    }
+}
+
+/// The engines of this computer: the API where it can be reached, the
+/// command line where not.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+struct Local;
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[async_trait]
+impl Engines for Local {
+    fn find(&self) -> Vec<EngineSpec> {
+        find::engines()
+    }
+
+    async fn list(&self, engine: &EngineSpec) -> std::result::Result<Listing, Failure> {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::list(address).await,
+            Endpoint::Cli => cli::list(engine).await,
+        }
+    }
+
+    async fn has_bash(&self, engine: &EngineSpec, container: &str) -> Option<bool> {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::has_bash(address, container).await,
+            Endpoint::Cli => cli::has_bash(engine, container).await,
+        }
+    }
+
+    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container> {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::inspect(address, container).await,
+            Endpoint::Cli => cli::inspect(engine, container).await,
+        }
+    }
+
+    async fn start(&self, engine: &EngineSpec, container: &str) -> Result<()> {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::start(address, container).await,
+            Endpoint::Cli => cli::start(engine, container).await,
+        }
+    }
+
+    async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::watch(address).await,
+            Endpoint::Cli => cli::watch(engine).await,
+        }
+    }
+}
+
+/// What asks a container's `sh` whether there is a bash: it prints one of
+/// two words, as exit codes differ (busybox says 127 where bash says 1).
+pub(crate) const BASH_PROBE: &str =
+    "if command -v bash >/dev/null 2>&1; then echo elti-bash-yes; else echo elti-bash-no; fi";
+
+/// What [`BASH_PROBE`] printed: `None` when it printed neither word (no
+/// `sh` to ask with).
+pub(crate) fn bash_answer(printed: &str) -> Option<bool> {
+    if printed.contains("elti-bash-yes") {
+        Some(true)
+    } else if printed.contains("elti-bash-no") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Whether an event of an engine changes its list: a container made,
+/// started, stopped, renamed or removed; not what `exec` does inside one
+/// (asking for bash would otherwise list again, and again).
+pub(crate) fn changes_list(action: &str) -> bool {
+    let action = action.split(':').next().unwrap_or(action).trim();
+    matches!(
+        action,
+        "create"
+            | "start"
+            | "restart"
+            | "die"
+            | "stop"
+            | "kill"
+            | "oom"
+            | "pause"
+            | "unpause"
+            | "rename"
+            | "destroy"
+            | "remove"
+            | "update"
+            | "cleanup"
+    )
+}
+
+type OnChange = Arc<dyn Fn() + Send + Sync>;
+
+/// The containers of this computer, as last looked at, kept up to date.
+pub struct Containers {
+    engines: Arc<dyn Engines>,
+    /// The last look; `None` until the first is done.
+    look: watch::Sender<Option<Arc<Look>>>,
+    /// One look at a time.
+    looking: tokio::sync::Mutex<()>,
+    /// Whether a container has bash, by engine and container ID: it does
+    /// not change while the container lives.
+    bash: Mutex<HashMap<(String, String), bool>>,
+    on_change: Mutex<Option<OnChange>>,
+    /// Watching the engines of the last look; replaced on the next.
+    watching: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Looks asked for so far.
+    tickets: std::sync::atomic::AtomicU64,
+}
+
+impl Containers {
+    pub fn new(engines: Arc<dyn Engines>) -> Arc<Self> {
+        Arc::new(Self {
+            engines,
+            look: watch::channel(None).0,
+            looking: tokio::sync::Mutex::new(()),
+            bash: Mutex::new(HashMap::new()),
+            on_change: Mutex::new(None),
+            watching: Mutex::new(Vec::new()),
+            tickets: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+
+    /// Called whenever the list changes by itself: an engine told of a
+    /// container, one started, bash was found.
+    pub fn on_change(&self, notify: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.on_change) = Some(Arc::new(notify));
+    }
+
+    fn changed(&self) {
+        let notify = lock(&self.on_change).clone();
+        if let Some(notify) = notify {
+            notify();
+        }
+    }
+
+    /// The last look, without looking.
+    pub fn cached(&self) -> Option<Arc<Look>> {
+        self.look.borrow().clone()
+    }
+
+    /// The containers: as last looked at, or looked at anew when `again`
+    /// or never yet. Waits at most `wait` for a new look; one that takes
+    /// longer goes on, and is announced ([`Containers::on_change`]) when
+    /// done. `None` while the first look is still going.
+    pub async fn look(self: &Arc<Self>, again: bool, wait: Duration) -> Option<Arc<Look>> {
+        let cached = self.cached();
+        if !again && cached.is_some() {
+            return cached;
+        }
+        let ticket = self
+            .tickets
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        let mut seen = self.look.subscribe();
+        seen.mark_unchanged();
+        let this = self.clone();
+        tokio::spawn(async move { this.look_now(ticket).await });
+        let fresh = |look: &Option<Arc<Look>>| look.as_ref().is_some_and(|l| l.ticket >= ticket);
+        match tokio::time::timeout(wait, seen.wait_for(fresh)).await {
+            Ok(Ok(look)) => look.clone(),
+            _ => self.cached(),
+        }
+    }
+
+    async fn look_now(self: &Arc<Self>, ticket: u64) {
+        let _one = self.looking.lock().await;
+        if self.cached().is_some_and(|l| l.ticket >= ticket) {
+            return;
+        }
+        // Whoever asked while this waited is answered by this look too.
+        let ticket = self
+            .tickets
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .max(ticket);
+        let engines = self.engines.clone();
+        let specs = tokio::task::spawn_blocking(move || engines.find())
+            .await
+            .unwrap_or_default();
+        let reports =
+            futures_util::future::join_all(specs.into_iter().map(|spec| self.report(spec))).await;
+        let look = Arc::new(Look {
+            engines: reports,
+            checked_at: now_ms(),
+            ticket,
+        });
+        self.look.send_replace(Some(look.clone()));
+        self.changed();
+        self.watch_all(&look);
+        self.probe_bash(&look);
+    }
+
+    /// Asks one engine for its containers.
+    async fn report(&self, spec: EngineSpec) -> EngineReport {
+        let listed = match tokio::time::timeout(LIST_LIMIT, self.engines.list(&spec)).await {
+            Ok(listed) => listed,
+            Err(_) => Err(Failure::NotAnswering),
+        };
+        match listed {
+            Ok(listing) => {
+                let known = lock(&self.bash).clone();
+                let containers = listing
+                    .containers
+                    .into_iter()
+                    .map(|mut c| {
+                        c.has_bash = c
+                            .has_bash
+                            .or_else(|| known.get(&(spec.id.clone(), c.id.clone())).copied());
+                        c
+                    })
+                    .collect();
+                EngineReport {
+                    spec,
+                    version: listing.version,
+                    problem: None,
+                    containers,
+                }
+            }
+            Err(failure) => EngineReport {
+                problem: Some(problem(&spec, &failure)),
+                spec,
+                version: None,
+                containers: Vec::new(),
+            },
+        }
+    }
+
+    /// Lists one engine again and puts what it says in the look. True when
+    /// that changed anything.
+    async fn relist(&self, engine: &str) -> bool {
+        let Some(spec) = self
+            .cached()
+            .and_then(|l| l.engine(engine).map(|e| e.spec.clone()))
+        else {
+            return false;
+        };
+        let report = self.report(spec).await;
+        let mut changed = false;
+        self.look.send_if_modified(|look| {
+            let Some(current) = look else { return false };
+            let Some(at) = current.engines.iter().position(|e| e.spec.id == engine) else {
+                return false;
+            };
+            if current.engines[at] == report {
+                return false;
+            }
+            let mut next = (**current).clone();
+            next.engines[at] = report.clone();
+            next.checked_at = now_ms();
+            *look = Some(Arc::new(next));
+            changed = true;
+            true
+        });
+        changed
+    }
+
+    /// Follows every engine of `look` until the next look: the events of
+    /// one that runs, a question now and then to one that does not.
+    fn watch_all(self: &Arc<Self>, look: &Look) {
+        let mut watching = lock(&self.watching);
+        for task in watching.drain(..) {
+            task.abort();
+        }
+        for report in &look.engines {
+            let this = self.clone();
+            let engine = report.spec.id.clone();
+            watching.push(tokio::spawn(async move { this.follow(engine).await }));
+        }
+    }
+
+    async fn follow(self: Arc<Self>, engine: String) {
+        loop {
+            let Some(report) = self.cached().and_then(|l| l.engine(&engine).cloned()) else {
+                return;
+            };
+            if report.problem.is_some() {
+                tokio::time::sleep(RECHECK).await;
+            } else if let Some(mut events) = self.engines.watch(&report.spec).await {
+                while events.recv().await.is_some() {
+                    // A compose up is a burst of events: one list for all.
+                    tokio::time::sleep(SETTLE).await;
+                    while events.try_recv().is_ok() {}
+                    if self.relist(&engine).await {
+                        self.changed();
+                        if let Some(look) = self.cached() {
+                            self.probe_bash(&look);
+                        }
+                    }
+                }
+                // It stopped telling: gone away, most likely.
+            } else {
+                tokio::time::sleep(RECHECK).await;
+            }
+            if self.relist(&engine).await {
+                self.changed();
+                if let Some(look) = self.cached() {
+                    self.probe_bash(&look);
+                }
+            }
+        }
+    }
+
+    /// Asks the running containers not yet asked whether they have bash,
+    /// a few at a time, and puts what they say in the look.
+    fn probe_bash(self: &Arc<Self>, look: &Look) {
+        let asked = lock(&self.bash).clone();
+        let todo: Vec<(EngineSpec, String)> = look
+            .engines
+            .iter()
+            .flat_map(|e| {
+                e.containers
+                    .iter()
+                    .filter(|c| c.running() && c.has_bash.is_none())
+                    .filter(|c| !asked.contains_key(&(e.spec.id.clone(), c.id.clone())))
+                    .map(|c| (e.spec.clone(), c.id.clone()))
+            })
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        let this = self.clone();
+        tokio::spawn(async move {
+            use futures_util::StreamExt;
+            let answers: Vec<_> = futures_util::stream::iter(todo)
+                .map(|(spec, id)| {
+                    let this = this.clone();
+                    async move {
+                        let found = this.ask_bash(&spec, &id).await;
+                        (spec.id, id, found)
+                    }
+                })
+                .buffer_unordered(PROBES_AT_ONCE)
+                .collect()
+                .await;
+            let found: Vec<_> = answers
+                .into_iter()
+                .filter_map(|(engine, id, found)| found.map(|f| (engine, id, f)))
+                .collect();
+            if found.is_empty() {
+                return;
+            }
+            let modified = this.look.send_if_modified(|look| {
+                let Some(current) = look else { return false };
+                let mut next = (**current).clone();
+                let mut any = false;
+                for (engine, id, has) in &found {
+                    for report in next.engines.iter_mut().filter(|e| &e.spec.id == engine) {
+                        for c in report.containers.iter_mut().filter(|c| &c.id == id) {
+                            if c.has_bash != Some(*has) {
+                                c.has_bash = Some(*has);
+                                any = true;
+                            }
+                        }
+                    }
+                }
+                if any {
+                    *look = Some(Arc::new(next));
+                }
+                any
+            });
+            if modified {
+                this.changed();
+            }
+        });
+    }
+
+    async fn ask_bash(&self, spec: &EngineSpec, container: &str) -> Option<bool> {
+        let key = (spec.id.clone(), container.to_owned());
+        if let Some(known) = lock(&self.bash).get(&key) {
+            return Some(*known);
+        }
+        let found = tokio::time::timeout(BASH_LIMIT, self.engines.has_bash(spec, container))
+            .await
+            .ok()
+            .flatten();
+        if let Some(found) = found {
+            lock(&self.bash).insert(key, found);
+        }
+        found
+    }
+
+    /// The engine of a profile, as last looked at.
+    pub fn engine(&self, id: &str) -> Option<EngineSpec> {
+        self.cached()
+            .and_then(|l| l.engine(id).map(|e| e.spec.clone()))
+    }
+
+    /// Whether a running container has bash: as found out before, or asked now.
+    pub async fn has_bash(&self, engine: &EngineSpec, container: &str) -> Option<bool> {
+        self.ask_bash(engine, container).await
+    }
+
+    /// A container as it is now; `None` when it is gone or the engine does
+    /// not answer.
+    pub async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container> {
+        tokio::time::timeout(LIST_LIMIT, self.engines.inspect(engine, container))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Starts a stopped container (the user asked: Elti never does by itself).
+    pub async fn start(&self, engine: &EngineSpec, container: &str) -> Result<()> {
+        match tokio::time::timeout(
+            Duration::from_secs(30),
+            self.engines.start(engine, container),
+        )
+        .await
+        {
+            Ok(done) => done?,
+            Err(_) => {
+                return Err(Error::coded(
+                    "containerStartTimeout",
+                    format!("{container} did not start in time"),
+                    [("name", container.to_owned())],
+                ));
+            }
+        }
+        // Its events would tell soon; the list is right at once.
+        if self.relist(&engine.id).await {
+            self.changed();
+        }
+        Ok(())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What runs a shell in a container: the engine's command line, `exec -it`,
+/// in a pseudo-terminal like any local shell. `user` and `cwd` empty leave
+/// the image's.
+pub fn exec_launch(
+    engine: &EngineSpec,
+    container: &str,
+    name: &str,
+    user: &str,
+    cwd: &str,
+    shell: &[String],
+    home: &std::path::Path,
+) -> Result<Launch> {
+    let program = engine.cli.clone().ok_or_else(|| {
+        let program = engine.kind.program().to_owned();
+        Error::coded(
+            "containerCliMissing",
+            format!("{program} is not installed: Elti opens a shell in a container with it"),
+            [("program", program), ("engine", engine.name.clone())],
+        )
+    })?;
+    let mut args = engine.cli_args();
+    args.extend(
+        [
+            "exec",
+            "-it",
+            "-e",
+            "TERM=xterm-256color",
+            "-e",
+            "COLORTERM=truecolor",
+        ]
+        .map(String::from),
+    );
+    if !user.trim().is_empty() {
+        args.extend(["-u".to_owned(), user.trim().to_owned()]);
+    }
+    if !cwd.trim().is_empty() {
+        args.extend(["-w".to_owned(), cwd.trim().to_owned()]);
+    }
+    args.push(container.to_owned());
+    args.extend(shell.iter().cloned());
+    Ok(Launch {
+        name: name.to_owned(),
+        program,
+        args,
+        cwd: if home.is_dir() {
+            home.to_path_buf()
+        } else {
+            std::env::temp_dir()
+        },
+        env: Vec::new(),
+    })
+}
+
+/// The shell to run where the profile says "bash, then sh": bash where the
+/// container has it, sh where not (the terminal says so first), and where
+/// that is not known, sh deciding for itself.
+pub fn bash_then_sh(has_bash: Option<bool>) -> (Vec<String>, bool) {
+    match has_bash {
+        Some(true) => (vec!["bash".into()], false),
+        Some(false) => (vec!["sh".into()], true),
+        None => (
+            vec![
+                "sh".into(),
+                "-c".into(),
+                "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi".into(),
+            ],
+            false,
+        ),
+    }
+}
+
+/// What to tell when a shell in container `name` ended and the container
+/// is now as `now` says (`None`: removed): that it stopped, when it did,
+/// with its exit code and what that code usually means; or nothing, when
+/// it still runs (the shell itself was left).
+pub fn stopped_under(name: &str, now: Option<&Container>) -> Option<Described> {
+    match now {
+        Some(container)
+            if container.running() || matches!(container.state, ContainerState::Restarting) =>
+        {
+            None
+        }
+        Some(container) => {
+            let code = container.exit_code;
+            let at = container.finished_at.unwrap_or_else(now_ms);
+            Some(
+                Error::coded(
+                    "containerStopped",
+                    format!(
+                        "the container {name} stopped (exit code {})",
+                        code.map_or("unknown".into(), |c| c.to_string())
+                    ),
+                    [
+                        ("name", name.to_owned()),
+                        ("at", at.to_string()),
+                        ("code", code.map(|c| c.to_string()).unwrap_or_default()),
+                        ("why", stop_reason(code, container.oom_killed).to_owned()),
+                    ],
+                )
+                .describe(),
+            )
+        }
+        None => Some(
+            Error::coded(
+                "containerRemoved",
+                format!("the container {name} was removed"),
+                [("name", name.to_owned())],
+            )
+            .describe(),
+        ),
+    }
+}
+
+/// Opens Docker Desktop, for a note that says it is not running.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn open_docker_desktop() -> Result<()> {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.args(["-a", "Docker"]);
+        c
+    } else if cfg!(windows) {
+        std::process::Command::new(r"C:\Program Files\Docker\Docker\Docker Desktop.exe")
+    } else {
+        let mut c = std::process::Command::new("systemctl");
+        c.args(["--user", "start", "docker-desktop"]);
+        c
+    };
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    command.spawn().map(|_| ()).map_err(|e| {
+        Error::coded(
+            "dockerDesktopNotOpened",
+            format!("Docker Desktop could not be opened: {e}"),
+            [("reason", e.to_string())],
+        )
+    })
+}
+
+/// Why a container stopped, said by its exit code: the code and what it
+/// usually means (`oom`, `killed`, `terminated`, `done`, `failed`).
+pub fn stop_reason(code: Option<i64>, oom_killed: bool) -> &'static str {
+    match code {
+        _ if oom_killed => "oom",
+        Some(137) => "killed",
+        Some(143) => "terminated",
+        Some(0) => "done",
+        _ => "failed",
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

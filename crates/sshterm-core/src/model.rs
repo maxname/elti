@@ -326,11 +326,49 @@ pub enum ProfileSource {
         #[serde(default)]
         env: Vec<EnvVar>,
     },
-    // Containers (Docker, Podman) come next, as another kind beside these.
+    /// A shell in a container of Docker or Podman on this computer. It
+    /// follows the container's compose service, or its name when it has
+    /// none, not its ID: a container made anew opens the same way.
+    #[serde(rename_all = "camelCase")]
+    Container {
+        /// The engine: `docker:desktop-linux`, `podman:rootless`
+        /// (`crate::containers::EngineSpec::id`).
+        engine: String,
+        /// `compose:acme-api/api` or `name:redis`
+        /// (`crate::containers::Container::target`).
+        target: String,
+        #[serde(default)]
+        shell: ContainerShell,
+        /// Who the shell runs as; empty for the image's user.
+        #[serde(default)]
+        user: String,
+        /// Runs the shell as root, whatever `user` says.
+        #[serde(default)]
+        root: bool,
+        /// Where the shell starts in the container; empty for the image's folder.
+        #[serde(default)]
+        cwd: String,
+    },
+}
+
+/// Which shell a container profile opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ContainerShell {
+    /// bash where the container has it, sh where it does not; the first
+    /// line of the terminal says so then.
+    #[default]
+    BashThenSh,
+    Sh,
+    /// A command of the user's own, split as a shell would.
+    #[serde(rename_all = "camelCase")]
+    Other {
+        command: String,
+    },
 }
 
 /// Something a terminal tab can be opened with (Environments): a shell found
-/// on this computer or a command of the user's own.
+/// on this computer, a command of the user's own, a shell in a container.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {

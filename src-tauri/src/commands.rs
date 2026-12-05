@@ -169,6 +169,25 @@ pub fn profile_set_default(state: State<'_, AppState>, id: Option<Id>) -> Cmd<()
     core(&state)?.vault.set_default_profile(id).map_err(message)
 }
 
+/// Starts the stopped container a profile follows (Start and Reopen).
+#[tauri::command]
+pub async fn container_start(state: State<'_, AppState>, profile: Id) -> Cmd<()> {
+    core(&state)?.start_container(profile).await.map_err(message)
+}
+
+/// Opens Docker Desktop, from the note that says it is not running.
+#[tauri::command]
+pub fn docker_desktop_open() -> Cmd<()> {
+    #[cfg(desktop)]
+    {
+        sshterm_core::containers::open_docker_desktop().map_err(message)
+    }
+    #[cfg(mobile)]
+    {
+        Err(message(sshterm_core::Error::Unsupported("Docker Desktop")))
+    }
+}
+
 /// The main window's open sessions changed, or the vault did: the menu bar
 /// item (the icon in the system tray on Windows) shows them. Nothing to do
 /// where there is neither.
@@ -642,6 +661,9 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
                 })
                 .to_string(),
             ),
+            TerminalEvent::Note(note) => {
+                InvokeResponseBody::Json(json!({ "type": "note", "note": note }).to_string())
+            }
         };
         let _ = channel.send(body);
     })
