@@ -9,7 +9,7 @@ description: "关于下载、平台、数据存放位置、~/.ssh/config、智�
 
 ## 它能在 Windows、Linux 或 iOS 上运行吗？
 
-Elti 运行在 macOS 上。Windows 和 iOS 版已在计划中，内核在编写时就考虑了它们，但目前都还没有构建和测试。
+Elti 运行在 macOS 上。Windows 版即将推出：每次更改时 CI 都会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。这些页面描述的是 Mac；在 Windows 上，窗口会绘制自己的标题栏，带有最小化、最大化和关闭按钮，按键用文字书写（Mac 上的 <kbd>⌘</kbd> <kbd>T</kbd> 在那里是 <kbd>Ctrl</kbd>+<kbd>T</kbd>），而这些页面中说“这台 Mac”的地方，Elti 会说“这台电脑”。iOS 版已在计划中，内核在编写时就考虑了它，但目前还没有构建和测试。
 
 ## Elti 会更改我的 ~/.ssh/config 或 ~/.ssh/known_hosts 吗？
 

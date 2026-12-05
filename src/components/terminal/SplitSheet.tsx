@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Host, Id } from "../../lib/api";
 import { hostTarget } from "../../lib/format";
+import { onThisMachine, useOs } from "../../lib/platform";
 import type { SplitDirection } from "../../lib/store";
 import { useStore } from "../../lib/store";
 import { Button, FormRow, Hint, Popup, Sheet, SheetFooter, SheetForm, SheetTitle } from "../ui";
@@ -28,6 +29,7 @@ export function SplitSheet({
 }) {
   const hosts = useStore((s) => s.vault.hosts);
   const local = useStore((s) => s.info?.capabilities.localTerminal ?? false);
+  const os = useOs();
   const { t } = useTranslation();
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
   // The host it is split from, while it is still in the vault; otherwise the first there is.
@@ -62,7 +64,7 @@ export function SplitSheet({
       <SheetForm>
         <FormRow label={t("terminal.split.sessionOn")} htmlFor="split-host">
           <Popup id="split-host" value={choice} onChange={(event) => setChoice(event.target.value)}>
-            {local && <option value={LOCAL}>{t("terminal.split.thisComputer")}</option>}
+            {local && <option value={LOCAL}>{onThisMachine(os, { mac: t("terminal.split.thisMac"), windows: t("terminal.split.thisPc"), other: t("terminal.split.thisComputer") })}</option>}
             {sorted.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.label}

@@ -408,6 +408,10 @@ describe("the passphrase of a key", () => {
     render(<Prompts />);
     ask({ kind: "auth", id: "q3", prompt: passphrase({ keyFile: null }) });
     expect(screen.getByText(/^The key is locked with a passphrase\. It unlocks the key on this computer/)).toBeInTheDocument();
+    // On Windows the machine is "this PC", as Windows calls it.
+    act(() => useStore.setState({ info: { ...INFO, capabilities: { ...INFO.capabilities, os: "windows" } } }));
+    expect(screen.getByText(/^The key is locked with a passphrase\. It unlocks the key on this PC/)).toBeInTheDocument();
+    act(() => useStore.setState({ info: null }));
     const field = screen.getByPlaceholderText("Passphrase");
     fireEvent.change(screen.getByLabelText("Keep the key unlocked"), { target: { value: "once" } });
     fireEvent.change(field, { target: { value: "one" } });

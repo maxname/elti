@@ -7,7 +7,7 @@ Elti is at version 0.1 and has no release yet, so for now it is built from sourc
 
 ## What you need
 
-- A Mac. Elti runs on macOS; Windows and iOS are planned but are not built or tested today.
+- A Mac. Elti runs on macOS. Windows is on its way: CI builds and tests it there, but it has not been tried by hand yet. iOS is planned but is not built or tested today.
 - Rust 1.94 or newer.
 - Node.js with pnpm.
 - The Xcode command line tools (`xcode-select --install`).

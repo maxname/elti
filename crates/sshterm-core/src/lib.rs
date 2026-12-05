@@ -190,13 +190,9 @@ impl Core {
         sink: TerminalSink,
     ) -> Result<TerminalId> {
         let list = self.environments(false).await?;
-        let id = profile.or(list.default_profile).ok_or_else(|| {
-            Error::coded(
-                "noEnvironment",
-                "there is no shell on this computer to open",
-                [],
-            )
-        })?;
+        let id = profile
+            .or(list.default_profile)
+            .ok_or_else(|| Error::coded("noEnvironment", "there is no local shell to open", []))?;
         let view = list
             .profiles
             .iter()

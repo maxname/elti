@@ -49,6 +49,7 @@ import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForw
 import { hostColor } from "../lib/colors";
 import { formatDateTime, hostTarget } from "../lib/format";
 import { clauses, locale, t } from "../lib/i18n";
+import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { actionLabel, errorText, remedies } from "../lib/errors";
 import { mutate, notifyError, useStore } from "../lib/store";
 
@@ -71,9 +72,9 @@ const STATE = {
   failed: { tone: "bad", hollow: false, ink: "text-bad" },
 } as const;
 
-/** "This Mac" in the cases the sentences about a route need it. */
-function place(mac: boolean) {
-  const key = mac ? "mac" : "computer";
+/** "This Mac", "this PC" or "this computer" in the cases the sentences about a route need it. */
+function place(os: Os) {
+  const key = onThisMachine(os, { mac: "mac", windows: "pc", other: "computer" } as const);
   return {
     here: t(`forwards.place.${key}.here`),
     hereOf: t(`forwards.place.${key}.hereOf`),
@@ -136,7 +137,7 @@ export function ForwardsView() {
   const vault = useStore((s) => s.vault);
   const statuses = useStore((s) => s.forwardStatus);
   const query = useStore((s) => s.query);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
   const inspector = useInspector();
   const setSection = useStore((s) => s.setSection);
   const { t } = useTranslation();
@@ -333,7 +334,7 @@ export function ForwardsView() {
                 host={current.host}
                 status={statusOf(current.forward.id)}
                 dropped={drops.has(current.forward.id)}
-                mac={mac}
+                os={os}
                 onTurn={(on) => void turn(current.forward, on)}
                 onEdit={() => setEditing(current.forward)}
                 onDuplicate={() => setEditing({ copyOf: current.forward })}
@@ -370,7 +371,7 @@ export function ForwardsView() {
         <RuleSheet
           forward={editing === "new" || "copyOf" in editing ? null : editing}
           template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
-          mac={mac}
+          os={os}
           onSaved={(saved) => setSelected(saved.id)}
           onDelete={setDeleting}
           onClose={() => setEditing(null)}
@@ -442,7 +443,7 @@ function RuleDetails({
   host,
   status,
   dropped,
-  mac,
+  os,
   onTurn,
   onEdit,
   onDuplicate,
@@ -452,7 +453,7 @@ function RuleDetails({
   status: ForwardStatus;
   /** The tunnel has just gone down by itself: the lamp pulses once. */
   dropped: boolean;
-  mac: boolean;
+  os: Os;
   onTurn(on: boolean): void;
   onEdit(): void;
   onDuplicate(): void;
@@ -461,7 +462,7 @@ function RuleDetails({
   const state = STATE[status.state];
   const on = isOn(status);
   const live = status.state === "active";
-  const here = mac ? t("forwards.thisMac") : t("forwards.thisComputer");
+  const here = onThisMachine(os, { mac: t("forwards.thisMac"), windows: t("forwards.thisPc"), other: t("forwards.thisComputer") });
   const through = host?.label ?? t("forwards.deletedHost");
   const laptop = <Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
   const server = <Server size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />;
@@ -502,7 +503,7 @@ function RuleDetails({
               <Stop mark={hostMark} name={through} value={bindOf(forward)} />
               <Leg live={live}>{t("forwards.route.back")}</Leg>
               <Stop mark={laptop} name={here} />
-              <Leg live={live}>{t("forwards.route.connectsFrom", { from: place(mac).hereOf })}</Leg>
+              <Leg live={live}>{t("forwards.route.connectsFrom", { from: place(os).hereOf })}</Leg>
               <Stop mark={server} name={t("forwards.route.destination")} value={destinationOf(forward)} />
             </>
           ) : (
@@ -552,7 +553,7 @@ function validPort(text: string): boolean {
 function RuleSheet({
   forward,
   template,
-  mac,
+  os,
   onSaved,
   onDelete,
   onClose,
@@ -560,7 +561,7 @@ function RuleSheet({
   forward: PortForward | null;
   /** For a new rule: the one it starts as a copy of. */
   template: PortForward | null;
-  mac: boolean;
+  os: Os;
   onSaved(forward: PortForward): void;
   /** Asks to delete the rule; the question is another sheet, so this one closes first. */
   onDelete(forward: PortForward): void;
@@ -591,7 +592,7 @@ function RuleSheet({
   const port = t("forwards.sheet.portWord");
   const bind = `${bindAddress.trim() || "127.0.0.1"}:${bindPort || port}`;
   const destination = `${destHost.trim() || t("forwards.sheet.addressWord")}:${destPort || port}`;
-  const values = { bind, host, destination, ...place(mac) };
+  const values = { bind, host, destination, ...place(os) };
   const explanation = t(`forwards.sheet.explain.${kind}`, values);
 
   const save = async () => {

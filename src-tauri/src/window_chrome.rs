@@ -1,21 +1,23 @@
-//! The main window's frame.
+//! The windows' frames.
 //!
 //! On a Mac the page draws the title bar under the traffic lights
 //! (`titleBarStyle: Overlay` in tauri.conf.json). On Windows the page draws
 //! all of it, the Minimize, Maximize and Close buttons included
 //! (WinHosts.dc.html), so the window goes without the system's frame; the
-//! system still gives it its shadow, its edges to resize by and, on
-//! Windows 11, corners rounded to 8 px. Elsewhere the system's title bar stays.
+//! system still gives it its shadow, its edges to resize by, its system menu
+//! and, on Windows 11, corners rounded to 8 px. The Settings window is
+//! framed the same way. Elsewhere the system's title bar stays.
 //!
 //! tauri.conf.json describes the main window but leaves it to `create_main`
 //! (`"create": false`), so that the frame is right from the first frame
 //! rather than taken off a window already on screen.
 
-// Snap Layouts are a Windows matter; elsewhere only the tests use that half.
+// Snap Layouts and the system menu are a Windows matter; elsewhere only the
+// tests use that half.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use tauri::utils::config::WindowConfig;
-use tauri::{AppHandle, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
 pub const MAIN: &str = "main";
 
@@ -50,10 +52,28 @@ pub fn create_main(app: &AppHandle) -> tauri::Result<()> {
     };
     let window =
         WebviewWindowBuilder::from_config(app, &main_config(config, OWN_TITLE_BAR))?.build()?;
-    #[cfg(windows)]
-    win::round_corners(&window);
-    let _ = window;
+    finish(&window);
     Ok(())
+}
+
+/// A window made in code (Settings) with the frame this platform gets: on
+/// Windows none, the page drawing the title bar, as for the main window.
+pub fn framed<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    if OWN_TITLE_BAR {
+        builder.decorations(false).shadow(true)
+    } else {
+        builder
+    }
+}
+
+/// What a window without the system's frame needs once it is made: corners
+/// rounded as the system rounds a window's.
+pub fn finish<R: Runtime>(window: &WebviewWindow<R>) {
+    #[cfg(windows)]
+    win::round_corners(window);
+    let _ = window;
 }
 
 /// Snap Layouts came with Windows 11, build 22000.
@@ -96,6 +116,68 @@ pub fn snap_layouts(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
+/// The commands of a window's system menu (`SC_…` in WinUser.h), in the
+/// order the menu lists them; Close comes last, after a separator.
+const SC_RESTORE: u32 = 0xF120;
+const SC_MOVE: u32 = 0xF010;
+const SC_SIZE: u32 = 0xF000;
+const SC_MINIMIZE: u32 = 0xF020;
+const SC_MAXIMIZE: u32 = 0xF030;
+const SC_CLOSE: u32 = 0xF060;
+
+/// What a window is and may do, as its system menu needs to know.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Shape {
+    maximized: bool,
+    minimized: bool,
+    resizable: bool,
+    minimizable: bool,
+    maximizable: bool,
+}
+
+/// Which commands of the system menu can be chosen, as the system decides
+/// for a window with its own title bar: Restore only for a window maximized
+/// or minimized, Move and Size only for one that is neither, Size only when
+/// it can be resized, Minimize and Maximize only when it has those buttons
+/// (Settings has neither), Maximize not again. Close always can.
+fn system_menu_items(shape: Shape) -> [(u32, bool); 6] {
+    let normal = !shape.maximized && !shape.minimized;
+    [
+        (SC_RESTORE, !normal),
+        (SC_MOVE, normal),
+        (SC_SIZE, normal && shape.resizable),
+        (SC_MINIMIZE, shape.minimizable && !shape.minimized),
+        (SC_MAXIMIZE, shape.maximizable && !shape.maximized),
+        (SC_CLOSE, true),
+    ]
+}
+
+/// Where on the screen a point of the page is, in physical pixels: the page
+/// fills the window, so its origin is that of the window's client area.
+fn on_screen(client: (i32, i32), scale: f64, x: f64, y: f64) -> (i32, i32) {
+    (
+        client.0 + (x * scale).round() as i32,
+        client.1 + (y * scale).round() as i32,
+    )
+}
+
+/// Opens the window's system menu (Restore, Move, Size, Minimize, Maximize,
+/// Close) at a point of the page, in CSS pixels, as a right click on the
+/// system's title bar or Alt+Space would; the command chosen goes to the
+/// window as the system's own would. Not now but on the next turn of the event
+/// loop, outside the call from the page: the menu runs a loop of its own
+/// until it closes, which WebView2 does not take from inside its handlers.
+/// Does nothing outside Windows.
+pub fn system_menu(window: &WebviewWindow, x: f64, y: f64) {
+    #[cfg(windows)]
+    {
+        let menu_window = window.clone();
+        let _ = window.run_on_main_thread(move || win::system_menu(&menu_window, x, y));
+    }
+    #[cfg(not(windows))]
+    let _ = (window, x, y);
+}
+
 #[cfg(windows)]
 mod win {
     use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -107,9 +189,18 @@ mod win {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-    use super::{WIN_Z, should_show_snap_layouts};
+    use super::{Shape, WIN_Z, on_screen, should_show_snap_layouts, system_menu_items};
+
+    // The commands are the system's, by its own numbers.
+    const _: () = assert!(super::SC_RESTORE == wm::SC_RESTORE);
+    const _: () = assert!(super::SC_MOVE == wm::SC_MOVE);
+    const _: () = assert!(super::SC_SIZE == wm::SC_SIZE);
+    const _: () = assert!(super::SC_MINIMIZE == wm::SC_MINIMIZE);
+    const _: () = assert!(super::SC_MAXIMIZE == wm::SC_MAXIMIZE);
+    const _: () = assert!(super::SC_CLOSE == wm::SC_CLOSE);
 
     /// The build number of the running Windows (RtlGetVersion does not
     /// pretend to be an older version, as GetVersionEx may).
@@ -148,7 +239,7 @@ mod win {
 
     /// Corners rounded as the system rounds a window's (8 px); Windows 10
     /// does not round and says no, which changes nothing.
-    pub fn round_corners(window: &tauri::WebviewWindow) {
+    pub fn round_corners<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
         let Ok(hwnd) = window.hwnd() else { return };
         let preference = DWMWCP_ROUND;
         // SAFETY: a live window handle, and a pointer to an i32 of the size given.
@@ -188,6 +279,65 @@ mod win {
                 inputs.as_ptr(),
                 std::mem::size_of::<INPUT>() as i32,
             );
+        }
+    }
+
+    pub fn system_menu(window: &tauri::WebviewWindow, x: f64, y: f64) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        let hwnd = hwnd.0;
+        // SAFETY: a live window handle; FALSE asks for its menu, not a reset.
+        let menu = unsafe { wm::GetSystemMenu(hwnd, 0) };
+        if menu.is_null() {
+            return;
+        }
+        // SAFETY: a live window handle, and indexes the calls define.
+        let (style, maximized, minimized) = unsafe {
+            (
+                wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32,
+                wm::IsZoomed(hwnd) != 0,
+                wm::IsIconic(hwnd) != 0,
+            )
+        };
+        let shape = Shape {
+            maximized,
+            minimized,
+            resizable: style & wm::WS_THICKFRAME != 0,
+            minimizable: style & wm::WS_MINIMIZEBOX != 0,
+            maximizable: style & wm::WS_MAXIMIZEBOX != 0,
+        };
+        for (command, on) in system_menu_items(shape) {
+            let state = if on { wm::MF_ENABLED } else { wm::MF_GRAYED };
+            // SAFETY: the window's own menu, and one of its commands.
+            unsafe { wm::EnableMenuItem(menu, command, wm::MF_BYCOMMAND | state) };
+        }
+        // Close in bold, as the system has it.
+        // SAFETY: the window's own menu, and one of its commands.
+        unsafe { wm::SetMenuDefaultItem(menu, super::SC_CLOSE, 0) };
+
+        let client = window
+            .inner_position()
+            .map(|p| (p.x, p.y))
+            .unwrap_or_default();
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let (left, top) = on_screen(client, scale, x, y);
+        // Right to left where menus open that way (Arabic, Hebrew).
+        // SAFETY: an index the call defines.
+        let align = if unsafe { wm::GetSystemMetrics(wm::SM_MENUDROPALIGNMENT) } != 0 {
+            wm::TPM_RIGHTALIGN
+        } else {
+            wm::TPM_LEFTALIGN
+        };
+        let flags = wm::TPM_RETURNCMD | wm::TPM_RIGHTBUTTON | wm::TPM_TOPALIGN | align;
+        // In front, so that a click anywhere else closes the menu, as the
+        // system's own does; it is in front already when asked from its page.
+        // SAFETY: a live window handle.
+        unsafe { wm::SetForegroundWindow(hwnd) };
+        // SAFETY: the window's own menu, owned by it, and no rectangle.
+        let command =
+            unsafe { wm::TrackPopupMenu(menu, flags, left, top, 0, hwnd, std::ptr::null()) };
+        if command != 0 {
+            // SAFETY: a live window handle and one of its own menu's commands.
+            unsafe { wm::PostMessageW(hwnd, wm::WM_SYSCOMMAND, command as usize, 0) };
         }
     }
 }
@@ -281,5 +431,90 @@ mod tests {
             let up = WIN_Z.iter().position(|e| e == &(*key, true)).unwrap();
             assert!(down < up);
         }
+    }
+
+    fn enabled(shape: Shape) -> Vec<u32> {
+        system_menu_items(shape)
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .map(|(command, _)| command)
+            .collect()
+    }
+
+    const MAIN_WINDOW: Shape = Shape {
+        maximized: false,
+        minimized: false,
+        resizable: true,
+        minimizable: true,
+        maximizable: true,
+    };
+
+    #[test]
+    fn the_system_menu_lists_its_commands_in_the_systems_order() {
+        let commands: Vec<u32> = system_menu_items(MAIN_WINDOW)
+            .into_iter()
+            .map(|(command, _)| command)
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                SC_RESTORE,
+                SC_MOVE,
+                SC_SIZE,
+                SC_MINIMIZE,
+                SC_MAXIMIZE,
+                SC_CLOSE
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_as_it_is_can_be_moved_sized_minimized_and_maximized_not_restored() {
+        assert_eq!(
+            enabled(MAIN_WINDOW),
+            [SC_MOVE, SC_SIZE, SC_MINIMIZE, SC_MAXIMIZE, SC_CLOSE]
+        );
+    }
+
+    #[test]
+    fn a_maximized_window_can_be_restored_or_minimized_not_moved_or_sized() {
+        let maximized = Shape {
+            maximized: true,
+            ..MAIN_WINDOW
+        };
+        assert_eq!(enabled(maximized), [SC_RESTORE, SC_MINIMIZE, SC_CLOSE]);
+    }
+
+    #[test]
+    fn a_minimized_window_can_be_restored_or_maximized() {
+        let minimized = Shape {
+            minimized: true,
+            ..MAIN_WINDOW
+        };
+        assert_eq!(enabled(minimized), [SC_RESTORE, SC_MAXIMIZE, SC_CLOSE]);
+    }
+
+    #[test]
+    fn settings_can_be_moved_sized_and_closed_only() {
+        // minimizable(false), maximizable(false), resizable.
+        let settings = Shape {
+            minimizable: false,
+            maximizable: false,
+            ..MAIN_WINDOW
+        };
+        assert_eq!(enabled(settings), [SC_MOVE, SC_SIZE, SC_CLOSE]);
+        let fixed = Shape {
+            resizable: false,
+            ..settings
+        };
+        assert_eq!(enabled(fixed), [SC_MOVE, SC_CLOSE]);
+    }
+
+    #[test]
+    fn a_point_of_the_page_is_put_on_the_screen_at_the_windows_scale() {
+        assert_eq!(on_screen((100, 50), 1.0, 0.0, 40.0), (100, 90));
+        assert_eq!(on_screen((100, 50), 1.5, 10.0, 40.0), (115, 110));
+        // A window on a screen to the left of the main one.
+        assert_eq!(on_screen((-1900, 0), 2.0, 12.25, 3.0), (-1875, 6));
     }
 }

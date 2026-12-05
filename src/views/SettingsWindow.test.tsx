@@ -168,6 +168,50 @@ describe("the Settings window", () => {
   });
 });
 
+describe("the Settings window on Windows", () => {
+  const WINDOWS: AppInfo = { ...MAC, capabilities: { ...MAC.capabilities, os: "windows" } };
+  const menus = () => sent.filter((s) => s.cmd === "window_system_menu").map((s) => s.args);
+
+  beforeEach(() => {
+    answers.app_info = WINDOWS;
+    // The stand-in core answers `unlisten` but leaves out the half of it that runs in the page.
+    Object.assign(window, { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} } });
+  });
+
+  it("draws the title bar as the main window's, with Close alone: it can be neither minimized nor maximized", async () => {
+    await open();
+    const bar = screen.getByRole("banner");
+    expect(within(bar).getByRole("heading", { name: "General Settings" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Close" })).toHaveAttribute("tabindex", "-1");
+    expect(within(bar).queryByRole("button", { name: "Minimize" })).toBeNull();
+    expect(within(bar).queryByRole("button", { name: "Maximize" })).toBeNull();
+    // The title follows the section, in the bar as in the window's name.
+    fireEvent.click(tab("Terminal"));
+    expect(within(bar).getByRole("heading", { name: "Terminal Settings" })).toBeInTheDocument();
+    fireEvent.click(within(bar).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(sent.map((s) => s.cmd)).toContain("plugin:window|close"));
+  });
+
+  it("opens the system menu on a right click of the bar and on Alt+Space, not on a section's button", async () => {
+    await open();
+    const bar = screen.getByRole("banner");
+    expect(fireEvent.contextMenu(within(bar).getByRole("heading", { name: /Settings$/ }).parentElement!, { clientX: 120, clientY: 18 })).toBe(false);
+    expect(fireEvent.contextMenu(tab("Vault"), { clientX: 300, clientY: 60 })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: " ", code: "Space", altKey: true })).toBe(false);
+    await waitFor(() => expect(menus()).toEqual([{ x: 120, y: 18 }, { x: 0, y: 0 }]));
+  });
+
+  it("keeps its frame and its bar on a Mac and elsewhere", async () => {
+    answers.app_info = LINUX;
+    await open();
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(document.body, { key: " ", code: "Space", altKey: true });
+    fireEvent.contextMenu(screen.getByRole("banner"));
+    await act(async () => {});
+    expect(menus()).toEqual([]);
+  });
+});
+
 describe("Settings › Connections", () => {
   async function openConnections() {
     await open();
@@ -247,7 +291,7 @@ describe("Settings › Connections", () => {
     await waitFor(() => expect(last().newHost.keyId).toBeNull());
   });
 
-  it("names the agent of this Mac, or of this computer, and leaves it out where there is none", async () => {
+  it("names the agent of this Mac, this PC or this computer, and leaves it out where there is none", async () => {
     await openConnections();
     expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this Mac" })).toBeChecked();
     cleanup();
@@ -255,6 +299,11 @@ describe("Settings › Connections", () => {
     answers.app_info = LINUX;
     await openConnections();
     expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this computer" })).toBeInTheDocument();
+    cleanup();
+
+    answers.app_info = { ...LINUX, capabilities: { ...LINUX.capabilities, os: "windows" } };
+    await openConnections();
+    expect(screen.getByRole("checkbox", { name: "Offer the keys held by the agent of this PC" })).toBeInTheDocument();
     cleanup();
 
     answers.app_info = { ...LINUX, capabilities: { ...LINUX.capabilities, sshAgent: false } };

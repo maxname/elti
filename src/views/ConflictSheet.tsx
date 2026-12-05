@@ -20,7 +20,6 @@ export function ConflictSheet({
   rest,
   host,
   color,
-  mac,
   home,
   onAnswer,
 }: {
@@ -29,7 +28,6 @@ export function ConflictSheet({
   rest: readonly Clash[];
   host: string;
   color: string;
-  mac: boolean;
   home: string;
   onAnswer(answer: Answer, sameForRest: boolean): void;
 }) {
@@ -37,7 +35,7 @@ export function ConflictSheet({
   const [same, setSame] = useState(false);
   const os = useOs();
   if (clash.kind === "batch" && clash.file) {
-    return <BatchSheet clash={clash} file={clash.file} rest={rest} host={host} color={color} mac={mac} home={home} onAnswer={onAnswer} />;
+    return <BatchSheet clash={clash} file={clash.file} rest={rest} host={host} color={color} home={home} onAnswer={onAnswer} />;
   }
   const upload = clash.direction === "upload";
   const folder = clash.existing.kind === "dir";
@@ -51,12 +49,8 @@ export function ConflictSheet({
       ? t("files.conflict.mergesRemote", { host })
       : t("files.conflict.replacesRemote", { host })
     : folder
-      ? mac
-        ? t("files.conflict.mergesLocalMac")
-        : t("files.conflict.mergesLocal")
-      : mac
-        ? t("files.conflict.replacesLocalMac")
-        : t("files.conflict.replacesLocal");
+      ? onThisMachine(os, { mac: t("files.conflict.mergesLocalMac"), windows: t("files.conflict.mergesLocalWindows"), other: t("files.conflict.mergesLocal") })
+      : onThisMachine(os, { mac: t("files.conflict.replacesLocalMac"), windows: t("files.conflict.replacesLocalWindows"), other: t("files.conflict.replacesLocal") });
   // "Readme" for "README", or the same name in another Unicode form: the disk takes them as one.
   // The same name in another normal form looks the same on screen, so it is said in words.
   const otherForm =
@@ -65,12 +59,10 @@ export function ConflictSheet({
     clash.existing.name === clash.source.name
       ? ""
       : otherForm
-        ? mac
-          ? t("files.conflict.sameFormMac")
-          : t("files.conflict.sameForm")
-        : mac
-          ? t("files.conflict.sameNameMac", { name: clash.existing.name })
-          : t("files.conflict.sameName", { name: clash.existing.name });
+        ? onThisMachine(os, { mac: t("files.conflict.sameFormMac"), windows: t("files.conflict.sameFormWindows"), other: t("files.conflict.sameForm") })
+        : t(onThisMachine(os, { mac: "files.conflict.sameNameMac", windows: "files.conflict.sameNameWindows", other: "files.conflict.sameName" } as const), {
+            name: clash.existing.name,
+          });
   const sameFor = sameForText(clash, rest);
   const position = positionText(clash);
 
@@ -118,7 +110,6 @@ function BatchSheet({
   rest,
   host,
   color,
-  mac,
   home,
   onAnswer,
 }: {
@@ -127,7 +118,6 @@ function BatchSheet({
   rest: readonly Clash[];
   host: string;
   color: string;
-  mac: boolean;
   home: string;
   onAnswer(answer: Answer, sameForRest: boolean): void;
 }) {
@@ -140,13 +130,10 @@ function BatchSheet({
   const title = otherForm
     ? t("files.conflict.batchTitleForm", { name: file.name, folder })
     : t("files.conflict.batchTitle", { name: file.name, other: earlier.name });
+  const os = useOs();
   const what = otherForm
-    ? mac
-      ? t("files.conflict.batchFormMac")
-      : t("files.conflict.batchForm")
-    : mac
-      ? t("files.conflict.batchMac")
-      : t("files.conflict.batch");
+    ? onThisMachine(os, { mac: t("files.conflict.batchFormMac"), windows: t("files.conflict.batchFormWindows"), other: t("files.conflict.batchForm") })
+    : onThisMachine(os, { mac: t("files.conflict.batchMac"), windows: t("files.conflict.batchWindows"), other: t("files.conflict.batch") });
   const position = positionText(clash);
   const sameFor = sameForText(clash, rest);
   // Both are on the server: each is named by where it is in what is downloaded.

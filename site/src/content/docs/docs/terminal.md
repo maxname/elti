@@ -20,7 +20,7 @@ When Elti starts again, the tabs of last time come back, split as they were. A p
 
 ## Split panes
 
-**Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this computer.
+**Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac.
 
 - Move between panes with <kbd>⌥</kbd> <kbd>⌘</kbd> and the arrow keys, or <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd>.
 - Drag the line between two panes to resize them; double-click it to share the room equally.

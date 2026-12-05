@@ -100,9 +100,9 @@
       "connectionReset": "连接被中断",
       "timedOut": "未及时收到响应",
       "hostUnreachable": "无法访问该主机",
-      "networkUnreachable": "无法访问网络：请检查这台电脑是否已联网",
+      "networkUnreachable": "无法访问网络：请检查是否已联网",
       "addressInUse": "该地址已被占用",
-      "addressNotAvailable": "该地址在这台电脑上不可用",
+      "addressNotAvailable": "本机的网络接口都没有该地址",
       "permissionDenied": "权限不足",
       "notFound": "没有该文件或文件夹",
       "alreadyExists": "已经存在",
@@ -131,6 +131,7 @@
     "cannotListen": "无法在 {{address}} 上监听：{{reason}}",
     "portInUse": "{{address}} 在这台电脑上已被占用。请停止在该处监听的程序，或更换端口。",
     "portInUseMac": "{{address}} 在这台 Mac 上已被占用。请停止在该处监听的程序，或更换端口。",
+    "portInUseWindows": "{{address}} 在这台电脑上已被占用。请停止在该处监听的程序，或更换端口。",
     "remoteListenRefused": "{{target}} 拒绝在 {{address}} 上监听：{{reason}}",
     "listenerFailed": "监听失败：{{reason}}",
     "keyInstallTimeout": "{{target}} 未在 {{seconds}} 秒内完成添加密钥",
@@ -234,7 +235,7 @@
     "environmentGone": "{{program}} 已不存在：请重新查找 shell",
     "cannotStart": "无法启动 {{name}}：{{reason}}",
     "exitedAtOnce": "{{name}} 刚启动就结束了，退出代码为 {{code}}",
-    "noEnvironment": "这台电脑上没有可以打开的 shell"
+    "noEnvironment": "没有可以打开的本地 shell"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -286,6 +287,8 @@
   "tabs": {
     "local": "本地",
     "thisComputer": "这台电脑",
+    "thisMac": "这台 Mac",
+    "thisPc": "此电脑",
     "label": "标签页",
     "hosts": "主机",
     "files": "{{title}} — 文件",
@@ -489,8 +492,10 @@
       "title": "密钥 {{key}} 的密码短语",
       "fileText": "{{file}} 中的密钥受密码短语保护。密码短语只在这台电脑上用于解锁密钥，绝不会发送给 {{host}}。",
       "fileTextMac": "{{file}} 中的密钥受密码短语保护。密码短语只在这台 Mac 上用于解锁密钥，绝不会发送给 {{host}}。",
+      "fileTextWindows": "{{file}} 中的密钥受密码短语保护。密码短语只在这台电脑上用于解锁密钥，绝不会发送给 {{host}}。",
       "vaultText": "该密钥受密码短语保护。密码短语只在这台电脑上用于解锁密钥，绝不会发送给 {{host}}。",
       "vaultTextMac": "该密钥受密码短语保护。密码短语只在这台 Mac 上用于解锁密钥，绝不会发送给 {{host}}。",
+      "vaultTextWindows": "该密钥受密码短语保护。密码短语只在这台电脑上用于解锁密钥，绝不会发送给 {{host}}。",
       "passphrase": "密码短语",
       "wrong": "该密码短语无法解锁此密钥。",
       "keepUnlocked": "保持密钥解锁",
@@ -526,6 +531,11 @@
         "hereOn": "这台 Mac"
       },
       "computer": {
+        "here": "这台电脑",
+        "hereOf": "这台电脑",
+        "hereOn": "这台电脑"
+      },
+      "pc": {
         "here": "这台电脑",
         "hereOf": "这台电脑",
         "hereOn": "这台电脑"
@@ -568,6 +578,7 @@
     },
     "thisMac": "这台 Mac",
     "thisComputer": "这台电脑",
+    "thisPc": "此电脑",
     "duplicate": "复制",
     "route": {
       "title": "路由",
@@ -956,6 +967,7 @@
       "agent": "SSH 代理",
       "useAgentMac": "提供这台 Mac 的代理持有的密钥",
       "useAgent": "提供这台电脑的代理持有的密钥",
+      "useAgentWindows": "提供这台电脑的代理持有的密钥",
       "cliToo": "elti 命令行也使用这些设置进行连接。",
       "userPlaceholder": "为每台主机单独填写",
       "agentForwarding": "代理转发",
@@ -989,6 +1001,7 @@
       "lockTheVault": "锁定保管库",
       "onSleepMac": "Mac 进入睡眠或锁定屏幕时",
       "onSleep": "电脑进入睡眠时",
+      "onSleepWindows": "电脑进入睡眠时",
       "after": "闲置",
       "idleTime": "闲置时间",
       "withoutUse": "后",
@@ -1015,6 +1028,7 @@
       "erase": "抹掉保管库…",
       "eraseNoteMac": "从这台 Mac 上移除所有主机、密钥和代码片段。服务器不受影响。",
       "eraseNote": "从这台电脑上移除所有主机、密钥和代码片段。服务器不受影响。",
+      "eraseNoteWindows": "从这台电脑上移除所有主机、密钥和代码片段。服务器不受影响。",
       "exportSheet": {
         "title": "导出保管库",
         "holds": "文件包含 {{hosts}}、{{keys}}和 {{snippets}}，以及它们的密码和私钥，并以下面的密码加密。",
@@ -1036,6 +1050,7 @@
         "title": "抹掉保管库？",
         "textMac": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台 Mac 上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
         "text": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台电脑上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
+        "textWindows": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台电脑上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
         "confirm": "抹掉保管库"
       },
       "passwordSheet": {
@@ -1145,6 +1160,7 @@
       "where": "运行位置",
       "thisMac": "这台 Mac",
       "thisComputer": "这台电脑",
+      "thisPc": "此电脑",
       "localShell": "本地 shell",
       "nowhere": "请先添加主机：目前还没有可运行的位置。",
       "run": "运行"
@@ -1318,9 +1334,11 @@
       "replacesRemote": "上传将替换 {{host}} 上的副本。",
       "replacesLocalMac": "下载将替换这台 Mac 上的副本。",
       "replacesLocal": "下载将替换这台电脑上的副本。",
+      "replacesLocalWindows": "下载将替换这台电脑上的副本。",
       "mergesRemote": "上传会将其内容放入 {{host}} 上的该文件夹，并替换同名文件。",
       "mergesLocalMac": "下载会将其内容放入这台 Mac 上的该文件夹，并替换同名文件。",
       "mergesLocal": "下载会将其内容放入这台电脑上的该文件夹，并替换同名文件。",
+      "mergesLocalWindows": "下载会将其内容放入这台电脑上的该文件夹，并替换同名文件。",
       "first_other": "这是 {{count}} 个名称已被占用的文件中的第一个。",
       "later_other": "这是 {{count}} 个名称已被占用的文件中的第 {{position}} 个。",
       "newer": "较新",
@@ -1336,14 +1354,18 @@
       "replace": "替换",
       "sameNameMac": "它在这里名为 {{name}}：这台 Mac 的磁盘将这两个名称视为同一个。",
       "sameName": "它在这里名为 {{name}}：这台电脑的磁盘将这两个名称视为同一个。",
+      "sameNameWindows": "它在这里名为 {{name}}：这台电脑的磁盘将这两个名称视为同一个。",
       "sameFormMac": "这里的同一名称以其他 Unicode 字符存储（带重音的字母存为一个字符或两个字符），而这台 Mac 的磁盘将两者视为同一个。",
       "sameForm": "这里的同一名称以其他 Unicode 字符存储（带重音的字母存为一个字符或两个字符），而这台电脑的磁盘将两者视为同一个。",
+      "sameFormWindows": "这里的同一名称以其他 Unicode 字符存储（带重音的字母存为一个字符或两个字符），而这台电脑的磁盘将两者视为同一个。",
       "batchTitle": "{{name}} 会取代 {{other}}",
       "batchTitleForm": "两个名为 {{name}} 的文件将进入 {{folder}}",
       "batchMac": "两者都在此次下载中，而这台 Mac 的磁盘将这两个名称视为同一个：第二个会替换第一个。",
       "batch": "两者都在此次下载中，而这台电脑的磁盘将这两个名称视为同一个：第二个会替换第一个。",
+      "batchWindows": "两者都在此次下载中，而这台电脑的磁盘将这两个名称视为同一个：第二个会替换第一个。",
       "batchFormMac": "两者在此次下载中使用同一名称，但以不同的 Unicode 字符写成（带重音的字母为一个字符或两个字符），而这台 Mac 的磁盘将它们视为同一个：第二个会替换第一个。",
-      "batchForm": "两者在此次下载中使用同一名称，但以不同的 Unicode 字符写成（带重音的字母为一个字符或两个字符），而这台电脑的磁盘将它们视为同一个：第二个会替换第一个。"
+      "batchForm": "两者在此次下载中使用同一名称，但以不同的 Unicode 字符写成（带重音的字母为一个字符或两个字符），而这台电脑的磁盘将它们视为同一个：第二个会替换第一个。",
+      "batchFormWindows": "两者在此次下载中使用同一名称，但以不同的 Unicode 字符写成（带重音的字母为一个字符或两个字符），而这台电脑的磁盘将它们视为同一个：第二个会替换第一个。"
     }
   },
   "terminal": {
@@ -1379,6 +1401,7 @@
     },
     "shellOnMac": "这台 Mac 上的 shell",
     "shellOnComputer": "这台电脑上的 shell",
+    "shellOnPc": "这台电脑上的 shell",
     "addressVia": "{{address}}，经由 {{host}}",
     "snippets": {
       "empty": "你保存为代码片段的命令会显示在这里，可直接在此会话中运行。",
@@ -1428,6 +1451,8 @@
       "downTitle": "向下分屏",
       "sessionOn": "会话位于",
       "thisComputer": "这台电脑",
+      "thisMac": "这台 Mac",
+      "thisPc": "此电脑",
       "open": "打开",
       "pane": "{{host}} 上的终端窗格",
       "closePane": "关闭 {{host}} 窗格",
@@ -1446,6 +1471,7 @@
     },
     "onMac": "这台 Mac",
     "onComputer": "这台电脑",
+    "onPc": "此电脑",
     "onPhone": "这部手机"
   },
   "connect": {
@@ -1476,8 +1502,8 @@
       "openingFiles": "正在启动 SFTP",
       "ready": "就绪",
       "failed": "失败",
-      "agentForwarded": "已转发这台电脑的 SSH 代理",
-      "agentNotRunning": "这台电脑上没有运行 SSH 代理：无可转发",
+      "agentForwarded": "已转发本地 SSH 代理",
+      "agentNotRunning": "本地没有运行 SSH 代理：无可转发",
       "agentRefused": "服务器不允许转发 SSH 代理：会话将在没有它的情况下继续"
     },
     "copyLog": "拷贝日志",
@@ -1569,6 +1595,7 @@
       "manual": "{{when}} 锁定。",
       "sleepMac": "{{when}} Mac 进入睡眠或锁定屏幕时锁定。",
       "sleep": "{{when}} 电脑进入睡眠时锁定。",
+      "sleepWindows": "{{when}} 电脑进入睡眠时锁定。",
       "idle": "{{when}}，闲置 {{after}}后锁定。",
       "keep": "主机、密钥和代码片段已隐藏。已打开的会话和隧道继续运行。",
       "closed": "主机、密钥和代码片段已隐藏，已打开的会话和隧道已关闭。",
@@ -1768,7 +1795,9 @@
     "noneHere": "这里还没有内容。",
     "empty": {
       "title": "这里没有 shell",
-      "text": "Elti 在这台电脑上没有找到 shell。可以通过“新建配置文件”添加你自己的程序。"
+      "text": "Elti 在这台电脑上没有找到 shell。可以通过“新建配置文件”添加你自己的程序。",
+      "textMac": "Elti 在这台 Mac上没有找到 shell。可以通过“新建配置文件”添加你自己的程序。",
+      "textWindows": "Elti 在这台电脑上没有找到 shell。可以通过“新建配置文件”添加你自己的程序。"
     },
     "details": {
       "open": "打开",
@@ -1807,6 +1836,8 @@
       "hide": "隐藏",
       "welcomeTitle": "欢迎使用环境",
       "welcome_other": "Elti 在这台电脑上找到了 {{count}} 个 shell，并将每一个保存为配置文件。你可以重命名、隐藏从不使用的，或通过“新建配置文件”添加你自己的。",
+      "welcomeMac_other": "Elti 在这台 Mac上找到了 {{count}} 个 shell，并将每一个保存为配置文件。你可以重命名、隐藏从不使用的，或通过“新建配置文件”添加你自己的。",
+      "welcomeWindows_other": "Elti 在这台电脑上找到了 {{count}} 个 shell，并将每一个保存为配置文件。你可以重命名、隐藏从不使用的，或通过“新建配置文件”添加你自己的。",
       "welcomeKeys": "{{keys}} 会打开 {{name}}。若要让 {{keys}} 打开另一个，请选中它并选择“用于 {{keys}}”。"
     },
     "sheet": {
@@ -1816,6 +1847,7 @@
       "command": "命令",
       "choose": "选取…",
       "commandHint": "这台电脑上的程序。Elti 会直接运行它，而不是通过另一个 shell。",
+      "commandHintWindows": "这台电脑上的程序。Elti 会直接运行它，而不是通过另一个 shell。",
       "commandHintMac": "这台 Mac 上的程序。Elti 会直接运行它，而不是通过另一个 shell。",
       "arguments": "参数",
       "argumentsHint": "按 shell 的方式拆分：引号内的空格会保留在同一个参数中。",

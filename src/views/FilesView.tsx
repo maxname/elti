@@ -103,7 +103,6 @@ const REMOTE_COLUMNS = [NAME, SIZE, MODIFIED, PERMISSIONS];
 export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
   const home = useStore((s) => s.info?.home ?? "/");
   const os = useOs();
-  const mac = os === "macos";
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === tab.hostId));
   const openTerminal = useStore((s) => s.openTerminal);
   const { t } = useTranslation();
@@ -646,7 +645,6 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           rest={restOfBatch(clashes)}
           host={tab.title}
           color={color}
-          mac={mac}
           home={home}
           onAnswer={answer}
         />

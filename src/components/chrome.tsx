@@ -15,7 +15,7 @@ import {
   Tag as TagIcon,
   X,
 } from "lucide-react";
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -59,11 +59,12 @@ export function WindowChrome({ os: system, mac, children }: { os?: Os; /** Short
   const slots = useMemo(() => ({ lead, title, tools }), [lead, title, tools]);
   const os = system ?? (mac ? "macos" : "linux");
   const frame = drawsWindowButtons(os);
+  const menu = useSystemMenu(frame);
 
   return (
     <SlotContext.Provider value={slots}>
       {frame ? (
-        <header data-tauri-drag-region className="bar flex h-10 flex-none items-center gap-2 pl-2">
+        <header ref={menu.bar} data-tauri-drag-region className="bar flex h-10 flex-none items-center gap-2 pl-2" onContextMenu={menu.onContextMenu}>
           <div ref={setLead} data-tauri-drag-region className="flex flex-none items-center gap-0.5 empty:hidden" />
           <div ref={setTitle} className="pointer-events-none flex min-w-0 items-center gap-2 overflow-hidden px-1.5 whitespace-nowrap" />
           <div data-tauri-drag-region className="min-w-0 flex-1" />
@@ -99,13 +100,53 @@ export const SNAP_LAYOUTS_AFTER_MS = 500;
 /** How long a resize is quiet before the bar asks whether the window is maximized. */
 export const RESIZE_SETTLES_MS = 100;
 
+/** Alt+Space, the system's key for a window's system menu. */
+export function isSystemMenuKey(event: KeyboardEvent): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "Space";
+}
+
+/**
+ * The window's system menu (Restore, Move, Size, Minimize, Maximize, Close)
+ * for a title bar the page draws, as the system offers it on its own: a right
+ * click on the bar opens it where the pointer is, Alt+Space under the bar's
+ * left end. A right click on what the bar holds (a button, the search field)
+ * is that thing's own. Alt+Space is caught before anything else on the page
+ * hears it, the terminal included, as the system catches it before a window.
+ * `on` is whether the page draws the bar (on Windows).
+ */
+export function useSystemMenu(on: boolean) {
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!isSystemMenuKey(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      const below = bar.current?.getBoundingClientRect().bottom ?? 0;
+      void api.windowSystemMenu(0, below).catch(() => undefined);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [on]);
+  const onContextMenu = (event: MouseEvent) => {
+    // The bar's own ground moves the window; the menu belongs there and nowhere else.
+    if (!on || !(event.target instanceof Element) || !event.target.hasAttribute("data-tauri-drag-region")) return;
+    event.preventDefault();
+    void api.windowSystemMenu(event.clientX, event.clientY).catch(() => undefined);
+  };
+  return { bar, onContextMenu };
+}
+
 /**
  * Minimize, Maximize (Restore Down when maximized) and Close, at the system's
- * size, 46 × 40. Like the system's they are not in the Tab order: the keys
- * are the system's (Win+Down, Win+Up, Alt+F4). Resting on Maximize brings up
- * Snap Layouts on Windows 11. A window that is not in front draws them dimmed.
+ * size, 46 × 40; a window that can do neither of the first two (Settings) has
+ * Close alone, as the system draws it. Like the system's they are not in the
+ * Tab order: the keys are the system's (Win+Down, Win+Up, Alt+F4). Resting on
+ * Maximize brings up Snap Layouts on Windows 11. A window that is not in front
+ * draws them dimmed.
  */
-function WindowButtons() {
+export function WindowButtons({ closeOnly = false }: { closeOnly?: boolean }) {
   const { t } = useTranslation();
   const [maximized, setMaximized] = useState(false);
   const [inFront, setInFront] = useState(true);
@@ -150,48 +191,52 @@ function WindowButtons() {
 
   return (
     <div className={cx("ml-1.5 flex flex-none self-stretch", !inFront && "caption-away")}>
-      <button
-        type="button"
-        tabIndex={-1}
-        className="caption-btn"
-        aria-label={t("window.minimize")}
-        title={t("window.minimize")}
-        onClick={() => void getCurrentWindow().minimize()}
-      >
-        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
-          <path d="M0 5.5h10" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        tabIndex={-1}
-        className="caption-btn"
-        aria-label={restLabel}
-        // No tooltip: Snap Layouts come up here instead, as over the system's button.
-        onPointerEnter={(event) => {
-          forgetSnap();
-          // A finger does not rest on a button; Snap Layouts are for the pointer.
-          if (event.pointerType === "touch") return;
-          snap.current = setTimeout(() => {
-            snap.current = undefined;
-            void api.windowSnapLayouts().catch(() => undefined);
-          }, SNAP_LAYOUTS_AFTER_MS);
-        }}
-        onPointerLeave={forgetSnap}
-        onPointerDown={forgetSnap}
-        onClick={() => void getCurrentWindow().toggleMaximize()}
-      >
-        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
-          {maximized ? (
-            <>
-              <rect x="0.5" y="2.5" width="7" height="7" rx="1.2" />
-              <path d="M2.5 2.5V1.7a1.2 1.2 0 0 1 1.2-1.2h4.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1-1.2 1.2h-0.8" />
-            </>
-          ) : (
-            <rect x="0.5" y="0.5" width="9" height="9" rx="1.2" />
-          )}
-        </svg>
-      </button>
+      {!closeOnly && (
+        <>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="caption-btn"
+            aria-label={t("window.minimize")}
+            title={t("window.minimize")}
+            onClick={() => void getCurrentWindow().minimize()}
+          >
+            <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
+              <path d="M0 5.5h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="caption-btn"
+            aria-label={restLabel}
+            // No tooltip: Snap Layouts come up here instead, as over the system's button.
+            onPointerEnter={(event) => {
+              forgetSnap();
+              // A finger does not rest on a button; Snap Layouts are for the pointer.
+              if (event.pointerType === "touch") return;
+              snap.current = setTimeout(() => {
+                snap.current = undefined;
+                void api.windowSnapLayouts().catch(() => undefined);
+              }, SNAP_LAYOUTS_AFTER_MS);
+            }}
+            onPointerLeave={forgetSnap}
+            onPointerDown={forgetSnap}
+            onClick={() => void getCurrentWindow().toggleMaximize()}
+          >
+            <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="caption-glyph">
+              {maximized ? (
+                <>
+                  <rect x="0.5" y="2.5" width="7" height="7" rx="1.2" />
+                  <path d="M2.5 2.5V1.7a1.2 1.2 0 0 1 1.2-1.2h4.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1-1.2 1.2h-0.8" />
+                </>
+              ) : (
+                <rect x="0.5" y="0.5" width="9" height="9" rx="1.2" />
+              )}
+            </svg>
+          </button>
+        </>
+      )}
       <button
         type="button"
         tabIndex={-1}
@@ -342,6 +387,7 @@ export function TabStrip() {
   const [menu, setMenu] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
+  const os = useOs();
   const { t } = useTranslation();
 
   return (
@@ -365,7 +411,7 @@ export function TabStrip() {
             <button
               type="button"
               aria-current={active ? "page" : undefined}
-              title={`${label} (${tabTarget(tab)})`}
+              title={`${label} (${tabTarget(tab, os)})`}
               className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
               onClick={() => activate(tab.id)}
               onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}

@@ -9,6 +9,7 @@ import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, 
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { WindowButtons, useSystemMenu } from "../components/chrome";
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
 import {
   type AgentForwardingSetting,
@@ -25,6 +26,7 @@ import {
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation } from "../lib/i18n";
+import { currentOs, drawsWindowButtons, onThisMachine } from "../lib/platform";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
@@ -67,7 +69,11 @@ export function SettingsWindow() {
   const [chosen, setPane] = useState<string | null>(rememberedPane);
   const [failure, setFailure] = useState<string | null>(null);
   const { t } = useTranslation();
-  const mac = info ? info.capabilities.os === "macos" : navigator.userAgent.includes("Mac");
+  const os = currentOs(info);
+  const mac = os === "macos";
+  // On Windows the page draws the title bar, Close and the system menu included (window_chrome.rs).
+  const frame = drawsWindowButtons(os);
+  const menu = useSystemMenu(frame);
   // The section last looked at, or the first one.
   const pane = (PANES.find((p) => p.id === chosen) ?? PANES[0]).id;
 
@@ -138,15 +144,21 @@ export function SettingsWindow() {
   return (
     <div className="window flex h-full flex-col overflow-hidden">
       <div className="sand" />
-      <header data-tauri-drag-region className="bar flex-none px-3 pb-2">
+      <header ref={menu.bar} data-tauri-drag-region className="bar flex-none pb-2" onContextMenu={menu.onContextMenu}>
         {mac ? (
-          <div data-tauri-drag-region className="flex h-[38px] items-center justify-center">
+          <div data-tauri-drag-region className="flex h-[38px] items-center justify-center px-3">
             <h1 className="pointer-events-none text-[13px] leading-4 font-semibold">{title}</h1>
+          </div>
+        ) : frame ? (
+          // As the main window's bar: the title at the left, the window's own button at the right.
+          <div data-tauri-drag-region className="flex h-10 items-center pl-3.5">
+            <h1 className="pointer-events-none min-w-0 flex-1 truncate text-[13px] leading-4 font-semibold">{title}</h1>
+            <WindowButtons closeOnly />
           </div>
         ) : (
           <div className="h-2" />
         )}
-        <nav aria-label={t("settings.sections")} data-tauri-drag-region className="flex flex-wrap justify-center gap-1">
+        <nav aria-label={t("settings.sections")} data-tauri-drag-region className="flex flex-wrap justify-center gap-1 px-3">
           {PANES.map((p) => (
             <button
               key={p.id}
@@ -702,7 +714,7 @@ export function ConnectionsPane() {
           <Rule />
           <Row label={t("settings.connections.agent")}>
             <Checkbox
-              label={info.capabilities.os === "macos" ? t("settings.connections.useAgentMac") : t("settings.connections.useAgent")}
+              label={onThisMachine(info.capabilities.os, { mac: t("settings.connections.useAgentMac"), windows: t("settings.connections.useAgentWindows"), other: t("settings.connections.useAgent") })}
               checked={c.useAgent}
               onChange={(useAgent) => connections({ useAgent })}
             />
@@ -784,6 +796,8 @@ export function VaultPane() {
   const [busy, setBusy] = useState(false);
   const { t } = useTranslation();
   const mac = os === "macos";
+  /** The words for this machine: "this Mac", "this PC", "this computer". */
+  const here = (texts: { mac: string; windows: string; other: string }) => onThisMachine(os ?? "", texts);
   const v = settings.vault;
   const locked = lock?.locked ?? false;
   const system = lock?.unlockWith === "system";
@@ -841,7 +855,7 @@ export function VaultPane() {
       <Rule />
       <Row label={t("settings.vault.lockTheVault")}>
         <Checkbox
-          label={mac ? t("settings.vault.onSleepMac") : t("settings.vault.onSleep")}
+          label={here({ mac: t("settings.vault.onSleepMac"), windows: t("settings.vault.onSleepWindows"), other: t("settings.vault.onSleep") })}
           checked={v.lockOnSleep}
           onChange={(lockOnSleep) => change({ lockOnSleep })}
         />
@@ -940,7 +954,7 @@ export function VaultPane() {
         <Button kind="danger" disabled={locked} onClick={() => setSheet({ kind: "erase" })}>
           {t("settings.vault.erase")}
         </Button>
-        <Note>{mac ? t("settings.vault.eraseNoteMac") : t("settings.vault.eraseNote")}</Note>
+        <Note>{here({ mac: t("settings.vault.eraseNoteMac"), windows: t("settings.vault.eraseNoteWindows"), other: t("settings.vault.eraseNote") })}</Note>
       </Row>
       {failure && (
         <Row>
@@ -986,7 +1000,8 @@ export function VaultPane() {
             })
           }
         >
-          {mac ? t("settings.vault.eraseSheet.textMac") : t("settings.vault.eraseSheet.text")} {t("common.cannotBeUndone")}
+          {here({ mac: t("settings.vault.eraseSheet.textMac"), windows: t("settings.vault.eraseSheet.textWindows"), other: t("settings.vault.eraseSheet.text") })}{" "}
+          {t("common.cannotBeUndone")}
         </Confirm>
       )}
       {sheet?.kind === "password" && <PasswordSheet replacing={!!lock?.passwordSet} onClose={() => setSheet(null)} />}

@@ -1025,6 +1025,14 @@ pub fn window_snap_layouts(window: WebviewWindow) {
     crate::window_chrome::snap_layouts(&window);
 }
 
+/// The system menu of the window that asks (Restore, Move, Size, Minimize,
+/// Maximize, Close), at a point of its page in CSS pixels: a right click on
+/// the title bar the page draws on Windows, or Alt+Space. Elsewhere nothing.
+#[tauri::command]
+pub fn window_system_menu(window: WebviewWindow, x: f64, y: f64) {
+    crate::window_chrome::system_menu(&window, x, y);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{export_pair, read_export};

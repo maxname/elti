@@ -14,6 +14,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { type Answer, type AuthPrompt, type AuthReply, type HostKeyChangedRequest, type HostKeyRequest, type Id, api } from "../lib/api";
 import { formatAlgorithm, formatDate, tildePath } from "../lib/format";
 import { replay } from "../lib/motion";
+import { onThisMachine, useOs } from "../lib/platform";
 import { useStore } from "../lib/store";
 import { Button, Checkbox, Para, Popup, Sheet, SheetFooter, SheetQuestion, Spinner, TextField } from "./ui";
 
@@ -272,7 +273,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const first = useRef<HTMLInputElement>(null);
   const shown = useRef(prompt);
   const home = useStore((s) => s.info?.home);
-  const mac = useStore((s) => s.info?.capabilities.os === "macos");
+  const os = useOs();
 
   // The question again: refused, or the server's next round. Its fields start empty.
   useEffect(() => {
@@ -308,8 +309,13 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
     const title = t("prompts.passphrase.title", { key: name });
     const file = prompt.keyFile ? tildePath(prompt.keyFile, home) : null;
     const text = file
-      ? t(mac ? "prompts.passphrase.fileTextMac" : "prompts.passphrase.fileText", { file, host: prompt.host })
-      : t(mac ? "prompts.passphrase.vaultTextMac" : "prompts.passphrase.vaultText", { host: prompt.host });
+      ? t(onThisMachine(os, { mac: "prompts.passphrase.fileTextMac", windows: "prompts.passphrase.fileTextWindows", other: "prompts.passphrase.fileText" } as const), {
+          file,
+          host: prompt.host,
+        })
+      : t(onThisMachine(os, { mac: "prompts.passphrase.vaultTextMac", windows: "prompts.passphrase.vaultTextWindows", other: "prompts.passphrase.vaultText" } as const), {
+          host: prompt.host,
+        });
     const wrong = prompt.kind === "passphraseAgain" ? t("prompts.passphrase.wrong") : null;
     return (
       <Sheet label={title} width={500} onClose={cancel} onSubmit={submit}>

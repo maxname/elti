@@ -716,6 +716,8 @@ export const api = {
   profileSetDefault: (id: Id | null) => invoke<void>("profile_set_default", { id }),
   /** Snap Layouts for the main window, from the Maximize button the page draws on Windows 11. */
   windowSnapLayouts: () => invoke<void>("window_snap_layouts"),
+  /** The window's system menu (Restore, Move, Size, Minimize, Maximize, Close) at a point of the page, on Windows. */
+  windowSystemMenu: (x: number, y: number) => invoke<void>("window_system_menu", { x, y }),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
   /** The terminal tabs the menu bar item lists; it reads the vault itself. */
   trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),

@@ -83,12 +83,13 @@ describe("the line beside the lamp", () => {
   });
 
   it("says why it was locked, on the lock screen", () => {
-    expect(lockReason(lock({ locked: true, how: "manual" }), 15, true, NOW)).toBe("Locked today at 08:54.");
-    expect(lockReason(lock({ locked: true, how: "idle" }), 15, true, NOW)).toBe(
+    expect(lockReason(lock({ locked: true, how: "manual" }), 15, "macos", NOW)).toBe("Locked today at 08:54.");
+    expect(lockReason(lock({ locked: true, how: "idle" }), 15, "macos", NOW)).toBe(
       "Locked after 15 minutes without use, today at 08:54.",
     );
-    expect(lockReason(lock({ locked: true, how: "sleep" }), 15, true, NOW)).toContain("when the Mac slept");
-    expect(lockReason(lock({ locked: true, how: "sleep" }), 15, false, NOW)).toContain("when the computer slept");
+    expect(lockReason(lock({ locked: true, how: "sleep" }), 15, "macos", NOW)).toContain("when the Mac slept");
+    expect(lockReason(lock({ locked: true, how: "sleep" }), 15, "linux", NOW)).toContain("when the computer slept");
+    expect(lockReason(lock({ locked: true, how: "sleep" }), 15, "windows", NOW)).toContain("when the PC slept");
   });
 });
 

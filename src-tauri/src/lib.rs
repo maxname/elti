@@ -296,6 +296,7 @@ pub fn run() {
             commands::vault_import,
             commands::vault_erase,
             commands::window_snap_layouts,
+            commands::window_system_menu,
         ])
         .build(tauri::generate_context!())
         .expect("Elti could not start")

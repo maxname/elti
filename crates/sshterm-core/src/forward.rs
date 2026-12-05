@@ -296,27 +296,54 @@ impl ForwardManager {
 async fn listen(address: &str, port: u16) -> Result<TcpListener> {
     TcpListener::bind((address, port))
         .await
-        .map_err(|e| listen_error(&format!("{address}:{port}"), e, cfg!(target_os = "macos")))
+        .map_err(|e| listen_error(&format!("{address}:{port}"), e, Machine::THIS))
+}
+
+/// What the machine Elti runs on is called: "this Mac", "this PC" (as
+/// Windows calls itself), "this computer" elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Machine {
+    Mac,
+    Pc,
+    Computer,
+}
+
+impl Machine {
+    const THIS: Machine = if cfg!(target_os = "macos") {
+        Machine::Mac
+    } else if cfg!(windows) {
+        Machine::Pc
+    } else {
+        Machine::Computer
+    };
+
+    fn name(self) -> &'static str {
+        match self {
+            Machine::Mac => "this Mac",
+            Machine::Pc => "this PC",
+            Machine::Computer => "this computer",
+        }
+    }
 }
 
 /// Why a local port could not be opened. A port something else holds is the
-/// common case, and says what to do about it; `mac` names the machine.
-fn listen_error(address: &str, e: std::io::Error, mac: bool) -> Error {
+/// common case, and says what to do about it, naming the machine it is on.
+fn listen_error(address: &str, e: std::io::Error, machine: Machine) -> Error {
     let address = address.to_owned();
     let reason = e.to_string();
     let in_use = e.kind() == std::io::ErrorKind::AddrInUse;
-    let code = if !in_use {
-        "cannotListen"
-    } else if mac {
-        "portInUseMac"
-    } else {
-        "portInUse"
+    // The words of a port in use differ only by the machine's name.
+    let code = match (in_use, machine) {
+        (false, _) => "cannotListen",
+        (true, Machine::Mac) => "portInUseMac",
+        (true, Machine::Pc) => "portInUseWindows",
+        (true, Machine::Computer) => "portInUse",
     };
     let text = if in_use {
-        let machine = if mac { "this Mac" } else { "this computer" };
         format!(
-            "{address} is already in use on {machine}. \
-             Stop what is listening there or change the port."
+            "{address} is already in use on {}. \
+             Stop what is listening there or change the port.",
+            machine.name()
         )
     } else {
         format!("cannot listen on {address}: {reason}")
@@ -518,7 +545,7 @@ mod tests {
     fn a_port_in_use_says_what_to_do() {
         let in_use = || std::io::Error::from(std::io::ErrorKind::AddrInUse);
 
-        let mac = listen_error("127.0.0.1:3000", in_use(), true).describe();
+        let mac = listen_error("127.0.0.1:3000", in_use(), Machine::Mac).describe();
         assert_eq!(mac.code, "portInUseMac");
         assert_eq!(
             mac.message,
@@ -527,7 +554,15 @@ mod tests {
         );
         assert_eq!(mac.args["address"], "127.0.0.1:3000");
 
-        let other = listen_error("[::1]:8080", in_use(), false).describe();
+        let pc = listen_error("127.0.0.1:5432", in_use(), Machine::Pc).describe();
+        assert_eq!(pc.code, "portInUseWindows");
+        assert_eq!(
+            pc.message,
+            "127.0.0.1:5432 is already in use on this PC. \
+             Stop what is listening there or change the port."
+        );
+
+        let other = listen_error("[::1]:8080", in_use(), Machine::Computer).describe();
         assert_eq!(other.code, "portInUse");
         assert_eq!(
             other.message,
@@ -539,7 +574,7 @@ mod tests {
         let denied = listen_error(
             "0.0.0.0:80",
             std::io::Error::from(std::io::ErrorKind::PermissionDenied),
-            true,
+            Machine::Mac,
         )
         .describe();
         assert_eq!(denied.code, "cannotListen");
@@ -551,6 +586,18 @@ mod tests {
         assert!(denied.cause.is_some());
     }
 
+    #[test]
+    fn the_machine_is_named_as_its_system_names_it() {
+        let expected = if cfg!(target_os = "macos") {
+            Machine::Mac
+        } else if cfg!(target_os = "windows") {
+            Machine::Pc
+        } else {
+            Machine::Computer
+        };
+        assert_eq!(Machine::THIS, expected);
+    }
+
     #[tokio::test]
     async fn a_taken_port_is_reported_as_in_use() {
         // Not a port from `bind(…:0)`: once freed below, the kernel could hand
@@ -560,16 +607,17 @@ mod tests {
         let taken = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
 
         let error = listen("127.0.0.1", port).await.unwrap_err().describe();
-        let expected = if cfg!(target_os = "macos") {
-            "portInUseMac"
-        } else {
-            "portInUse"
+        let expected = match Machine::THIS {
+            Machine::Mac => "portInUseMac",
+            Machine::Pc => "portInUseWindows",
+            Machine::Computer => "portInUse",
         };
         assert_eq!(error.code, expected);
         assert!(
-            error
-                .message
-                .starts_with(&format!("127.0.0.1:{port} is already in use on this ")),
+            error.message.starts_with(&format!(
+                "127.0.0.1:{port} is already in use on {}.",
+                Machine::THIS.name()
+            )),
             "{}",
             error.message
         );

@@ -215,7 +215,7 @@ const en: Copy = {
   },
   build: {
     title: "Open source. Built from source, for now.",
-    text: "Elti is at version 0.1 and there are no downloads yet. Windows and iOS are planned and the core is written with them in mind, but today it is built and tested on macOS.",
+    text: "Elti is at version 0.1 and there are no downloads yet. It runs on macOS. Windows is on its way: CI builds and tests it there, but it has not been tried by hand yet. iOS is planned and the core is written with it in mind.",
     needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the Xcode command line tools.",
     docs: "Installation guide",
   },
@@ -364,7 +364,7 @@ const ru: Copy = {
   },
   build: {
     title: "Открытый код. Пока — сборка из исходников.",
-    text: "Elti в версии 0.1, готовых сборок для скачивания пока нет. Windows и iOS в планах, и ядро написано с расчётом на них, но собирается и проверяется Elti сейчас на macOS.",
+    text: "Elti в версии 0.1, готовых сборок для скачивания пока нет. Работает на macOS. Windows на подходе: CI собирает и проверяет Elti там, но вручную его там ещё не пробовали. iOS в планах, и ядро написано с расчётом на него.",
     needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и Xcode Command Line Tools.",
     docs: "Как установить",
   },
@@ -513,7 +513,7 @@ const zh: Copy = {
   },
   build: {
     title: "开源。目前需要从源代码构建。",
-    text: "Elti 目前为 0.1 版，还没有可下载的版本。Windows 和 iOS 版已在计划中，内核在编写时就考虑了它们，但目前只在 macOS 上构建和测试。",
+    text: "Elti 目前为 0.1 版，还没有可下载的版本。它运行在 macOS 上。Windows 版即将推出：CI 会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。iOS 版已在计划中，内核在编写时就考虑了它。",
     needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及 Xcode 命令行工具。",
     docs: "安装指南",
   },

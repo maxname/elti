@@ -32,6 +32,7 @@ const MUST_ACT = [
   "io.addressInUse",
   "portInUse",
   "portInUseMac",
+  "portInUseWindows",
   "cannotListen",
   "hostKeyChanged",
   "io.diskFull",

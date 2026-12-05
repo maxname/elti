@@ -1,6 +1,8 @@
 //! The Settings window: one of a kind, opened from the menu (Cmd+,), the
 //! command palette or Ctrl+, and brought to the front when it is open already.
 //! It loads the same frontend, which tells it apart by the window's label.
+//! On Windows it goes without the system's frame, as the main window does,
+//! and the page draws its title bar with Close (window_chrome.rs).
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -20,13 +22,15 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(640.0, 520.0)
         .minimizable(false)
         .maximizable(false);
+    let builder = crate::window_chrome::framed(builder);
     // On a Mac the page draws the title bar itself, under the traffic lights.
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(14.0, 21.0));
-    builder.build()?;
+    let window = builder.build()?;
+    crate::window_chrome::finish(&window);
     Ok(())
 }
 

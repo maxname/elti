@@ -7,7 +7,7 @@ Elti 目前为 0.1 版，尚无正式发布版本，因此目前需要从源代�
 
 ## 准备工作
 
-- 一台 Mac。Elti 运行在 macOS 上；Windows 和 iOS 版已在计划中，但目前还没有构建和测试。
+- 一台 Mac。Elti 运行在 macOS 上。Windows 版即将推出：CI 会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。iOS 版已在计划中，但目前还没有构建和测试。
 - Rust 1.94 或更高版本。
 - 带 pnpm 的 Node.js。
 - Xcode 命令行工具（`xcode-select --install`）。

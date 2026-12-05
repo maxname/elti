@@ -68,6 +68,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   // Tunnels.
   portInUse: ["tryAgain", "editRule"],
   portInUseMac: ["tryAgain", "editRule"],
+  portInUseWindows: ["tryAgain", "editRule"],
   cannotListen: ["tryAgain", "editRule"],
   "io.addressInUse": ["tryAgain", "editRule"],
   remoteListenRefused: ["tryAgain", "editRule"],
