@@ -21,3 +21,21 @@ export function transactionFromCheckout(eltiUrl: string): string | null {
   }
   return null;
 }
+
+export function lavaCheckoutApi(flag: unknown, origin: string): string | null {
+  if (flag !== "true") return null;
+  if (origin === stagingSite) return stagingApi;
+  if (origin === "https://elti.sh") return "https://api.elti.sh/v1";
+  return null;
+}
+
+export function lavaCheckoutUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && !url.port
+      && (url.hostname === "lava.top" || url.hostname.endsWith(".lava.top"))) return url.href;
+  } catch {
+    // Invalid URL returned by the account API.
+  }
+  return null;
+}

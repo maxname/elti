@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import worker from '../src/index';
 import { base64url, encoder, fromBase64url, now, sha256, type Env } from '../src/common';
+import {
+  asDate as lavaDate, initialId as lavaInitial, lavaEvent, lavaFixture, paymentUrl as lavaLink, portalUrl as lavaPortal,
+  renewalId as lavaRenewal, webhookHeaders, type LavaFixture,
+} from './lava-fixture';
 import { scheduledWork } from '../src/reconcile';
 
 const vendorId = (prefix: string, marker: string) => prefix + '_' + marker.padStart(26, '0');
@@ -24,6 +28,7 @@ let subscription: Record<string, unknown> | undefined;
 let renewal: Record<string, unknown> | undefined;
 let adjustments: Record<string, unknown>[];
 let vendorCustomer: Record<string, unknown> | undefined;
+let lava: LavaFixture | undefined;
 let code: string;
 let mailFailure: boolean;
 let failPurchaseResponse: boolean;
@@ -41,7 +46,7 @@ beforeEach(async () => {
     d1Databases: ['DB'],
   });
   const db = await mf.getD1Database('DB');
-  for (const migration of ['0001_paid_accounts.sql', '0002_ai_usage.sql']) {
+  for (const migration of ['0001_paid_accounts.sql', '0002_ai_usage.sql', '0003_payment_providers.sql']) {
     const sql = await readFile(new URL('../migrations/' + migration, import.meta.url), 'utf8');
     await db.batch(sql.split(';').map((statement) => statement.trim()).filter(Boolean).map((statement) => db.prepare(statement)));
   }
@@ -50,6 +55,7 @@ beforeEach(async () => {
     API_ORIGIN: 'https://api-staging.elti.sh',
     WEB_ORIGIN: 'https://staging.elti.sh',
     AUTH_SECRET: 'test-secret',
+    BILLING_PROVIDER: 'paddle',
     PADDLE_API_KEY: 'test-paddle',
     PADDLE_WEBHOOK_SECRET: 'test-webhook',
     PADDLE_PRO_CHECKOUT_ENABLED: 'true',
@@ -66,6 +72,7 @@ beforeEach(async () => {
   };
   transaction = subscription = renewal = vendorCustomer = undefined;
   adjustments = [];
+  lava = undefined;
   txCreates = 0;
   aiProvider = undefined;
   code = '';
@@ -76,6 +83,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (url.hostname === 'gate.lava.top' && lava) return lava.fetch(url, init);
     if (url.hostname === 'api.anthropic.com' && aiProvider) return aiProvider(body, init!.signal!);
     if (url.hostname === 'api.resend.com') {
       code = body.text.match(/[0-9]{8}/)[0];
@@ -438,6 +446,140 @@ describe('sandbox billing', () => {
     expect(claims.refresh_after - claims.iat).toBe(86400);
     expect(JSON.stringify(claims)).not.toContain('buyer@example.test');
     expect(await crypto.subtle.verify('Ed25519', keys.publicKey, fromBase64url(signature), encoder.encode(head + '.' + body))).toBe(true);
+  });
+});
+
+const lavaWebhook = (body: unknown, headers = webhookHeaders) => request('/webhooks/lava', body, headers, 'POST');
+
+describe.each(['paddle', 'lava'] as const)('%s payment provider contract', (provider) => {
+  it('creates one intent, validates webhooks, verifies provider state and scopes the portal', async () => {
+    if (provider === 'lava') lava = lavaFixture(env);
+    const { access_token: token } = await login();
+    const [first, second] = await Promise.all([buy(token), buy(token)]);
+    expect([first.status, second.status].every((status) => status === 200 || status === 202)).toBe(true);
+    const resumed = await buy(token, 'another-valid-checkout-key');
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toMatchObject({ url: provider === 'lava' ? lavaLink : checkoutLink });
+    expect(lava?.posts ?? txCreates).toBe(1);
+    expect(await billingStatus(token)).toBe('pending');
+
+    const event = lavaEvent('payment.success');
+    const signed = await signWebhook(20, 'transaction.completed', transaction);
+    const send = () => provider === 'lava' ? lavaWebhook(event) : signed.send();
+    const invalid = provider === 'lava'
+      ? await lavaWebhook(event, { ...webhookHeaders, 'X-Api-Key': 'wrong-key' })
+      : await signed.send(signed.message + ' ');
+    expect(invalid.status).toBe(401);
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    await scheduledWork(env);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM webhook_inbox').first('count')).toBe(1);
+    expect(await billingStatus(token)).toBe('pending');
+
+    if (lava) {
+      lava.ready();
+      await env.DB.prepare('UPDATE webhook_inbox SET available_at = 0').run();
+    } else {
+      activatePurchase();
+      await (await signWebhook(21, 'subscription.updated', subscription)).send();
+    }
+    await scheduledWork(env);
+    expect(await billingStatus(token)).toBe('active');
+
+    const other = await login('portal-stranger@example.test');
+    expect((await request('/billing/portal', {}, authHeader(other.access_token))).status).toBe(404);
+    const portal = await request('/billing/portal', {}, authHeader(token));
+    expect(await portal.json()).toEqual({ url: provider === 'lava' ? lavaPortal : 'https://sandbox-customer-portal.paddle.com/session' });
+  });
+});
+
+describe('lava.top billing', () => {
+  it('stays closed by default and rejects Team and forged forwarding headers', async () => {
+    const { access_token: token } = await login();
+    delete env.BILLING_PROVIDER;
+    expect((await buy(token)).status).toBe(403);
+    lava = lavaFixture(env);
+    expect((await buy(token, undefined, 'team_monthly')).status).toBe(403);
+    for (const ip of ['127.0.0.1', '45.89.26.128', '45.89.26.129, 127.0.0.1', '']) {
+      const bad = { ...webhookHeaders, 'CF-Connecting-IP': ip, 'X-Forwarded-For': '45.89.26.129' };
+      expect((await lavaWebhook(lavaEvent('payment.success'), bad)).status).toBe(401);
+    }
+    expect((await lavaWebhook({ eventType: 'new.event' })).status).toBe(200);
+    expect((await lavaWebhook({ eventType: 'payment.success', contractId: '!invalid' })).status).toBe(400);
+    expect((await lavaWebhook({ eventType: 'payment.success', body: 'x'.repeat(270000) })).status).toBe(413);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM webhook_inbox').first('count')).toBe(0);
+  });
+
+  it('recovers a lost checkout response, keeps the provider pinned and opens a new intent after failure', async () => {
+    lava = lavaFixture(env);
+    lava.dropReply = true;
+    const { access_token: token } = await login();
+    expect((await buy(token, undefined, 'pro_annual')).status).toBe(202);
+    await env.DB.prepare('UPDATE purchase_intents SET created_at = created_at - 61').run();
+    env.BILLING_PROVIDER = 'paddle';
+    await scheduledWork(env);
+    expect((await buy(token, undefined, 'pro_annual')).status).toBe(200);
+    expect(lava.posts).toBe(1);
+    lava.initial.status = 'FAILED';
+    expect((await lavaWebhook(lavaEvent('payment.failed'))).status).toBe(200);
+    await scheduledWork(env);
+    expect((await buy(token, undefined, 'pro_annual')).status).toBe(409);
+    expect(await billingStatus(token)).toBe('free');
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM purchase_intents WHERE state = 'cancelled'").first('count')).toBe(1);
+  });
+
+  it('does not renew after a failed charge, grants a confirmed later term, and cancels using the owned invoice', async () => {
+    lava = lavaFixture(env);
+    const { access_token: token } = await login();
+    await buy(token);
+    lava.ready();
+    await scheduledWork(env);
+    const through = () => env.DB.prepare('SELECT paid_through FROM subscriptions').first('paid_through');
+    const initialThrough = Math.floor(Date.parse(lava.sub.expiredAt) / 1000);
+    expect(await through()).toBe(initialThrough);
+
+    expect((await lavaWebhook(lavaEvent('subscription.recurring.payment.failed', lavaRenewal))).status).toBe(200);
+    await scheduledWork(env);
+    expect(await through()).toBe(initialThrough);
+    lava.renewal.status = 'COMPLETED';
+    lava.renewal.datetime = lavaDate(initialThrough);
+    lava.sub.expiredAt = lavaDate(started + 7200);
+    lava.sub.recurrentPayments = [{ id: lavaRenewal, status: 'COMPLETED', datetime: lava.renewal.datetime, amount: 500, currency: 'RUB' }];
+    await lavaWebhook(lavaEvent('subscription.recurring.payment.success', lavaRenewal));
+    await scheduledWork(env);
+    expect(await through()).toBe(started + 7200);
+
+    const other = await login('not-the-owner@example.test');
+    expect((await request('/billing/stop-renewal', {}, authHeader(other.access_token))).status).toBe(404);
+    expect((await request('/billing/stop-renewal', {}, authHeader(token))).status).toBe(204);
+    expect((await request('/billing/stop-renewal', {}, authHeader(token))).status).toBe(204);
+    expect(lava.deletes).toBe(1);
+    expect((await lavaWebhook(lavaEvent('subscription.cancelled', lavaRenewal))).status).toBe(200);
+    await scheduledWork(env);
+    expect(await env.DB.prepare('SELECT state FROM subscriptions').first('state')).toBe('canceled');
+    expect(await through()).toBe(started + 7200);
+    expect(await billingStatus(token)).toBe('active');
+  });
+
+  it('keeps a full reversal effective across delayed success and polling', async () => {
+    lava = lavaFixture(env);
+    const { access_token: token } = await login();
+    await buy(token);
+    lava.ready();
+    await scheduledWork(env);
+    const reversal = {
+      event_id: crypto.randomUUID(), event_type: 'refund.success', created_at: lavaDate(),
+      data: { parent_invoice_id: lavaInitial, refund_type: 'partial' },
+    };
+    expect((await lavaWebhook(reversal)).status).toBe(200);
+    await scheduledWork(env);
+    expect(await billingStatus(token)).toBe('active');
+    expect((await lavaWebhook({ ...reversal, event_id: crypto.randomUUID(), data: { ...reversal.data, refund_type: 'full' } })).status).toBe(200);
+    await scheduledWork(env);
+    expect(await billingStatus(token)).toBe('suspended');
+    await lavaWebhook(lavaEvent('payment.success'));
+    await scheduledWork(env);
+    expect(await billingStatus(token)).toBe('suspended');
   });
 });
 

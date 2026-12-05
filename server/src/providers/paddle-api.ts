@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { ApiError, upstream, type Env } from './common';
+import { ApiError, upstream, type Env } from '../common';
+import type { ProPrice } from '../payment-provider';
 
 const root = new URL('https://sandbox-api.paddle.com/');
 const idPattern = (prefix: string) => z.string().regex(new RegExp('^' + prefix + '_[a-z0-9]{26}$'));
@@ -40,7 +41,6 @@ export const adjustment = z.object({
 export type Transaction = z.infer<typeof transaction>;
 export type Subscription = z.infer<typeof subscription>;
 export type Adjustment = z.infer<typeof adjustment>;
-export type ProPrice = 'pro_monthly' | 'pro_annual';
 
 export function proPrice(env: Env, price: ProPrice) {
   return priceId.safeParse(price === 'pro_monthly' ? env.PADDLE_PRICE_PRO_MONTHLY : env.PADDLE_PRICE_PRO_ANNUAL).data;

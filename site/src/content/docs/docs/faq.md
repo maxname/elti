@@ -53,4 +53,6 @@ Yes, under the MIT licence: [github.com/maxname/elti](https://github.com/maxname
 
 ## What will a subscription cost?
 
-Pro is $5 per month or $48 per year. Team is $9 per person per month. See [Pricing](/pricing/) for plan details and Checkout availability. Paddle handles taxes and receipts.
+Pro is $5 per month or $48 per year. Team is $9 per person per month. See [Pricing](/pricing/) for plan details and Checkout availability. When lava.top checkout is available, the provider shows the current Pro price and currency before payment and keeps the receipt in **My purchases**.
+
+![Elti Pricing with yearly Pro selected, lava.top checkout and the sign-in code field](../../../assets/screens/en/lava-checkout.webp)

@@ -19,7 +19,13 @@ export const pricing = {
     taxes: "Prices are in USD. Paddle handles taxes and receipts.",
     email: "Email address", send: "Send code", code: "Eight-digit code", confirm: "Verify and continue",
     resend: "Send another code", cancel: "Cancel",
+    lava: {
+      monthly: "Monthly", annual: "Yearly", buy: "Continue to lava.top",
+      pricing: "See the price and manage your subscription in lava.top.",
+    },
     status: {
+      paymentReturn: "Refresh your account in Elti to check whether the payment went through.",
+      finished: "This checkout has ended. Check your account in Elti, or try again if you canceled.",
       sent: "Check your email for an eight-digit code.",
       pending: "Checkout is being prepared. Try again in a moment.",
       completed: "Paddle received the payment. Refresh your account in Elti to check access.",
@@ -46,7 +52,13 @@ export const pricing = {
     taxes: "Цены указаны в долларах США. Налоги и чеки оформляет Paddle.",
     email: "Электронная почта", send: "Отправить код", code: "Восьмизначный код", confirm: "Подтвердить и продолжить",
     resend: "Отправить новый код", cancel: "Отмена",
+    lava: {
+      monthly: "На месяц", annual: "На год", buy: "Перейти к оплате на lava.top",
+      pricing: "Цена указана на lava.top. Там же можно управлять подпиской.",
+    },
     status: {
+      paymentReturn: "Обновите данные аккаунта в Elti, чтобы проверить, прошла ли оплата.",
+      finished: "Этот сеанс оплаты завершён. Проверьте доступ в Elti или начните заново, если отменили оплату.",
       sent: "Восьмизначный код отправлен на почту.",
       pending: "Готовим оплату. Повторите попытку через несколько секунд.",
       completed: "Paddle получил оплату. Чтобы проверить доступ, обновите данные аккаунта в Elti.",
@@ -69,7 +81,13 @@ export const pricing = {
     sandbox: "Paddle 沙盒只接受测试卡。", taxes: "价格以美元计。Paddle 负责税费和收据。",
     email: "电子邮件地址", send: "发送验证码", code: "八位验证码", confirm: "验证并继续",
     resend: "发送新验证码", cancel: "取消",
+    lava: {
+      monthly: "按月", annual: "按年", buy: "前往 lava.top 结账",
+      pricing: "请在 lava.top 查看价格和管理订阅。",
+    },
     status: {
+      paymentReturn: "请在 Elti 中刷新账户以确认支付结果。",
+      finished: "此结账已结束。请在 Elti 中检查账户，或在取消后重试。",
       sent: "请查收含有八位验证码的电子邮件。",
       pending: "正在准备结账，请稍后重试。",
       completed: "Paddle 已收到付款。请在 Elti 中刷新账户以检查访问权限。",
