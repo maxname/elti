@@ -504,13 +504,15 @@ struct Exported<'a> {
     recording: Option<&'a CastMoment>,
 }
 
-/// `entries` written to `to`, as CSV or JSON by the file's extension.
-pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
-    let kind = to
+/// `entries` as the bytes of a CSV or JSON file, by the extension of `name`
+/// (a file's name or path): what [`export`] writes, and what a phone hands
+/// to the system's save dialog.
+pub fn render(entries: &[Entry], name: &Path) -> Result<Vec<u8>> {
+    let kind = name
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    let text = match kind.as_deref() {
+    Ok(match kind.as_deref() {
         Some("csv") => {
             let mut out = csv::Writer::from_writer(Vec::new());
             let header = [
@@ -567,7 +569,12 @@ pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
                 [],
             ));
         }
-    };
+    })
+}
+
+/// `entries` written to `to`, as CSV or JSON by the file's extension.
+pub fn export(entries: &[Entry], to: &Path) -> Result<()> {
+    let text = render(entries, to)?;
     // The user chose the file, and to replace it if it was there.
     let mut options = OpenOptions::new();
     options.create(true).write(true).truncate(true);

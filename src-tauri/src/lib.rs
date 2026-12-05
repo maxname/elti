@@ -448,6 +448,7 @@ pub fn run() {
             phone_files::phone_files_import,
             phone_files::phone_files_export,
             phone_files::phone_files_cleanup,
+            phone_files::phone_journal_export,
             commands::sftp_open,
             file_tools::file_tools_available,
             file_tools::file_edit_open,

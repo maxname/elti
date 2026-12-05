@@ -14,13 +14,22 @@
 //      with the browser's text (`data-renderer="dom"`, src/lib/renderer.ts),
 //      and the command just typed must be on it as text;
 //   5. `sleep 60` is run and stopped with ctrl from the key row and c from
-//      the keyboard (Ctrl+C), which the next command proves by running.
+//      the keyboard (Ctrl+C), which the next command proves by running;
+//   6. Files in the session's strip lists the home folder over SFTP, a file
+//      is downloaded to the phone, and Back returns to the same session;
+//   7. Journal in the strip opens the session's command journal (the test
+//      user's shell is bash, so the shell integration records commands):
+//      a command run just before is listed and found by a search, and Run
+//      again in its sheet, once the question is answered, runs it once
+//      more (its file, deleted on the server meanwhile, comes back), and
+//      the journal then holds it twice.
 //
 // What ran is checked on the server (`docker exec sshd`); what is drawn, in
 // the page, where the browser's text can be read (on a real GPU, drawn with
 // WebGL, it cannot, and only the server is asked).
 //
-// Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png).
+// Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png,
+// android-files.png, android-journal.png).
 //
 //   node scripts/android-e2e.mjs <pid of sh.elti.app>
 // Env: SSHD_PORT (2222), SSHD_USER, SSHD_PASSWORD, OUT (android-e2e).
@@ -145,7 +154,7 @@ await page(`
   await window.__TAURI_INTERNALS__.invoke("host_save", { input: {
     label: ${JSON.stringify(label)}, address: "10.0.2.2", port: ${port}, username: ${JSON.stringify(user)},
     password: { action: "set", value: ${JSON.stringify(password)} },
-    keyId: null, groupId: null, jumpHostId: null, tags: [], color: "teal", agentAccess: false,
+    keyId: null, groupId: null, jumpHostId: null, tags: [], color: "teal", agentAccess: false, journal: true,
   } });
   location.reload();
   return true;
@@ -218,5 +227,39 @@ await until("the file downloaded to the phone", `
 await tap('[data-phone-files] button[aria-label="Back to Session"]');
 await until("back to the same connected terminal", `return document.querySelector('[data-session]')?.checkVisibility() && document.querySelector('[data-session] [role=status]')?.textContent.startsWith('Connected')`);
 
+console.log("the session's command journal");
+const mark = `/tmp/elti-journal-${Date.now()}`;
+const command = `touch ${mark}`;
+await typeLine(command);
+await untilOnServer("the command for the journal", mark, 20);
+// Gone again, so that only running it again brings it back.
+execFileSync("docker", ["exec", "sshd", "rm", "-f", mark]);
+await page(`document.activeElement?.blur(); return true;`);
+await tap('[data-session] button[aria-label="Journal"]');
+const journalRows = `[...document.querySelectorAll("[data-phone-journal] [role=listitem]")].filter((row) => row.textContent.includes(${JSON.stringify(command)}))`;
+await until("the command in the journal", `return ${journalRows}.length === 1`, 30);
+shot("android-journal.png");
+await page(`document.querySelector('[data-phone-journal] input[type="search"]').focus(); return true;`);
+await call("Input.insertText", { text: "elti-journal" });
+await until("only the command found by the search", `
+  const rows = document.querySelectorAll("[data-phone-journal] [role=listitem]");
+  return rows.length === 1 && rows[0].textContent.includes(${JSON.stringify(command)});`, 10);
+await page(`${journalRows}[0].querySelector("button").click(); return true;`);
+await until("the command's sheet", `return !!document.querySelector('[role=dialog][aria-label="Command"]')`, 10);
+await page(`${buttonWith("Run again")}.click(); return true;`);
+const question = `document.querySelector('[role=dialog][aria-label^="Run this command again"]')`;
+await until("the question before running it again", `return !!${question}`, 10);
+// Nothing runs before the answer.
+await sleep(1000);
+if (onServer(mark)) throw new Error("the command ran again before the question was answered");
+await page(`[...${question}.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Run")).click(); return true;`);
+await untilOnServer("the command run again from the journal", mark, 20);
+await until("back to the session after running it", `return !document.querySelector("[data-phone-journal]") && document.querySelector("[data-session]")?.checkVisibility()`, 10);
+await page(`document.activeElement?.blur(); return true;`);
+await tap('[data-session] button[aria-label="Journal"]');
+await until("the command twice in the journal", `return ${journalRows}.length === 2`, 20);
+await tap('[data-phone-journal] button[aria-label="Back to Session"]');
+await until("the journal closed over the connected session", `return !document.querySelector("[data-phone-journal]") && document.querySelector('[data-session] [role=status]')?.textContent.startsWith('Connected')`, 10);
+
 socket.close();
-console.log(`Elti ran commands with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, stopped one with Ctrl+C, and downloaded a file over SFTP from the same session.`);
+console.log(`Elti ran commands with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, stopped one with Ctrl+C, downloaded a file over SFTP and ran a command again from the journal, in the same session.`);

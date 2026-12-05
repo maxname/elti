@@ -38,7 +38,7 @@ export function journalAbsence(pane: TerminalPane, host: Host | undefined, integ
 }
 
 /** When a command started: the time with seconds, and the date before it when it was not today. */
-function startedAt(ms: number, now = Date.now()): string {
+export function startedAt(ms: number, now = Date.now()): string {
   const time = new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   return new Date(ms).toDateString() === new Date(now).toDateString() ? time : `${formatDateCompact(ms)} ${time}`;
 }
