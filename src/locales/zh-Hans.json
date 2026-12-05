@@ -60,7 +60,64 @@
       "both": "{{sessions}}，{{tunnels}}"
     }
   },
+  "account": {
+    "loading": "正在检查账户…",
+    "email": "电子邮件地址",
+    "sendCode": "发送验证码",
+    "sent": "验证码已发送至 {{email}}。",
+    "code": "八位验证码",
+    "verify": "登录",
+    "resend": "发送新验证码",
+    "resendIn_other": "{{count}} 秒后可重发",
+    "waitingBrowser": "请在浏览器中完成登录。",
+    "signInProvider": "使用 {{provider}} 登录",
+    "linkProvider": "关联 {{provider}}",
+    "providers": {
+      "apple": "Apple",
+      "google": "Google",
+      "github": "GitHub"
+    },
+    "refresh": "刷新账户",
+    "portal": "管理订阅",
+    "signOut": "退出登录",
+    "billing": {
+      "free": "免费账户",
+      "pending": "等待付款",
+      "active": "订阅有效",
+      "suspended": "订阅未激活"
+    },
+    "connection": {
+      "offline": "无法连接账户服务。请在联网后刷新账户。",
+      "license_unavailable": "无法验证许可证。请刷新账户后重试。",
+      "clock": "设备时钟已回拨。请校正时间后刷新账户。"
+    },
+    "cached": "在许可证过期前，你仍可离线使用它。",
+    "paidFeatures": "付费功能",
+    "features": {
+      "sync": "加密同步",
+      "ai_proxy": "AI 辅助",
+      "team": "团队工作区"
+    },
+    "included": "订阅已包含",
+    "requiresPro": "需要 Pro",
+    "requiresTeam": "需要 Team"
+  },
   "errors": {
+    "accountLicenseInvalid": "Elti 无法验证账户许可证。",
+    "accountClock": "请校正设备时间并刷新账户。",
+    "accountStorage": "Elti 无法读取或更新设备中的安全账户存储。",
+    "accountUnavailable": "账户服务不可用，请重试。",
+    "accountOffline": "Elti 无法连接账户服务。请检查网络后重试。",
+    "accountInput": "请检查电子邮件地址或验证码并重试。",
+    "accountInvalidCode": "验证码错误，请检查邮件并重试。",
+    "accountExpiredCode": "验证码已过期，请重新获取。",
+    "accountCancelled": "登录已取消。",
+    "accountAttemptExpired": "登录尝试已过期，请重新开始。",
+    "accountLinkRequired": "请先通过电子邮件登录，再在账户设置中关联登录服务。",
+    "accountVerificationRequired": "请先验证账户电子邮件地址，再关联登录服务。",
+    "accountPortalUnavailable": "此账户暂时没有账单门户。",
+    "accountRateLimited": "尝试次数过多，请稍后重试。",
+    "accountSignInRequired": "请重新登录以继续。",
     "clientImportFormat": "无法将此文件读取为所选客户端的导出文件。",
     "clientImportLimit": "来源太大，无法一次导入。请选择至多 5000 个条目或小于 8 MiB 的导出文件。",
     "clientImportRegistry": "PuTTY 注册表仅在 Windows 上可用。请在此电脑上选择 .reg 导出文件。",
@@ -998,6 +1055,7 @@
     "notSaved": "无法保存设置：{{reason}}",
     "windowTitle": "{{pane}}设置",
     "panes": {
+      "account": "账户",
       "general": "通用",
       "terminal": "终端",
       "connections": "连接",

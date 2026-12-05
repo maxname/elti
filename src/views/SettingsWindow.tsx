@@ -5,7 +5,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -43,15 +43,17 @@ import {
 } from "../lib/terminalLook";
 import { type AppearanceSetting, useTheme } from "../lib/theme";
 import { type LastCheck, type UpdatePhase, checkForUpdate, installUpdate, useUpdates } from "../lib/updates";
+import { AccountPane } from "./AccountPane";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
-type Pane = "general" | "terminal" | "connections" | "vault";
+type Pane = "general" | "terminal" | "connections" | "vault" | "account";
 
 const PANES: { id: Pane; icon: LucideIcon }[] = [
   { id: "general", icon: SlidersHorizontal },
   { id: "terminal", icon: SquareTerminal },
   { id: "connections", icon: ArrowLeftRight },
   { id: "vault", icon: Lock },
+  { id: "account", icon: UserRound },
 ];
 
 const PANE_KEY = "settings-pane";
@@ -190,6 +192,7 @@ export function SettingsWindow() {
                 {pane === "terminal" && <TerminalPane />}
                 {pane === "connections" && <ConnectionsPane />}
                 {pane === "vault" && <VaultPane />}
+                {pane === "account" && <AccountPane />}
                 {notice?.tone === "error" && <Refusal className="flex-none !basis-auto">{notice.text}</Refusal>}
               </>
             )

@@ -22,7 +22,7 @@
 //! There is no `elti` command line, MCP server, menu bar or tray here.
 
 #[cfg(target_os = "android")]
-mod android;
+pub(crate) mod android;
 #[cfg(target_os = "ios")]
 mod ios;
 

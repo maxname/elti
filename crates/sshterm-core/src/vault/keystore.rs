@@ -112,6 +112,25 @@ impl OsKeyStore {
         }
     }
 
+    pub fn load_secret(&self) -> Result<Option<Vec<u8>>> {
+        match self.entry()?.get_secret() {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(os_store_failed(error)),
+        }
+    }
+
+    pub fn store_secret(&self, bytes: &[u8]) -> Result<()> {
+        self.entry()?.set_secret(bytes).map_err(os_store_failed)
+    }
+
+    pub fn delete_secret(&self) -> Result<()> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(os_store_failed(error)),
+        }
+    }
+
     fn entry(&self) -> Result<keyring::Entry> {
         keyring::Entry::new(&self.service, &self.account).map_err(os_store_failed)
     }
@@ -188,6 +207,34 @@ impl<S: Sealer> SealedKeyStore<S> {
         }
     }
 
+    pub fn load_secret(&self) -> Result<Option<Vec<u8>>> {
+        match std::fs::read(&self.path) {
+            Ok(sealed) => self
+                .sealer
+                .open(&sealed)
+                .map(Some)
+                .map_err(key_store_failed),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn store_secret(&self, bytes: &[u8]) -> Result<()> {
+        let sealed = self.sealer.seal(bytes).map_err(key_store_failed)?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        super::write_private(&self.path, &sealed)
+    }
+
+    pub fn delete_secret(&self) -> Result<()> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// The store of a vault directory, its sealed key beside the vault.
     pub fn in_dir(dir: &Path, sealer: S) -> Self {
         Self::new(dir.join(SEALED_KEY_FILE), sealer)
@@ -233,6 +280,38 @@ impl KeychainKeyStore {
         Self {
             service: service.into(),
             account: account.into(),
+        }
+    }
+
+    pub fn load_secret(&self) -> Result<Option<Vec<u8>>> {
+        use security_framework::passwords::{PasswordOptions, generic_password};
+        let query = PasswordOptions::new_generic_password(&self.service, &self.account);
+        match generic_password(query) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.code() == -25300 => Ok(None),
+            Err(error) => Err(key_store_failed(error)),
+        }
+    }
+
+    pub fn store_secret(&self, bytes: &[u8]) -> Result<()> {
+        use security_framework::access_control::{ProtectionMode, SecAccessControl};
+        use security_framework::passwords::{PasswordOptions, set_generic_password_options};
+        let access = SecAccessControl::create_with_protection(
+            Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
+            0,
+        )
+        .map_err(key_store_failed)?;
+        let mut item = PasswordOptions::new_generic_password(&self.service, &self.account);
+        item.set_access_control(access);
+        set_generic_password_options(bytes, item).map_err(key_store_failed)
+    }
+
+    pub fn delete_secret(&self) -> Result<()> {
+        use security_framework::passwords::delete_generic_password;
+        match delete_generic_password(&self.service, &self.account) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == -25300 => Ok(()),
+            Err(error) => Err(key_store_failed(error)),
         }
     }
 
