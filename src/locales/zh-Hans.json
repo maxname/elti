@@ -49,7 +49,10 @@
       "usePassword": "使用密码…",
       "exportReason": "导出包含密码和密钥的保管库",
       "eraseReason": "抹掉保管库",
-      "usePasscode": "输入密码"
+      "usePasscode": "输入密码",
+      "syncApproveReason": "将保管库的密码和密钥发送到新设备",
+      "syncPhraseReason": "为同步生成新的恢复短语",
+      "syncRemoveReason": "将设备移出同步"
     },
     "background": {
       "channel": "后台连接",
@@ -225,7 +228,8 @@
       "knownHost": "找不到已知主机",
       "sftpSession": "找不到 SFTP 会话",
       "terminalSession": "找不到终端会话",
-      "profile": "找不到配置文件"
+      "profile": "找不到配置文件",
+      "device": "找不到设备"
     },
     "vault": "保管库出错：{{detail}}",
     "readOnly": "保管库在此处以只读方式打开：请在 Elti 中进行此更改",
@@ -454,7 +458,34 @@
     "persistentThroughJump": "{{tool}} 无法通过跳板机连接 {{host}}：它需要直接连接",
     "persistentResolve": "找不到 {{host}} 的地址",
     "persistentClientFailed": "{{tool}} 刚启动就结束了，退出代码为 {{code}}",
-    "persistentNotHere": "{{tool}} 无法在此设备上运行：请在电脑上的 Elti 中打开该主机，或为其选择 tmux 或 screen"
+    "persistentNotHere": "{{tool}} 无法在此设备上运行：请在电脑上的 Elti 中打开该主机，或为其选择 tmux 或 screen",
+    "syncUnreadable": "同步文件夹中的一个对象无法解密：它已损坏，或不是用此同步的密钥生成的",
+    "syncBadDeviceKey": "同步中某台设备的密钥不可用",
+    "syncPhraseLength": "恢复短语有 24 个单词，已输入的单词数：{{count}}",
+    "syncPhraseWord": "第 {{number}} 个单词“{{word}}”不在恢复短语的词表中。请检查拼写",
+    "syncPhraseChecksum": "恢复短语校验不通过：有一个单词错误，或有两个单词顺序颠倒",
+    "syncCodeInvalid": "代码由 20 个字母和数字组成，与新设备上显示的一致",
+    "syncManifestUnreadable": "同步文件夹中的 manifest.json 无法被 Elti 读取",
+    "syncFolderMissing": "{{path}} 处没有文件夹。如果它在云盘中，请检查云盘客户端是否在运行",
+    "syncFolderFailed": "{{path}}：{{reason}}",
+    "syncServerNotYet": "暂不支持通过 Elti 服务器同步",
+    "syncKeyMissing": "系统钥匙串中缺少此设备的同步密钥。请关闭同步并重新添加此设备",
+    "syncLocalMissing": "此设备上的同步信息已丢失。请关闭同步并重新添加此设备",
+    "syncNameRequired": "请为此设备命名",
+    "syncAlreadyOn": "同步已开启：请先关闭",
+    "syncStorageInUse": "此文件夹中已有同步：请改为加入",
+    "syncWrongPhrase": "这不是此文件夹中同步的恢复短语",
+    "syncCodeExpired": "代码未在有效期内使用。请重新开始以获取新代码",
+    "syncAnswerUnreadable": "无法读取另一台设备的应答。请重新开始以获取新代码",
+    "syncRequestMissing": "同步文件夹中没有使用此代码的设备。请检查代码，并确认新设备选择了同一个文件夹",
+    "syncCodeWrong": "代码与新设备的请求不匹配。请检查后重新输入",
+    "syncOff": "此设备上的同步已关闭",
+    "syncOtherWorkspace": "文件夹中现在是另一个同步。请关闭同步并重新设置",
+    "syncBusy": "其他设备一直抢先写入。稍后会自动重试",
+    "syncRemoveSelf": "要将此设备移出同步，请在它上面关闭同步",
+    "syncRemoved": "此设备已在另一台设备上被移出同步",
+    "syncStorageEmpty": "此文件夹中没有同步。请先在存有数据的设备上开启同步",
+    "syncNewer": "此同步由更新版本的 Elti 设置。请在此设备上更新 Elti"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -1269,7 +1300,8 @@
       "general": "通用",
       "terminal": "终端",
       "connections": "连接",
-      "vault": "保管库"
+      "vault": "保管库",
+      "sync": "同步"
     },
     "sections": "设置分区",
     "notRead": "无法读取设置：{{reason}}",
@@ -1496,6 +1528,236 @@
       "withFace": "使用人脸解锁",
       "noBiometryIphone": "这台 iPhone 尚未设置面容 ID 或触控 ID：保管库会要求输入它的密码。",
       "noBiometryAndroid": "这部手机尚未设置指纹或人脸：保管库会要求解除屏幕锁定。"
+    },
+    "sync": {
+      "status": "同步",
+      "storage": "存储位置",
+      "storageNote": "存放在那里的只有加密数据。能读取该文件夹的人只能看到有几台设备在同步以及同步时间，看不到保管库的内容。",
+      "folder": "文件夹",
+      "folderPlaceholder": "iCloud 云盘、Dropbox、OneDrive 中的文件夹…",
+      "folderPlaceholderPhone": "App 可写入的文件夹",
+      "choose": "选择…",
+      "chooseTitle": "选择用于同步的文件夹",
+      "found": "在此设备上找到：",
+      "folderNote": "Elti 会在其中创建“Elti Sync”文件夹，只存放它加密过的内容。所有同步的设备都要选择同一个文件夹。",
+      "thisDevice": "此设备",
+      "nameNote": "其他设备上显示的名称。",
+      "turnOn": "开启同步…",
+      "turnOnNote": "如果文件夹中已有同步，此设备将加入；否则以此保管库开始新的同步。",
+      "offNote": "主机、分组、密钥、代码片段、端口转发、环境、已知主机以及终端和连接设置可以在你的设备之间同步，每台设备在发送前都会先加密。",
+      "syncNow": "立即同步",
+      "removedNote": "另一台设备已将此设备移出同步。这里的保管库保持原样，但不再同步。",
+      "removedReset": "关闭同步",
+      "state": {
+        "off": "已关闭",
+        "syncing": "正在同步…",
+        "locked": "等待保管库解锁",
+        "removed": "此设备已被移出同步",
+        "failed": "同步失败",
+        "never": "已开启，尚未同步"
+      },
+      "synced": {
+        "justNow": "刚刚已同步",
+        "minutesAgo_other": "{{count}} 分钟前已同步",
+        "today": "今天 {{time}} 已同步",
+        "yesterday": "昨天 {{time}} 已同步",
+        "date": "{{date}} 已同步"
+      },
+      "devices": {
+        "label": "设备",
+        "never": "尚未同步",
+        "thisOne": "此设备",
+        "removeShort": "移除…",
+        "removeNamed": "移除 {{name}}…",
+        "removeTitle": "要将 {{name}} 移出同步吗？",
+        "removeText": "从现在起它将收不到任何新内容：同步会换用它没有的新密钥。它之前同步到的内容仍留在它上面，因此如果设备丢失或被盗，还请更改它上面存有的密码和密钥。",
+        "remove": "移除"
+      },
+      "platforms": {
+        "macos": "Mac",
+        "windows": "Windows",
+        "linux": "Linux",
+        "ios": "iPhone 或 iPad",
+        "android": "Android"
+      },
+      "add": {
+        "button": "添加设备…",
+        "note": "在新设备上选择同一个文件夹并开启同步，它会显示一个代码，在这里输入。",
+        "title": "添加设备",
+        "text": "在新设备上打开“设置 › 同步”，选择同一个文件夹，点按“开启同步”并选择“通过另一台设备”。输入它显示的代码。",
+        "code": "代码",
+        "looking": "正在同步文件夹中查找该设备…",
+        "continue": "继续",
+        "askTitle": "要将“{{name}}”加入同步吗？",
+        "askText": "一台自称是 {{platform}} 的设备请求同步密钥。获得后，它将拿到保管库中所有的主机、密钥和密码。只有当它是你的设备、且你输入的是它显示的代码时才同意。",
+        "confirm": "添加设备",
+        "done": "已添加 {{name}}，稍后即会同步。"
+      },
+      "start": {
+        "title": "开启同步",
+        "text": "同步将在 {{place}} 中以此保管库现有的内容开始：{{hosts}}、{{keys}}、{{snippets}}，连同其密码。所有内容在写入前都会用同步密钥加密。",
+        "phraseNext": "接下来是恢复短语：24 个单词，在所有设备都丢失时用来找回同步。",
+        "confirm": "开启"
+      },
+      "phrase": {
+        "title": "恢复短语",
+        "label": "恢复短语，24 个单词",
+        "text": "请按顺序写下这些单词，并保存在远离设备的安全地方。有了它们，即使手边没有其他设备，新设备也能加入同步。",
+        "warning": "Elti 不保存这个短语，也无法再次显示。如果所有设备和短语都丢失，任何人都无法解密已同步的数据。",
+        "written": "我已写下恢复短语",
+        "copy": "拷贝",
+        "copied": "已拷贝"
+      },
+      "join": {
+        "title": "加入同步",
+        "text": "{{place}} 中已有同步。此设备将加入：它的保管库会与同步中的内容合并，不会丢失任何内容。",
+        "how": "方式",
+        "withDevice": "通过另一台设备",
+        "withPhrase": "使用恢复短语",
+        "withDeviceHint": "由一台已在同步的设备批准，凭这里显示的代码。",
+        "withPhraseHint": "开启同步时写下的 24 个单词。",
+        "continue": "继续"
+      },
+      "code": {
+        "title": "在另一台设备上批准",
+        "text": "在一台已在同步的设备上打开“设置 › 同步”，点按“添加设备”并输入此代码。代码 10 分钟内有效，且只能使用一次。",
+        "code": "代码",
+        "qr": "代码的二维码",
+        "expires": "有效期至 {{time}}",
+        "waiting": "正在等待另一台设备…"
+      },
+      "phraseEntry": {
+        "label": "恢复短语",
+        "placeholder": "按顺序输入 24 个单词",
+        "count": "{{count}}/{{total}} 个单词",
+        "join": "加入"
+      },
+      "recovery": {
+        "label": "恢复短语",
+        "button": "新恢复短语…",
+        "note": "在所有设备都丢失时用来找回同步的 24 个单词。如果旧短语丢失或被他人看到，请生成新的短语。",
+        "confirmTitle": "要生成新的恢复短语吗？",
+        "confirmText": "新短语生成后，之前写下的短语立即失效。请准备好纸笔：新短语只显示一次。",
+        "confirm": "生成新短语"
+      },
+      "conflicts": {
+        "label": "冲突",
+        "none": "无",
+        "note": "当两台设备在同步前修改了同一项内容时，所有设备都会保留较晚的修改，另一项修改记录在这里。",
+        "count_other": "已解决 {{count}} 个冲突",
+        "clear": "清除",
+        "all_other": "显示全部 {{count}} 个",
+        "fewer": "收起",
+        "record": "{{kind}}“{{name}}”",
+        "field": "{{record}}：{{field}}",
+        "unknownDevice": "已不在同步中的设备",
+        "deleted": "在“{{by}}”上被删除，同时“{{editedBy}}”修改了{{field}}。保持删除。",
+        "secret": "在“{{by}}”和“{{other}}”上都有修改。保留了“{{by}}”上的修改。",
+        "kept": "保留了来自“{{by}}”的“{{kept}}”；来自“{{other}}”的“{{lost}}”已放到一边。",
+        "empty": "空"
+      },
+      "kinds": {
+        "host": "主机",
+        "group": "分组",
+        "key": "密钥",
+        "snippet": "代码片段",
+        "forward": "端口转发规则",
+        "knownHost": "已知主机",
+        "profile": "环境",
+        "settings": "设置"
+      },
+      "fields": {
+        "host": {
+          "label": "名称",
+          "address": "地址",
+          "port": "端口",
+          "username": "用户",
+          "password": "密码",
+          "keyId": "密钥",
+          "groupId": "分组",
+          "jumpHostId": "跳板机",
+          "tags": "标签",
+          "color": "颜色",
+          "agentAccess": "代理访问",
+          "forwardAgent": "代理转发",
+          "containersSudo": "容器的 sudo"
+        },
+        "group": {
+          "name": "名称"
+        },
+        "key": {
+          "name": "名称",
+          "privateKey": "私钥",
+          "passphrase": "密码短语",
+          "publicKey": "公钥"
+        },
+        "snippet": {
+          "name": "名称",
+          "script": "脚本",
+          "runsOn": "运行位置",
+          "hostIds": "主机",
+          "askBeforeRunning": "运行前询问"
+        },
+        "forward": {
+          "label": "名称",
+          "hostId": "主机",
+          "kind": "类型",
+          "bindAddress": "本地地址",
+          "bindPort": "本地端口",
+          "destHost": "目标",
+          "destPort": "目标端口",
+          "startOnLaunch": "随 Elti 启动"
+        },
+        "knownHost": {
+          "fingerprint": "指纹",
+          "publicKey": "密钥",
+          "algorithm": "算法"
+        },
+        "profile": {
+          "name": "名称",
+          "source": "变量",
+          "hidden": "隐藏",
+          "inMenu": "在菜单中"
+        },
+        "settings": {
+          "terminal": {
+            "font": "终端字体",
+            "fontSize": "字号",
+            "colours": "终端颜色",
+            "cursor": "光标",
+            "cursorBlink": "光标闪烁",
+            "scrollback": "回滚",
+            "optionIsMeta": "Option 作为 Meta",
+            "askBeforeMultilinePaste": "粘贴多行前询问",
+            "copyOnSelect": "选中即拷贝",
+            "ligatures": "连字",
+            "bell": "响铃"
+          },
+          "connections": {
+            "keepAlive": "保活",
+            "keepAliveSeconds": "保活间隔",
+            "keepAliveMax": "无应答的保活次数",
+            "reconnect": "重新连接",
+            "reconnectAttempts": "重连次数",
+            "connectTimeoutSeconds": "连接超时",
+            "useAgent": "SSH 代理",
+            "agentForwarding": "代理转发",
+            "newHostKey": "首次见到的主机"
+          },
+          "newHost": {
+            "user": "新主机的用户",
+            "port": "新主机的端口",
+            "keyId": "新主机的密钥"
+          }
+        }
+      },
+      "turnOff": {
+        "button": "关闭同步…",
+        "note": "此设备将停止同步并忘记同步密钥。它的保管库保持原样，其他设备继续同步。",
+        "title": "要在此设备上关闭同步吗？",
+        "text": "这里的保管库保持原样，但其他设备上的修改不再传到这里。要再次同步，需要重新加入，使用代码或恢复短语。",
+        "confirm": "关闭"
+      }
     }
   },
   "knownHosts": {

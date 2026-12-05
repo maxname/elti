@@ -84,6 +84,14 @@ pub fn keystore(_app: &AppHandle, app_data: &Path) -> SealedKeyStore<KeystoreSea
     SealedKeyStore::in_dir(app_data, KeystoreSealer)
 }
 
+/// Sync's own key on Android: sealed the same way, in a file of its own.
+pub fn sync_keystore(_app: &AppHandle, app_data: &Path) -> SealedKeyStore<KeystoreSealer> {
+    SealedKeyStore::new(
+        app_data.join(sshterm_core::vault::keystore::SEALED_SYNC_KEY_FILE),
+        KeystoreSealer,
+    )
+}
+
 #[derive(Serialize)]
 struct Ask<'a> {
     title: &'a str,

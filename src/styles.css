@@ -78,6 +78,9 @@
   --color-lamp-good: #5fd08a;
   --color-lamp-warn: #e9c063;
   --color-lamp-bad: #f47086;
+  /* A QR code is dark on light in either theme: scanners want it so. */
+  --color-qr-dark: #000;
+  --color-qr-light: #fff;
 }
 
 :root {
@@ -1784,6 +1787,21 @@
     width: 34%;
     animation: sweep 1.2s linear infinite;
   }
+  /* ---- sync (Settings › Sync) ------------------------------------------ */
+
+  /* The recovery phrase, the devices and the code sit in a well, as a field does. */
+  .sync-phrase,
+  .sync-devices {
+    background: var(--color-well);
+    box-shadow: var(--sunk);
+  }
+  .sync-devices > li + li {
+    border-top: 1px solid var(--color-hair);
+  }
+  .sync-qr {
+    box-shadow: var(--sunk);
+  }
+
   /* A wait shorter than 300 ms shows nothing at all. */
   .after-wait {
     animation: fade-in var(--t-change) var(--ease-arrive) 300ms backwards;

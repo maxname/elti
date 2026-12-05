@@ -33,6 +33,7 @@ mod mobile;
 mod prompts;
 mod quit;
 mod settings_window;
+mod sync;
 // The menu bar item on a Mac, the icon in the system tray on Windows.
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
@@ -78,6 +79,21 @@ fn storage(_app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
 #[cfg(mobile)]
 fn storage(app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
     mobile::storage(app, app_data)
+}
+
+/// Where sync keeps what it knows of this device (beside the vault), and
+/// the key store of its own key: the same store as the vault's master key,
+/// under another name.
+#[cfg(desktop)]
+fn sync_storage(_app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+    let dev = cfg!(debug_assertions);
+    let (dir, _) = keystore::desktop_storage(app_data, dev);
+    (dir, keystore::desktop_sync_keystore(app_data, dev))
+}
+
+#[cfg(mobile)]
+fn sync_storage(app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+    mobile::sync_storage(app, app_data)
 }
 
 /// The folder a local shell starts in: the user's home on a desktop, the
@@ -284,6 +300,10 @@ pub fn run() {
                 home: home(&handle),
                 lock: lock::Keeper::default(),
             });
+            if let Ok(app_data) = handle.path().app_data_dir() {
+                let (dir, keystore) = sync_storage(&handle, &app_data);
+                sync::install(&handle, dir, keystore);
+            }
             #[cfg(any(target_os = "macos", windows))]
             tray::install(&handle)?;
             // The ways to quit that do not come through a menu of ours: the
@@ -448,6 +468,22 @@ pub fn run() {
             commands::vault_erase,
             commands::window_snap_layouts,
             commands::window_system_menu,
+            commands::sync_status,
+            commands::sync_cloud_folders,
+            commands::sync_inspect,
+            commands::sync_start,
+            commands::sync_join_phrase,
+            commands::sync_pair_begin,
+            commands::sync_pair_wait,
+            commands::sync_pair_cancel,
+            commands::sync_pair_lookup,
+            commands::sync_pair_approve,
+            commands::sync_now,
+            commands::sync_rename,
+            commands::sync_remove_device,
+            commands::sync_new_phrase,
+            commands::sync_clear_conflicts,
+            commands::sync_turn_off,
         ])
         .build(tauri::generate_context!())
         .expect("Elti could not start")

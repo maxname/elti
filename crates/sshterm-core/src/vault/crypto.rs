@@ -26,6 +26,63 @@ pub fn generate_key() -> MasterKey {
     XChaCha20Poly1305::generate_key(&mut OsRng).into()
 }
 
+/// What sync objects start with: the format, authenticated with the rest.
+const SYNC_MAGIC: &[u8; 8] = b"ELTISYN\x01";
+
+/// Seals what sync puts in a storage it does not trust (`crate::sync`), with
+/// the sync key, which is not the vault's master key. `context` says what the
+/// blob is ("manifest", "device:<id>") and is authenticated without being
+/// stored: a blob moved to another name by whoever keeps the storage does not
+/// open there.
+///
+/// Layout: `SYNC_MAGIC (8) | nonce (24) | ciphertext + tag`.
+pub fn seal_sync(key: &MasterKey, context: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let aad = [SYNC_MAGIC.as_slice(), context].concat();
+    let ciphertext = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| encrypt_failed())?;
+    let mut out = Vec::with_capacity(SYNC_MAGIC.len() + NONCE_LEN + ciphertext.len());
+    out.extend_from_slice(SYNC_MAGIC);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+/// Opens what [`seal_sync`] sealed under the same `context`. Another key,
+/// another context, a blob cut short or changed: all `syncUnreadable`.
+pub fn open_sync(key: &MasterKey, context: &[u8], blob: &[u8]) -> Result<Vec<u8>> {
+    let unreadable = || {
+        Error::coded(
+            "syncUnreadable",
+            "sync: an object in the storage could not be decrypted with the sync key",
+            [],
+        )
+    };
+    let header = SYNC_MAGIC.len() + NONCE_LEN;
+    if blob.len() < header || &blob[..SYNC_MAGIC.len()] != SYNC_MAGIC {
+        return Err(unreadable());
+    }
+    let aad = [SYNC_MAGIC.as_slice(), context].concat();
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+    cipher
+        .decrypt(
+            XNonce::from_slice(&blob[SYNC_MAGIC.len()..header]),
+            Payload {
+                msg: &blob[header..],
+                aad: &aad,
+            },
+        )
+        .map_err(|_| unreadable())
+}
+
 pub fn seal(key: &MasterKey, plaintext: &[u8]) -> Result<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
     let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
@@ -208,6 +265,43 @@ mod tests {
         iterations: 1,
         parallelism: 1,
     };
+
+    #[test]
+    fn a_sync_object_opens_with_its_key_and_context_only() {
+        let key = generate_key();
+        let blob = seal_sync(&key, b"device:a", b"hosts").unwrap();
+        assert_eq!(open_sync(&key, b"device:a", &blob).unwrap(), b"hosts");
+        assert!(
+            !blob.windows(5).any(|w| w == b"hosts"),
+            "plaintext in the blob"
+        );
+        let code = |r: Result<Vec<u8>>| r.unwrap_err().describe().code;
+        assert_eq!(
+            code(open_sync(&generate_key(), b"device:a", &blob)),
+            "syncUnreadable"
+        );
+        // Moved to another name by whoever keeps the storage.
+        assert_eq!(code(open_sync(&key, b"device:b", &blob)), "syncUnreadable");
+        let mut changed = blob.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            code(open_sync(&key, b"device:a", &changed)),
+            "syncUnreadable"
+        );
+        assert_eq!(
+            code(open_sync(&key, b"device:a", &blob[..20])),
+            "syncUnreadable"
+        );
+        // A vault file is not a sync object, nor the other way round.
+        let vault = seal(&key, b"hosts").unwrap();
+        assert_eq!(code(open_sync(&key, b"", &vault)), "syncUnreadable");
+        assert!(open(&key, &blob).is_err());
+        // Two seals of the same bytes differ (a fresh nonce each time).
+        assert_ne!(blob, seal_sync(&key, b"device:a", b"hosts").unwrap());
+        // Nothing to seal is something too.
+        let empty = seal_sync(&key, b"x", b"").unwrap();
+        assert!(open_sync(&key, b"x", &empty).unwrap().is_empty());
+    }
 
     #[test]
     fn a_password_makes_the_same_key_with_the_same_salt_only() {

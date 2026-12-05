@@ -88,6 +88,22 @@ pub fn storage(app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>)
     }
 }
 
+/// Where sync keeps what it knows of this phone, and its own key: in the
+/// same system store as the vault's, under another name.
+pub fn sync_storage(app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = app;
+        let keystore = sshterm_core::vault::keystore::KeychainKeyStore::sync();
+        (app_data.to_path_buf(), Box::new(keystore))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let keystore = android::sync_keystore(app, app_data);
+        (app_data.to_path_buf(), Box::new(keystore))
+    }
+}
+
 /// Where a local shell starts (Android) and file pickers begin: the app's
 /// own data directory, as a phone has no home folder to offer.
 pub fn home(app: &AppHandle) -> PathBuf {

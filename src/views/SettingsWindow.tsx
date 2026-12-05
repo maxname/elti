@@ -5,7 +5,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -49,15 +49,17 @@ import {
 import { type AppearanceSetting, useTheme } from "../lib/theme";
 import { type LastCheck, type UpdatePhase, checkForUpdate, installUpdate, useUpdates } from "../lib/updates";
 import { AccountPane } from "./AccountPane";
+import { SyncPane } from "./SyncPane";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
-type Pane = "general" | "terminal" | "connections" | "vault" | "account";
+type Pane = "general" | "terminal" | "connections" | "vault" | "sync" | "account";
 
 const PANES: { id: Pane; icon: LucideIcon }[] = [
   { id: "general", icon: SlidersHorizontal },
   { id: "terminal", icon: SquareTerminal },
   { id: "connections", icon: ArrowLeftRight },
   { id: "vault", icon: Lock },
+  { id: "sync", icon: RefreshCw },
   { id: "account", icon: UserRound },
 ];
 
@@ -197,6 +199,7 @@ export function SettingsWindow() {
                 {pane === "terminal" && <TerminalPane />}
                 {pane === "connections" && <ConnectionsPane />}
                 {pane === "vault" && <VaultPane />}
+                {pane === "sync" && <SyncPane />}
                 {pane === "account" && <AccountPane />}
                 {notice?.tone === "error" && <Refusal className="flex-none !basis-auto">{notice.text}</Refusal>}
               </>
@@ -213,7 +216,7 @@ export function SettingsWindow() {
 // ---- the form ------------------------------------------------------------------
 
 /** One line of the form: what it is about on the right of the gutter, the controls after it. */
-function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; children: ReactNode }) {
+export function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; children: ReactNode }) {
   const Label = htmlFor ? "label" : "span";
   return (
     <div className="form-row flex items-start gap-3">
@@ -229,15 +232,15 @@ function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; c
   );
 }
 
-function Rule() {
+export function Rule() {
   return <div aria-hidden className="my-[5px] h-px flex-none bg-edge shadow-[0_1px_0_var(--color-lit)]" />;
 }
 
-function Words({ children, quiet }: { children: ReactNode; quiet?: boolean }) {
+export function Words({ children, quiet }: { children: ReactNode; quiet?: boolean }) {
   return <span className={cx("text-[13px]", quiet && "text-ink2")}>{children}</span>;
 }
 
-function Note({ children }: { children: ReactNode }) {
+export function Note({ children }: { children: ReactNode }) {
   return <span className="basis-full text-[11px] leading-[15px] text-ink3">{children}</span>;
 }
 
