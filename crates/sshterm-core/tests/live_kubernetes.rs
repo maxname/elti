@@ -203,7 +203,9 @@ async fn kind_watches_executes_streams_logs_and_forwards_tcp() {
                     }
                 }
                 TerminalEvent::Closed { error, .. } => panic!("shell closed: {error:?}"),
-                TerminalEvent::Note(_) | TerminalEvent::Process { .. } => {}
+                TerminalEvent::Note(_)
+                | TerminalEvent::Process { .. }
+                | TerminalEvent::Journal(_) => {}
             }
         }
         panic!("shell output ended");
