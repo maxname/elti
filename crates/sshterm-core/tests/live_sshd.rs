@@ -48,6 +48,9 @@ use uuid::Uuid;
 #[path = "live_sshd/recipes.rs"]
 mod recipes;
 
+#[path = "live_sshd/editor.rs"]
+mod editor;
+
 // Signing in with a password and the server's questions: sshd as root.
 #[path = "live_sshd/password.rs"]
 mod password;

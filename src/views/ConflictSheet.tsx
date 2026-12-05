@@ -209,7 +209,7 @@ function Answers({ upload, onAnswer }: { upload: boolean; onAnswer(answer: Answe
 }
 
 /** One of the two copies: where it is, how big, when it changed. */
-function Copy({
+export function Copy({
   caption,
   mark,
   entry,

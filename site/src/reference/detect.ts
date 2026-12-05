@@ -63,6 +63,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   snippetRecipe: ["snippets"],
   permissions: ["files"],
   files: ["files"],
+  fileEditor: ["files"],
   terminal: ["terminal"],
   connect: ["hosts", "security"],
   lock: ["vault"],
@@ -97,6 +98,9 @@ const COMMAND_PAGES: [prefix: string, pages: Page[]][] = [
   ["docker_", ["environments"]],
   ["local_", ["files"]],
   ["sftp_", ["files"]],
+  ["file_edit_", ["files"]],
+  ["file_compare", ["files"]],
+  ["file_tools_", ["files"]],
   ["connect_", ["hosts"]],
 ];
 

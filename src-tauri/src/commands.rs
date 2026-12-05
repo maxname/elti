@@ -754,7 +754,7 @@ fn terminal_sink(channel: Channel<InvokeResponseBody>) -> TerminalSink {
 }
 
 /// Connections being made, by the id the app gave each attempt.
-fn attempts() -> &'static Arc<Attempts> {
+pub(crate) fn attempts() -> &'static Arc<Attempts> {
     static ATTEMPTS: std::sync::OnceLock<Arc<Attempts>> = std::sync::OnceLock::new();
     ATTEMPTS.get_or_init(Arc::default)
 }

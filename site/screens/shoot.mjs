@@ -47,6 +47,8 @@ const SCENES = {
   terminal: MAIN,
   "terminal-ai": MAIN,
   files: MAIN,
+  fileEditConflict: MAIN,
+  fileCompare: MAIN,
   forwards: MAIN,
   snippets: MAIN,
   snippetRun: MAIN,

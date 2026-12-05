@@ -9,7 +9,9 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
+  Columns2,
   File,
+  FilePenLine,
   FileSymlink,
   Folder,
   FolderPlus,
@@ -19,6 +21,7 @@ import {
   LockKeyhole,
   Pencil,
   RefreshCw,
+  Settings2,
   SquareTerminal,
   Trash2,
   TriangleAlert,
@@ -84,6 +87,9 @@ import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
 import { ConflictSheet } from "./ConflictSheet";
+import { CompareSheet } from "./FileCompare";
+import { EditConflictSheet, WatchSheet, WatchStatus, useFileEdits } from "./FileEditTools";
+import { FileToolsSettings } from "./FileToolsSettings";
 import { PermissionsSheet } from "./PermissionsSheet";
 
 type Session =
@@ -181,6 +187,9 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   const local = usePane(api.localList, home);
   const remote = usePane(listRemote, session.state === "ready" ? session.home : null);
+  const fileEdits = useFileEdits(tab.id, sessionId, remote.refresh);
+  const closingFiles = useStore((s) => s.closing?.kind === "files");
+  const [fileSheet, setFileSheet] = useState<"settings" | "watches" | { compare: FileEntry; local: FileEntry | null } | null>(null);
   // Transfers finish long after they were started; they need the panes as they are then.
   const panes = useRef({ local, remote });
   panes.current = { local, remote };
@@ -464,6 +473,9 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
 
   const localPicked = local.entries.filter((entry) => local.selected.has(entry.path));
   const remotePicked = remote.entries.filter((entry) => remote.selected.has(entry.path));
+  const selectedFile = (entries: FileEntry[]) =>
+    entries.length === 1 && entries[0].kind === "file" && !entries[0].isLink ? entries[0] : null;
+  const editable = selectedFile(remotePicked);
   const ready = session.state === "ready";
   const color = tab.color ?? "var(--color-ink3)";
 
@@ -509,6 +521,16 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         {tab.title}
       </Title>
       <TitleTools>
+        <ToolButton label={t("fileEditor.open")} disabled={!ready || !editable} onClick={() => editable && void fileEdits.open(editable.path)}>
+          <FilePenLine size={16} />
+        </ToolButton>
+        <ToolButton label={t("fileEditor.compare")} disabled={!ready || !editable} onClick={() => editable && setFileSheet({ compare: editable, local: selectedFile(localPicked) })}>
+          <Columns2 size={16} />
+        </ToolButton>
+        <ToolButton label={t("fileEditor.settings")} onClick={() => setFileSheet("settings")}>
+          <Settings2 size={16} />
+        </ToolButton>
+        <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-sep" />
         <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={!ready} onClick={() => setPrompt("newFolder")}>
           <FolderPlus size={16} />
         </ToolButton>
@@ -640,6 +662,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           <StatusItem className="selectable font-mono">{tab.target}</StatusItem>,
         ]}
         right={[
+          fileEdits.edits.length > 0 && <WatchStatus edits={fileEdits.edits} onClick={() => setFileSheet("watches")} />,
           stopped > 0 && (
             <StatusItem className="text-bad">
               <Lamp tone="bad" />
@@ -663,7 +686,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
         </div>
       )}
 
-      {clashes.length > 0 && (
+      {!closingFiles && clashes.length > 0 && (
         <ConflictSheet
           key={`${clashes[0].id}:${clashes[0].file?.path ?? ""}`}
           clash={clashes[0]}
@@ -674,8 +697,43 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onAnswer={answer}
         />
       )}
+      {!closingFiles && clashes.length === 0 && !prompt && fileSheet === "settings" && (
+        <FileToolsSettings onClose={() => setFileSheet(null)} />
+      )}
+      {!closingFiles && clashes.length === 0 && !prompt && fileSheet === "watches" && (
+        <WatchSheet
+          edits={fileEdits.edits}
+          onStop={(id) => void fileEdits.stop(id)}
+          onRetry={(id) => void fileEdits.act(id, "retry")}
+          onConflict={(id) => {
+            setFileSheet(null);
+            fileEdits.setConflict(id);
+          }}
+          onClose={() => setFileSheet(null)}
+        />
+      )}
+      {!closingFiles && clashes.length === 0 && !prompt && sessionId && fileSheet && typeof fileSheet === "object" && (
+        <CompareSheet
+          id={sessionId}
+          file={fileSheet.compare}
+          selectedLocal={fileSheet.local}
+          hostId={tab.hostId}
+          host={tab.title}
+          onClose={() => setFileSheet(null)}
+        />
+      )}
+      {!closingFiles && clashes.length === 0 && !prompt && !fileSheet && fileEdits.conflict && (
+        <EditConflictSheet
+          key={fileEdits.conflict.id}
+          conflict={fileEdits.conflict}
+          host={tab.title}
+          color={color}
+          onAction={(action) => fileEdits.conflict && void fileEdits.act(fileEdits.conflict.id, action)}
+          onClose={() => fileEdits.setConflict(null)}
+        />
+      )}
 
-      {prompt === "newFolder" && sessionId && (
+      {!closingFiles && prompt === "newFolder" && sessionId && (
         <TextPrompt
           title={t("files.newFolder.title")}
           label={t("files.newFolder.label")}
@@ -691,7 +749,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onClose={() => setPrompt(null)}
         />
       )}
-      {prompt === "rename" && sessionId && remotePicked.length === 1 && (
+      {!closingFiles && prompt === "rename" && sessionId && remotePicked.length === 1 && (
         <TextPrompt
           title={t("files.renameTitle", { name: remotePicked[0].name })}
           label={t("files.newFolder.label")}
@@ -703,7 +761,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onClose={() => setPrompt(null)}
         />
       )}
-      {prompt === "permissions" && sessionId && remotePicked.length === 1 && (
+      {!closingFiles && prompt === "permissions" && sessionId && remotePicked.length === 1 && (
         <PermissionsSheet
           entry={remotePicked[0]}
           host={tab.title}
@@ -714,7 +772,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           onClose={() => setPrompt(null)}
         />
       )}
-      {prompt === "delete" && sessionId && remotePicked.length > 0 && (
+      {!closingFiles && prompt === "delete" && sessionId && remotePicked.length > 0 && (
         <Confirm
           title={
             remotePicked.length === 1

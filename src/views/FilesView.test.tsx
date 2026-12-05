@@ -3,11 +3,12 @@ import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor,
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WindowChrome } from "../components/chrome";
-import type { AppInfo, BatchClash, FileEntry, Host } from "../lib/api";
+import type { AppInfo, BatchClash, Channel, EditEvent, FileEntry, Host } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
 import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { FilesView, newestFirst } from "./FilesView";
+import { pairLines } from "./FileCompare";
 
 // Two lists, the transfers and a sheet make a big page, and a role query
 // checks every element of it for being visible (getComputedStyle up the
@@ -91,6 +92,9 @@ let remoteFailure: unknown;
 let discarded: string[];
 let localFiles: FileEntry[];
 let remoteFiles: FileEntry[];
+let editEvents: Channel<EditEvent> | null;
+let editId: string;
+let fileCalls: { cmd: string; args: Record<string, unknown> }[];
 /** How the local folder compares names, as the core would find out; `null`: the core cannot say. */
 let disk: { ignoresCase: boolean; ignoresNormalization: boolean } | null;
 
@@ -150,11 +154,34 @@ function foldingBatch(paths: string[], localDir: string): BatchClash[] {
 function serve() {
   uploads = [];
   downloads = [];
+  editEvents = null;
+  editId = "";
+  fileCalls = [];
   mockIPC((cmd, args) => {
     const a = args as Record<string, unknown>;
     switch (cmd) {
       case "sftp_open":
+        if (a.hostId !== HOST.id) return { id: "s2", home: "/home/backup" };
         return { id: "s1", home: REMOTE };
+      case "file_edit_open":
+        editEvents = a.events as Channel<EditEvent>;
+        editId = a.watchId as string;
+        editEvents.onmessage({ id: editId, path: a.path as string, state: "watching", saved: false });
+        return null;
+      case "file_edit_action":
+      case "file_edit_stop":
+      case "connect_cancel":
+      case "sftp_close":
+        fileCalls.push({ cmd, args: a });
+        return null;
+      case "file_compare":
+        fileCalls.push({ cmd, args: a });
+        return { left: "first\nold\nlast", right: "first\nnew\nlast" };
+      case "file_tools_available":
+        return { vsCode: true, zed: false, sublime: false };
+      case "settings_set":
+        fileCalls.push({ cmd, args: a });
+        return a.settings;
       case "local_list":
         return a.path === LOCAL ? localFiles : [];
       case "local_clashes":
@@ -960,5 +987,108 @@ describe("the transfers sorted by a header", () => {
     expect(sortState(table())).toEqual({});
     clickHeader("Status", table());
     expect(names()[0]).toBe("file-2.bin");
+  });
+});
+
+describe("editing remote files", () => {
+  it("reports watched files, dismisses a conflict and lets the user resolve it from the status line", async () => {
+    const { remote } = await open();
+    const file = REMOTE_FILES[2];
+    fireEvent.mouseDown(within(remote).getByText(file.name));
+    fireEvent.click(screen.getByRole("button", { name: "Open in Editor" }));
+    const status = await screen.findByRole("button", { name: `Watching: ${file.name}` });
+    act(() => editEvents?.onmessage({ id: editId, path: file.path, state: "conflict", local: file, remote: file }));
+    expect(useStore.getState().pendingFileEdits.has(TAB.id)).toBe(true);
+    const conflict = await screen.findByRole("dialog", { name: /changed on the host/ });
+    fireEvent.click(within(conflict).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(status);
+    const watches = await screen.findByRole("dialog", { name: "Watched Files" });
+    fireEvent.click(within(watches).getByRole("button", { name: "Review Conflict" }));
+    const question = await screen.findByRole("dialog", { name: /changed on the host/ });
+    fireEvent.click(within(question).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(fileCalls).toContainEqual({
+      cmd: "file_edit_action", args: { id: "s1", watchId: editId, action: "keepBoth" },
+    }));
+
+    act(() => editEvents?.onmessage({ id: editId, path: file.path, state: "failed", error: { code: "fileEditTooLarge", args: {}, message: "" } }));
+    fireEvent.click(status);
+    const paused = await screen.findByRole("dialog", { name: "Watched Files" });
+    fireEvent.click(within(paused).getByRole("button", { name: "Try Again" }));
+    await waitFor(() => expect(fileCalls).toContainEqual({
+      cmd: "file_edit_action", args: { id: "s1", watchId: editId, action: "retry" },
+    }));
+    act(() => editEvents?.onmessage({ id: editId, path: file.path, state: "watching", saved: true }));
+    expect(useStore.getState().pendingFileEdits.has(TAB.id)).toBe(false);
+    fireEvent.click(within(paused).getByRole("button", { name: "Stop Watching" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: `Watching: ${file.name}` })).toBeNull());
+  });
+
+  it("uses a chosen local file or a separate host connection, closing it after the diff", async () => {
+    useStore.setState({ vault: { ...useStore.getState().vault, hosts: [HOST, { ...HOST, id: "h2", label: "db-backup" }] } });
+    const { local, remote } = await open();
+    const file = REMOTE_FILES[2];
+    const localFile = LOCAL_FILES[2];
+    fireEvent.mouseDown(within(local).getByText(localFile.name));
+    fireEvent.mouseDown(within(remote).getByText(file.name));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    const picker = await screen.findByRole("dialog", { name: "Compare" });
+    expect(within(picker).getByDisplayValue(localFile.path)).toBeTruthy();
+    fireEvent.click(within(picker).getByRole("button", { name: "Compare" }));
+    await screen.findByText("new");
+    expect(fileCalls).toContainEqual({
+      cmd: "file_compare",
+      args: { id: "s1", path: file.path, other: { kind: "local", path: localFile.path }, attempt: expect.any(String) },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.change(await screen.findByLabelText("Compare with"), { target: { value: "remote" } });
+    fireEvent.change(screen.getByLabelText("Remote path"), { target: { value: "/etc/backup.toml" } });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Compare" })).getByRole("button", { name: "Compare" }));
+    await screen.findByText("db-backup · /etc/backup.toml");
+    expect(fileCalls).toContainEqual({
+      cmd: "file_compare",
+      args: { id: "s1", path: file.path, other: { kind: "remote", id: "s2", path: "/etc/backup.toml" }, attempt: expect.any(String) },
+    });
+    expect(fileCalls).toContainEqual({ cmd: "sftp_close", args: { id: "s2" } });
+  });
+
+  it("shows discovered tools and saves editing and comparison preferences", async () => {
+    const { view } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "File Tools" }));
+    await screen.findByRole("option", { name: "Zed (unavailable)" });
+    fireEvent.change(screen.getByLabelText("Editor"), { target: { value: "custom" } });
+    fireEvent.change(screen.getByLabelText("Command"), { target: { value: 'code "{file}"' } });
+    fireEvent.change(screen.getByLabelText("Diff tool"), { target: { value: "vsCode" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fileCalls).toContainEqual({
+      cmd: "settings_set",
+      args: { settings: expect.objectContaining({ files: {
+        editor: "custom", editorCommand: 'code "{file}"', diff: "vsCode", diffCommand: "",
+      } }) },
+    }));
+    view.unmount();
+  });
+});
+
+describe("line comparison", () => {
+  it("keeps unchanged lines aligned after a large insertion and compares empty files", () => {
+    const inserted = Array.from({ length: 45 }, (_, i) => `extra ${i}`);
+    const { rows, aligned } = pairLines("head\ntail", ["head", ...inserted, "tail"].join("\n"));
+    expect(aligned).toBe(true);
+    expect(rows).toHaveLength(47);
+    expect(rows[1]).toMatchObject({ left: undefined, right: { number: 2, text: "extra 0" } });
+    expect(rows.at(-1)).toMatchObject({ equal: true, left: { number: 2 }, right: { number: 47 } });
+    expect(pairLines("", "").rows).toEqual([]);
+    expect(pairLines("last\n", "last").rows.at(-1)).toMatchObject({ equal: false, left: { text: "" } });
+  });
+
+  it("has a bounded fallback when the two files are very different", () => {
+    const left = Array.from({ length: 2600 }, (_, i) => `left ${i}`).join("\n");
+    const right = Array.from({ length: 2600 }, (_, i) => `right ${i}`).join("\n");
+    const result = pairLines(left, right);
+    expect(result.aligned).toBe(false);
+    expect(result.rows.at(-1)?.left?.number).toBe(2600);
   });
 });

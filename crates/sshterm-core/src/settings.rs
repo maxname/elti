@@ -40,6 +40,7 @@ pub struct Settings {
     pub connections: ConnectionSettings,
     pub new_host: NewHostDefaults,
     pub vault: VaultSettings,
+    pub files: FilesSettings,
 }
 
 impl Default for Settings {
@@ -51,12 +52,42 @@ impl Default for Settings {
             connections: ConnectionSettings::default(),
             new_host: NewHostDefaults::default(),
             vault: VaultSettings::default(),
+            files: FilesSettings::default(),
         }
     }
 }
 
 fn before_versions() -> u32 {
     1
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FilesSettings {
+    pub editor: FileEditor,
+    pub editor_command: String,
+    pub diff: FileDiff,
+    pub diff_command: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileEditor {
+    #[default]
+    System,
+    VsCode,
+    Zed,
+    Sublime,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileDiff {
+    #[default]
+    Builtin,
+    VsCode,
+    Custom,
 }
 
 /// How the app sits on the desktop, and the language it speaks. Only the
