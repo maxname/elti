@@ -10,6 +10,7 @@ import { onTerminalRequest, type TerminalRequest } from "../lib/terminalRequests
 import { usePendingRun } from "../lib/snippetRun";
 import { PendingSnippetRun, RunQuestion, SnippetSheet, SnippetsView } from "./SnippetsView";
 import { SnippetPanel } from "./TerminalView";
+import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 // The Tauri side is never reached: every call into it goes through `api`,
@@ -515,5 +516,38 @@ describe("the snippet panel in a terminal", () => {
     expect(session.typed).toEqual([]);
     expect(ran).not.toHaveBeenCalled();
     session.stop();
+  });
+});
+
+describe("the Snippets table sorted by a header", () => {
+  const names = () => columnText(0).map((text) => text.replace(/asks first$/i, ""));
+
+  it("is by name to begin with", () => {
+    renderSnippets();
+    expect(names()).toEqual(["Active connections", "Disk usage", "Restart Postgres", "Who is logged in"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+  });
+
+  it("sorts Last run by the time, not by the words, then goes back to by name", () => {
+    renderSnippets();
+    clickHeader("Last run");
+    expect(names()).toEqual(["Restart Postgres", "Who is logged in", "Active connections", "Disk usage"]);
+    expect(sortState()).toEqual({ "Last run": "ascending" });
+    pressHeader("Last run", "Enter");
+    expect(names()).toEqual(["Disk usage", "Active connections", "Who is logged in", "Restart Postgres"]);
+    expect(sortState()).toEqual({ "Last run": "descending" });
+    pressHeader("Last run", " ");
+    expect(names()).toEqual(["Active connections", "Disk usage", "Restart Postgres", "Who is logged in"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+  });
+
+  it("puts names in the order of the language spoken", () => {
+    useStore.setState({ vault: vaultWith([snippet("server-2"), snippet("сервер"), snippet("server-10"), snippet("ёлка")]) });
+    applyLanguageSetting("ru");
+    renderSnippets();
+    expect(names()).toEqual(["ёлка", "сервер", "server-2", "server-10"]);
+    clickHeader("Имя");
+    expect(names()).toEqual(["server-10", "server-2", "сервер", "ёлка"]);
+    expect(sortState()).toEqual({ Имя: "descending" });
   });
 });

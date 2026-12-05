@@ -80,3 +80,37 @@ describe("column widths", () => {
     expect(words).not.toHaveAttribute("data-clip");
   });
 });
+
+describe("a header that sorts", () => {
+  const NAME: Column = { label: "hosts.columns.name", flex: "1 1 170px" };
+  const ADDRESS: Column = { label: "hosts.columns.address", flex: "1 1 200px" };
+  const sortBy = (order: { column: "name" | "address"; direction: "ascending" | "descending" } | null) => ({
+    order,
+    keyOf: (column: object) => (column === NAME ? ("name" as const) : column === ADDRESS ? ("address" as const) : undefined),
+    toggle: () => {},
+  });
+
+  it("is plain words without a way to sort", () => {
+    render(<TableHeader columns={[NAME, ADDRESS]} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("columnheader").map((cell) => cell.getAttribute("aria-sort"))).toEqual([null, null]);
+  });
+
+  it("is a button named by the column, the arrow down while ascending and up while descending", () => {
+    const { rerender } = render(<TableHeader columns={[NAME, ADDRESS]} sort={sortBy({ column: "name", direction: "ascending" })} />);
+    const [name, address] = screen.getAllByRole("columnheader");
+    expect(screen.getByRole("button", { name: "Name" })).toHaveAttribute("type", "button");
+    expect(name).toHaveAttribute("aria-sort", "ascending");
+    expect(name).toHaveClass("text-ink");
+    expect(name.querySelector("svg")).toHaveClass("lucide-chevron-down");
+    expect(address).not.toHaveAttribute("aria-sort");
+    expect(address.querySelector("svg")).toBeNull();
+
+    rerender(<TableHeader columns={[NAME, ADDRESS]} sort={sortBy({ column: "name", direction: "descending" })} />);
+    expect(name).toHaveAttribute("aria-sort", "descending");
+    expect(name.querySelector("svg")).toHaveClass("lucide-chevron-up");
+
+    rerender(<TableHeader columns={[NAME, ADDRESS]} sort={sortBy(null)} />);
+    expect(screen.getAllByRole("columnheader").some((cell) => cell.hasAttribute("aria-sort") || cell.querySelector("svg"))).toBe(false);
+  });
+});

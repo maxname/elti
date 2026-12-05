@@ -5,7 +5,7 @@ What CI cannot see on Windows, to go through by hand on a real Windows desktop b
 What CI already does, so there is no need to repeat it:
 
 - The **Windows** job of `ci.yml` builds the app and runs the Rust tests on `windows-latest`.
-- The **Smoke test (Windows x64)** step of `release.yml` (`scripts/release/windows-smoke.ps1`) installs the x64 NSIS build silently, starts Elti and finds its main window through UI Automation. It then opens a local PowerShell from the + in the tab bar (pressing the + and the menu item through UI Automation, as Narrator and Voice Access press), types a command into the terminal and checks that it ran, and quits through the close button and **Quit Elti**, checking that the shell went with it. It runs with Keep running off and never looks at pixels, so everything below is still to check.
+- The **Smoke test (Windows x64)** step of `release.yml` (`scripts/release/windows-smoke.ps1`) installs the x64 NSIS build silently, starts Elti and finds its main window through UI Automation. It sorts the Hosts table by its **Name** header (pressed through UI Automation, clicked, then Enter and Space) and reads the order back from the header's `aria-sort`. It then opens a local PowerShell from the + in the tab bar (pressing the + and the menu item through UI Automation, as Narrator and Voice Access press), types a command into the terminal and checks that it ran, and quits through the close button and **Quit Elti**, checking that the shell went with it. It runs with Keep running off and never looks at pixels, so everything below is still to check.
 
 ## Before you start
 

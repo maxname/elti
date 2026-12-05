@@ -1,7 +1,8 @@
 # The Windows build tried the way a person would, on the runner: the NSIS
 # installer run silently, Elti started from where it installed itself, its
-# main window looked for, a local PowerShell opened from the + in the tab
-# bar, and Elti quit through its close button and its own question.
+# main window looked for, the Hosts table sorted by its Name header, a local
+# PowerShell opened from the + in the tab bar, and Elti quit through its
+# close button and its own question.
 #
 #   powershell -File scripts/release/windows-smoke.ps1 -Installer Elti_0.2.0_x64-setup.exe [-Shots dir]
 #
@@ -188,6 +189,67 @@ $plus = Wait-For 60 "the page never showed the New local terminal button (did th
 }
 Save-Screen "1-started"
 
+# ---- a table sorted by its header -----------------------------------------------
+
+# The Name header of the Hosts table is a button (on a new install the table
+# is empty, but its header is there). Pressed through UI Automation, by the
+# mouse and by the keyboard, it sorts by name ascending, then descending, then
+# gives the hosts back the order they were made in. The header says which by
+# aria-sort, which WebView2 gives UI Automation as the header's ItemStatus
+# (Core-AAM) and among its AriaProperties.
+$script:Step = "sort"
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+# AriaProperties (UIA_AriaPropertiesPropertyId) has no name in .NET Framework's
+# UI Automation: looked up by its number, where this runtime knows it.
+$ariaProperty = [System.Windows.Automation.AutomationProperty]::LookupById(30102)
+function Find-NameButton {
+  Find-Named $window ($Type::Button) { param($name) $name -eq "Name" }
+}
+function Get-Sort {
+  $button = Find-NameButton
+  if (-not $button) { Fail "the Name header of the Hosts table is not a button" }
+  $header = $walker.GetParent($button)
+  $status = [string]$header.GetCurrentPropertyValue($AE::ItemStatusProperty)
+  if ($status -match "ascending|descending") { return $Matches[0] }
+  if ($ariaProperty) {
+    $aria = [string]$header.GetCurrentPropertyValue($ariaProperty)
+    if ($aria -match "sort=(ascending|descending)") { return $Matches[1] }
+  }
+  return "none"
+}
+function Assert-Sort([string]$want, [string]$after) {
+  $deadline = (Get-Date).AddSeconds(5)
+  do {
+    $got = Get-Sort
+    if ($got -ne $want) { Start-Sleep -Milliseconds 200 }
+  } while ($got -ne $want -and (Get-Date) -lt $deadline)
+  if ($got -ne $want) { Fail "after $after the Name header says $got, not $want" }
+  Say "after ${after}: the Hosts table is sorted $want"
+}
+$button = Wait-For 20 "the Hosts table has no Name header to sort by" { Assert-Running; Find-NameButton }
+Assert-Sort "none" "a new start"
+Press $button "the Name header"
+Assert-Sort "ascending" "pressing it (Invoke)"
+# The mouse: a click in the middle of the header.
+[Smoke.Native]::SetForegroundWindow($handle) | Out-Null
+$box = (Find-NameButton).Current.BoundingRectangle
+[Smoke.Native]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) | Out-Null
+[Smoke.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+[Smoke.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+Assert-Sort "descending" "a click"
+Save-Screen "2-sorted"
+# The keyboard: Enter, then Space, on the header that has the focus.
+(Find-NameButton).SetFocus()
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+Assert-Sort "none" "Enter"
+[System.Windows.Forms.SendKeys]::SendWait(" ")
+Assert-Sort "ascending" "Space"
+# Back to the order the hosts were made, as a new install has it.
+Press (Find-NameButton) "the Name header"
+Assert-Sort "descending" "pressing it again"
+Press (Find-NameButton) "the Name header"
+Assert-Sort "none" "pressing it a third time"
+
 # ---- a local PowerShell -------------------------------------------------------
 
 $script:Step = "PowerShell"
@@ -254,7 +316,7 @@ if (-not $typed) { Fail "a command typed into the terminal did nothing within 30
 Remove-Item $proof -ErrorAction SilentlyContinue
 Say "PowerShell ran a command typed into the terminal"
 Start-Sleep -Seconds 1
-Save-Screen "2-powershell"
+Save-Screen "3-powershell"
 
 # ---- quit ---------------------------------------------------------------------
 
@@ -272,7 +334,7 @@ $confirm = Wait-For 20 "closing with a session open neither asked nor quit" {
   Find-Named $window ($Type::Button) { param($name) $name -eq "Quit Elti" }
 }
 if ($confirm -isnot [string]) {
-  Save-Screen "3-asked"
+  Save-Screen "4-asked"
   Press $confirm "Quit Elti"
 }
 if (-not $script:Elti.WaitForExit(20000)) { Fail "Elti did not quit within 20 s" }

@@ -13,6 +13,7 @@ description: "Files over SFTP in two panes, names that are taken, and transfers 
 - Select several items with <kbd>⌘</kbd> or <kbd>⇧</kbd>, as in Finder.
 - The server pane's footer shows how much space is free there.
 - The **Modified** column gives the date short (in Russian and Chinese, in numbers); point at it for the full date.
+- Click a column's header to sort a pane by it (again for the other way round, a third time back to by name). Folders stay on top, sizes and dates are compared as such, and each pane keeps its own order. The **Transfers** list sorts the same way; it starts with the latest on top.
 
 ## Copying
 
