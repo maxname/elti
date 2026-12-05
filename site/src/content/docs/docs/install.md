@@ -1,6 +1,6 @@
 ---
 title: "Installation and first launch"
-description: "Download Elti for macOS, Windows or Linux, or build it from source; open it for the first time and bring over the hosts in ~/.ssh/config."
+description: "Download Elti for macOS, Windows, Linux or Android, or build it from source; open it for the first time and bring over the hosts in ~/.ssh/config."
 ---
 
 ## Download
@@ -12,6 +12,7 @@ The [download page](/download/) has the latest release for each system, with its
 | macOS | `Elti_<version>_universal.dmg`: open it and drag Elti to Applications | macOS 11 or later, Apple silicon or Intel |
 | Windows | `Elti_<version>_x64-setup.exe` (or `_arm64-setup.exe`, or the `.msi`) | Windows 10 or 11 with WebView2 (the installer adds it) |
 | Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, a Secret Service |
+| Android | `Elti_<version>_android.apk`: open it on the phone and allow the install | Android 8.0 or later |
 
 Until the builds are signed, macOS and Windows ask before the first start: on a Mac, open Elti once, then **System Settings › Privacy & Security › Open Anyway**; on Windows, **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
 

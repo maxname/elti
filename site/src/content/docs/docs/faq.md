@@ -9,7 +9,7 @@ On the [download page](/download/), which has the latest release for macOS, Wind
 
 ## Does it run on Windows, Linux or iOS?
 
-Elti is built for macOS, Windows (x64 and Arm) and Linux (x64) from the same code, and is used and tested most on the Mac. These pages describe the Mac; on Windows the window draws its own title bar with Minimize, Maximize and Close, keys are written in words (<kbd>Ctrl</kbd>+<kbd>T</kbd> where a Mac has <kbd>⌘</kbd> <kbd>T</kbd>), and Elti says "this PC" where these pages say "this Mac". On Linux there is no tray icon yet, so closing the main window quits Elti, and the vault's key is kept in the Secret Service. iOS is planned and the core is written with it in mind, but it is not released today.
+Elti is built for macOS, Windows (x64 and Arm), Linux (x64) and Android 8.0 or later from the same code, and is used and tested most on the Mac. These pages describe the Mac; on Windows the window draws its own title bar with Minimize, Maximize and Close, keys are written in words (<kbd>Ctrl</kbd>+<kbd>T</kbd> where a Mac has <kbd>⌘</kbd> <kbd>T</kbd>), and Elti says "this PC" where these pages say "this Mac". On Linux there is no tray icon yet, so closing the main window quits Elti, and the vault's key is kept in the Secret Service. On Android the APK from the [download page](/download/) is installed by hand and does not update itself yet. iOS is planned and the core is written with it in mind, but it is not released today.
 
 ## Does Elti change my ~/.ssh/config or ~/.ssh/known_hosts?
 

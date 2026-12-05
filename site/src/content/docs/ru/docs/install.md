@@ -1,6 +1,6 @@
 ---
 title: "Установка и первый запуск"
-description: "Как скачать Elti для macOS, Windows или Linux или собрать из исходников, открыть в первый раз и перенести хосты из ~/.ssh/config."
+description: "Как скачать Elti для macOS, Windows, Linux или Android или собрать из исходников, открыть в первый раз и перенести хосты из ~/.ssh/config."
 ---
 
 ## Скачать
@@ -12,6 +12,7 @@ description: "Как скачать Elti для macOS, Windows или Linux ил
 | macOS | `Elti_<версия>_universal.dmg`: откройте и перетащите Elti в «Программы» | macOS 11 или новее, Apple silicon или Intel |
 | Windows | `Elti_<версия>_x64-setup.exe` (или `_arm64-setup.exe`, или `.msi`) | Windows 10 или 11 с WebView2 (установщик добавит его) |
 | Linux | `.AppImage`, `.deb` или `.rpm`, x64 | glibc 2.35 или новее (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, Secret Service |
+| Android | `Elti_<version>_android.apk`: откройте его на телефоне и разрешите установку | Android 8.0 или новее |
 
 Пока сборки не подписаны, macOS и Windows спрашивают разрешения при первом запуске: на Mac откройте Elti один раз, затем **Системные настройки › Конфиденциальность и безопасность › Всё равно открыть**; в Windows — **Подробнее › Выполнить в любом случае** в окне SmartScreen. Нужно ли это для текущего релиза, сказано на странице загрузки.
 

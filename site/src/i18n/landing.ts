@@ -87,14 +87,14 @@ const en: Copy = {
   },
   nav: { features: "Features", download: "Download", docs: "Docs", github: "GitHub", skip: "Skip to content", menu: "Main" },
   hero: {
-    eyebrow: (version) => `Version ${version} · macOS · Windows · Linux`,
+    eyebrow: (version) => `Version ${version} · macOS · Windows · Linux · Android`,
     title: "SSH for the Mac, with every secret in a vault.",
     lead:
       "Saved hosts, terminal tabs and split panes, files over SFTP and port forwarding in one window. Passwords and private keys stay in an encrypted vault that unlocks with Touch ID.",
     github: "View on GitHub",
     download: "Download",
     note: "No release yet: the download page will have it. For now Elti is built from source.",
-    released: (version) => `Version ${version} for macOS, Windows and Linux, with checksums and system requirements.`,
+    released: (version) => `Version ${version} for macOS, Windows, Linux and Android, with checksums and system requirements.`,
     alt: "Elti with one tab split into three panes: web-01 and web-02 receive the same typing, db-primary follows a Postgres log.",
   },
   facts: ["Vault sealed with XChaCha20-Poly1305", "Its key kept in the Keychain", "Unlocks with Touch ID", "Rust core, Tauri 2 window"],
@@ -218,7 +218,7 @@ const en: Copy = {
   },
   build: {
     title: "Open source. Build it yourself.",
-    text: "Elti is built for macOS, Windows and Linux from the same code, and is used and tested most on the Mac. iOS is planned, and the core is written with it in mind.",
+    text: "Elti is built for macOS, Windows, Linux and Android from the same code, and is used and tested most on the Mac. iOS is on its way to TestFlight.",
     needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the system’s build tools: the Xcode command line tools on a Mac, WebKitGTK on Linux.",
     docs: "Installation guide",
   },
@@ -237,14 +237,14 @@ const ru: Copy = {
   },
   nav: { features: "Возможности", download: "Скачать", docs: "Документация", github: "GitHub", skip: "К содержимому", menu: "Главное" },
   hero: {
-    eyebrow: (version) => `Версия ${version} · macOS · Windows · Linux`,
+    eyebrow: (version) => `Версия ${version} · macOS · Windows · Linux · Android`,
     title: "SSH на Mac, и все секреты — в хранилище.",
     lead:
       "Сохранённые хосты, вкладки и панели терминала, файлы по SFTP и проброс портов — в одном окне. Пароли и закрытые ключи лежат в зашифрованном хранилище, которое разблокируется по Touch ID.",
     github: "Открыть на GitHub",
     download: "Скачать",
     note: "Релиза пока нет: он появится на странице загрузки. Сейчас Elti собирается из исходников.",
-    released: (version) => `Версия ${version} для macOS, Windows и Linux, с контрольными суммами и системными требованиями.`,
+    released: (version) => `Версия ${version} для macOS, Windows, Linux и Android, с контрольными суммами и системными требованиями.`,
     alt: "Elti: вкладка разделена на три панели; web-01 и web-02 получают один и тот же ввод, в db-primary идёт журнал Postgres.",
   },
   facts: ["Хранилище под XChaCha20-Poly1305", "Его ключ — в Связке ключей", "Разблокируется по Touch ID", "Ядро на Rust, окно на Tauri 2"],
@@ -368,7 +368,7 @@ const ru: Copy = {
   },
   build: {
     title: "Открытый код. Можно собрать самому.",
-    text: "Elti собирается для macOS, Windows и Linux из одного кода, а больше всего проверяется на Mac. iOS в планах, и ядро написано с расчётом на неё.",
+    text: "Elti собирается для macOS, Windows, Linux и Android из одного кода, а больше всего проверяется на Mac. iOS на пути в TestFlight.",
     needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и средства сборки системы: Xcode Command Line Tools на Mac, WebKitGTK в Linux.",
     docs: "Как установить",
   },
@@ -387,14 +387,14 @@ const zh: Copy = {
   },
   nav: { features: "功能", download: "下载", docs: "文档", github: "GitHub", skip: "跳到内容", menu: "主导航" },
   hero: {
-    eyebrow: (version) => `版本 ${version} · macOS · Windows · Linux`,
+    eyebrow: (version) => `版本 ${version} · macOS · Windows · Linux · Android`,
     title: "Mac 上的 SSH，机密尽在保管库。",
     lead:
       "保存的主机、终端标签页与分屏、SFTP 文件传输和端口转发，尽在一个窗口。密码和私钥保存在加密保管库中，用触控 ID 即可解锁。",
     github: "在 GitHub 上查看",
     download: "下载",
     note: "尚无正式版本：发布后会出现在下载页面上。目前 Elti 需要从源代码构建。",
-    released: (version) => `适用于 macOS、Windows 和 Linux 的 ${version} 版，附校验和与系统要求。`,
+    released: (version) => `适用于 macOS、Windows、Linux 和 Android 的 ${version} 版，附校验和与系统要求。`,
     alt: "Elti 的一个标签页分为三个窗格：web-01 和 web-02 接收相同的输入，db-primary 正在跟踪 Postgres 日志。",
   },
   facts: ["保管库以 XChaCha20-Poly1305 加密", "其密钥保存在钥匙串中", "用触控 ID 解锁", "Rust 内核，Tauri 2 窗口"],
@@ -518,7 +518,7 @@ const zh: Copy = {
   },
   build: {
     title: "开源。也可以自己构建。",
-    text: "Elti 用同一份代码为 macOS、Windows 和 Linux 构建，在 Mac 上使用和测试得最多。iOS 版已在计划中，内核在编写时就考虑了它。",
+    text: "Elti 用同一份代码为 macOS、Windows、Linux 和 Android 构建，在 Mac 上使用和测试得最多。iOS 版即将登陆 TestFlight。",
     needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及系统的构建工具：Mac 上的 Xcode 命令行工具，Linux 上的 WebKitGTK。",
     docs: "安装指南",
   },
