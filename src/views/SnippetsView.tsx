@@ -48,16 +48,22 @@ import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { cancelPendingRun, confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
 import { focusedPane, mutate, useStore } from "../lib/store";
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
-  name: { label: "snippets.columns.name", flex: "1 1 190px", sorted: true },
+  name: { label: "snippets.columns.name", flex: "1 1 190px" },
   command: { label: "snippets.columns.command", flex: "2.2 1 260px" },
   runsOn: { label: "snippets.columns.runsOn", width: 140 },
   lastRun: { label: "snippets.columns.lastRun", width: 126, align: "right" },
 } satisfies Record<string, Column>;
+
+type SnippetColumn = keyof typeof COLUMNS;
+const SORTABLE: SnippetColumn[] = ["name", "command", "runsOn", "lastRun"];
+/** Snippets are listed by name until a header is clicked. */
+const BY_NAME: SortOrder<SnippetColumn> = { column: "name", direction: "ascending" };
 
 export function SnippetsView() {
   const snippets = useStore((s) => s.vault.snippets);
@@ -73,12 +79,22 @@ export function SnippetsView() {
   const [deleting, setDeleting] = useState<Snippet | null>(null);
   const [picking, setPicking] = useState<Snippet | null>(null);
 
+  const sort = useTableSort("snippets", COLUMNS, SORTABLE, BY_NAME);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return [...snippets]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .filter((s) => !needle || s.name.toLowerCase().includes(needle) || s.script.toLowerCase().includes(needle));
-  }, [snippets, query]);
+    const keys: SortKeys<SnippetColumn, Snippet> = {
+      name: (s) => s.name,
+      command: (s) => s.script.trim().split("\n", 1)[0],
+      runsOn: (s) => {
+        const where = runsOn(s, hosts);
+        return where.kind === "current" ? [0] : where.kind === "host" ? [1, where.host.label] : where.kind === "hosts" ? [2, where.count] : null;
+      },
+      lastRun: (s) => s.lastRunAt,
+    };
+    const found = snippets.filter((s) => !needle || s.name.toLowerCase().includes(needle) || s.script.toLowerCase().includes(needle));
+    return sortRows(found, sort.order, keys, BY_NAME);
+    // `t` changes with the language, and so does the order of words.
+  }, [snippets, hosts, query, sort.order, t]);
   const ids = shown.map((s) => s.id);
   const snippet = shown.find((s) => s.id === selected) ?? null;
 
@@ -119,7 +135,7 @@ export function SnippetsView() {
             onSelect={setSelected}
             onActivate={(id) => start(byId(id))}
             onDelete={(id) => setDeleting(byId(id))}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={600}
             focusOnMount
             empty={

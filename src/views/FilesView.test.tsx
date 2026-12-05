@@ -6,6 +6,7 @@ import { WindowChrome } from "../components/chrome";
 import type { AppInfo, BatchClash, FileEntry, Host } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
+import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { FilesView, newestFirst } from "./FilesView";
 
 // Two lists, the transfers and a sheet make a big page, and a role query
@@ -861,5 +862,103 @@ describe("a transfer that stopped", () => {
     const table = await screen.findByRole("table", { name: "Transfers" });
     fireEvent.click(within(table).getByRole("button", { name: "Try Again" }));
     expect(useStore.getState().transfers.map((t) => t.id)).toEqual(["t1"]);
+  });
+});
+
+describe("the lists sorted by a header", () => {
+  const names = (grid: HTMLElement) => columnText(0, grid);
+
+  it("lists folders first, then by name, and says so", async () => {
+    const { local } = await open();
+    expect(names(local)).toEqual(["assets", "CHANGELOG.md", "config.production.toml", "orders-service", "README.md"]);
+    expect(sortState(local)).toEqual({ Name: "ascending" });
+  });
+
+  it("sorts sizes as bytes, folders still first, and goes back to by name on the third click", async () => {
+    const { local, remote } = await open();
+    clickHeader("Size", local);
+    expect(names(local)).toEqual(["assets", "config.production.toml", "README.md", "CHANGELOG.md", "orders-service"]);
+    expect(sortState(local)).toEqual({ Size: "ascending" });
+    pressHeader("Size", "Enter", local);
+    expect(names(local)).toEqual(["assets", "orders-service", "CHANGELOG.md", "README.md", "config.production.toml"]);
+    expect(sortState(local)).toEqual({ Size: "descending" });
+    // The other side keeps its own order.
+    expect(sortState(remote)).toEqual({ Name: "ascending" });
+    pressHeader("Size", " ", local);
+    expect(names(local)).toEqual(["assets", "CHANGELOG.md", "config.production.toml", "orders-service", "README.md"]);
+    expect(sortState(local)).toEqual({ Name: "ascending" });
+  });
+
+  it("sorts Modified by the time, those changed at the same minute by name", async () => {
+    const { remote } = await open();
+    clickHeader("Modified", remote);
+    expect(names(remote)).toEqual(["assets", "migrations", "config.production.toml", "orders-service", "RELEASE"]);
+    clickHeader("Modified", remote);
+    expect(names(remote)).toEqual(["assets", "migrations", "orders-service", "RELEASE", "config.production.toml"]);
+    expect(sortState(remote)).toEqual({ Modified: "descending" });
+  });
+
+  it("reads numbers in names as numbers", async () => {
+    localFiles = ["log-10.txt", "log-9.txt", "log-1.txt"].map((name) => file(LOCAL, name, 1, "2026-12-02T21:10:00Z"));
+    const { local } = await open();
+    expect(names(local)).toEqual(["log-1.txt", "log-9.txt", "log-10.txt"]);
+  });
+
+  it("selects a range in the order shown", async () => {
+    const { local } = await open();
+    clickHeader("Size", local);
+    fireEvent.mouseDown(within(local).getByText("config.production.toml"));
+    fireEvent.mouseDown(within(local).getByText("CHANGELOG.md"), { shiftKey: true });
+    const picked = within(local)
+      .getAllByRole("row")
+      .filter((row) => row.getAttribute("aria-selected") === "true")
+      .map((row) => row.textContent?.split(/\d/)[0]);
+    expect(picked).toEqual(["config.production.toml", "README.md", "CHANGELOG.md"]);
+  });
+
+  it("remembers each side's order", async () => {
+    const first = await open();
+    clickHeader("Modified", first.remote);
+    first.view.unmount();
+    const again = await open();
+    expect(sortState(again.remote)).toEqual({ Modified: "ascending" });
+    expect(sortState(again.local)).toEqual({ Name: "ascending" });
+  });
+});
+
+describe("the transfers sorted by a header", () => {
+  const transfer = (id: string, name: string, total: number, state: "running" | "done" | "failed"): Transfer => ({
+    id,
+    tabId: TAB.id,
+    direction: "upload",
+    name,
+    source: `${LOCAL}/${name}`,
+    from: LOCAL,
+    to: REMOTE,
+    progress: { id, state, transferred: state === "running" ? total / 2 : total, total, current: name, error: null, partial: null },
+  });
+  const table = () => screen.getByRole("table", { name: "Transfers" });
+  const names = () => columnText(0, table()).map((text) => text.replace(/as .*$/, ""));
+
+  it("puts the latest first, then sorts by a header, and goes back to the latest first", async () => {
+    await open();
+    act(() =>
+      useStore.setState({
+        transfers: [transfer("t1", "file-10.bin", 300, "done"), transfer("t2", "file-2.bin", 20_000, "running"), transfer("t3", "file-1.bin", 1000, "done")],
+      }),
+    );
+    // The latest on top: t3, t2, t1.
+    expect(names()).toEqual(["file-1.bin", "file-2.bin", "file-10.bin"]);
+    expect(sortState(table())).toEqual({});
+    clickHeader("Size", table());
+    expect(names()).toEqual(["file-10.bin", "file-1.bin", "file-2.bin"]);
+    pressHeader("Size", "Enter", table());
+    expect(names()).toEqual(["file-2.bin", "file-1.bin", "file-10.bin"]);
+    expect(sortState(table())).toEqual({ Size: "descending" });
+    pressHeader("Size", " ", table());
+    expect(names()).toEqual(["file-1.bin", "file-2.bin", "file-10.bin"]);
+    expect(sortState(table())).toEqual({});
+    clickHeader("Status", table());
+    expect(names()[0]).toBe("file-2.bin");
   });
 });

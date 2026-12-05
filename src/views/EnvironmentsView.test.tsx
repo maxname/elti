@@ -10,6 +10,7 @@ import { type AppInfo, type EnvironmentList, type ProfileInput, api } from "../l
 import { applyLanguageSetting } from "../lib/i18n";
 import { type TerminalTab, useStore } from "../lib/store";
 import { macList, profile } from "../test/environments";
+import { clickHeader, pressHeader, sortState } from "../test/sorting";
 import { EnvironmentsView, checkedText } from "./EnvironmentsView";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
@@ -330,5 +331,41 @@ describe("checkedText", () => {
     expect(checkedText(now - 10_000, now)).toBe("Looked for shells just now");
     expect(checkedText(now - 5 * 60_000, now)).toBe("Looked for shells 5 min ago");
     expect(checkedText(new Date(2026, 11, 4, 9, 12).getTime(), now)).toBe("Looked for shells today, 09:12");
+  });
+});
+
+describe("the Environments table sorted by a header", () => {
+  const table = () => screen.getByRole("table", { name: "Environments" });
+  /** The rows by name: a profile by its name, a group as "[name]". */
+  const listed = () =>
+    within(table())
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => (row.querySelector('[role="cell"]') ? row.querySelector('[role="cell"] .truncate')!.textContent : `[${row.querySelector("button .truncate")?.textContent}]`));
+
+  it("sorts inside each group, the groups staying where they are, and goes back on the third click", async () => {
+    show();
+    await settle();
+    expect(listed()).toEqual(["[This Mac]", "zsh", "bash", "fish", "[Custom]", "api dev"]);
+    expect(sortState(table())).toEqual({});
+    clickHeader("Name", table());
+    expect(listed()).toEqual(["[This Mac]", "bash", "fish", "zsh", "[Custom]", "api dev"]);
+    expect(sortState(table())).toEqual({ Name: "ascending" });
+    pressHeader("Name", "Enter", table());
+    expect(listed()).toEqual(["[This Mac]", "zsh", "fish", "bash", "[Custom]", "api dev"]);
+    pressHeader("Name", " ", table());
+    expect(listed()).toEqual(["[This Mac]", "zsh", "bash", "fish", "[Custom]", "api dev"]);
+    expect(sortState(table())).toEqual({});
+  });
+
+  it("sorts Last opened by the time, those never opened last", async () => {
+    list.profiles[1] = { ...list.profiles[1], lastOpenedAt: Date.now() - 86_400_000 };
+    list.profiles[2] = { ...list.profiles[2], lastOpenedAt: Date.now() - 60_000 };
+    show();
+    await settle();
+    clickHeader("Last opened", table());
+    expect(listed()).toEqual(["[This Mac]", "bash", "fish", "zsh", "[Custom]", "api dev"]);
+    clickHeader("Last opened", table());
+    expect(listed()).toEqual(["[This Mac]", "fish", "bash", "zsh", "[Custom]", "api dev"]);
   });
 });

@@ -50,17 +50,23 @@ import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
 import { actionLabel } from "../lib/errors";
 import { sentences } from "../lib/i18n";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { installOnHosts, installSummary } from "./newKey";
 import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
-  name: { label: "keys.columns.name", flex: "1 1 180px", sorted: true },
+  name: { label: "keys.columns.name", flex: "1 1 180px" },
   type: { label: "keys.columns.type", width: 110 },
   fingerprint: { label: "keys.columns.fingerprint", flex: "1.5 1 230px" },
   keptIn: { label: "keys.columns.keptIn", flex: "0.8 1 120px" },
   used: { label: "keys.columns.used", width: 86, widths: { ru: 94 }, align: "right" },
 } satisfies Record<string, Column>;
+
+type KeyColumn = keyof typeof COLUMNS;
+const SORTABLE: KeyColumn[] = ["name", "type", "fingerprint", "keptIn", "used"];
+/** Keys are listed by name until a header is clicked. */
+const BY_NAME: SortOrder<KeyColumn> = { column: "name", direction: "ascending" };
 
 export function KeysView() {
   const vault = useStore((s) => s.vault);
@@ -81,16 +87,24 @@ export function KeysView() {
 
   const usersOf = (key: SshKey) => vault.hosts.filter((host) => host.keyId === key.id);
 
+  const sort = useTableSort("keys", COLUMNS, SORTABLE, BY_NAME);
   const keys = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return [...vault.keys]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .filter(
-        (key) =>
-          !needle ||
-          [key.name, key.algorithm, keyType(key), key.fingerprint, key.file ?? ""].some((text) => text.toLowerCase().includes(needle)),
-      );
-  }, [vault, query]);
+    const found = vault.keys.filter(
+      (key) =>
+        !needle ||
+        [key.name, key.algorithm, keyType(key), key.fingerprint, key.file ?? ""].some((text) => text.toLowerCase().includes(needle)),
+    );
+    const by: SortKeys<KeyColumn, SshKey> = {
+      name: (key) => key.name,
+      type: (key) => keyType(key),
+      fingerprint: (key) => key.fingerprint,
+      keptIn: (key) => (key.file ? tildePath(key.file, home) : t("keys.keptInVault")),
+      used: (key) => vault.hosts.filter((host) => host.keyId === key.id).length,
+    };
+    return sortRows(found, sort.order, by, BY_NAME);
+    // `t` changes with the language, and so does the order of words.
+  }, [vault, query, home, sort.order, t]);
 
   const ids = keys.map((key) => key.id);
   const current = keys.find((key) => key.id === selected) ?? null;
@@ -311,7 +325,7 @@ export function KeysView() {
               if (key) void copy(key);
             }}
             onDelete={(id) => setRemoving(vault.keys.find((key) => key.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={620}
             focusOnMount
             empty={
