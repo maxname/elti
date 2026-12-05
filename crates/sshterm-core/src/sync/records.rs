@@ -407,6 +407,7 @@ mod tests {
             agent_socket: None,
             monitor_off: false,
             transport: Default::default(),
+            persistent_session: Default::default(),
             last_connected_at: Some(5),
             updated_at: 1,
         }

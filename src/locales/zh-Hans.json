@@ -51,7 +51,8 @@
       "eraseReason": "抹掉保管库",
       "usePasscode": "输入密码",
       "syncApproveReason": "将保管库的密码和密钥发送到新设备",
-      "syncPhraseReason": "为同步生成新的恢复短语"
+      "syncPhraseReason": "为同步生成新的恢复短语",
+      "syncRemoveReason": "将设备移出同步"
     },
     "background": {
       "channel": "后台连接",

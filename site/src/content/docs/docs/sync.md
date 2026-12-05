@@ -48,7 +48,7 @@ If the phrase is lost, or someone else has seen it, click **New Recovery Phrase�
 
 ## Removing a device
 
-**Remove…** beside a device takes it out of the sync. The sync moves to a new key that the removed device does not get, so nothing new reaches it; the other devices change over on their next sync. What it synced before stays on it: if it was lost or stolen, change the passwords and keys it held as well.
+**Remove…** beside a device takes it out of the sync, after Touch ID, the passcode or your account password. The sync moves to a new key that the removed device does not get, so nothing new reaches it; the other devices change over on their next sync. What it synced before stays on it: if it was lost or stolen, change the passwords and keys it held as well.
 
 **Turn Off Sync…** stops sync on this device and forgets the sync key. Its vault stays as it is, and the other devices go on syncing. To sync again, the device joins anew.
 

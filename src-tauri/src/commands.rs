@@ -1395,13 +1395,27 @@ pub async fn sync_rename(state: State<'_, SyncHandle>, name: String) -> Cmd<Sync
         .map_err(|e| e.describe())
 }
 
+/// Removing a device changes the key everywhere: whoever does it proves
+/// they own this one first, as for adding a device.
 #[tauri::command]
-pub async fn sync_remove_device(state: State<'_, SyncHandle>, id: Uuid) -> Cmd<SyncStatus> {
-    state
-        .engine()?
-        .remove_device(id)
+pub async fn sync_remove_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sync: State<'_, SyncHandle>,
+    id: Uuid,
+) -> Cmd<SyncStatus> {
+    let core = core(&state)?;
+    let engine = sync.engine()?;
+    let confirm = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            lock::confirm_owner(&app, &core, "syncRemoveReason")
+        })
+    };
+    confirm
         .await
-        .map_err(|e| e.describe())
+        .map_err(|e| Described::plain(e.to_string()))??;
+    engine.remove_device(id).await.map_err(|e| e.describe())
 }
 
 #[tauri::command]

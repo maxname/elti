@@ -82,6 +82,16 @@ impl Storage {
     }
 }
 
+/// A sealed snapshot as it came from the storage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pulled {
+    /// The device whose place it was in (`devices/<id>.snap`), where the
+    /// storage keeps one per device; its header must name the same device.
+    /// `None` for Elti's server, whose head any device may have published.
+    pub from: Option<DeviceId>,
+    pub bytes: Vec<u8>,
+}
+
 /// What sync exchanges with a storage, whatever it is.
 #[async_trait]
 pub trait SyncTransport: Send + Sync {
@@ -89,7 +99,7 @@ pub trait SyncTransport: Send + Sync {
     async fn set_manifest(&self, manifest: &Manifest) -> Result<()>;
     /// The sealed snapshots to merge: every other device's on a shared
     /// storage, the head on Elti's server.
-    async fn pull(&self, me: DeviceId) -> Result<Vec<Vec<u8>>>;
+    async fn pull(&self, me: DeviceId) -> Result<Vec<Pulled>>;
     /// Publishes this device's complete sealed snapshot, made on `base` (the
     /// revision last pulled, where the storage has revisions).
     async fn push(&self, me: DeviceId, snapshot: Vec<u8>, base: Option<&str>) -> Result<Pushed>;
@@ -171,7 +181,7 @@ impl<B: BlobStore> SyncTransport for Shared<B> {
             .await
     }
 
-    async fn pull(&self, me: DeviceId) -> Result<Vec<Vec<u8>>> {
+    async fn pull(&self, me: DeviceId) -> Result<Vec<Pulled>> {
         let mine = format!("{me}{SNAPSHOT_SUFFIX}");
         let mut out = Vec::new();
         for name in self.store.list("devices").await? {
@@ -180,11 +190,17 @@ impl<B: BlobStore> SyncTransport for Shared<B> {
             let Some(id) = name.strip_suffix(SNAPSHOT_SUFFIX) else {
                 continue;
             };
-            if name == mine || Uuid::parse_str(id).is_err() {
+            let Ok(from) = Uuid::parse_str(id) else {
+                continue;
+            };
+            if name == mine {
                 continue;
             }
             if let Some(bytes) = self.store.get(checked(&format!("devices/{name}"))?).await? {
-                out.push(bytes);
+                out.push(Pulled {
+                    from: Some(from),
+                    bytes,
+                });
             }
         }
         Ok(out)
@@ -457,7 +473,7 @@ impl SyncTransport for EltiServer {
     async fn set_manifest(&self, _: &Manifest) -> Result<()> {
         Err(server_not_yet())
     }
-    async fn pull(&self, _: DeviceId) -> Result<Vec<Vec<u8>>> {
+    async fn pull(&self, _: DeviceId) -> Result<Vec<Pulled>> {
         Err(server_not_yet())
     }
     async fn push(&self, _: DeviceId, _: Vec<u8>, _: Option<&str>) -> Result<Pushed> {
@@ -559,8 +575,12 @@ mod tests {
             b"junk",
         )
         .unwrap();
-        assert_eq!(shared.pull(a).await.unwrap(), vec![b"from b".to_vec()]);
-        assert_eq!(shared.pull(b).await.unwrap(), vec![b"from a".to_vec()]);
+        let pulled = |from, bytes: &[u8]| Pulled {
+            from: Some(from),
+            bytes: bytes.to_vec(),
+        };
+        assert_eq!(shared.pull(a).await.unwrap(), vec![pulled(b, b"from b")]);
+        assert_eq!(shared.pull(b).await.unwrap(), vec![pulled(a, b"from a")]);
         shared.remove_device(b).await.unwrap();
         assert!(shared.pull(a).await.unwrap().is_empty());
 

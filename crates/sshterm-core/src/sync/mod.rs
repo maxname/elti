@@ -44,7 +44,7 @@ use crate::vault::keystore::KeyStore;
 use keys::{KeyPair, PairGrant, PairRequest, PairingCode};
 use model::{Conflict, DeviceId, Replica};
 use records::{DEVICE, Record, SETTINGS, VAULT_KINDS};
-use transport::{Manifest, Pushed, Storage, SyncTransport};
+use transport::{Manifest, Pulled, Pushed, Storage, SyncTransport};
 
 const SETUP_FILE: &str = "sync.json";
 const LOCAL_FILE: &str = "sync.bin";
@@ -949,11 +949,27 @@ impl SyncEngine {
         let mut settings_changed = None;
         for _ in 0..3 {
             let content = key_for(&local, &manifest.key_id)?;
-            for sealed in transport.pull(me).await? {
-                self.take_in(&mut local, &manifest, &content, &sealed, me);
+            for pulled in transport.pull(me).await? {
+                self.take_in(&mut local, &manifest, &content, &pulled, me);
             }
             if device_revoked(&local.replica, me) {
                 return Ok(Outcome::Removed);
+            }
+            // A device removed here or elsewhere that still has the current
+            // key: two removals at once (the manifest kept the other's key,
+            // sealed for a replica that had not seen this removal), or a
+            // rotation cut off before its manifest. A new key, without it.
+            if self
+                .removed_with_key(&local, transport.as_ref(), &manifest, me)
+                .await?
+            {
+                self.rotate(&mut local, transport.as_ref(), &manifest, me)
+                    .await?;
+                manifest = existing(transport.as_ref()).await?;
+                let _ = self
+                    .has_key(&mut local, transport.as_ref(), &manifest, &own, me)
+                    .await?;
+                continue;
             }
             // Into the vault and the settings.
             let (applied, failed, settings) = self.apply(&mut local, &first)?;
@@ -1020,6 +1036,34 @@ impl SyncEngine {
         ))
     }
 
+    /// Whether a removed device has an envelope of the current key.
+    async fn removed_with_key(
+        &self,
+        local: &Local,
+        transport: &dyn SyncTransport,
+        manifest: &Manifest,
+        me: DeviceId,
+    ) -> Result<bool> {
+        let removed: Vec<Uuid> = local
+            .replica
+            .live()
+            .filter(|(id, o)| {
+                **id != me && o.kind == DEVICE && o.value("revoked") == Some(&Value::Bool(true))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for device in removed {
+            if transport
+                .envelope(&manifest.key_id, &device.to_string())
+                .await?
+                .is_some()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Makes sure this device holds the manifest's content key: a new one
     /// (a device was removed) comes in this device's envelope. `false` when
     /// there is none for it: this device was removed.
@@ -1073,13 +1117,19 @@ impl SyncEngine {
         local: &mut Local,
         manifest: &Manifest,
         content: &MasterKey,
-        sealed: &[u8],
+        pulled: &Pulled,
         me: DeviceId,
     ) {
-        let Some((header, body)) = open_snapshot(sealed, manifest, content) else {
+        let Some((header, body)) = open_snapshot(&pulled.bytes, manifest, content) else {
             log::info!("sync: a snapshot in the storage was skipped");
             return;
         };
+        // One device's place holds its own snapshot: a copy put in another's
+        // (by a device that has the key) would speak for that one.
+        if pulled.from.is_some_and(|from| from != header.device) {
+            log::info!("sync: a snapshot in another device's place was skipped");
+            return;
+        }
         if device_revoked(&local.replica, header.device) {
             return;
         }
@@ -1432,8 +1482,8 @@ impl SyncEngine {
             // What the others published first, so that every device still
             // in gets a key.
             let content = key_for(&local, &manifest.key_id)?;
-            for sealed in transport.pull(me).await? {
-                self.take_in(&mut local, &manifest, &content, &sealed, me);
+            for pulled in transport.pull(me).await? {
+                self.take_in(&mut local, &manifest, &content, &pulled, me);
             }
             if !local
                 .replica

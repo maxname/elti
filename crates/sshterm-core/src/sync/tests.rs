@@ -679,3 +679,80 @@ async fn the_status_names_the_folder_and_the_device() {
     assert_eq!(again.status().device, on.device);
     let _ = VaultData::default();
 }
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_removed_device_that_still_has_the_key_is_rotated_out_again() {
+    let cloud = Cloud::new();
+    let a = device("MacBook");
+    let b = device("Pixel");
+    let c = device("Old laptop");
+    a.vault.save_host(host("web-01", 22)).unwrap();
+    let words = started(&a, &cloud).await;
+    for (d, name) in [(&b, "Pixel"), (&c, "Old laptop")] {
+        d.engine
+            .join_with_phrase(cloud.storage(), name, &words.join(" "))
+            .await
+            .unwrap();
+    }
+    synced(&a).await;
+    let root = cloud.0.join(transport::FOLDER_NAME);
+    let manifest_path = root.join("manifest.json");
+    let stale = std::fs::read(&manifest_path).unwrap();
+    let old: Manifest = serde_json::from_slice(&stale).unwrap();
+    let saved = scratch("old-keys");
+    copy_dir(&root.join("keys").join(&old.key_id), &saved);
+
+    let lost = c.engine.status().device;
+    a.engine.remove_device(lost).await.unwrap();
+    // Another device's rotation, made on a replica that had not seen the
+    // removal, lands last: the manifest names a key the removed one has.
+    std::fs::write(&manifest_path, &stale).unwrap();
+    copy_dir(&saved, &root.join("keys").join(&old.key_id));
+    let _ = std::fs::remove_dir_all(&saved);
+
+    synced(&a).await;
+    let now: Manifest = serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+    assert_ne!(now.key_id, old.key_id, "the leaked key was replaced");
+    assert!(now.epoch > old.epoch);
+    assert!(
+        !root
+            .join("keys")
+            .join(&now.key_id)
+            .join(format!("{lost}.env"))
+            .exists(),
+        "no envelope for the removed device"
+    );
+    assert_eq!(c.engine.sync_now().await.phase, Phase::Removed);
+    b.vault.save_host(host("db-01", 5432)).unwrap();
+    synced(&b).await;
+    synced(&a).await;
+    assert_eq!(labels(&a.vault), ["db-01", "web-01"]);
+}
+
+#[tokio::test]
+async fn a_snapshot_in_another_devices_place_is_skipped() {
+    let cloud = Cloud::new();
+    let a = device("MacBook");
+    let c = device("Pixel");
+    a.vault.save_host(host("web-01", 22)).unwrap();
+    let words = started(&a, &cloud).await;
+    c.engine
+        .join_with_phrase(cloud.storage(), "Pixel", &words.join(" "))
+        .await
+        .unwrap();
+    c.vault.save_host(host("from-pixel", 22)).unwrap();
+    synced(&c).await;
+    let devices = cloud.0.join(transport::FOLDER_NAME).join("devices");
+    let own = devices.join(format!("{}.snap", c.engine.status().device));
+    // The same snapshot, moved to the place of a device that never was.
+    std::fs::rename(&own, devices.join(format!("{}.snap", Uuid::new_v4()))).unwrap();
+    synced(&a).await;
+    assert_eq!(labels(&a.vault), ["web-01"]);
+}

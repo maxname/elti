@@ -52,7 +52,8 @@
       "eraseReason": "erase the vault",
       "usePasscode": "Enter Passcode",
       "syncApproveReason": "send the vault's passwords and keys to a new device",
-      "syncPhraseReason": "make a new recovery phrase for sync"
+      "syncPhraseReason": "make a new recovery phrase for sync",
+      "syncRemoveReason": "remove a device from sync"
     },
     "background": {
       "channel": "Connections in the background",
