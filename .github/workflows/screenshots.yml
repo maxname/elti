@@ -6,8 +6,7 @@ name: Screenshots
 # their pixels (0.5 % by default; anti-aliasing alone stays below it).
 # Weekly, and by hand from the Actions tab.
 #
-# Publishing needs SCREENSHOTS_TOKEN so the pull request runs CI automatically.
-# See CONTRIBUTING.md for setup.
+# The workflow token opens the PR and dispatches CI on its head branch.
 
 on:
   workflow_dispatch:
@@ -19,7 +18,9 @@ on:
     - cron: "17 5 * * 1"
 
 permissions:
-  contents: read
+  actions: write
+  contents: write
+  pull-requests: write
 
 concurrency:
   group: screenshots
@@ -61,13 +62,8 @@ jobs:
 
       - name: Open or update the pull request
         env:
-          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning title=Screenshots::Set SCREENSHOTS_TOKEN as described in CONTRIBUTING.md to publish screenshot changes and run PR checks."
-            echo "Publishing skipped because SCREENSHOTS_TOKEN is missing." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           if git diff --quiet -- site/src/assets/screens; then
             echo "No picture changed noticeably." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -99,3 +95,5 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f head="$BRANCH" \
               -f title="Site: screenshots of the current app" -F body=@"$RUNNER_TEMP/body.md" --jq '"Opened #\(.number)."'
           fi
+
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
