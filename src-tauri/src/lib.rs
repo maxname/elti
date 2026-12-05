@@ -6,6 +6,7 @@
 //! decided in the core (`sshterm_core::capabilities`), in the choice of key
 //! store below, and for phones in `mobile`.
 
+mod account;
 mod background;
 mod cli_install;
 mod commands;
@@ -271,6 +272,8 @@ pub fn run() {
             }
             #[cfg(any(target_os = "macos", windows))]
             menu::install(&handle)?;
+            app.manage(account::AccountState::default());
+            account::refresh_after_launch(handle.clone());
             app.manage(AppState {
                 core,
                 prompts,
@@ -311,6 +314,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            account::account_status,
+            account::account_email,
+            account::account_verify,
+            account::account_oauth,
+            account::account_exchange,
+            account::account_cancel,
+            account::account_logout,
+            account::account_portal,
             commands::app_info,
             commands::prompt_answer,
             commands::cli_install,

@@ -63,7 +63,65 @@
       "both": "{{sessions}} and {{tunnels}}"
     }
   },
+  "account": {
+    "loading": "Checking your account…",
+    "email": "Email address",
+    "sendCode": "Send code",
+    "sent": "A code was sent to {{email}}.",
+    "code": "Eight-digit code",
+    "verify": "Sign in",
+    "resend": "Send a new code",
+    "resendIn_one": "Send again in {{count}} second",
+    "resendIn_other": "Send again in {{count}} seconds",
+    "waitingBrowser": "Finish signing in in your browser.",
+    "signInProvider": "Sign in with {{provider}}",
+    "linkProvider": "Link {{provider}}",
+    "providers": {
+      "apple": "Apple",
+      "google": "Google",
+      "github": "GitHub"
+    },
+    "refresh": "Refresh account",
+    "portal": "Manage subscription",
+    "signOut": "Sign out",
+    "billing": {
+      "free": "Free account",
+      "pending": "Payment pending",
+      "active": "Subscription active",
+      "suspended": "Subscription inactive"
+    },
+    "connection": {
+      "offline": "Can’t reach the account service. Try refreshing when you’re back online.",
+      "license_unavailable": "A verified license is unavailable. Refresh your account to check again.",
+      "clock": "The device clock moved backwards. Correct it and refresh your account."
+    },
+    "cached": "You can use the current license offline until it expires.",
+    "paidFeatures": "Paid features",
+    "features": {
+      "sync": "Encrypted sync",
+      "ai_proxy": "AI assistance",
+      "team": "Team workspaces"
+    },
+    "included": "Included in your subscription",
+    "requiresPro": "Requires Pro",
+    "requiresTeam": "Requires Team"
+  },
   "errors": {
+    "accountLicenseInvalid": "Elti could not verify the account license.",
+    "accountClock": "Correct the device clock and refresh your account.",
+    "accountStorage": "Elti could not read or update the device’s secure account storage.",
+    "accountUnavailable": "The account service is unavailable. Try again.",
+    "accountOffline": "Elti could not reach the account service. Check your connection and try again.",
+    "accountInput": "Check the email address or code and try again.",
+    "accountInvalidCode": "That code is incorrect. Check your email and try again.",
+    "accountExpiredCode": "The code expired. Request a new one.",
+    "accountCancelled": "Sign-in was cancelled.",
+    "accountAttemptExpired": "The sign-in attempt expired. Start again.",
+    "accountLinkRequired": "Sign in by email first, then link the provider in Account settings.",
+    "accountVerificationRequired": "Verify the email address for your account before linking the provider.",
+    "accountPortalUnavailable": "There is no billing portal for this account yet.",
+    "accountRateLimited": "Too many attempts. Wait a moment and try again.",
+    "accountSignInRequired": "Sign in again to continue.",
     "clientImportFormat": "This file could not be read as an export from the selected client.",
     "clientImportLimit": "This source is too large to import at once. Choose up to 5,000 entries or an export under 8 MiB.",
     "clientImportRegistry": "The PuTTY registry is available on Windows. Choose a .reg export instead.",
@@ -1044,6 +1102,7 @@
     "notSaved": "The settings could not be saved: {{reason}}",
     "windowTitle": "{{pane}} Settings",
     "panes": {
+      "account": "Account",
       "general": "General",
       "terminal": "Terminal",
       "connections": "Connections",

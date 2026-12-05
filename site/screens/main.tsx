@@ -213,6 +213,8 @@ mockIPC(
           };
         }
         return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+      case "account_status":
+        return { profile: null, signed_in: false, connection: "online", grants: [], refresh_due: false };
       case "settings_get":
         return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang } };
       case "vault_lock_status":

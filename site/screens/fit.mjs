@@ -65,6 +65,7 @@ export const SCENES = {
   "settings-terminal": SETTINGS,
   "settings-connections": SETTINGS,
   "settings-vault": SETTINGS,
+  "settings-account": SETTINGS,
   menubar: MENU_BAR,
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,

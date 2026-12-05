@@ -16,6 +16,7 @@ pub mod client_import;
 pub mod containers;
 #[cfg(target_vendor = "apple")]
 mod enclave;
+pub mod entitlements;
 pub mod environments;
 pub mod error;
 pub mod exec;
