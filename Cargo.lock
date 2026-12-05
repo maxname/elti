@@ -5627,6 +5627,7 @@ dependencies = [
  "keyring",
  "libc",
  "log",
+ "nix 0.28.0",
  "p256",
  "plist",
  "portable-pty",

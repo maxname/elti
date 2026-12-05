@@ -339,6 +339,7 @@ mockIPC(
           { line: 6, host: "*.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "", state: "pattern" },
         ];
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
+      case "cast_active": return true;
       case "terminal_open_ssh": {
         const id = `s${++sessions}`;
         const events = a.events as { onmessage(m: unknown): void };
@@ -547,6 +548,7 @@ async function main() {
       break;
     }
     case "terminal": {
+      localStorage.setItem(`elti.cast.host.${HOSTS[4].id}`, "/demo/recordings");
       store.openTerminal(HOSTS[1]);
       store.openTerminal(HOSTS[4]);
       await wait(700);

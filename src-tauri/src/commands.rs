@@ -788,16 +788,18 @@ pub async fn terminal_open_ssh(
     rows: u16,
     events: Channel<InvokeResponseBody>,
     attempt: Option<Uuid>,
+    record_folder: Option<PathBuf>,
 ) -> Cmd<TerminalId> {
     let core = core(&state)?;
     let progress = terminal_progress(events.clone());
     let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
-    let opening = core.terminals.open_ssh(
+    let opening = core.terminals.open_ssh_recorded(
         &ctx,
         host_id,
         TerminalSize { cols, rows },
         terminal_sink(events),
+        record_folder,
     );
     let terminals = core.terminals.clone();
     progress
@@ -1312,4 +1314,35 @@ pub async fn host_monitor(
     id: Id,
 ) -> Cmd<Option<sshterm_core::monitor::Sample>> {
     Ok(core(&state)?.monitor_host(id).await)
+}
+
+#[tauri::command(async)]
+pub fn cast_start(
+    state: State<'_, AppState>,
+    id: Id,
+    folder: PathBuf,
+    size: TerminalSize,
+    input: bool,
+) -> Cmd<()> {
+    core(&state)?
+        .terminals
+        .start_recording(id, &folder, size, input)
+        .map_err(message)
+}
+#[tauri::command]
+pub fn cast_stop(state: State<'_, AppState>, id: Id) -> Cmd<()> {
+    core(&state)?.terminals.stop_recording(id);
+    Ok(())
+}
+#[tauri::command]
+pub fn cast_active(state: State<'_, AppState>, id: Id) -> Cmd<bool> {
+    Ok(core(&state)?.terminals.is_recording(id))
+}
+#[tauri::command(async)]
+pub fn cast_read(path: PathBuf) -> Cmd<sshterm_core::recording::Playback> {
+    sshterm_core::recording::read(&path).map_err(message)
+}
+#[tauri::command(async)]
+pub fn cast_export(path: PathBuf, destination: PathBuf) -> Cmd<()> {
+    sshterm_core::recording::export(&path, &destination).map_err(message)
 }

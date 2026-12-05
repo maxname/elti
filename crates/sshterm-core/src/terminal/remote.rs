@@ -16,6 +16,7 @@ use crate::ssh::{SshClient, SshContext};
 pub(super) struct Run {
     /// `None`: the login shell.
     pub command: Option<String>,
+    pub record_folder: Option<std::path::PathBuf>,
     /// Asked when the command ends by itself, while the connection is
     /// still there.
     pub check: Option<RemoteEndCheck>,
@@ -55,6 +56,12 @@ pub(super) async fn spawn(
     }
 
     let (id, mut commands) = manager.register();
+    if let Some(folder) = run.record_folder
+        && let Err(e) = manager.start_recording(id, &folder, size, false)
+    {
+        manager.forget(id);
+        return Err(e);
+    }
     manager.connected(id, host_id, client.clone(), shell);
     let check = run.check;
     let manager = manager.clone();
@@ -74,8 +81,9 @@ pub(super) async fn spawn(
             tokio::select! {
                 () = &mut latency => {}
                 message = reader.wait() => match message {
-                    Some(ChannelMsg::Data { data }) => sink(TerminalEvent::Output(data.to_vec())),
+                    Some(ChannelMsg::Data { data }) => {manager.record(id, |w| w.output(&data));sink(TerminalEvent::Output(data.to_vec()));},
                     Some(ChannelMsg::ExtendedData { data, .. }) => {
+                        manager.record(id, |w| w.output(&data));
                         sink(TerminalEvent::Output(data.to_vec()));
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status),

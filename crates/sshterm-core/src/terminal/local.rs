@@ -150,6 +150,8 @@ pub(super) fn spawn(
     // the end of the session: when the shell exits it sees EOF, reaps the
     // child and reports. Forgetting the session then closes the command
     // channel, which stops the writer thread and drops the PTY.
+    #[cfg(unix)]
+    let input_manager = manager.clone();
     let manager = manager.clone();
     std::thread::Builder::new()
         .name("pty-reader".into())
@@ -158,7 +160,10 @@ pub(super) fn spawn(
             loop {
                 match reader.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
-                    Ok(n) => sink(TerminalEvent::Output(buffer[..n].to_vec())),
+                    Ok(n) => {
+                        manager.record(id, |w| w.output(&buffer[..n]));
+                        sink(TerminalEvent::Output(buffer[..n].to_vec()));
+                    }
                 }
             }
             let exit_code = child.wait().ok().map(|status| status.exit_code());
@@ -199,6 +204,24 @@ pub(super) fn spawn(
                 match command {
                     Command::Input(bytes) => {
                         typed_in.store(true, Ordering::Relaxed);
+                        #[cfg(unix)]
+                        if input_manager.is_recording(id) {
+                            // Check the actual line discipline immediately before the write.
+                            // A read failure, no echo, or a paste/control sequence fails closed.
+                            let single =
+                                std::str::from_utf8(&bytes).is_ok_and(|s| s.chars().count() == 1);
+                            if single {
+                                input_manager.record(id, |w| {
+                                    if !w.wants_input() {
+                                        return Ok(());
+                                    }
+                                    let echo = master.get_termios().map(|t| {
+                                        t.local_flags.contains(nix::sys::termios::LocalFlags::ECHO)
+                                    });
+                                    w.input(echo, &bytes)
+                                });
+                            }
+                        }
                         if writer
                             .write_all(&bytes)
                             .and_then(|_| writer.flush())
