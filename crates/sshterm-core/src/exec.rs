@@ -57,6 +57,21 @@ pub async fn run(
     limit: Option<Duration>,
     mut sink: impl FnMut(Stream, &[u8]) + Send,
 ) -> Result<ExecStatus> {
+    run_checked(client, command, limit, |stream, bytes| {
+        sink(stream, bytes);
+        Ok(())
+    })
+    .await
+}
+
+/// Runs a command and closes its SSH channel if recording or delivery of its
+/// output fails.
+pub async fn run_checked(
+    client: &SshClient,
+    command: &str,
+    limit: Option<Duration>,
+    mut sink: impl FnMut(Stream, &[u8]) -> Result<()> + Send,
+) -> Result<ExecStatus> {
     let mut channel = client.handle.channel_open_session().await?;
     channel.exec(true, command).await?;
     // The command gets no input. Closing its stdin right away keeps anything
@@ -77,15 +92,19 @@ pub async fn run(
             },
             None => channel.wait().await,
         };
-        match message {
+        let output = match message {
             Some(ChannelMsg::Data { data }) => sink(Stream::Stdout, &data),
             Some(ChannelMsg::ExtendedData { data, ext: 1 }) => sink(Stream::Stderr, &data),
-            Some(ChannelMsg::ExitStatus { exit_status }) => status.exit_code = Some(exit_status),
+            Some(ChannelMsg::ExitStatus { exit_status }) => {
+                status.exit_code = Some(exit_status);
+                Ok(())
+            }
             Some(ChannelMsg::ExitSignal { signal_name, .. }) => {
                 status.signal = Some(match signal_name {
                     Sig::Custom(name) => name,
                     known => format!("{known:?}"),
                 });
+                Ok(())
             }
             // The answer to the exec request itself.
             Some(ChannelMsg::Failure) => {
@@ -96,7 +115,11 @@ pub async fn run(
                 ));
             }
             Some(ChannelMsg::Close) | None => break,
-            Some(_) => {}
+            Some(_) => Ok(()),
+        };
+        if let Err(error) = output {
+            let _ = channel.close().await;
+            return Err(error);
         }
     }
 

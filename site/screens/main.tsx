@@ -39,6 +39,7 @@ const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "an
 const NOW = Date.now();
 const MIN = 60_000;
 const DAY = 86_400_000;
+const TIMED_GRANT = { id: "demo-grant", issuedAt: NOW, expiresAt: NOW + 60 * MIN, recordingFolder: "/Users/max/Recordings" };
 
 function host(id: string, label: string, address: string, extra: Partial<Host> = {}): Host {
   return {
@@ -320,7 +321,13 @@ mockIPC(
       case "vault_location":
         if (phone) return { file: phone === "ios" ? "/var/mobile/Containers/Data/Application/Elti/Library/Application Support/vault.bin" : "/data/user/0/sh.elti.app/files/vault.bin", keyKept: phone === "ios" ? "keychain" : "androidKeystore" };
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
+      case "agent_access_get": {
+        return { grant: TIMED_GRANT, events: [{ at: NOW, hostId: a.host, grantId: TIMED_GRANT.id, action: "granted" }] };
+      }
       case "vault_snapshot":
+        if (scene === "timed-access" || scene === "phone-timed-access") {
+          return { ...VAULT, hosts: HOSTS.map((host) => host.id === "db" ? { ...host, agentGrant: TIMED_GRANT } : host) };
+        }
         return scene === "snippetParameters" || scene === "snippetRecipe"
           ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
           : VAULT;
@@ -580,6 +587,22 @@ async function main() {
       await vaultScene("hosts", "db-primary");
       press(t("common.editEllipsis"));
       break;
+    case "timed-access":
+    case "phone-timed-access": {
+      if (phone) {
+        press(t("phone.hostList.settings", { host: "db-primary" }));
+      } else {
+        await vaultScene("hosts", "db-primary");
+        press(t("common.editEllipsis"));
+      }
+      const action = () => [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === t("timedAccess.open"));
+      await until(() => !!action());
+      action()?.click();
+      await until(() => !!document.querySelector('[role="dialog"] ul[aria-label]'));
+      const events = document.querySelector('[role="dialog"] ul[aria-label]');
+      events?.scrollIntoView({ block: "end" });
+      break;
+    }
     case "newHost":
       await vaultScene("hosts");
       store.requestVaultSheet("newHost");

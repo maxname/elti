@@ -43,6 +43,7 @@ const SCENES = {
   hosts: MAIN,
   discovery: MAIN,
   serialEditor: MAIN,
+  "timed-access": MAIN,
   clientImport: MAIN,
   split: MAIN,
   terminal: MAIN,

@@ -27,6 +27,7 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
+import { useClock } from "../components/terminal/SessionPane";
 import { type ClientImportReport, type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
@@ -565,6 +566,10 @@ function HostDetails({
   const statuses = useStore((s) => s.forwardStatus);
   const setSection = useStore((s) => s.setSection);
   const { t } = useTranslation();
+  const grant = host.agentGrant;
+  const now = useClock(Boolean(grant && grant.expiresAt > Date.now()));
+  const temporary = Boolean(grant && grant.issuedAt <= now && now < grant.expiresAt);
+  const shared = grant ? temporary : host.agentAccess;
 
   const ssh=!host.transport || host.transport.kind==="ssh";
   const jump = vault.hosts.find((other) => other.id === host.jumpHostId);
@@ -648,8 +653,8 @@ function HostDetails({
             </span>
           )}
         </Fact>
-        <Fact label={t("hosts.details.agents")} faint={!host.agentAccess}>
-          {host.agentAccess ? t("hosts.details.shared") : t("hosts.details.notShared")}
+        <Fact label={t("hosts.details.agents")} faint={!shared}>
+          {temporary ? t("timedAccess.shared") : t(shared ? "hosts.details.shared" : "hosts.details.notShared")}
         </Fact>
       </InspectorSection>
 

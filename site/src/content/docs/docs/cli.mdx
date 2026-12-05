@@ -73,3 +73,7 @@ Clients that are not started from a shell may need the full path, `~/.local/bin/
 ## The journal
 
 The journal is `agent-log.jsonl` beside the vault, one JSON object per line, readable by you alone. Each entry has the time, whether it came through the command line or MCP, the tool, the host, the command, path or rule, the outcome and how long it took. The contents of files are never recorded.
+
+## Temporary grants
+
+You can grant the local CLI or MCP service access to one saved SSH host from [the host editor](/docs/hosts/#temporary-agent-access). `elti hosts --json` includes the expiry timestamp in Unix milliseconds and whether command output recording is required. The MCP host listing shows those conditions in text. A required recording saves stdout and stderr to the chosen local folder. SFTP and port forwarding are blocked for that grant. When access expires or is revoked, Elti refuses new operations and closes the agent's active SSH channels and forwards. Programs already detached on the host can continue.

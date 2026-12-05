@@ -424,6 +424,7 @@ export interface Host {
   color: string | null;
   /** Whether the `elti` command line and its MCP server may use this host. */
   agentAccess: boolean;
+  agentGrant?: AgentGrant | null;
   /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
   forwardAgent?: boolean;
   agentSocket?: string | null;
@@ -433,6 +434,18 @@ export interface Host {
   persistentSession?: PersistentSession;
   lastConnectedAt: number | null;
   updatedAt: number;
+}
+
+export interface AgentGrant {
+  id: Id;
+  issuedAt: number;
+  expiresAt: number;
+  recordingFolder: string | null;
+}
+
+export interface TimedAgentAccess {
+  grant: AgentGrant | null;
+  events: { at: number; hostId: Id; grantId: Id; action: "granted" | "revoked" | "expired" }[];
 }
 
 export interface SshKey {
@@ -1063,6 +1076,10 @@ export const api = {
   awsProfiles: () => invoke<string[]>("aws_profiles"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
+  agentAccessGet: (host: Id) => invoke<TimedAgentAccess>("agent_access_get", { host }),
+  agentAccessGrant: (host: Id, minutes: number, recordingFolder: string | null) =>
+    invoke<TimedAgentAccess>("agent_access_grant", { host, minutes, recordingFolder }),
+  agentAccessRevoke: (host: Id) => invoke<TimedAgentAccess>("agent_access_revoke", { host }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),
   groupDelete: (id: Id) => invoke<void>("group_delete", { id }),
   /** With `savePassphrase` false the passphrase is checked and not kept: Elti asks for it at sign-in. */

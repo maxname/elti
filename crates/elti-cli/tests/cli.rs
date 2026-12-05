@@ -1111,3 +1111,81 @@ async fn mcp_session_runs_commands_handles_files_and_obeys_the_app() {
     mcp.finish();
     assert!(closes(bind_port), "port forwarding outlived the server");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn timed_sharing_records_commands_and_revokes_a_running_agent_operation() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let folder = env.dir.join("casts");
+    std::fs::create_dir(&folder).unwrap();
+    env.app
+        .vault
+        .grant_agent_access(env.shared, 5, Some(folder.clone()))
+        .unwrap();
+    let listed = env.elti(&["hosts", "--json"]);
+    let hosts: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let grant = &hosts["hosts"][0];
+    assert_eq!(grant["label"], "shared");
+    assert_eq!(grant["recordingRequired"], true);
+    assert!(grant["expiresAt"].is_number());
+    assert!(!text(&listed.stdout).contains(folder.to_str().unwrap()));
+    assert!(
+        env.elti(&["exec", "shared", "--", "echo recorded-output"])
+            .status
+            .success()
+    );
+    let cast = std::fs::read_dir(&folder)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let recording = sshterm_core::recording::read(&cast).unwrap();
+    assert!(
+        serde_json::to_string(&recording)
+            .unwrap()
+            .contains("recorded-output")
+    );
+
+    let mut mcp = Session::start(&env);
+    assert!(
+        mcp.succeed("list_hosts", json!({}))
+            .contains("command output must be recorded")
+    );
+    assert!(
+        mcp.fail("list_directory", json!({ "host": "shared", "path": "." }))
+            .contains("requires recording")
+    );
+
+    let marker = env.dir.join("agent-started");
+    let command = format!("touch '{}'; sleep 20", marker.display());
+    std::thread::scope(|scope| {
+        let run = scope.spawn(|| {
+            mcp.fail(
+                "run_command",
+                json!({ "host": "shared", "command": command }),
+            )
+        });
+        let deadline = Instant::now() + WAIT;
+        while !marker.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "the remote command did not start"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        env.app.vault.revoke_agent_access(env.shared).unwrap();
+        assert!(
+            run.join()
+                .unwrap()
+                .contains("Temporary access to this host ended")
+        );
+    });
+    let second = mcp.fail(
+        "run_command",
+        json!({ "host": "shared", "command": "echo refused" }),
+    );
+    assert!(second.contains("is not shared with agents"));
+    mcp.finish();
+}

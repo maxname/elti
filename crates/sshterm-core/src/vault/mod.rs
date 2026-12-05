@@ -14,6 +14,7 @@
 //! The owner can lock the vault ([`Vault::lock`]): it then forgets what it
 //! holds until it is unlocked, and readers refuse to work ([`lock`]).
 
+mod agent_access;
 pub mod backup;
 mod client_import;
 pub mod crypto;
@@ -390,7 +391,15 @@ impl Vault {
                 })
                 .collect(),
             groups: data.groups.clone(),
-            hosts: data.hosts.iter().map(HostView::from).collect(),
+            hosts: data
+                .hosts
+                .iter()
+                .map(|host| {
+                    let mut view = HostView::from(host);
+                    view.agent_grant = data.agent_grants.get(&host.id).cloned();
+                    view
+                })
+                .collect(),
             keys: data.keys.iter().map(KeyView::from).collect(),
             snippets: data.snippets.clone(),
             forwards: data.forwards.clone(),
@@ -645,10 +654,23 @@ impl Vault {
                         .map(|h| h.persistent_session)
                         .unwrap_or_default()
                 }),
-                last_connected_at: existing.and_then(|h| h.last_connected_at),
+                last_connected_at: existing.as_ref().and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
-            let view = HostView::from(&host);
+            let changed_target = existing.as_ref().is_some_and(|old| {
+                old.address != host.address
+                    || old.port != host.port
+                    || old.username != host.username
+                    || old.jump_host_id != host.jump_host_id
+                    || old.key_id != host.key_id
+                    || old.password != host.password
+                    || old.agent_socket != host.agent_socket
+            });
+            if !ssh || host.agent_access || changed_target {
+                agent_access::end_grant(data, id, now_ms());
+            }
+            let mut view = HostView::from(&host);
+            view.agent_grant = data.agent_grants.get(&id).cloned();
             upsert(&mut data.hosts, host, |h| h.id);
             Ok(view)
         })
@@ -658,6 +680,7 @@ impl Vault {
     pub fn delete_host(&self, id: Id) -> Result<()> {
         self.mutate(|data| {
             remove(&mut data.hosts, |h| h.id == id, "host")?;
+            agent_access::end_grant(data, id, now_ms());
             data.ai_disabled_hosts.remove(&id);
             data.discovery_hosts.remove(&id);
             let now = now_ms();
@@ -2023,6 +2046,66 @@ mod tests {
         let db = vault.host(db.id).unwrap();
         assert_eq!((db.key_id, db.jump_host_id), (None, None));
         assert!(vault.snapshot().forwards.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn timed_agent_grants_are_scoped_persisted_and_audited() {
+        use crate::agent_access::Action;
+
+        let dir = temp_dir();
+        let keys = MemoryKeyStore::default();
+        let vault = Vault::open(&dir, &keys).unwrap();
+        let host = vault.save_host(host_input("timed")).unwrap();
+        let other = vault.save_host(host_input("other")).unwrap();
+        assert!(vault.grant_agent_access(host.id, 0, None).is_err());
+        assert!(vault.grant_agent_access(host.id, 1441, None).is_err());
+        let grant = vault
+            .grant_agent_access(host.id, 1, None)
+            .unwrap()
+            .grant
+            .unwrap();
+        assert!(grant.valid_at(grant.issued_at));
+        assert!(!grant.valid_at(grant.issued_at - 1));
+        assert!(!grant.valid_at(grant.expires_at));
+        assert!(vault.agent_access(other.id).unwrap().grant.is_none());
+
+        let mut edit = host_input("timed");
+        edit.id = Some(host.id);
+        edit.persistent_session = Some(PersistentSession::Tmux);
+        let saved = vault.save_host(edit).unwrap();
+        assert_eq!(saved.persistent_session, PersistentSession::Tmux);
+        assert_eq!(saved.agent_grant.unwrap().id, grant.id);
+        drop(vault);
+
+        let vault = Vault::open(&dir, &keys).unwrap();
+        assert_eq!(
+            vault.agent_access(host.id).unwrap().grant.unwrap().id,
+            grant.id
+        );
+        assert!(!vault.host(host.id).unwrap().agent_access);
+        vault
+            .mutate(|data| {
+                let saved = data.agent_grants.get_mut(&host.id).unwrap();
+                saved.expires_at = now_ms() - 1;
+                Ok(())
+            })
+            .unwrap();
+        let expired = vault.agent_access(host.id).unwrap();
+        assert!(expired.grant.is_none());
+        assert_eq!(expired.events[0].action, Action::Expired);
+        let next = vault
+            .grant_agent_access(host.id, 1, Some(dir.clone()))
+            .unwrap();
+        assert_eq!(next.events[0].action, Action::Granted);
+        assert_eq!(next.events[1].action, Action::Expired);
+        let revoked = vault.revoke_agent_access(host.id).unwrap();
+        assert!(revoked.grant.is_none());
+        assert_eq!(revoked.events[0].action, Action::Revoked);
+        assert_eq!(
+            vault.revoke_agent_access(host.id).unwrap().events.len(),
+            revoked.events.len()
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

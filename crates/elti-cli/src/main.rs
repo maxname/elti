@@ -236,6 +236,20 @@ fn show_hosts(list: &agent::HostList, json: bool) -> ExitCode {
                 .collect();
             println!("{}", cells.join("  ").trim_end());
         }
+        for host in &list.hosts {
+            if let Some(expiry) = host.expires_at {
+                let recording = if host.recording_required {
+                    " (command output must be recorded)"
+                } else {
+                    ""
+                };
+                println!(
+                    "{}: access ends {}{recording}",
+                    host.label,
+                    agent::expiry_label(expiry)
+                );
+            }
+        }
     }
 
     if list.not_shared > 0 || list.hosts.is_empty() {
