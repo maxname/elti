@@ -25,17 +25,18 @@ mod mac_panel;
 #[cfg(target_os = "macos")]
 mod mac_quit;
 // The menus' handler everywhere there is a tray; the menu bar only on a Mac.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(desktop)]
 mod menu;
 mod menu_text;
 #[cfg(mobile)]
 mod mobile;
+mod phone_files;
 mod prompts;
 mod quit;
 mod settings_window;
 mod sync;
 // The menu bar item on a Mac, the icon in the system tray on Windows.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(desktop)]
 mod tray;
 mod tray_glyph;
 // The menu bar item's panel, and where it goes.
@@ -143,10 +144,10 @@ pub(crate) fn apply_language(app: &AppHandle, setting: Language) {
             }
         });
     }
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(desktop)]
     tray::refresh(app);
     // The Settings window names itself, from the page, in the new language.
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(mobile)]
     let _ = app;
 }
 
@@ -184,7 +185,7 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
         interaction: prompts,
         on_forward_status: Arc::new(move |id, status| {
             let _ = events.emit("forward-status", json!({ "id": id, "status": status }));
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(desktop)]
             tray::refresh(&events);
         }),
     })
@@ -217,7 +218,7 @@ pub fn run() {
     // the system tray: the window comes back, and no second Elti starts on
     // the same vault and ports. A Mac opens an app once by itself. First, so
     // that a second copy goes before anything else starts.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
         show_main(app)
     }));
@@ -231,6 +232,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder
         .plugin(mobile::plugin())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_biometric::init());
     builder
         .on_window_event(|window, event| {
@@ -289,7 +291,7 @@ pub fn run() {
                     apply_appearance(&handle, appearance);
                 }
             }
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(desktop)]
             menu::install(&handle)?;
             app.manage(account::AccountState::default());
             app.manage(ai::AssistantState::default());
@@ -306,6 +308,10 @@ pub fn run() {
             }
             #[cfg(any(target_os = "macos", windows))]
             tray::install(&handle)?;
+            #[cfg(target_os = "linux")]
+            if let Err(error) = tray::install(&handle) {
+                log::warn!("The system tray is unavailable: {error}");
+            }
             // The ways to quit that do not come through a menu of ours: the
             // Dock and the system ending the session on a Mac, and on every
             // Unix the process being told to end.
@@ -437,6 +443,10 @@ pub fn run() {
             commands::git_head,
             commands::local_list,
             commands::local_clashes,
+            phone_files::phone_files_root,
+            phone_files::phone_files_import,
+            phone_files::phone_files_export,
+            phone_files::phone_files_cleanup,
             commands::sftp_open,
             file_tools::file_tools_available,
             file_tools::file_edit_open,

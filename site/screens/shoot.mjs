@@ -66,11 +66,13 @@ const SCENES = {
   "settings-account": SETTINGS,
   "phone-hosts": PHONE,
   "phone-terminal": PHONE,
+  "phone-files": PHONE,
   "phone-environments": PHONE,
   "phone-environments-ios": PHONE,
   "phone-vault": PHONE,
   "settings-terminal": SETTINGS,
   "settings-general": SETTINGS,
+  "settings-general-linux": SETTINGS,
   menubar: MENU_BAR,
 };
 

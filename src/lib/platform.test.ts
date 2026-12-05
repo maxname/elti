@@ -12,10 +12,11 @@ afterEach(() => {
 });
 
 describe("an icon outside the windows", () => {
-  it("is the menu bar item on a Mac and the icon in the system tray on Windows, and nothing elsewhere", () => {
+  it("is available on desktop only", () => {
     expect(hasTray("macos")).toBe(true);
     expect(hasTray("windows")).toBe(true);
-    for (const os of ["linux", "ios", "android", ""]) expect(hasTray(os)).toBe(false);
+    expect(hasTray("linux")).toBe(true);
+    for (const os of ["ios", "android", ""]) expect(hasTray(os)).toBe(false);
   });
 });
 

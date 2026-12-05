@@ -253,6 +253,7 @@
     "timeout": "连接 {{target}} 超时",
     "cancelled": "已取消",
     "unsupported": {
+      "phoneFiles": "此文件选择器仅适用于 iOS 和 Android",
       "aLocalTerminal": "此平台不支持本地终端",
       "containers": "此设备无法打开容器",
       "dockerDesktop": "此设备无法打开 Docker Desktop"
@@ -365,6 +366,7 @@
     "sshConfigMissing": "{{path}} 不存在",
     "knownHostsMissing": "{{path}} 不存在",
     "atPath": "{{path}}：{{reason}}",
+    "phoneFileAccess": "无法访问手机上的文件",
     "cli": {
       "unavailable": "此系统不支持安装命令行工具。",
       "notBundled": "此 Elti 副本不包含 elti 命令。请安装完整版本的 Elti，然后重试。",
@@ -1334,6 +1336,7 @@
       "keepRunning": "关闭窗口后保持隧道运行",
       "keepRunningNote": "此时关闭窗口只会将其隐藏：隧道和已打开的会话继续运行，可从程序坞或菜单栏重新打开窗口。退出 Elti 会停止它们。",
       "keepRunningNoteWindows": "此时关闭窗口只会将其隐藏：隧道和已打开的会话继续运行，可通过系统托盘中的图标重新打开窗口。退出 Elti 会停止它们。",
+      "keepRunningNoteLinux": "桌面支持系统托盘时，关闭窗口后隧道和会话会继续运行。可通过托盘图标重新打开 Elti。",
       "keepRunningNeedsTray": "需要系统托盘中的图标：没有它，隐藏的窗口将无法恢复，因此关闭窗口会退出 Elti。",
       "languageNote": "“系统”跟随系统语言；系统语言的更改会在下次打开 Elti 时生效。",
       "whenStarts": "Elti 启动时",
@@ -2726,6 +2729,17 @@
     }
   },
   "phone": {
+    "files": {
+      "transferCount": "传输（{{count}}）",
+      "back": "会话",
+      "host": "主机",
+      "local": "本机",
+      "actions": "文件操作",
+      "export": "存储到文件",
+      "select": "选择 {{name}}",
+      "reconnect": "重新连接",
+      "noTransfers": "暂无传输。"
+    },
     "sections": "分区",
     "hosts": "主机",
     "environments": "环境",
@@ -2753,7 +2767,10 @@
       "iosEmptyText": "在“主机”中保存一台主机，它上面的容器就会显示在这里。"
     },
     "terminal": {
-      "answersIn": "{{state}}，{{ms}} 毫秒"
+      "answersIn": "{{state}}，{{ms}} 毫秒",
+      "tabs": "终端",
+      "tab": "终端 {{number}}",
+      "new": "新建终端"
     },
     "keys": {
       "label": "键盘上没有的按键",

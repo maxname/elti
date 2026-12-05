@@ -18,16 +18,26 @@ use std::sync::Mutex;
 
 use serde_json::json;
 use sshterm_core::forward::ForwardStatus;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use tauri::image::Image;
 #[cfg(windows)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(target_os = "linux"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::i18n;
 use crate::menu_text::{PREFIX, Session, tooltip};
-use crate::{AppState, show_main, tray_panel};
+#[cfg(not(target_os = "linux"))]
+use crate::tray_panel;
+use crate::{AppState, show_main};
+
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::can_restore;
 
 const ID: &str = "elti";
 
@@ -41,8 +51,14 @@ const OPENS_ON: MouseButtonState = MouseButtonState::Down;
 const OPENS_ON: MouseButtonState = MouseButtonState::Up;
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let builder = TrayIconBuilder::with_id(ID)
-        .tooltip("Elti")
+    #[cfg(target_os = "linux")]
+    if !linux::indicator_installed() {
+        log::info!("No AppIndicator library is available for Elti's tray icon");
+        return Ok(());
+    }
+    let builder = TrayIconBuilder::with_id(ID).tooltip("Elti");
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder
         // The panel on a (left) click; on Windows the short menu on a right one.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -63,21 +79,31 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let builder = builder
         .icon(crate::tray_glyph::glyph(taskbar::light())?)
         .menu(&short_menu(app)?);
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
+        .temp_dir_path(app.path().app_cache_dir()?.join("tray"))
+        .menu(&linux::menu(app)?);
     builder.build(app)?;
     #[cfg(windows)]
     taskbar::watch(app);
+    #[cfg(not(target_os = "linux"))]
     if let Err(e) = tray_panel::create(app) {
         log::error!("the menu bar panel could not be made: {e}");
     }
+    #[cfg(target_os = "linux")]
+    linux::watch(app);
     refresh(app);
     Ok(())
 }
 
 /// The sessions open in the main window have changed; the panel lists them.
 pub fn set_sessions(app: &AppHandle, sessions: Vec<Session>) {
-    *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = sessions.clone();
-    // The panel reads the vault again too: the main window says this after changing it.
-    let _ = app.emit_to(tray_panel::LABEL, "tray-sessions", sessions);
+    #[cfg(not(target_os = "linux"))]
+    let payload = sessions.clone();
+    *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = sessions;
+    #[cfg(not(target_os = "linux"))]
+    let _ = app.emit_to(tray_panel::LABEL, "tray-sessions", payload);
     refresh(app);
 }
 
@@ -106,17 +132,19 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
     };
     let Ok(core) = state.core.clone() else {
         tray.set_visible(false)?;
+        #[cfg(not(target_os = "linux"))]
         tray_panel::hide(app);
         return Ok(());
     };
     let shown = core.settings.get().general.menu_bar;
     tray.set_visible(shown)?;
+    #[cfg(not(target_os = "linux"))]
     if !shown {
         tray_panel::hide(app);
     }
     // On Windows the icon is the only way back to a hidden window: taken
     // away while the window is hidden, it brings the window back first.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if !shown
         && app
             .get_webview_window(crate::window_chrome::MAIN)
@@ -134,6 +162,7 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
         .filter(|f| matches!(statuses.get(&f.id), Some(ForwardStatus::Active { .. })))
         .count();
     set_count(&tray, running)?;
+    #[cfg(not(target_os = "linux"))]
     tray_panel::rename(app);
     #[cfg(windows)]
     {
@@ -141,6 +170,8 @@ fn rebuild(app: &AppHandle) -> tauri::Result<()> {
         // In the language of the moment.
         tray.set_menu(Some(short_menu(app)?))?;
     }
+    #[cfg(target_os = "linux")]
+    tray.set_menu(Some(linux::menu(app)?))?;
     Ok(())
 }
 
@@ -189,6 +220,8 @@ pub fn handle(app: &AppHandle, id: &str) -> bool {
 /// Does what was chosen in the panel or the short menu.
 pub fn act(app: &AppHandle, what: &str, arg: &str) {
     match what {
+        #[cfg(target_os = "linux")]
+        "start" | "stop" => linux::toggle(app, what, arg),
         "tab" => {
             show_main(app);
             let _ = app.emit_to("main", "tray", json!({ "action": "tab", "id": arg }));
