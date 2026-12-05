@@ -141,18 +141,21 @@ impl Environments {
 
 fn discover_here() -> Discovery {
     #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
-    let mut discovery = unix::discover();
+    let discovery = unix::discover();
     #[cfg(target_os = "android")]
-    let mut discovery = Discovery {
+    let discovery = Discovery {
         found: unix::android(),
         ..Discovery::default()
     };
     #[cfg(windows)]
-    let mut discovery = windows::discover();
+    let discovery = windows::discover();
+    // No shells to find on iOS.
     #[cfg(target_os = "ios")]
-    let mut discovery = Discovery::default();
-    discovery.checked_at = now_ms();
-    discovery
+    let discovery = Discovery::default();
+    Discovery {
+        checked_at: now_ms(),
+        ..discovery
+    }
 }
 
 // ---- profiles -----------------------------------------------------------
