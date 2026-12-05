@@ -408,6 +408,7 @@ mod tests {
             monitor_off: false,
             transport: Default::default(),
             persistent_session: Default::default(),
+            shell_integration: true,
             last_connected_at: Some(5),
             updated_at: 1,
         }
