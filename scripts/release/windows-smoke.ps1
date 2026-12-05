@@ -107,21 +107,26 @@ function Find-Named($root, $controlType, [scriptblock]$match) {
   return $null
 }
 
-# Presses an element through UI Automation's Invoke, as Narrator and Voice
-# Access press; one that cannot be pressed that way fails. An element that
-# goes as it is pressed (a menu item closes its menu) has done its work: what
-# it did is checked next.
+# Presses an element through UI Automation, as Narrator and Voice Access
+# press: Invoke, or Expand for a button that opens a menu (the +, with
+# aria-haspopup; Chromium runs the same click for both). One that cannot be
+# pressed either way fails. An element that goes as it is pressed (a menu
+# item closes its menu) has done its work: what it did is checked next.
 function Press($element, [string]$what) {
   $pattern = $null
-  if (-not $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    Fail "$what cannot be pressed through UI Automation (no Invoke pattern)"
-  }
   try {
-    $pattern.Invoke()
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+      $pattern.Invoke()
+      Say "pressed $what (Invoke)"
+    } elseif ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+      $pattern.Expand()
+      Say "pressed $what (Expand)"
+    } else {
+      Fail "$what cannot be pressed through UI Automation (neither Invoke nor Expand)"
+    }
   } catch [System.Windows.Automation.ElementNotAvailableException] {
-    Say "$what went away as it was pressed"
+    Say "pressed $what, which went away as it was pressed"
   }
-  Say "pressed $what"
 }
 
 function Get-Shell {
