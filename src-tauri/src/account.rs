@@ -488,7 +488,8 @@ pub(crate) fn http_client(timeout: Duration, loopback: bool) -> reqwest::Result<
 }
 
 pub(crate) async fn ai_available(app: &AppHandle, state: &AccountState) -> bool {
-    if option_env!("ELTI_HOSTED_AI") != Some("true") {
+    // Hosted AI goes through the account: none without it (ELTI_ACCOUNT).
+    if !ENABLED || option_env!("ELTI_HOSTED_AI") != Some("true") {
         return false;
     }
     let mut account = state.0.lock().await;
