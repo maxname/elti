@@ -230,7 +230,9 @@ impl TestServer {
         self.seen().into_iter().filter(|seen| pick(seen)).collect()
     }
 
-    /// How many connections were made to it.
+    /// How many connections were made to it (asked by tests that run
+    /// commands for real, which need a Unix shell).
+    #[cfg(unix)]
     pub(crate) fn connections(&self) -> usize {
         self.state.sockets.lock().unwrap().len()
     }
