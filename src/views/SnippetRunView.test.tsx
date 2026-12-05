@@ -12,6 +12,7 @@ import { applyLanguageSetting } from "../lib/i18n";
 import { OUTPUT_BATCH_MS, OUTPUT_KEPT, applyRunEvent, lastLine, plainText, runEventSink, runTime, useRuns } from "../lib/runs";
 import { confirmPendingRun, startSnippet, usePendingRun } from "../lib/snippetRun";
 import { type RunTab, useStore } from "../lib/store";
+import { clickHeader, header, pressHeader, sortState } from "../test/sorting";
 import { PendingSnippetRun } from "./SnippetsView";
 import { SnippetRunView } from "./SnippetRunView";
 
@@ -539,5 +540,40 @@ describe("the output", () => {
     expect(runTime(830, 1)).toBe("0.8 s");
     expect(runTime(12_345)).toBe("12.3 s");
     expect(runTime(125_000)).toBe("2 min 05 s");
+  });
+});
+
+describe("the results sorted by a header", () => {
+  it("sorts Time as a duration, then turns it around, then goes back to by host", () => {
+    runTheMockup();
+    expect(sortState(table())).toEqual({ Host: "ascending" });
+    clickHeader("Time", table());
+    expect(rowLabels()).toEqual(["staging-db", "bastion", "web-02", "web-01", "db-primary", "staging-api"]);
+    expect(sortState(table())).toEqual({ Time: "ascending" });
+    pressHeader("Time", "Enter", table());
+    expect(rowLabels()).toEqual(["staging-api", "db-primary", "web-01", "web-02", "bastion", "staging-db"]);
+    expect(sortState(table())).toEqual({ Time: "descending" });
+    pressHeader("Time", " ", table());
+    expect(rowLabels()).toEqual(["bastion", "db-primary", "staging-api", "staging-db", "web-01", "web-02"]);
+    expect(sortState(table())).toEqual({ Host: "ascending" });
+  });
+
+  it("puts what went wrong first by Result, the rest by host", () => {
+    runTheMockup();
+    clickHeader("Result", table());
+    expect(rowLabels()).toEqual(["staging-db", "bastion", "db-primary", "staging-api", "web-01", "web-02"]);
+  });
+
+  it("keeps the selected host selected while the rows move", () => {
+    runTheMockup();
+    fireEvent.mouseDown(row("web-01"));
+    clickHeader("Time", table());
+    expect(row("web-01")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("log", { name: "Output from web-01" })).toBeInTheDocument();
+  });
+
+  it("has no button on the column of boxes", () => {
+    runTheMockup();
+    expect(within(header("Run", table())).queryByRole("button")).toBeNull();
   });
 });

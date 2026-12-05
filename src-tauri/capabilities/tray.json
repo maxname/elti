@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "The menu bar item's panel (the tray icon's on Windows): it listens for the app's events and calls the app's own commands, and asks the shell for nothing else (no dialogs, no links, no moving or closing its window)",
+  "platforms": ["macOS", "windows"],
+  "windows": [
+    "tray"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

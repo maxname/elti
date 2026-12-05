@@ -11,6 +11,7 @@ import { WindowChrome } from "../components/chrome";
 import type { AppInfo, Host, KnownHost, Vault } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { FOLLOW_DELAY, KnownHostsView, changedCounts, formatChanged } from "./KnownHostsView";
 
 /** 4 Dec 2026, 23:50: the evening of the mockup. */
@@ -291,5 +292,37 @@ describe("following the core", () => {
     renderView();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(useStore.getState().notice).toBeNull();
+  });
+});
+
+describe("sorted by a header", () => {
+  const addresses = () => columnText(1);
+  const BY_NAME = ["10.0.4.20", "10.0.4.12:5022", "git.example.net", "192.0.2.40", "192.0.2.53", "198.51.100.31", "10.0.4.21"];
+
+  it("is by host to begin with", () => {
+    renderView();
+    expect(addresses()).toEqual(BY_NAME);
+    expect(sortState()).toEqual({ Host: "ascending" });
+  });
+
+  it("sorts Trusted on by the date, those trusted the same day by host, and goes back on the third click", () => {
+    renderView();
+    clickHeader("Trusted on");
+    expect(addresses()).toEqual(["10.0.4.12:5022", "git.example.net", "192.0.2.40", "198.51.100.31", "10.0.4.21", "10.0.4.20", "192.0.2.53"]);
+    expect(sortState()).toEqual({ "Trusted on": "ascending" });
+    pressHeader("Trusted on", "Enter");
+    expect(addresses()).toEqual(["192.0.2.53", "10.0.4.20", "10.0.4.12:5022", "git.example.net", "192.0.2.40", "198.51.100.31", "10.0.4.21"]);
+    expect(sortState()).toEqual({ "Trusted on": "descending" });
+    pressHeader("Trusted on", " ");
+    expect(addresses()).toEqual(BY_NAME);
+    expect(sortState()).toEqual({ Host: "ascending" });
+  });
+
+  it("sorts Last checked by the time, a host never checked last", () => {
+    renderView();
+    clickHeader("Last checked");
+    expect(addresses()).toEqual(["git.example.net", "192.0.2.53", "10.0.4.21", "198.51.100.31", "10.0.4.12:5022", "192.0.2.40", "10.0.4.20"]);
+    clickHeader("Last checked");
+    expect(addresses()).toEqual(["192.0.2.40", "10.0.4.12:5022", "198.51.100.31", "10.0.4.21", "192.0.2.53", "git.example.net", "10.0.4.20"]);
   });
 });

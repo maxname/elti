@@ -520,6 +520,19 @@ export interface ForwardInput {
   startOnLaunch: boolean;
 }
 
+/** A terminal tab of the main window, as the menu bar item's panel lists it. */
+export interface TraySession {
+  tabId: string;
+  title: string;
+  /** The colour label of the host in front; `null` for this computer. */
+  color: string | null;
+  /** When it opened, in milliseconds since the epoch. */
+  since: number | null;
+}
+
+/** What the menu bar item's panel asks the shell to do: go to a tab, connect to a host, open a place, quit. */
+export type TrayAction = "tab" | "host" | "open" | "forwards" | "settings" | "quit";
+
 export type ForwardStatus =
   | { state: "stopped" }
   | { state: "starting" }
@@ -887,8 +900,16 @@ export const api = {
   /** The window's system menu (Restore, Move, Size, Minimize, Maximize, Close) at a point of the page, on Windows. */
   windowSystemMenu: (x: number, y: number) => invoke<void>("window_system_menu", { x, y }),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
-  /** The terminal tabs the menu bar item lists; it reads the vault itself. */
-  trayUpdate: (sessions: { tabId: string; title: string }[]) => invoke<void>("tray_update", { sessions }),
+  /** The terminal tabs the menu bar item's panel lists; it reads the vault itself, again when this is said. */
+  trayUpdate: (sessions: TraySession[]) => invoke<void>("tray_update", { sessions }),
+  /** The menu bar item's panel: the sessions the main window last said were open. */
+  traySessions: () => invoke<TraySession[]>("tray_sessions"),
+  /** Something chosen in the panel; the panel goes, and the shell does it. */
+  trayPanelAct: (action: TrayAction, id: string | null = null) => invoke<void>("tray_panel_act", { action, id }),
+  /** Esc in the panel. */
+  trayPanelHide: () => invoke<void>("tray_panel_hide"),
+  /** How tall the panel's page is, in CSS pixels: the window takes that. */
+  trayPanelResize: (height: number) => invoke<void>("tray_panel_resize", { height }),
 
   vault: () => invoke<Vault>("vault_snapshot"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),

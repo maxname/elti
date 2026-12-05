@@ -35,19 +35,12 @@
       }
     },
     "window": {
-      "settings": "Settings"
+      "settings": "Settings",
+      "menuBarPanel": "Elti in the menu bar",
+      "trayPanel": "Elti in the system tray"
     },
     "tray": {
-      "noRules": "No port forwarding rules",
-      "noneRunning": "No tunnels running",
-      "running_one": "{{running}} of {{count}} tunnel running",
-      "running_other": "{{running}} of {{count}} tunnels running",
-      "starting": "{{label}} (starting…)",
-      "failed": "{{label}} (failed)",
-      "openSessions": "Open Sessions",
-      "connectTo": "Connect To",
       "open": "Open Elti",
-      "forwards": "Port Forwarding…",
       "quit": "Quit Elti",
       "tooltip_one": "Elti, {{count}} tunnel running",
       "tooltip_other": "Elti, {{count}} tunnels running"
@@ -2372,5 +2365,24 @@
       "lookOn": "Look on {{host}}",
       "noContainers": "{{name}} on {{host}} has no containers."
     }
+  },
+  "menuBar": {
+    "title": "Elti in the menu bar",
+    "titleTray": "Elti in the system tray",
+    "tunnels": "Tunnels",
+    "noRules": "No port forwarding rules yet.",
+    "sessions": "Open sessions",
+    "sessionFor": "{{title}}, open {{time}}",
+    "justOpened": "< 1 min",
+    "search": "Connect to a host",
+    "found": "Hosts",
+    "noMatch": "No host matches “{{query}}”.",
+    "open": "Open Elti",
+    "forwards": "Port Forwarding…",
+    "settings": "Settings…",
+    "quit": "Quit Elti",
+    "locked": "The vault is locked",
+    "lockedHint": "Unlock it in Elti to see the tunnels and hosts.",
+    "notRead": "Elti could not read the vault: {{reason}}"
   }
 }

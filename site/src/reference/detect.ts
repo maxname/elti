@@ -67,6 +67,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   environments: ["environments"],
   phone: ["mobile"],
   containers: ["environments"],
+  menuBar: ["port-forwarding"],
 };
 
 /** Which page describes a Tauri command, by the start of its name. */

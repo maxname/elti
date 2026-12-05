@@ -33,19 +33,23 @@ import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { type Os, onThisMachine } from "../lib/platform";
+import { type SortKeys, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
-  // No sort arrow: hosts are in the order they were made, not by name, and the
-  // arrow goes only on the column a list is sorted by (docs/ui-rules.md §8).
+  // Hosts are in the order they were made, so no column carries the arrow
+  // until one is clicked (docs/ui-rules.md §8).
   name: { label: "hosts.columns.name", flex: "1.1 1 170px" },
   address: { label: "hosts.columns.address", flex: "1.4 1 200px" },
   jump: { label: "hosts.columns.jump", width: 118 },
   tags: { label: "hosts.columns.tags", flex: "1 1 150px" },
   last: { label: "hosts.columns.last", width: 138, widths: { ru: 164 }, align: "right" },
 } satisfies Record<string, Column>;
+
+type HostColumn = keyof typeof COLUMNS;
+const SORTABLE: HostColumn[] = ["name", "address", "jump", "tags", "last"];
 
 /** Hosts outside every group are listed under this pseudo-group. */
 const LOOSE = "__ungrouped__";
@@ -83,6 +87,18 @@ export function HostsView() {
     [tabs],
   );
 
+  // Sorted inside each group; the groups stay in the order they were made.
+  const sort = useTableSort("hosts", COLUMNS, SORTABLE);
+  const labelOf = (id: Id | null) => (id ? (vault.hosts.find((h) => h.id === id)?.label ?? null) : null);
+  const keys: SortKeys<HostColumn, Host> = {
+    name: (h) => h.label,
+    address: (h) => hostTarget(h),
+    jump: (h) => labelOf(h.jumpHostId),
+    tags: (h) => h.tags.join(", "),
+    // A host connected now was last connected now.
+    last: (h) => (connected.has(h.id) ? Number.MAX_SAFE_INTEGER : h.lastConnectedAt),
+  };
+
   const { sections, shown } = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const matches = (host: Host) =>
@@ -92,8 +108,9 @@ export function HostsView() {
         [host.label, host.address, host.username, ...host.tags].some((text) => text.toLowerCase().includes(needle)));
 
     // Hosts, like groups, stay in the order they were made (Main.dc.html: nas,
-    // pi-hole, backup). The vault keeps them so, and an edit leaves a host in place.
-    const hosts = vault.hosts.filter(matches);
+    // pi-hole, backup) until a header is clicked. The vault keeps them so, and
+    // an edit leaves a host in place.
+    const hosts = sortRows(vault.hosts.filter(matches), sort.order, keys);
     const known = new Set(vault.groups.map((group) => group.id));
     const narrowed = needle !== "" || filter.kind === "tag";
     // Groups stay in the order they were made: the vault keeps them that way.
@@ -105,7 +122,9 @@ export function HostsView() {
     const loose = hosts.filter((host) => !host.groupId || !known.has(host.groupId));
     if (loose.length > 0) list.push({ key: LOOSE, group: null, hosts: loose });
     return { sections: list, shown: hosts.length };
-  }, [vault, filter, query]);
+    // `keys` reads only the vault and `connected`; `t` changes with the
+    // language, and so does the order of words.
+  }, [vault, filter, query, sort.order, connected, t]);
 
   // Without groups there is nothing to fold: the hosts are just a list.
   const grouped = vault.groups.length > 0;
@@ -189,7 +208,7 @@ export function HostsView() {
               if (target) openTerminal(target);
             }}
             onDelete={(id) => setDeleting(vault.hosts.find((h) => h.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             focusOnMount
             empty={
               empty ? (
