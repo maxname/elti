@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d01",
+      "name": "Production",
+      "updatedAt": 1733000000001
+    }
+  ],
+  "hosts": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d02",
+      "label": "bastion",
+      "address": "bastion.example.net",
+      "port": 22,
+      "username": "ops",
+      "password": null,
+      "keyId": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d04",
+      "groupId": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d01",
+      "jumpHostId": null,
+      "tags": [
+        "edge"
+      ],
+      "color": "#3b82f6",
+      "agentAccess": true,
+      "lastConnectedAt": 1733000000100,
+      "updatedAt": 1733000000002
+    },
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d03",
+      "label": "db-primary",
+      "address": "10.0.0.5",
+      "port": 2222,
+      "username": "postgres",
+      "password": "s3cret",
+      "keyId": null,
+      "groupId": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d01",
+      "jumpHostId": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d02",
+      "tags": [],
+      "color": null,
+      "agentAccess": false,
+      "lastConnectedAt": null,
+      "updatedAt": 1733000000003
+    }
+  ],
+  "keys": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d04",
+      "name": "laptop",
+      "privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBNp6teHlVY9y+N8Ao0CDkMym3EHLHzJZ/4LCot7LQeJwAAAIjfB9hY3wfY\nWAAAAAtzc2gtZWQyNTUxOQAAACBNp6teHlVY9y+N8Ao0CDkMym3EHLHzJZ/4LCot7LQeJw\nAAAECYWgq5Q1XMZRxbE37uwmESD+s564mfw0AyK8tubX+V302nq14eVVj3L43wCjQIOQzK\nbcQcsfMln/gsKi3stB4nAAAAAAECAwQF\n-----END OPENSSH PRIVATE KEY-----\n",
+      "passphrase": null,
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE2nq14eVVj3L43wCjQIOQzKbcQcsfMln/gsKi3stB4n",
+      "algorithm": "ssh-ed25519",
+      "fingerprint": "SHA256:c0zlNwmc1BmH+GSQo/krIGA3mb4Lx0+1EMNFyObVYI4",
+      "updatedAt": 1733000000004
+    }
+  ],
+  "snippets": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d05",
+      "name": "Disk usage",
+      "script": "df -h /",
+      "updatedAt": 1733000000005
+    }
+  ],
+  "forwards": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d06",
+      "label": "Postgres",
+      "hostId": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d03",
+      "kind": "local",
+      "bindAddress": "127.0.0.1",
+      "bindPort": 15432,
+      "destHost": "localhost",
+      "destPort": 5432,
+      "updatedAt": 1733000000006
+    }
+  ],
+  "knownHosts": [
+    {
+      "id": "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d07",
+      "host": "bastion.example.net",
+      "port": 22,
+      "algorithm": "ssh-ed25519",
+      "fingerprint": "SHA256:c0zlNwmc1BmH+GSQo/krIGA3mb4Lx0+1EMNFyObVYI4",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE2nq14eVVj3L43wCjQIOQzKbcQcsfMln/gsKi3stB4n",
+      "addedAt": 1733000000007
+    }
+  ],
+  "tombstones": {
+    "0b6e1a52-3c1f-4d2a-9e57-1f0c2b3a4d08": 1733000000008
+  }
+}

@@ -56,15 +56,41 @@ pub enum Answer {
     Auth { reply: Option<PromptReply> },
 }
 
+/// Where the questions go: the main window's page.
+trait Front: Send + Sync {
+    /// Brings the main window back if it is hidden or in the Dock.
+    fn reveal(&self);
+    fn emit_question(&self, question: &Question) -> Result<(), String>;
+    fn emit_closed(&self, id: Uuid);
+}
+
+impl Front for AppHandle {
+    fn reveal(&self) {
+        reveal_main(self);
+    }
+
+    fn emit_question(&self, question: &Question) -> Result<(), String> {
+        self.emit("prompt", question).map_err(|e| e.to_string())
+    }
+
+    fn emit_closed(&self, id: Uuid) {
+        let _ = self.emit("prompt-closed", id);
+    }
+}
+
 pub struct UiPrompts {
-    app: AppHandle,
+    front: Box<dyn Front>,
     pending: Mutex<HashMap<Uuid, oneshot::Sender<Answer>>>,
 }
 
 impl UiPrompts {
     pub fn new(app: AppHandle) -> Self {
+        Self::with_front(Box::new(app))
+    }
+
+    fn with_front(front: Box<dyn Front>) -> Self {
         Self {
-            app,
+            front,
             pending: Mutex::default(),
         }
     }
@@ -90,8 +116,8 @@ impl UiPrompts {
             .insert(id, tx);
         // The question is asked in the main window, which may be hidden (a
         // tunnel started from the menu bar).
-        reveal_main(&self.app);
-        if let Err(e) = self.app.emit("prompt", question(id)) {
+        self.front.reveal();
+        if let Err(e) = self.front.emit_question(&question(id)) {
             log::error!("cannot show a prompt: {e}");
             self.pending
                 .lock()
@@ -122,7 +148,7 @@ struct Withdraw<'a> {
 impl Drop for Withdraw<'_> {
     fn drop(&mut self) {
         if self.prompts.forget(self.id) {
-            let _ = self.prompts.app.emit("prompt-closed", self.id);
+            self.prompts.front.emit_closed(self.id);
         }
     }
 }
@@ -171,10 +197,14 @@ impl Interaction for UiPrompts {
 
     fn prompt_closed(&self, question: Uuid) {
         self.forget(question);
-        let _ = self.app.emit("prompt-closed", question);
+        self.front.emit_closed(question);
     }
 }
 
 fn yes() -> bool {
     true
 }
+
+#[cfg(test)]
+#[path = "prompts_tests.rs"]
+mod tests;

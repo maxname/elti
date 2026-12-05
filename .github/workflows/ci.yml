@@ -137,6 +137,19 @@ jobs:
             sudo usermod --password '*' "$USER"
           fi
 
+      # crates/sshterm-core/tests/live_sshd/password.rs signs in with a
+      # password and through PAM, which sshd checks only when it runs as
+      # root: an account of its own for those tests, with a password made
+      # for this run.
+      - name: Make an account for the live password tests
+        run: |
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          sudo useradd --create-home --shell /bin/sh elti-signin
+          echo "elti-signin:$password" | sudo chpasswd
+          echo "ELTI_TEST_PASSWORD_USER=elti-signin" >> "$GITHUB_ENV"
+          echo "ELTI_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -154,8 +167,10 @@ jobs:
 
       - run: cargo test --workspace
         env:
-          # Fail, rather than skip, the live sshd tests if sshd is missing.
+          # Fail, rather than skip, the live sshd tests if sshd is missing,
+          # and the password tests if their account is.
           ELTI_REQUIRE_SSHD: "1"
+          ELTI_REQUIRE_PASSWORD_SSHD: "1"
 
   macos:
     name: Rust (macOS)

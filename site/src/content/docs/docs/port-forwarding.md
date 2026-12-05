@@ -29,7 +29,7 @@ The sheet says in words what the rule will do, with your addresses in it. **Dupl
 
 ## Starting and stopping
 
-The switch at the start of each row starts and stops the rule; the details on the right have **Start** or **Stop**, the route drawn from this Mac through the host to the destination, and since when the rule has been running. A rule that could not start says why, for example when the port is already in use on this Mac.
+The switch at the start of each row starts and stops the rule; the details on the right have **Start** or **Stop**, the route drawn from this Mac through the host to the destination, and since when the rule has been running. A rule that could not start says why, for example when the port is already in use on this Mac. A rule that is still starting, waiting for an answer about the host key or a password, stops too: the question goes away and nothing is saved.
 
 Rules can also be started and stopped from the command palette.
 
