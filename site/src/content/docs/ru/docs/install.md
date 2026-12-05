@@ -22,7 +22,7 @@ description: "Как скачать Elti для macOS, Windows или Linux ил
 - AppImage запускается где угодно: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте.
 - Пакеты `.deb` (`sudo apt install ./Elti_*_amd64.deb`) и `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) заодно кладут команду `elti` в `/usr/bin`.
 - Ключ хранилища Elti держит в Secret Service — его дают GNOME (GNOME Keyring) и KDE (KWallet). На рабочем столе без него установите `gnome-keyring`; иначе Elti скажет, что Secret Service не ответил, и не откроет хранилище.
-- Значка в трее в Linux (и Windows) пока нет: закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.
+- Значка в трее в Linux пока нет: закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.
 
 ## Сборка из исходников
 

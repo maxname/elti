@@ -143,6 +143,8 @@ describe("sizes and dates", () => {
     expect(formatSize(6_900_000, "ru")).toBe("6,9 МБ");
     expect(formatDate("2026-12-04T09:12:00Z", "en")).toBe("4 December 2026");
     expect(formatDate("2026-12-04T09:12:00Z", "ru")).toMatch(/^4 декабря 2026/);
+    expect(formatSize(6_900_000, "zh")).toBe("6.9 MB");
+    expect(formatDate("2026-12-04T09:12:00Z", "zh")).toBe("2026年12月4日");
     expect(formatDate("", "en")).toBe("");
   });
 });

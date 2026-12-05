@@ -8,7 +8,7 @@ An SSH client for macOS, Windows and Linux: saved hosts, terminal tabs, files ov
 
 **Download:** [elti.sh/download](https://elti.sh/download) has the latest release for each system (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64 and Arm), and an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36). Installed, Elti looks for updates when it starts and once a day and installs one when asked (Settings › General › Updates). Elti is used and tested most on the Mac; iOS is planned, and the core is written with it in mind.
 
-On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), so one of them has to be running. Linux and Windows have no tray icon yet: closing the main window quits Elti, and its sessions and tunnels stop.
+On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), so one of them has to be running. Linux has no tray icon yet: closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## What it does
 

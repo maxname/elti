@@ -385,15 +385,16 @@ const zh: Copy = {
     description:
       "保存的主机、终端标签页与分屏、支持断点续传的 SFTP 文件传输、菜单栏中的端口转发、可在多台主机上运行的代码片段，所有机密都保存在可用触控 ID 解锁的加密保管库中。",
   },
-  nav: { features: "功能", docs: "文档", github: "GitHub", skip: "跳到内容", menu: "主导航" },
+  nav: { features: "功能", download: "下载", docs: "文档", github: "GitHub", skip: "跳到内容", menu: "主导航" },
   hero: {
-    eyebrow: "版本 0.1 · macOS · MIT",
+    eyebrow: (version) => `版本 ${version} · macOS · Windows · Linux`,
     title: "Mac 上的 SSH，机密尽在保管库。",
     lead:
       "保存的主机、终端标签页与分屏、SFTP 文件传输和端口转发，尽在一个窗口。密码和私钥保存在加密保管库中，用触控 ID 即可解锁。",
     github: "在 GitHub 上查看",
     download: "下载",
-    note: "尚无正式版本：“下载”会打开 GitHub Releases。目前 Elti 需要从源代码构建。",
+    note: "尚无正式版本：发布后会出现在下载页面上。目前 Elti 需要从源代码构建。",
+    released: (version) => `适用于 macOS、Windows 和 Linux 的 ${version} 版，附校验和与系统要求。`,
     alt: "Elti 的一个标签页分为三个窗格：web-01 和 web-02 接收相同的输入，db-primary 正在跟踪 Postgres 日志。",
   },
   facts: ["保管库以 XChaCha20-Poly1305 加密", "其密钥保存在钥匙串中", "用触控 ID 解锁", "Rust 内核，Tauri 2 窗口"],
@@ -516,9 +517,9 @@ const zh: Copy = {
     ],
   },
   build: {
-    title: "开源。目前需要从源代码构建。",
-    text: "Elti 目前为 0.1 版，还没有可下载的版本。它运行在 macOS 上。Windows 版即将推出：CI 会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。iOS 版已在计划中，内核在编写时就考虑了它。",
-    needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及 Xcode 命令行工具。",
+    title: "开源。也可以自己构建。",
+    text: "Elti 用同一份代码为 macOS、Windows 和 Linux 构建，在 Mac 上使用和测试得最多。iOS 版已在计划中，内核在编写时就考虑了它。",
+    needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及系统的构建工具：Mac 上的 Xcode 命令行工具，Linux 上的 WebKitGTK。",
     docs: "安装指南",
   },
   footer: { licence: "MIT 许可证", docs: "文档", source: "源代码", releases: "发布版本", language: "语言", links: "页脚链接" },

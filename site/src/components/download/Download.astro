@@ -7,8 +7,8 @@ import Base from "../../layouts/Base.astro";
 import Icon from "../Icon.astro";
 import Header from "../landing/Header.astro";
 import Footer from "../landing/Footer.astro";
-import { docHref, type Lang } from "../../i18n/landing";
-import { words } from "../../i18n/download";
+import { copy, docHref, pathsOf, type Lang } from "../../i18n/landing";
+import { downloadHref, words } from "../../i18n/download";
 import { OSES, RELEASES_URL, downloadsFor, formatDate, formatSize, latestRelease, primaryDownload } from "../../lib/releases";
 
 interface Props {
@@ -17,13 +17,14 @@ interface Props {
 const { lang } = Astro.props;
 const EXTENSION = { dmg: ".dmg", exe: ".exe", msi: ".msi", appimage: ".AppImage", deb: ".deb", rpm: ".rpm" } as const;
 const w = words[lang];
+const hrefs = pathsOf(downloadHref("en"));
 const release = await latestRelease();
 const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") : [];
 ---
 
-<Base lang={lang} title={w.meta.title} description={w.meta.description} en="/download/" ru="/ru/download/">
-  <a class="skip" href="#main">{lang === "ru" ? "К содержимому" : "Skip to content"}</a>
-  <Header lang={lang} en="/download/" ru="/ru/download/" />
+<Base lang={lang} title={w.meta.title} description={w.meta.description} hrefs={hrefs}>
+  <a class="skip" href="#main">{copy[lang].nav.skip}</a>
+  <Header lang={lang} hrefs={hrefs} />
 
   <main id="main" class="dl wrap" data-dl>
     <section class="dl-hero" aria-labelledby="dl-title">
@@ -179,7 +180,7 @@ Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)</code></pre>
     }
   </main>
 
-  <Footer lang={lang} en="/download/" ru="/ru/download/" />
+  <Footer lang={lang} hrefs={hrefs} />
 
   {/* The visitor's system first, with its file in the big button. The same test as detectOs in src/lib/releases.ts. */}
   <script is:inline>

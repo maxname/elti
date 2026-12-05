@@ -22,7 +22,7 @@ Once installed, Elti updates itself: see [Settings › General › Updates](/doc
 - The AppImage runs anywhere: `chmod +x Elti_*.AppImage`, then start it. It updates itself in place.
 - The `.deb` (`sudo apt install ./Elti_*_amd64.deb`) and `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) also put the `elti` command in `/usr/bin`.
 - Elti keeps the vault's key in the Secret Service, which GNOME (GNOME Keyring) and KDE (KWallet) provide. On a desktop without one, install `gnome-keyring`; without it Elti says that no Secret Service answered and does not open the vault.
-- There is no tray icon on Linux (or Windows) yet: closing the main window quits Elti, and its sessions and tunnels stop.
+- There is no tray icon on Linux yet: closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## Build from source
 
