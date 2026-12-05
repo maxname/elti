@@ -543,9 +543,8 @@ enum AgentResult {
 async fn agent(handle: &mut Handle<ClientHandler>, user: &str) -> Option<AgentResult> {
     use russh::keys::HashAlg;
     use russh::keys::agent::AgentIdentity;
-    use russh::keys::agent::client::AgentClient;
 
-    let mut agent = AgentClient::connect_env().await.ok()?;
+    let mut agent = connect_agent().await?;
     let identities = agent.request_identities().await.ok()?;
 
     let mut last = None;
@@ -596,6 +595,35 @@ async fn agent(handle: &mut Handle<ClientHandler>, user: &str) -> Option<AgentRe
     }
     last
 }
+
+/// The SSH agent of this session (`SSH_AUTH_SOCK`), if one runs.
+#[cfg(all(unix, not(test)))]
+async fn connect_agent() -> Option<russh::keys::agent::client::AgentClient<tokio::net::UnixStream>>
+{
+    russh::keys::agent::client::AgentClient::connect_env()
+        .await
+        .ok()
+}
+
+// In unit tests, only an agent a test started itself, and only for that
+// test: whatever agent the machine running them has stays out of them.
+#[cfg(all(unix, test))]
+tokio::task_local! {
+    pub(super) static TEST_AGENT: std::path::PathBuf;
+}
+
+#[cfg(all(unix, test))]
+async fn connect_agent() -> Option<russh::keys::agent::client::AgentClient<tokio::net::UnixStream>>
+{
+    let path = TEST_AGENT.try_with(Clone::clone).ok()?;
+    russh::keys::agent::client::AgentClient::connect_uds(path)
+        .await
+        .ok()
+}
+
+#[cfg(test)]
+#[path = "auth_server_tests.rs"]
+mod server_tests;
 
 #[cfg(test)]
 mod tests {

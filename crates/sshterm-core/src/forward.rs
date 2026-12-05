@@ -34,6 +34,13 @@ pub enum ForwardStatus {
     },
 }
 
+/// How far a start got.
+enum Launched {
+    Running,
+    /// Stopped before it was up.
+    Stopped,
+}
+
 /// Called whenever a rule changes state.
 pub type ForwardSink = Arc<dyn Fn(Id, ForwardStatus) + Send + Sync>;
 
@@ -71,6 +78,7 @@ impl ForwardManager {
             .vault
             .forward(rule_id)
             .ok_or(Error::NotFound("port forwarding rule"))?;
+        let (stop_tx, stop_rx) = oneshot::channel();
         {
             let mut rules = self.lock();
             if let Some(running) = rules.get(&rule_id)
@@ -81,23 +89,32 @@ impl ForwardManager {
             {
                 return Ok(());
             }
+            // Stop works while the rule is starting too: a host key or
+            // password question may keep it starting for as long as nobody
+            // answers.
             rules.insert(
                 rule_id,
                 Running {
                     status: ForwardStatus::Starting,
-                    stop: None,
+                    stop: Some(stop_tx),
                 },
             );
         }
         (self.sink)(rule_id, ForwardStatus::Starting);
 
-        match self.launch(ctx, &rule).await {
-            Ok(stop) => {
-                self.set(
-                    rule_id,
-                    ForwardStatus::Active { since: now_ms() },
-                    Some(stop),
-                );
+        match self.launch(ctx, &rule, stop_rx).await {
+            Ok(Launched::Running) => {
+                self.settle(rule_id, ForwardStatus::Active { since: now_ms() });
+                Ok(())
+            }
+            Ok(Launched::Stopped) => {
+                self.settle(rule_id, ForwardStatus::Stopped);
+                Ok(())
+            }
+            // Stopped once connected, before the port opened: what went
+            // wrong after that no longer matters to anyone.
+            Err(_) if self.stop_requested(rule_id) => {
+                self.settle(rule_id, ForwardStatus::Stopped);
                 Ok(())
             }
             Err(e) => {
@@ -111,6 +128,13 @@ impl ForwardManager {
                 Err(e)
             }
         }
+    }
+
+    /// Whether Stop was pressed for a rule that is still starting.
+    fn stop_requested(&self, rule_id: Id) -> bool {
+        self.lock()
+            .get(&rule_id)
+            .is_some_and(|rule| rule.status == ForwardStatus::Starting && rule.stop.is_none())
     }
 
     /// Stops a rule. The state turns to `Stopped` once its task has wound down.
@@ -159,6 +183,24 @@ impl ForwardManager {
         self.rules.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The state a start came to, unless the rule's task got further while
+    /// it was being set (stopped at once, or its connection gone already).
+    fn settle(&self, rule_id: Id, status: ForwardStatus) {
+        {
+            let mut rules = self.lock();
+            match rules.get_mut(&rule_id) {
+                Some(rule) if rule.status == ForwardStatus::Starting => {
+                    rule.status = status.clone();
+                    if status == ForwardStatus::Stopped {
+                        rule.stop = None;
+                    }
+                }
+                _ => return,
+            }
+        }
+        (self.sink)(rule_id, status);
+    }
+
     fn set(&self, rule_id: Id, status: ForwardStatus, stop: Option<oneshot::Sender<()>>) {
         self.lock().insert(
             rule_id,
@@ -170,13 +212,20 @@ impl ForwardManager {
         (self.sink)(rule_id, status);
     }
 
+    /// Connects and sets the rule going; `stop` ends it, even before it is up.
     async fn launch(
         self: &Arc<Self>,
         ctx: &SshContext,
         rule: &PortForward,
-    ) -> Result<oneshot::Sender<()>> {
-        let client = Arc::new(SshClient::connect(ctx, rule.host_id).await?);
-        let (stop_tx, stop_rx) = oneshot::channel();
+        mut stop_rx: oneshot::Receiver<()>,
+    ) -> Result<Launched> {
+        // Stopped while connecting: the attempt is dropped, and with it any
+        // question it was waiting on.
+        let client = tokio::select! {
+            biased;
+            _ = &mut stop_rx => return Ok(Launched::Stopped),
+            client = SshClient::connect(ctx, rule.host_id) => Arc::new(client?),
+        };
         let manager = self.clone();
         let rule_id = rule.id;
 
@@ -229,7 +278,7 @@ impl ForwardManager {
                 });
             }
         }
-        Ok(stop_tx)
+        Ok(Launched::Running)
     }
 
     fn finished(&self, rule_id: Id, failure: Option<Error>) {
@@ -429,6 +478,10 @@ mod socks5 {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "forward_starting_tests.rs"]
+mod starting_tests;
 
 #[cfg(test)]
 mod tests {

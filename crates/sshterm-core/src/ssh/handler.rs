@@ -226,3 +226,7 @@ fn openssh_line(key: &PublicKey) -> String {
         String::new()
     })
 }
+
+#[cfg(test)]
+#[path = "handler_tests.rs"]
+mod tests;

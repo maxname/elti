@@ -689,6 +689,10 @@ fn millis(since: Instant) -> u64 {
 }
 
 #[cfg(test)]
+#[path = "exec_server_tests.rs"]
+mod server_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

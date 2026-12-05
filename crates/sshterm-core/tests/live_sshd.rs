@@ -44,6 +44,10 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+// Signing in with a password and the server's questions: sshd as root.
+#[path = "live_sshd/password.rs"]
+mod password;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };

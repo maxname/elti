@@ -1,0 +1,180 @@
+//! A remote shell against a server that can be made to end it any way: the
+//! terminal's size from the start and on resize, an exit code, a channel
+//! closed without one, a connection dropped, and calls that come for a
+//! session that is not (or no longer) open.
+
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+
+use super::super::TerminalManager;
+use super::*;
+use crate::ssh::test_server::{Client, Script, Seen, TestServer};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn collector() -> (TerminalSink, mpsc::UnboundedReceiver<TerminalEvent>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    (
+        Arc::new(move |event| {
+            let _ = tx.send(event);
+        }),
+        rx,
+    )
+}
+
+/// The output until the session ends, and how it ended.
+async fn until_closed(
+    events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
+) -> (String, Option<u32>, Option<String>) {
+    let mut output = String::new();
+    tokio::time::timeout(WAIT, async {
+        loop {
+            match events.recv().await.expect("no Closed event") {
+                TerminalEvent::Output(bytes) => output.push_str(&String::from_utf8_lossy(&bytes)),
+                TerminalEvent::Closed { exit_code, error } => {
+                    return (output, exit_code, error.map(|e| e.code));
+                }
+            }
+        }
+    })
+    .await
+    .expect("the session did not end")
+}
+
+async fn until_seen(server: &TestServer, wanted: Seen) {
+    for _ in 0..500 {
+        if server.seen().contains(&wanted) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the server never saw {wanted:?}: {:?}", server.seen());
+}
+
+struct Shell {
+    server: TestServer,
+    // Keeps the vault for as long as the session runs.
+    _client: Client,
+    manager: Arc<TerminalManager>,
+    id: TerminalId,
+    events: mpsc::UnboundedReceiver<TerminalEvent>,
+}
+
+async fn shell(size: TerminalSize) -> Shell {
+    let server = TestServer::start(Script::open()).await;
+    let client = Client::new();
+    let host = client.host(&server, None, None);
+    let manager = Arc::new(TerminalManager::default());
+    let (sink, events) = collector();
+    let id = manager
+        .open_ssh(&client.ctx, host, size, sink)
+        .await
+        .unwrap();
+    Shell {
+        server,
+        _client: client,
+        manager,
+        id,
+        events,
+    }
+}
+
+#[tokio::test]
+async fn the_terminal_has_its_size_from_the_start_and_resizes_reach_the_server() {
+    let mut shell = shell(TerminalSize {
+        cols: 132,
+        rows: 43,
+    })
+    .await;
+    until_seen(&shell.server, Seen::Shell).await;
+    // The size went with the request for a terminal, before the shell.
+    let pty = shell
+        .server
+        .seen()
+        .iter()
+        .position(|s| {
+            *s == Seen::Pty {
+                cols: 132,
+                rows: 43,
+            }
+        })
+        .expect("a terminal of the size asked for");
+    let started = shell.server.seen().iter().position(|s| *s == Seen::Shell);
+    assert!(Some(pty) < started);
+
+    shell
+        .manager
+        .resize(shell.id, TerminalSize { cols: 80, rows: 24 })
+        .unwrap();
+    until_seen(&shell.server, Seen::Resize { cols: 80, rows: 24 }).await;
+
+    shell.manager.write(shell.id, b"exit 3\n".to_vec()).unwrap();
+    let (_, exit_code, error) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error), (Some(3), None));
+    assert_eq!(shell.manager.count(), 0);
+}
+
+#[tokio::test]
+async fn a_dropped_connection_ends_the_session_and_says_so() {
+    let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
+    until_seen(&shell.server, Seen::Shell).await;
+
+    shell.server.cut();
+    let (_, exit_code, error) = until_closed(&mut shell.events).await;
+    assert_eq!(exit_code, None);
+    assert_eq!(error.as_deref(), Some("terminalConnectionLost"));
+    // The session is gone: what comes for it now finds nothing.
+    assert_eq!(shell.manager.count(), 0);
+    assert!(
+        shell
+            .manager
+            .resize(shell.id, TerminalSize { cols: 1, rows: 1 })
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_shell_that_ends_without_an_exit_code_is_a_lost_connection() {
+    let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
+    until_seen(&shell.server, Seen::Shell).await;
+
+    shell.manager.write(shell.id, b"drop\n".to_vec()).unwrap();
+    let (_, exit_code, error) = until_closed(&mut shell.events).await;
+    assert_eq!(exit_code, None);
+    assert_eq!(error.as_deref(), Some("terminalConnectionLost"));
+}
+
+#[tokio::test]
+async fn closing_the_session_is_no_error() {
+    let mut shell = shell(TerminalSize { cols: 80, rows: 24 }).await;
+    until_seen(&shell.server, Seen::Shell).await;
+
+    shell.manager.close(shell.id);
+    let (_, exit_code, error) = until_closed(&mut shell.events).await;
+    assert_eq!((exit_code, error), (None, None));
+    assert_eq!(shell.manager.count(), 0);
+    // Closed twice is still closed.
+    shell.manager.close(shell.id);
+}
+
+#[test]
+fn input_and_resizes_for_a_session_not_open_are_refused_by_name() {
+    // A resize that comes before the session is open (the terminal laid out
+    // before the connection is up) has no session to go to: it is refused,
+    // not kept, and the session starts with the size it is opened with.
+    let manager = TerminalManager::default();
+    let id = TerminalId::new_v4();
+    for result in [
+        manager.resize(id, TerminalSize { cols: 80, rows: 24 }),
+        manager.write(id, b"ls\n".to_vec()),
+    ] {
+        let error = result.unwrap_err();
+        assert!(
+            matches!(error, crate::Error::NotFound("terminal session")),
+            "{error:?}"
+        );
+        assert_eq!(error.describe().code, "notFound.terminalSession");
+    }
+    manager.close(id);
+}

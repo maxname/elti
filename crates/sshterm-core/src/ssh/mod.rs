@@ -4,6 +4,8 @@ mod agent_forward;
 mod auth;
 mod handler;
 pub mod progress;
+#[cfg(test)]
+pub(crate) mod test_server;
 
 use std::collections::HashSet;
 use std::sync::Arc;

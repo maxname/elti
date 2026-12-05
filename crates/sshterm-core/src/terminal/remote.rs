@@ -93,3 +93,7 @@ pub(super) async fn spawn(
 
     Ok(id)
 }
+
+#[cfg(test)]
+#[path = "remote_tests.rs"]
+mod tests;

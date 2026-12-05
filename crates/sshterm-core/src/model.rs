@@ -538,3 +538,7 @@ pub struct ProfileInput {
     #[serde(default)]
     pub make_default: bool,
 }
+
+#[cfg(test)]
+#[path = "model_compat_tests.rs"]
+mod compat_tests;
