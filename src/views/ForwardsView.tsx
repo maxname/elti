@@ -51,12 +51,13 @@ import { formatDateTime, hostTarget } from "../lib/format";
 import { clauses, locale, t } from "../lib/i18n";
 import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { actionLabel, errorText, remedies } from "../lib/errors";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
-  name: { label: "forwards.columns.name", flex: "1.25 1 150px", sorted: true },
+  name: { label: "forwards.columns.name", flex: "1.25 1 150px" },
   type: { label: "forwards.columns.type", width: 80, widths: { ru: 120 } },
   listen: { label: "forwards.columns.listen", flex: "1 1 126px" },
   through: { label: "forwards.columns.through", width: 124 },
@@ -65,6 +66,14 @@ const COLUMNS = {
 } satisfies Record<string, Column>;
 
 const STOPPED: ForwardStatus = { state: "stopped" };
+
+type ForwardColumn = keyof typeof COLUMNS;
+// The switch is not a column to sort by: Status says the same in words.
+const SORTABLE: ForwardColumn[] = ["name", "type", "listen", "through", "to", "status"];
+/** Rules are listed by name until a header is clicked. */
+const BY_NAME: SortOrder<ForwardColumn> = { column: "name", direction: "ascending" };
+/** Running first, then those on their way, those that fell, those stopped. */
+const STATE_RANK: Record<ForwardStatus["state"], number> = { active: 0, starting: 1, failed: 2, stopped: 3 };
 
 const STATE = {
   stopped: { tone: "off", hollow: true, ink: "text-ink3" },
@@ -150,10 +159,18 @@ export function ForwardsView() {
   const [editing, setEditing] = useState<PortForward | "new" | { copyOf: PortForward } | null>(null);
   const [deleting, setDeleting] = useState<PortForward | null>(null);
 
+  const sort = useTableSort("forwards", COLUMNS, SORTABLE, BY_NAME);
   const rules = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return [...vault.forwards]
-      .sort((a, b) => a.label.localeCompare(b.label))
+    const keys: SortKeys<ForwardColumn, { forward: PortForward; host: Host | undefined }> = {
+      name: ({ forward }) => forward.label,
+      type: ({ forward }) => t(`forwards.kind.${forward.kind}`),
+      listen: ({ forward }) => [forward.bindAddress, forward.bindPort],
+      through: ({ host }) => host?.label ?? null,
+      to: ({ forward }) => (forward.kind === "dynamic" ? t("forwards.anyAddress") : [forward.destHost, forward.destPort]),
+      status: ({ forward }) => STATE_RANK[(statuses[forward.id] ?? STOPPED).state],
+    };
+    const found = vault.forwards
       .map((forward) => ({ forward, host: vault.hosts.find((h) => h.id === forward.hostId) }))
       .filter(
         ({ forward, host }) =>
@@ -162,7 +179,9 @@ export function ForwardsView() {
             text.toLowerCase().includes(needle),
           ),
       );
-  }, [vault, query]);
+    return sortRows(found, sort.order, keys, BY_NAME);
+    // `t` changes with the language, and so does the order of words.
+  }, [vault, query, statuses, sort.order, t]);
 
   const ids = rules.map((rule) => rule.forward.id);
   const current = rules.find((rule) => rule.forward.id === selected) ?? null;
@@ -321,7 +340,7 @@ export function ForwardsView() {
               if (rule?.host) void turn(rule.forward, !isOn(statusOf(id)));
             }}
             onDelete={(id) => setDeleting(vault.forwards.find((forward) => forward.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={760}
             focusOnMount
             empty={

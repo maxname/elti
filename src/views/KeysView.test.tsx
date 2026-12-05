@@ -6,6 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { type AppInfo, type CoreError, type Host, type SshKey, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { KeysView, NewKeySheet, keyType } from "./KeysView";
 import { installOnHosts, installSummary } from "./newKey";
 
@@ -351,5 +352,37 @@ describe("where a key is kept", () => {
     fireEvent.submit(sheet);
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ keyId: "key-file" })));
     expect(install).toHaveBeenCalledWith("key-file", expect.any(String));
+  });
+});
+
+describe("the Keys table sorted by a header", () => {
+  const named = (name: string, users: string[] = []) => ({ k: key({ id: `key-${name}`, name }), users });
+  const show = (items: { k: SshKey; users: string[] }[]) => {
+    const hosts = HOSTS.map((h) => ({ ...h, keyId: items.find((item) => item.users.includes(h.label))?.k.id ?? null }));
+    useStore.setState({ vault: { ...vaultWith(items.map((item) => item.k)), hosts } });
+    render(<KeysView />);
+  };
+  const names = () => columnText(0);
+
+  it("puts Chinese names by pinyin", () => {
+    applyLanguageSetting("zh-Hans");
+    show([named("上海"), named("北京"), named("广州")]);
+    expect(names()).toEqual(["北京", "广州", "上海"]);
+    expect(sortState()).toEqual({ 名称: "ascending" });
+    clickHeader("名称");
+    expect(names()).toEqual(["上海", "广州", "北京"]);
+  });
+
+  it("sorts Used by by how many hosts, then back to by name", () => {
+    show([named("deploy-10", ["web-01"]), named("deploy-2", ["web-02", "db-primary"]), named("backup")]);
+    expect(names()).toEqual(["backup", "deploy-2", "deploy-10"]);
+    clickHeader("Used by");
+    expect(names()).toEqual(["backup", "deploy-10", "deploy-2"]);
+    pressHeader("Used by", "Enter");
+    expect(names()).toEqual(["deploy-2", "deploy-10", "backup"]);
+    expect(sortState()).toEqual({ "Used by": "descending" });
+    pressHeader("Used by", " ");
+    expect(names()).toEqual(["backup", "deploy-2", "deploy-10"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
   });
 });

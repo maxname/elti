@@ -5,6 +5,7 @@ import { WindowChrome } from "../components/chrome";
 import { type AppInfo, type Group, type Host, type ImportCandidate, type Vault, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { clickHeader, columnText, hasArrow, pressHeader, sortState } from "../test/sorting";
 import { HostsView, configOffer } from "./HostsView";
 
 const candidate = (alias: string, state: ImportCandidate["state"] = "ready"): ImportCandidate => ({
@@ -231,6 +232,107 @@ describe("HostsView group order", () => {
     const order = ["nas", "backup"].map((label) => labels.findIndex((text) => text.startsWith(label)));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order[0]).toBeLessThan(order[1]);
+  });
+});
+
+describe("HostsView sorted by a header", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    useStore.setState({ info: INFO, inspectorOpen: false, hostFilter: { kind: "all" }, query: "", tabs: [] });
+  });
+
+  /** The rows top to bottom: a host by its name, a group as "[name]". */
+  const listed = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => (row.querySelector('[role="cell"]') ? row.querySelector('[role="cell"]')!.textContent : `[${row.querySelector("button")?.textContent?.replace(/\d+$/, "")}]`));
+
+  const at = (day: number) => new Date(2026, 10, day, 12, 0).getTime();
+  const made = (label: string, patch: Partial<Host> = {}) => ({ ...host(label, null), ...patch }) as Host;
+
+  it("is in the order the hosts were made, with no arrow, until a header is clicked (PR #7)", () => {
+    setVault({ hosts: [made("web-10"), made("web-2"), made("db")] });
+    renderHosts();
+    expect(columnText(0)).toEqual(["web-10", "web-2", "db"]);
+    expect(sortState()).toEqual({});
+    expect(hasArrow("Name")).toBe(false);
+  });
+
+  it("goes by name up, then down, then back to the order they were made", () => {
+    setVault({ hosts: [made("web-10"), made("web-2"), made("db"), made("Web-1")] });
+    renderHosts();
+
+    clickHeader("Name");
+    expect(columnText(0)).toEqual(["db", "Web-1", "web-2", "web-10"]);
+    expect(sortState()).toEqual({ Name: "ascending" });
+    expect(hasArrow("Name")).toBe(true);
+
+    clickHeader("Name");
+    expect(columnText(0)).toEqual(["web-10", "web-2", "Web-1", "db"]);
+    expect(sortState()).toEqual({ Name: "descending" });
+
+    clickHeader("Name");
+    expect(columnText(0)).toEqual(["web-10", "web-2", "db", "Web-1"]);
+    expect(sortState()).toEqual({});
+    expect(hasArrow("Name")).toBe(false);
+  });
+
+  it("is sorted from the keyboard: Enter and Space on the header", () => {
+    setVault({ hosts: [made("b"), made("c"), made("a")] });
+    renderHosts();
+    pressHeader("Name", "Enter");
+    expect(columnText(0)).toEqual(["a", "b", "c"]);
+    pressHeader("Name", " ");
+    expect(columnText(0)).toEqual(["c", "b", "a"]);
+    expect(sortState()).toEqual({ Name: "descending" });
+    pressHeader("Name", "Enter");
+    expect(columnText(0)).toEqual(["b", "c", "a"]);
+  });
+
+  it("sorts inside each group, and leaves the groups in the order they were made", () => {
+    setVault({
+      groups: [group("Production", 1), group("Home lab", 2)],
+      hosts: [host("web-02", "g-Production"), host("nas", "g-Home lab"), host("web-01", "g-Production"), host("backup", "g-Home lab"), host("laptop", null)],
+    });
+    renderHosts();
+    expect(listed()).toEqual(["[Production]", "web-02", "web-01", "[Home lab]", "nas", "backup", "[Ungrouped]", "laptop"]);
+    clickHeader("Name");
+    expect(listed()).toEqual(["[Production]", "web-01", "web-02", "[Home lab]", "backup", "nas", "[Ungrouped]", "laptop"]);
+    clickHeader("Name");
+    expect(listed()).toEqual(["[Production]", "web-02", "web-01", "[Home lab]", "nas", "backup", "[Ungrouped]", "laptop"]);
+  });
+
+  it("sorts Last connected by the time, the hosts never connected last both ways", () => {
+    setVault({
+      hosts: [made("never"), made("november-9", { lastConnectedAt: at(9) }), made("november-20", { lastConnectedAt: at(20) }), made("november-3", { lastConnectedAt: at(3) })],
+    });
+    renderHosts();
+    clickHeader("Last connected");
+    expect(columnText(0)).toEqual(["november-3", "november-9", "november-20", "never"]);
+    clickHeader("Last connected");
+    expect(columnText(0)).toEqual(["november-20", "november-9", "november-3", "never"]);
+  });
+
+  it("remembers the order for the table", () => {
+    setVault({ hosts: [made("b"), made("a")] });
+    const { unmount } = renderHosts();
+    clickHeader("Address");
+    unmount();
+    renderHosts();
+    expect(sortState()).toEqual({ Address: "ascending" });
+    expect(columnText(0)).toEqual(["a", "b"]);
+  });
+
+  it("does not move the selection when a header is pressed", () => {
+    setVault({ hosts: [made("b"), made("a")] });
+    renderHosts();
+    const list = screen.getByRole("table");
+    fireEvent.mouseDown(screen.getAllByRole("row")[1]);
+    pressHeader("Name", "Enter");
+    // The list's arrows and Enter are the list's own: a key on the header is not one of them.
+    expect(screen.getAllByRole("row").find((row) => row.getAttribute("aria-selected") === "true")).toHaveTextContent("b");
+    expect(list).toBeInTheDocument();
   });
 });
 

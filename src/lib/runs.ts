@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { Channel, type CoreError, type Host, type HostOutcome, type Id, type RunEvent, type Snippet, api, asCoreError } from "./api";
 import { errorText } from "./errors";
 import { locale, t } from "./i18n";
+import { compareText } from "./sort";
 import { useStore } from "./store";
 
 /** How much of a host's output is kept: the end of it, as the core keeps it. */
@@ -437,7 +438,7 @@ export function runReport(run: Run): string {
   return [`${run.snippet.name}: ${command.includes("\n") ? `\n${command}` : command}`, "", head.join("\t"), ...lines, "", summaryOf(run).join(" · "), ""].join("\n");
 }
 
-/** The rows by host name, as the table shows them. */
+/** The rows by host name, as the copied report lists them (the table may be sorted otherwise). */
 export function sortedRows(run: Run): HostRun[] {
-  return [...run.hosts].sort((a, b) => a.host.label.localeCompare(b.host.label, locale()));
+  return [...run.hosts].sort((a, b) => compareText(a.host.label, b.host.label));
 }

@@ -81,6 +81,7 @@ import {
 import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
 import { onThisMachine, useOs } from "../lib/platform";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { type FilesTab, type Transfer, notifyError, showInKnownHosts, useStore } from "../lib/store";
 import { ConflictSheet } from "./ConflictSheet";
 import { PermissionsSheet } from "./PermissionsSheet";
@@ -92,12 +93,34 @@ type Session =
 
 type Side = "local" | "remote";
 
-const NAME: Column = { label: "files.columns.name", flex: "1 1 180px", sorted: true };
+const NAME: Column = { label: "files.columns.name", flex: "1 1 180px" };
 const SIZE: Column = { label: "files.columns.size", width: 84, align: "right" };
 const MODIFIED: Column = { label: "files.columns.modified", width: 150 };
 const PERMISSIONS: Column = { label: "files.columns.permissions", width: 108 };
 const LOCAL_COLUMNS = [NAME, SIZE, MODIFIED];
 const REMOTE_COLUMNS = [NAME, SIZE, MODIFIED, PERMISSIONS];
+
+const FILE_COLUMNS = { name: NAME, size: SIZE, modified: MODIFIED, permissions: PERMISSIONS };
+type FileColumn = keyof typeof FILE_COLUMNS;
+const FILE_SORTABLE: FileColumn[] = ["name", "size", "modified", "permissions"];
+/** By name until a header is clicked. */
+const BY_NAME: SortOrder<FileColumn> = { column: "name", direction: "ascending" };
+const FILE_KEYS: SortKeys<FileColumn, FileEntry> = {
+  name: (entry) => entry.name,
+  // A folder has no size of its own: the column shows "–".
+  size: (entry) => (entry.kind === "dir" ? null : entry.size),
+  modified: (entry) => entry.modified,
+  permissions: (entry) => entry.permissions,
+};
+
+/**
+ * The entries of a folder in `order`, folders first whichever way and by
+ * whatever column, as the core lists them and as Explorer does.
+ */
+export function orderEntries(entries: readonly FileEntry[], order: SortOrder<FileColumn> | null): FileEntry[] {
+  const sorted = sortRows(entries, order, FILE_KEYS, BY_NAME);
+  return [...sorted.filter((entry) => entry.kind === "dir"), ...sorted.filter((entry) => entry.kind !== "dir")];
+}
 
 
 export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
@@ -528,6 +551,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           caption={onThisMachine(os, { mac: t("files.thisMac"), windows: t("files.thisPc"), other: t("files.thisComputer") })}
           mark={<Laptop size={14} className="text-ink2" style={{ strokeWidth: 1.8 }} />}
           columns={LOCAL_COLUMNS}
+          table="files.local"
           pane={local}
           home={home}
           onFocus={() => setFront("local")}
@@ -548,6 +572,7 @@ export function FilesView({ tab, active }: { tab: FilesTab; active: boolean }) {
           caption={tab.title}
           mark={<HostMark color={color} />}
           columns={REMOTE_COLUMNS}
+          table="files.remote"
           pane={remote}
           home={session.state === "ready" ? session.home : null}
           available={space}
@@ -801,6 +826,7 @@ function FilePane({
   caption,
   mark,
   columns,
+  table,
   pane,
   home,
   available,
@@ -815,6 +841,8 @@ function FilePane({
   caption: string;
   mark: ReactNode;
   columns: Column[];
+  /** Where the order chosen by a click on a header is kept: each side has its own. */
+  table: string;
   pane: PaneState;
   home: string | null;
   /** Bytes free where the list is, when that is known: the footer says so. */
@@ -836,8 +864,11 @@ function FilePane({
   const cursor = useRef<string | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
 
-  const paths = pane.entries.map((entry) => entry.path);
-  const picked = pane.entries.filter((entry) => pane.selected.has(entry.path));
+  const sort = useTableSort(table, FILE_COLUMNS, FILE_SORTABLE, BY_NAME);
+  // `t` changes with the language, and so does the order of words.
+  const entries = useMemo(() => orderEntries(pane.entries, sort.order), [pane.entries, sort.order, t]);
+  const paths = entries.map((entry) => entry.path);
+  const picked = entries.filter((entry) => pane.selected.has(entry.path));
   const parent = pane.path ? parentPath(pane.path) : "";
   const crumbs = pane.path ? crumbsOf(pane.path, home) : [];
 
@@ -1003,8 +1034,8 @@ function FilePane({
           className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
         >
           <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth: columns.length > 3 ? 520 : 420 }}>
-            <TableHeader columns={columns} />
-            {pane.entries.map((entry, index) => {
+            <TableHeader columns={columns} sort={sort} />
+            {entries.map((entry, index) => {
               const hidden = entry.name.startsWith(".");
               return (
                 <Row
@@ -1146,6 +1177,25 @@ const T = {
   size: { label: "files.transfers.columns.size", width: 150, align: "right" },
   status: { label: "files.transfers.columns.status", width: 140, widths: { ru: 168 } },
 } satisfies Record<string, Column>;
+type TransferColumn = keyof typeof T;
+const TRANSFER_SORTABLE: TransferColumn[] = ["name", "from", "to", "progress", "size", "status"];
+/** Going first, then waiting, then stopped, cancelled, done. */
+const TRANSFER_RANK = { running: 0, waiting: 1, asking: 1, failed: 2, cancelled: 3, done: 4 } as const;
+
+/** How far a transfer is, from 0 to 1. */
+function fractionOf(transfer: Transfer): number {
+  const progress = transfer.progress;
+  if (!progress) return 0;
+  if (progress.total > 0) return Math.min(1, progress.transferred / progress.total);
+  return progress.state === "done" ? 1 : 0;
+}
+
+/** Bytes, as the Size column counts them: the whole when known. */
+function bytesOf(transfer: Transfer): number | undefined {
+  const progress = transfer.progress;
+  if (!progress) return transfer.size;
+  return progress.total || progress.transferred;
+}
 
 function Transfers({
   transfers,
@@ -1177,7 +1227,21 @@ function Transfers({
     [count("done"), "done"],
   ] as const;
   const finished = transfers.some((t) => t.progress?.state === "done");
-  const rows = useMemo(() => newestFirst(transfers), [transfers]);
+  // The latest first until a header is clicked; the third click brings that back.
+  const sort = useTableSort("transfers", T, TRANSFER_SORTABLE);
+  const rows = useMemo(() => {
+    const there = (path: string) => (remoteHome ? tildePath(path, remoteHome) : path);
+    const keys: SortKeys<TransferColumn, Transfer> = {
+      name: (transfer) => transfer.name,
+      from: (transfer) => (transfer.direction === "upload" ? tildePath(transfer.from, home) : there(transfer.from)),
+      to: (transfer) => (transfer.direction === "upload" ? there(transfer.to) : tildePath(transfer.to, home)),
+      progress: fractionOf,
+      size: bytesOf,
+      status: (transfer) => TRANSFER_RANK[transfer.wait ?? transfer.progress?.state ?? "running"],
+    };
+    return sortRows(newestFirst(transfers), sort.order, keys);
+    // `t` changes with the language, and so does the order of words.
+  }, [transfers, home, remoteHome, sort.order, t]);
 
   return (
     <section aria-label={t("files.transfers.title")} className="flex flex-none flex-col border-t border-edge">
@@ -1193,7 +1257,7 @@ function Transfers({
       </div>
       <div role="table" aria-label={t("files.transfers.title")} className="max-h-[168px] overflow-auto">
         <div className="flex flex-col" style={{ minWidth: 860 }}>
-          <TableHeader columns={Object.values(T)} />
+          <TableHeader columns={Object.values(T)} sort={sort} />
           {rows.map((transfer, index) => (
             <TransferRow
               key={transfer.id}

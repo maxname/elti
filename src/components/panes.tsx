@@ -2,7 +2,7 @@
 // beside it, the strips under them and the status bar at the bottom.
 
 import type { ParseKeys } from "i18next";
-import { ChevronDown, Minus, Plus, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Plus, TriangleAlert, X } from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { type Language, language } from "../lib/i18n";
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
+import type { TableSort } from "../lib/sort";
 import { useStore } from "../lib/store";
 import { AppMark, Button, cx } from "./ui";
 
@@ -37,8 +38,6 @@ export interface Column {
    */
   widths?: Partial<Record<Language, number>>;
   align?: "right";
-  /** The column the rows are ordered by carries the arrow. */
-  sorted?: boolean;
 }
 
 /**
@@ -54,16 +53,53 @@ function columnStyle(column: Column): CSSProperties {
   };
 }
 
-export function TableHeader({ columns }: { columns: Column[] }) {
+/**
+ * The header of a table. With `sort`, the header of each column the table can
+ * be sorted by is a button: a click (or Enter, or Space) sorts by it
+ * ascending, the next descending, the next gives the table its own order back.
+ * The column the rows are ordered by is written in the first ink and carries
+ * the arrow, down while ascending (docs/ui-rules.md §8).
+ */
+export function TableHeader<K extends string>({ columns, sort }: { columns: Column[]; sort?: TableSort<K> }) {
   const { t } = useTranslation();
   return (
     <div role="row" className="th bar th-sticky">
-      {columns.map((column) => (
-        <div key={column.label} role="columnheader" style={columnStyle(column)} className={column.sorted ? "text-ink" : undefined}>
-          <span className="truncate">{t(column.label)}</span>
-          {column.sorted && <ChevronDown size={10} className="text-ink2" style={{ strokeWidth: 2.4 }} />}
-        </div>
-      ))}
+      {columns.map((column) => {
+        const key = sort?.keyOf(column);
+        const direction = key !== undefined && sort?.order?.column === key ? sort.order.direction : undefined;
+        const label = <span className="truncate">{t(column.label)}</span>;
+        const arrow =
+          direction &&
+          (direction === "ascending" ? (
+            <ChevronDown aria-hidden size={10} className="flex-none text-ink2" style={{ strokeWidth: 2.4 }} />
+          ) : (
+            <ChevronUp aria-hidden size={10} className="flex-none text-ink2" style={{ strokeWidth: 2.4 }} />
+          ));
+        return (
+          <div
+            key={column.label}
+            role="columnheader"
+            aria-sort={direction}
+            style={columnStyle(column)}
+            className={direction ? "text-ink" : undefined}
+          >
+            {key === undefined ? (
+              label
+            ) : (
+              <button
+                type="button"
+                className="th-sort"
+                // A click leaves the keyboard with the list, and its selection lit; Tab still reaches the header.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => sort?.toggle(key)}
+              >
+                {label}
+                {arrow}
+              </button>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

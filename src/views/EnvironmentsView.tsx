@@ -83,6 +83,7 @@ import { errorText } from "../lib/errors";
 import { formatWhen, whenStep } from "../lib/format";
 import { locale, t } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
+import { type SortKeys, type SortValue, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, notifyError, useStore } from "../lib/store";
 
 const COLUMNS = {
@@ -101,6 +102,22 @@ const BOX_COLUMNS = {
   ports: { label: "containers.columns.ports", flex: "0.8 1 110px" },
   status: { label: "containers.columns.status", width: 170 },
 } satisfies Record<string, Column>;
+
+type ProfileColumn = keyof typeof COLUMNS;
+type BoxColumn = keyof typeof BOX_COLUMNS;
+const PROFILE_SORTABLE: ProfileColumn[] = ["name", "command", "cwd", "status", "last"];
+const BOX_SORTABLE: BoxColumn[] = ["name", "image", "shell", "ports", "status"];
+
+/** Running first, then those that may run again soon, then those that stopped, then gone. */
+const BOX_STATE_RANK: Record<string, number> = { running: 0, restarting: 1, paused: 2, created: 3, exited: 4, dead: 5, removing: 6 };
+
+/** A container's state as an order: by state, then the latest start or stop first. */
+function boxState(profile: EnvironmentProfile): SortValue {
+  const current = profile.container?.current;
+  if (!current) return [7];
+  const at = current.state === "running" ? current.startedAt : current.finishedAt;
+  return [BOX_STATE_RANK[current.state] ?? 3, at === null ? null : -at];
+}
 
 /** Saves a change about a profile and lists them again; a refusal goes to `onError` or the status bar. */
 export async function change<T>(run: () => Promise<T>, onError?: (message: string) => void): Promise<T | undefined> {
@@ -184,10 +201,34 @@ export function EnvironmentsView() {
   const shownProfiles = inScope.filter((p) => (showHidden || !p.hidden) && !(hideStopped && boxes && !containerRunning(p)));
   const scopeEngines = engines.filter((e) => (!engineFilter || e.id === engineFilter) && (!hostFilter || e.host === hostFilter));
   const scopeHosts = hosts.filter((h) => !engineFilter && (!hostFilter || h.host === hostFilter));
+  // Sorted inside each group; the groups keep their own order.
+  const profileSort = useTableSort("environments", COLUMNS, PROFILE_SORTABLE);
+  const boxSort = useTableSort("containers", BOX_COLUMNS, BOX_SORTABLE);
+  const profileKeys: SortKeys<ProfileColumn, EnvironmentProfile> = {
+    name: (p) => p.name,
+    command: (p) => (p.group === "container" ? containerShell(p).shell : commandLine(p, home)),
+    cwd: (p) => (p.group === "container" ? p.cwd || p.container?.current?.workdir || "/" : p.cwd ? homeShort(p.cwd, home) : "~"),
+    status: (p) => {
+      const open = counts.get(p.id) ?? 0;
+      // Those with tabs open first, the most tabs first; then containers by their state.
+      return open > 0 ? [0, -open] : p.group === "container" ? [1, boxState(p)] : null;
+    },
+    last: (p) => p.lastOpenedAt,
+  };
+  const boxKeys: SortKeys<BoxColumn, EnvironmentProfile> = {
+    name: (p) => p.name,
+    image: (p) => p.container?.current?.image ?? null,
+    shell: (p) => containerShell(p).shell,
+    ports: (p) => p.container?.current?.ports.join(", ") ?? null,
+    status: boxState,
+  };
   const groups = [
     ...(boxes ? [] : groupProfiles(shownProfiles, os)),
     ...(boxes || filter === "all" ? engineGroups(shownProfiles, scopeEngines, scopeHosts) : []),
-  ];
+  ].map((group) => ({
+    ...group,
+    profiles: boxes ? sortRows(group.profiles, boxSort.order, boxKeys) : sortRows(group.profiles, profileSort.order, profileKeys),
+  }));
   const colorOf = (host: Id) => {
     const saved = savedHosts.find((h) => h.id === host);
     return saved ? hostColor(saved) : undefined;
@@ -197,7 +238,6 @@ export function EnvironmentsView() {
   const ids = visible.map((p) => p.id);
   const profile = profiles.find((p) => p.id === selected) ?? null;
   const defaultId = list?.defaultProfile ?? null;
-  const columns = boxes ? BOX_COLUMNS : COLUMNS;
 
   // The default one is selected at first, as in the mockups; among containers, the first.
   useEffect(() => {
@@ -282,7 +322,13 @@ export function EnvironmentsView() {
               const target = profiles.find((p) => p.id === id);
               if (target) remove(target);
             }}
-            header={<TableHeader columns={Object.values(columns)} />}
+            header={
+              boxes ? (
+                <TableHeader columns={Object.values(BOX_COLUMNS)} sort={boxSort} />
+              ) : (
+                <TableHeader columns={Object.values(COLUMNS)} sort={profileSort} />
+              )
+            }
             focusOnMount
             empty={
               empty && boxes ? (

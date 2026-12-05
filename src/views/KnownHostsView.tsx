@@ -25,16 +25,17 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, ToolButton, cx } from "../components/ui";
-import { type Id, type KnownHost, type KnownHostsReport, api } from "../lib/api";
+import { type Host, type Id, type KnownHost, type KnownHostsReport, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, formatDateCompact, formatDateTime, formatWhen, shortFingerprint, whenStep } from "../lib/format";
 import { t as translate } from "../lib/i18n";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, useStore } from "../lib/store";
 import { ImportKnownHostsSheet, importedText } from "./ImportKnownHostsSheet";
 import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
-  host: { label: "knownHosts.columns.host", flex: "1.4 1 220px", sorted: true },
+  host: { label: "knownHosts.columns.host", flex: "1.4 1 220px" },
   address: { label: "knownHosts.columns.address", flex: "1 1 150px" },
   type: { label: "knownHosts.columns.type", width: 96 },
   fingerprint: { label: "knownHosts.columns.fingerprint", flex: "1 1 186px" },
@@ -42,6 +43,28 @@ const COLUMNS = {
   trusted: { label: "knownHosts.columns.trusted", width: 106 },
   checked: { label: "knownHosts.columns.lastChecked", width: 168, align: "right" },
 } satisfies Record<string, Column>;
+
+type KnownColumn = keyof typeof COLUMNS;
+const SORTABLE: KnownColumn[] = ["host", "address", "type", "fingerprint", "trusted", "checked"];
+/** By host until a header is clicked. */
+const BY_HOST: SortOrder<KnownColumn> = { column: "host", direction: "ascending" };
+
+interface KnownRow {
+  known: KnownHost;
+  host: Host | undefined;
+  name: string;
+}
+
+const KEYS: SortKeys<KnownColumn, KnownRow> = {
+  // The same host on another port comes next to it.
+  host: (row) => [row.name, row.known.port],
+  address: (row) => [row.known.host, row.known.port],
+  type: (row) => formatAlgorithm(row.known.algorithm),
+  fingerprint: (row) => row.known.fingerprint,
+  trusted: (row) => row.known.addedAt,
+  // A changed key was seen when it changed.
+  checked: (row) => row.known.changedAt ?? row.known.lastCheckedAt ?? null,
+};
 
 function addressOf(known: KnownHost): string {
   return known.port === 22 ? known.host : `${known.host}:${known.port}`;
@@ -150,10 +173,11 @@ export function KnownHostsView() {
   const now = useMinute();
   useFollowKnownHosts();
 
+  const sort = useTableSort("knownHosts", COLUMNS, SORTABLE, BY_HOST);
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return vault.knownHosts
-      .map((known) => {
+    const found = vault.knownHosts
+      .map((known): KnownRow => {
         const host = vault.hosts.find((h) => h.address === known.host && h.port === known.port);
         return { known, host, name: host?.label ?? known.host };
       })
@@ -161,9 +185,10 @@ export function KnownHostsView() {
         (row) =>
           !needle ||
           [row.name, row.known.host, row.known.algorithm, formatAlgorithm(row.known.algorithm), row.known.fingerprint].some((text) => text.toLowerCase().includes(needle)),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name) || a.known.port - b.known.port);
-  }, [vault, query]);
+      );
+    return sortRows(found, sort.order, KEYS, BY_HOST);
+    // `t` changes with the language, and so does the order of words.
+  }, [vault, query, sort.order, t]);
 
   const ids = rows.map((row) => row.known.id);
   const current = rows.find((row) => row.known.id === selected) ?? null;
@@ -295,7 +320,7 @@ export function KnownHostsView() {
             selected={selected}
             onSelect={setSelected}
             onDelete={(id) => setRemoving(vault.knownHosts.find((known) => known.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} />}
+            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={860}
             focusOnMount
             empty={

@@ -28,13 +28,13 @@ import {
   runReport,
   runTime,
   selectHost,
-  sortedRows,
   stopRun,
   summaryOf,
   tally,
   useRuns,
 } from "../lib/runs";
 import { savedSnippet, startSnippet } from "../lib/snippetRun";
+import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { type RunTab, showInKnownHosts, useStore } from "../lib/store";
 import { terminalColours, terminalGround } from "../lib/terminalLook";
 import { useTheme } from "../lib/theme";
@@ -42,12 +42,28 @@ import { useTheme } from "../lib/theme";
 // Widths from SnippetRun.dc.html.
 const COLUMNS = {
   run: { label: "snippetRun.columns.run", width: 48 },
-  host: { label: "snippetRun.columns.host", flex: "1 1 150px", sorted: true },
+  host: { label: "snippetRun.columns.host", flex: "1 1 150px" },
   result: { label: "snippetRun.columns.result", width: 124 },
   exit: { label: "snippetRun.columns.exit", width: 56, align: "right" },
   time: { label: "snippetRun.columns.time", width: 76, align: "right" },
   lastLine: { label: "snippetRun.columns.lastLine", flex: "3.2 1 380px" },
 } satisfies Record<string, Column>;
+
+type RunColumn = keyof typeof COLUMNS;
+// The box says whether a host runs next time; it is not an order.
+const SORTABLE: RunColumn[] = ["host", "result", "exit", "time", "lastLine"];
+/** By host until a header is clicked, as the copied report lists them. */
+const BY_HOST: SortOrder<RunColumn> = { column: "host", direction: "ascending" };
+/** What went wrong first, then what is still going, then what went well, then those left out. */
+const RESULT_RANK: Record<ResultKind, number> = { failed: 0, notReached: 1, stopped: 2, waiting: 3, running: 4, connecting: 5, done: 6, skipped: 7 };
+const KEYS: SortKeys<RunColumn, HostRun> = {
+  host: (row) => row.host.label,
+  result: (row) => RESULT_RANK[resultOf(row)],
+  // A code as a number, a signal by its name; nothing while the host has not finished.
+  exit: (row) => (row.state === "finished" && row.outcome?.kind === "exited" ? (row.outcome.exitCode ?? row.outcome.signal) : null),
+  time: (row) => row.ms,
+  lastLine: (row) => lineOf(row).text,
+};
 
 const TONE: Record<ResultKind, string> = {
   connecting: "r2",
@@ -84,9 +100,10 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
   const snippets = useStore((s) => s.vault.snippets);
   const notify = useStore((s) => s.notify);
   const { t } = useTranslation();
+  const sort = useTableSort("snippetRun", COLUMNS, SORTABLE, BY_HOST);
 
   if (!run) return null;
-  const rows = sortedRows(run);
+  const rows = sortRows(run.hosts, sort.order, KEYS, BY_HOST);
   const selected = rows.find((row) => row.host.id === run.selected) ?? rows[0] ?? null;
   const going = run.finishedAt === null;
   // Run Again takes the snippet as it is saved now, on the ticked hosts that are still there.
@@ -141,7 +158,7 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
             const row = rows.find((r) => r.host.id === id);
             if (row) openTerminal(row);
           }}
-          header={<TableHeader columns={Object.values(COLUMNS)} />}
+          header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
           minWidth={860}
           focusOnMount
         >
