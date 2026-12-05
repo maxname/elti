@@ -31,6 +31,7 @@ import { formatAlgorithm, formatDate, formatDateCompact, formatDateTime, formatW
 import { t as translate } from "../lib/i18n";
 import { mutate, useStore } from "../lib/store";
 import { ImportKnownHostsSheet, importedText } from "./ImportKnownHostsSheet";
+import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
   host: { label: "knownHosts.columns.host", flex: "1.4 1 220px", sorted: true },
@@ -145,6 +146,7 @@ export function KnownHostsView() {
   // ~/.ssh is there to import from wherever ~/.ssh/config is (not on phones).
   const canImport = useStore((s) => !!s.info?.capabilities.sshConfigImport);
   const [importing, setImporting] = useState(false);
+  const phone = usePhonePage();
   const now = useMinute();
   useFollowKnownHosts();
 
@@ -186,6 +188,89 @@ export function KnownHostsView() {
     void useStore.getState().refreshVault();
     notify(importedText(t, report));
   };
+
+  const details = current ? (
+    <>
+      <InspectorHead
+        mark={current.host && <HostMark color={hostColor(current.host)} size={11} />}
+        title={current.name}
+        detail={<span className="selectable font-mono">{addressOf(current.known)}</span>}
+      >
+        <Button size="lg" className="flex-1" onClick={() => copy(current.known)}>
+          {t("prompts.hostKey.copyFingerprint")}
+        </Button>
+        <Button size="lg" kind="danger" onClick={() => setRemoving(current.known)}>
+          {t("knownHosts.forgetEllipsis")}
+        </Button>
+      </InspectorHead>
+      <InspectorSection title={t("knownHosts.savedKey")}>
+        <Fact label={t("knownHosts.type")}>{formatAlgorithm(current.known.algorithm)}</Fact>
+        <Fact label={t("knownHosts.fingerprint")} mono>
+          {current.known.fingerprint}
+        </Fact>
+      </InspectorSection>
+      <InspectorSection title={t("knownHosts.history")}>
+        {/* A replaced key is trusted from the moment it took the old one's place. */}
+        <Fact label={current.known.replacedAt != null ? t("knownHosts.replacedOn") : t("knownHosts.trustedOn")}>
+          {formatDateTime(current.known.replacedAt ?? current.known.addedAt)}
+        </Fact>
+        <Fact label={t("knownHosts.lastChecked")}>
+          <LastChecked known={current.known} now={now} />
+        </Fact>
+        <Fact label={t("knownHosts.matched")}>
+          {current.known.matched ? t("knownHosts.matchedCount", { count: current.known.matched }) : t("knownHosts.matchedNone")}
+        </Fact>
+      </InspectorSection>
+    </>
+  ) : null;
+
+  const sheets = (
+    <>
+      {importing && <ImportKnownHostsSheet onImported={imported} onClose={() => setImporting(false)} />}
+
+      {removing && (
+        <Confirm
+          title={t("knownHosts.forget.title", { host: removing.host })}
+          confirm={t("knownHosts.forget.confirm")}
+          onConfirm={() => mutate(() => api.knownHostDelete(removing.id))}
+          onClose={() => setRemoving(null)}
+        >
+          {t("knownHosts.forget.text", { address: addressOf(removing) })}
+        </Confirm>
+      )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <PhoneListPage
+          page={phone}
+          title={t("knownHosts.title")}
+          search={total > 0 ? t("knownHosts.search") : undefined}
+          detail={current && { title: current.name, onBack: () => setSelected(null), content: details }}
+        >
+          {total === 0 ? (
+            <PhoneEmpty title={t("knownHosts.empty.title")}>{t("knownHosts.empty.text")}</PhoneEmpty>
+          ) : rows.length === 0 ? (
+            <PhoneEmpty title={t("knownHosts.noMatch", { query: query.trim() })} />
+          ) : (
+            rows.map(({ known, host, name }) => (
+              <PhoneRow
+                key={known.id}
+                lead={host ? <HostMark color={hostColor(host)} size={12} /> : undefined}
+                title={name}
+                detail={`${addressOf(known)} · ${formatAlgorithm(known.algorithm)}`}
+                trail={known.changedAt != null ? <TriangleAlert size={16} className="text-bad" aria-label={formatChanged(known.changedAt, now)} /> : undefined}
+                onClick={() => setSelected(known.id)}
+              />
+            ))
+          )}
+        </PhoneListPage>
+        {sheets}
+      </>
+    );
+  }
 
   return (
     <>
@@ -263,39 +348,8 @@ export function KnownHostsView() {
 
         {inspector.open && (
           <Inspector label={current ? t("knownHosts.keyOf", { name: current.name }) : t("common.details")}>
-            {current ? (
-              <>
-                <InspectorHead
-                  mark={current.host && <HostMark color={hostColor(current.host)} size={11} />}
-                  title={current.name}
-                  detail={<span className="selectable font-mono">{addressOf(current.known)}</span>}
-                >
-                  <Button size="lg" className="flex-1" onClick={() => copy(current.known)}>
-                    {t("prompts.hostKey.copyFingerprint")}
-                  </Button>
-                  <Button size="lg" kind="danger" onClick={() => setRemoving(current.known)}>
-                    {t("knownHosts.forgetEllipsis")}
-                  </Button>
-                </InspectorHead>
-                <InspectorSection title={t("knownHosts.savedKey")}>
-                  <Fact label={t("knownHosts.type")}>{formatAlgorithm(current.known.algorithm)}</Fact>
-                  <Fact label={t("knownHosts.fingerprint")} mono>
-                    {current.known.fingerprint}
-                  </Fact>
-                </InspectorSection>
-                <InspectorSection title={t("knownHosts.history")}>
-                  {/* A replaced key is trusted from the moment it took the old one's place. */}
-                  <Fact label={current.known.replacedAt != null ? t("knownHosts.replacedOn") : t("knownHosts.trustedOn")}>
-                    {formatDateTime(current.known.replacedAt ?? current.known.addedAt)}
-                  </Fact>
-                  <Fact label={t("knownHosts.lastChecked")}>
-                    <LastChecked known={current.known} now={now} />
-                  </Fact>
-                  <Fact label={t("knownHosts.matched")}>
-                    {current.known.matched ? t("knownHosts.matchedCount", { count: current.known.matched }) : t("knownHosts.matchedNone")}
-                  </Fact>
-                </InspectorSection>
-              </>
+            {details ? (
+              details
             ) : (
               <InspectorEmpty>{total === 0 ? t("knownHosts.appearsHere") : t("knownHosts.noneSelected")}</InspectorEmpty>
             )}
@@ -318,18 +372,7 @@ export function KnownHostsView() {
         />
       </StatusRow>
 
-      {importing && <ImportKnownHostsSheet onImported={imported} onClose={() => setImporting(false)} />}
-
-      {removing && (
-        <Confirm
-          title={t("knownHosts.forget.title", { host: removing.host })}
-          confirm={t("knownHosts.forget.confirm")}
-          onConfirm={() => mutate(() => api.knownHostDelete(removing.id))}
-          onClose={() => setRemoving(null)}
-        >
-          {t("knownHosts.forget.text", { address: addressOf(removing) })}
-        </Confirm>
-      )}
+      {sheets}
     </>
   );
 }

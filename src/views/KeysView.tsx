@@ -52,6 +52,7 @@ import { actionLabel } from "../lib/errors";
 import { sentences } from "../lib/i18n";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { installOnHosts, installSummary } from "./newKey";
+import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
   name: { label: "keys.columns.name", flex: "1 1 180px", sorted: true },
@@ -76,6 +77,7 @@ export function KeysView() {
   const [installing, setInstalling] = useState<SshKey | null>(null);
   const [copied, setCopied] = useState<Id | null>(null);
   const home = useStore((s) => s.info?.home ?? null);
+  const phone = usePhonePage();
 
   const usersOf = (key: SshKey) => vault.hosts.filter((host) => host.keyId === key.id);
 
@@ -171,6 +173,115 @@ export function KeysView() {
       notifyError(error, { tryAgain: () => void exportKey(key) });
     }
   };
+
+  const sheets = (
+    <>
+      {generating && (
+        <NewKeySheet
+          hosts={vault.hosts}
+          onCreated={(key, hosts) => {
+            setSelected(key.id);
+            void installNew(key, hosts);
+          }}
+          onClose={() => setGenerating(false)}
+        />
+      )}
+      {importing && <ImportSheet onSaved={(key) => setSelected(key.id)} onClose={() => setImporting(false)} />}
+      {installing && (
+        <InstallSheet
+          keyItem={installing}
+          hosts={vault.hosts}
+          onInstall={(host, signInWithIt) => void install(installing, host, signInWithIt)}
+          onClose={() => setInstalling(null)}
+        />
+      )}
+      {renaming && (
+        <TextPrompt
+          title={t("keys.rename")}
+          label={t("keys.name")}
+          initial={renaming.name}
+          confirm={t("common.rename")}
+          onSubmit={(name, refuse) => mutate(() => api.keyRename(renaming.id, name), refuse)}
+          onClose={() => setRenaming(null)}
+        />
+      )}
+      {removing && (
+        <Confirm
+          title={t("keys.delete.title", { name: removing.name })}
+          confirm={t("keys.delete.confirm")}
+          onConfirm={() => mutate(() => api.keyDelete(removing.id))}
+          onClose={() => setRemoving(null)}
+        >
+          {sentences(usersOf(removing).length > 0 ? t("keys.delete.users", { count: usersOf(removing).length }) : "", t("keys.delete.text"))}
+        </Confirm>
+      )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <PhoneListPage
+          page={phone}
+          title={t("keys.title")}
+          action={{ label: t("keys.addLabel"), onClick: () => setGenerating(true) }}
+          search={total > 0 ? t("keys.search") : undefined}
+          detail={
+            current && {
+              title: current.name,
+              onBack: () => setSelected(null),
+              content: (
+                <KeyDetails
+                  keyItem={current}
+                  home={home}
+                  users={usersOf(current)}
+                  copied={copied === current.id}
+                  canInstall={vault.hosts.length > 0}
+                  onCopy={() => void copy(current)}
+                  onInstall={() => setInstalling(current)}
+                  onRename={() => setRenaming(current)}
+                  onExport={() => void exportKey(current)}
+                  onDelete={() => setRemoving(current)}
+                />
+              ),
+            }
+          }
+        >
+          {total === 0 ? (
+            <PhoneEmpty
+              title={t("keys.empty.title")}
+              action={
+                <div className="flex flex-col gap-2">
+                  <Button kind="primary" size="lg" onClick={() => setGenerating(true)}>
+                    {t("keys.newKey")}
+                  </Button>
+                  <Button size="lg" onClick={() => setImporting(true)}>
+                    {t("keys.importEllipsis")}
+                  </Button>
+                </div>
+              }
+            >
+              {t("keys.empty.text")}
+            </PhoneEmpty>
+          ) : keys.length === 0 ? (
+            <PhoneEmpty title={t("keys.noMatch", { query: query.trim() })} />
+          ) : (
+            keys.map((key) => (
+              <PhoneRow
+                key={key.id}
+                lead={<KeyRound size={17} className="text-ink2" />}
+                title={key.name}
+                detail={`${keyType(key)} · ${shortFingerprint(key.fingerprint)}`}
+                trail={usersOf(key).length > 0 ? <span className="text-ink3">{t("keys.hosts", { count: usersOf(key).length })}</span> : undefined}
+                onClick={() => setSelected(key.id)}
+              />
+            ))
+          )}
+        </PhoneListPage>
+        {sheets}
+      </>
+    );
+  }
 
   return (
     <>
@@ -314,45 +425,7 @@ export function KeysView() {
         />
       </StatusRow>
 
-      {generating && (
-        <NewKeySheet
-          hosts={vault.hosts}
-          onCreated={(key, hosts) => {
-            setSelected(key.id);
-            void installNew(key, hosts);
-          }}
-          onClose={() => setGenerating(false)}
-        />
-      )}
-      {importing && <ImportSheet onSaved={(key) => setSelected(key.id)} onClose={() => setImporting(false)} />}
-      {installing && (
-        <InstallSheet
-          keyItem={installing}
-          hosts={vault.hosts}
-          onInstall={(host, signInWithIt) => void install(installing, host, signInWithIt)}
-          onClose={() => setInstalling(null)}
-        />
-      )}
-      {renaming && (
-        <TextPrompt
-          title={t("keys.rename")}
-          label={t("keys.name")}
-          initial={renaming.name}
-          confirm={t("common.rename")}
-          onSubmit={(name, refuse) => mutate(() => api.keyRename(renaming.id, name), refuse)}
-          onClose={() => setRenaming(null)}
-        />
-      )}
-      {removing && (
-        <Confirm
-          title={t("keys.delete.title", { name: removing.name })}
-          confirm={t("keys.delete.confirm")}
-          onConfirm={() => mutate(() => api.keyDelete(removing.id))}
-          onClose={() => setRemoving(null)}
-        >
-          {sentences(usersOf(removing).length > 0 ? t("keys.delete.users", { count: usersOf(removing).length }) : "", t("keys.delete.text"))}
-        </Confirm>
-      )}
+      {sheets}
     </>
   );
 }

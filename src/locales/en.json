@@ -1109,7 +1109,8 @@
         "keychain": "The key to the file is kept in Keychain.",
         "credentialManager": "The key to the file is kept in Windows Credential Manager.",
         "secretService": "The key to the file is kept in the Secret Service (GNOME Keyring or KWallet).",
-        "keyFile": "This is a development build: the key to the file is kept beside it, in master.key."
+        "keyFile": "This is a development build: the key to the file is kept beside it, in master.key.",
+        "androidKeystore": "The key to the file is kept in the Android Keystore."
       },
       "now": "Now",
       "lockNow": "Lock Now",
@@ -1167,7 +1168,8 @@
         "textMac": "Every host, key, snippet, port forwarding rule and known host key is removed from this Mac. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
         "text": "Every host, key, snippet, port forwarding rule and known host key is removed from this computer. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
         "textWindows": "Every host, key, snippet, port forwarding rule and known host key is removed from this PC. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.",
-        "confirm": "Erase Vault"
+        "confirm": "Erase Vault",
+        "textPhone": "Every host, key, snippet, port forwarding rule and known host key is removed from this phone. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first."
       },
       "passwordSheet": {
         "setTitle": "Set an Unlock Password",
@@ -1182,7 +1184,15 @@
       },
       "unlockSheet": {
         "title": "Unlock the Vault"
-      }
+      },
+      "onSleepPhone": "When Elti leaves the screen",
+      "withFaceId": "With Face ID",
+      "withFingerprint": "With a fingerprint",
+      "otherwisePhone": "Otherwise with the phone’s passcode.",
+      "eraseNotePhone": "Removes every host, key and snippet from this phone. Servers are not touched.",
+      "withFace": "With Face Unlock",
+      "noBiometryIphone": "This iPhone has no Face ID or Touch ID set up: the vault asks for its passcode.",
+      "noBiometryAndroid": "This phone has no fingerprint or face set up: the vault asks for its screen lock."
     }
   },
   "knownHosts": {
@@ -1772,7 +1782,11 @@
       "opened": "Unlocked since Elti opened {{when}}",
       "touchId": "Unlocked with Touch ID {{when}}",
       "accountPassword": "Unlocked with your Mac password {{when}}",
-      "vaultPassword": "Unlocked with the vault password {{when}}"
+      "vaultPassword": "Unlocked with the vault password {{when}}",
+      "faceId": "Unlocked with Face ID {{when}}",
+      "fingerprint": "Unlocked with a fingerprint {{when}}",
+      "passcode": "Unlocked with the phone’s passcode {{when}}",
+      "face": "Unlocked with Face Unlock {{when}}"
     },
     "minutes_one": "{{count}} minute",
     "minutes_other": "{{count}} minutes",
@@ -1790,7 +1804,8 @@
       "unlockTouchId": "Unlock with Touch ID",
       "unlockSystem": "Unlock…",
       "unlock": "Unlock",
-      "password": "Vault password"
+      "password": "Vault password",
+      "sleepPhone": "Locked {{when}}, when Elti left the screen."
     },
     "backup": {
       "counts": {
@@ -2099,9 +2114,54 @@
     "environments": "Environments",
     "snippets": "Snippets",
     "settings": "Settings",
-    "back": "Back",
     "sessions_one": "{{count}} session",
-    "sessions_other": "{{count}} sessions"
+    "sessions_other": "{{count}} sessions",
+    "search": "Search",
+    "backTo": "Back to {{page}}",
+    "hostList": {
+      "empty": "Add a server, and a tap on it connects.",
+      "connect": "Connect to {{host}}",
+      "settings": "Settings of {{host}}"
+    },
+    "snippetList": {
+      "run": "Run {{name}}"
+    },
+    "environmentList": {
+      "search": "Search environments",
+      "open": "Open {{name}}",
+      "delete": "Delete Profile",
+      "androidNote": "Without root, the shell runs as Elti in Elti’s own folder. ls, cat, ping and top are there; su, apt and sudo are not.",
+      "lookFor": "Look for Containers",
+      "lookForDetail": "Asks Docker and Podman on {{host}}",
+      "iosEmpty": "No containers yet",
+      "iosEmptyText": "Save a host under Hosts, and the containers on it show here."
+    },
+    "terminal": {
+      "answersIn": "{{state}}, {{ms}} ms"
+    },
+    "keys": {
+      "label": "Keys the keyboard lacks",
+      "held": "{{key}}",
+      "locked": "{{key}}, locked",
+      "left": "Left",
+      "down": "Down",
+      "up": "Up",
+      "right": "Right"
+    },
+    "settingsList": {
+      "app": "Elti",
+      "vault": "Vault"
+    },
+    "sessionList": {
+      "title": "Open Sessions",
+      "close": "Close {{name}}"
+    },
+    "lock": {
+      "unlockFaceId": "Unlock with Face ID",
+      "unlockFingerprint": "Unlock with Fingerprint",
+      "unlockPasscode": "Unlock with Passcode",
+      "unlockFace": "Unlock with Face Unlock"
+    }
   },
   "containers": {
     "title": "All Containers",

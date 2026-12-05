@@ -4,6 +4,7 @@
 //
 // ?scene=<one of SCENES in shoot.mjs and fit.mjs> (hosts, hostEditor, files, settings-vault…)
 // &lang=en|ru|zh-Hans
+// &os=ios|android for the phone's scenes (phone-*): iOS unless the scene is Android's.
 
 // Headless Chromium under a virtual time budget stops running animation frames: frames on a timer instead.
 window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16);
@@ -30,6 +31,8 @@ import { t } from "../../src/lib/i18n";
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "hosts";
 const lang = params.get("lang") ?? "en";
+/** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
+const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "android" : scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")) : null;
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -179,13 +182,23 @@ const forwardStatus = {
   "f-demo": { state: "stopped" },
 };
 
-const lockStatus = { locked: false, since: NOW - 2 * 3600_000, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false };
+const lockStatus = { locked: scene === "phone-lock", since: NOW - 2 * 3600_000, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false };
 
 mockIPC(
   (cmd, args) => {
     const a = args as Record<string, unknown>;
     switch (cmd) {
       case "app_info":
+        if (phone) {
+          const android = phone === "android";
+          return {
+            version: "0.1.0",
+            capabilities: { os: phone, mobile: true, localTerminal: android, environments: true, sshAgent: false, sshConfigImport: false, cli: false, backgroundSessions: android },
+            home: android ? "/data/user/0/sh.elti.app/files" : "/var/mobile/Containers/Data/Application/Elti",
+            vaultError: null,
+            systemLanguages: [lang],
+          };
+        }
         return { version: "0.1.0", capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "settings_get":
         return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang } };
@@ -194,6 +207,50 @@ mockIPC(
       case "local_shells":
         return { login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] };
       case "environments_list": {
+        if (phone) {
+          // The containers on the saved hosts (PhoneEnvIOS.dc.html): Docker on staging-api, Podman on db-primary, nas not looked at yet.
+          const box = (id: string, name: string, image: string, engine: string, label: string, running = true, program = "bash") => ({
+            id, name, foundName: null, foundKey: `container:${engine}/name:${name}`, group: "container", groupLabel: label, program, args: "", cwd: "", env: [], version: null, foundBy: label,
+            hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: false, wsl: null, lastOpenedAt: null, engine,
+            container: {
+              target: `name:${name}`, project: null, service: null, shell: { kind: "bashThenSh" }, user: "", root: false,
+              current: { id: name, name, image, state: running ? "running" : "exited", exitCode: running ? null : 0, oomKilled: false, restarts: 0, startedAt: running ? NOW - 3 * 3600_000 : null,
+                finishedAt: running ? null : NOW - 2 * 3600_000, ports: [], compose: null, user: "", workdir: "", hasBash: program === "bash" },
+            },
+          });
+          const engine = (host: string, label: string, kind: string, version: string, running: number, stopped: number) => ({
+            id: `ssh:${host}:${kind}`, name: label, kind, context: null, connection: null, socket: null, rootless: false, machine: false, startWith: null, desktop: false,
+            host, sudo: false, version, problem: null, running, stopped,
+          });
+          const onHosts = {
+            engines: [engine("stg", "staging-api", "docker", "27.3.1", 2, 1), engine("db", "db-primary", "podman", "5.2.2", 1, 0)],
+            hosts: [
+              { host: "stg", label: "staging-api", state: "looked", checkedAt: NOW - 60_000, session: true },
+              { host: "db", label: "db-primary", state: "looked", checkedAt: NOW - 60_000, session: false },
+              { host: "nas", label: "nas", state: "notLooked", session: false },
+            ],
+            sweep: null, lookingForContainers: false, containersCheckedAt: NOW - 60_000,
+          };
+          const boxes = [
+            box("c-api", "api", "ghcr.io/acme/api:1.42", "ssh:stg:docker", "staging-api"),
+            box("c-nginx", "nginx", "nginx:1.27", "ssh:stg:docker", "staging-api"),
+            box("c-worker", "worker", "ghcr.io/acme/api:1.42", "ssh:stg:docker", "staging-api", false),
+            box("c-exporter", "pg-exporter", "postgres-exporter", "ssh:db:podman", "db-primary", true, "sh"),
+          ];
+          if (phone === "ios") return { profiles: boxes, defaultProfile: null, checkedAt: NOW - 60_000, loginMissing: null, ...onHosts };
+          // And on Android, the phone's own shell first (PhoneEnvAndroid.dc.html).
+          return {
+            ...onHosts,
+            profiles: [
+              ...boxes,
+              { id: "env-sh", name: "sh", foundName: null, foundKey: "android-sh", group: "local", groupLabel: null, program: "/system/bin/sh", args: "", cwd: "", env: [], version: null, foundBy: null,
+                hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: true, wsl: null, lastOpenedAt: NOW - 2 * DAY },
+            ],
+            defaultProfile: "env-sh",
+            checkedAt: Date.now() - 3 * 60_000,
+            loginMissing: null,
+          };
+        }
         // The shells of this Mac, as Environments finds them (Settings › General › New local terminal).
         const found = (id: string, name: string, program: string, version: string, foundBy: string, firstChoice = false) => ({
           id, name, foundName: null, foundKey: program, group: "local", groupLabel: null, program, args: "", cwd: "", env: [], version, foundBy,
@@ -211,6 +268,7 @@ mockIPC(
         };
       }
       case "vault_location":
+        if (phone) return { file: phone === "ios" ? "/var/mobile/Containers/Data/Application/Elti/Library/Application Support/vault.bin" : "/data/user/0/sh.elti.app/files/vault.bin", keyKept: phone === "ios" ? "keychain" : "androidKeystore" };
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
       case "vault_snapshot":
         return VAULT;
@@ -306,6 +364,34 @@ function until(check: () => boolean): Promise<void> {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Clicks the button whose words start with `name` (a row of the phone's lists, with its count after). */
+function pressRow(name: string) {
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
+  buttons.find((b) => b.textContent?.trim().startsWith(name))?.click();
+}
+
+/**
+ * A phone's screen: the safe areas of an iPhone 15 (the notch, the home
+ * indicator) or of an Android phone with gesture navigation, and a status
+ * bar drawn in the top one, as the mockups have.
+ */
+function phoneScreen(os: string) {
+  const [top, bottom] = os === "ios" ? [47, 34] : [32, 16];
+  const style = document.createElement("style");
+  style.textContent = `.phone { --safe-top: ${top}px !important; --safe-bottom: ${bottom}px !important; }
+    .status-bar { position: fixed; z-index: 100; inset: 0 0 auto; height: ${top}px; display: flex; align-items: center; justify-content: space-between;
+      padding: ${os === "ios" ? "0 34px 0 52px" : "0 20px"}; box-sizing: border-box; pointer-events: none; color: var(--color-ink);
+      font: 600 ${os === "ios" ? 17 : 14}px/1 -apple-system, Inter, sans-serif; }
+    .status-bar i { display: inline-block; width: 25px; height: 12px; border: 1.5px solid currentColor; border-radius: 4px; opacity: 0.9; position: relative; }
+    .status-bar i::after { content: ""; position: absolute; inset: 1.5px 6px 1.5px 1.5px; background: currentColor; border-radius: 1.5px; }`;
+  document.head.append(style);
+  const bar = document.createElement("div");
+  bar.className = "status-bar";
+  bar.setAttribute("aria-hidden", "true");
+  bar.innerHTML = `<span>9:41</span><i></i>`;
+  document.body.append(bar);
+}
+
 /** Clicks the button that says `name`, or is labelled so. */
 function press(name: string) {
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
@@ -338,7 +424,12 @@ async function main() {
     return;
   }
 
+  if (phone) phoneScreen(phone);
   root.render(<App />);
+  if (scene === "phone-lock") {
+    await wait(600);
+    return;
+  }
   await until(() => useStore.getState().vault.hosts.length > 0);
   const store = useStore.getState();
   for (const tab of store.tabs) store.closeTab(tab.id);
@@ -478,6 +569,39 @@ async function main() {
     case "environments":
       store.openEnvironment(null);
       await vaultScene("environments", "zsh");
+      break;
+    // ---- the phone (390 × 844) ----
+    case "phone-hosts":
+      store.openTerminal(HOSTS[1]);
+      await wait(150);
+      store.activate("home");
+      break;
+    case "phone-terminal":
+      store.openTerminal(HOSTS[4]);
+      await wait(700);
+      break;
+    case "phone-environments":
+    case "phone-environments-ios":
+      await wait(100);
+      press(t("phone.environments"));
+      break;
+    case "phone-hostEditor":
+      press(t("phone.hostList.settings", { host: "db-primary" }));
+      break;
+    case "phone-snippets":
+      press(t("phone.snippets"));
+      break;
+    case "phone-settings":
+    case "phone-vault":
+    case "phone-keys":
+    case "phone-knownHosts":
+    case "phone-forwards":
+      press(t("phone.settings"));
+      await wait(100);
+      if (scene === "phone-vault") pressRow(t("settings.panes.vault"));
+      if (scene === "phone-keys") pressRow(t("sidebar.keys"));
+      if (scene === "phone-knownHosts") pressRow(t("sidebar.knownHosts"));
+      if (scene === "phone-forwards") pressRow(t("sidebar.forwards"));
       break;
     case "palette": {
       store.openTerminal(HOSTS[4]);

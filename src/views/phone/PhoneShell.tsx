@@ -1,31 +1,28 @@
-// The main window on a phone: a bar on top, the section in front, and the
-// sections in a bar at the bottom (Hosts, Environments where there are shells,
-// Snippets, Settings). A session takes the whole screen, with Back to the
-// sections; the others stay open behind it.
+// The main window on a phone: the section in front, and the sections in a
+// bar at the bottom (Hosts, Environments where there are shells, Snippets,
+// Settings). A session takes the whole screen, with Back to the sections;
+// the others stay open behind it, a tap away on the strip over the bar.
 //
-// This is the frame only. The phone's own screens (PhoneHosts.dc.html,
-// PhoneTerminal.dc.html) come next; until then the sections show the views
-// the desktop has.
+// Everything is kept to the part of the screen the keyboard leaves, and off
+// the notch and the home indicator (the safe areas, styles.css `.phone`).
+// The sheets the desktop has come up as pages of their own.
 
 import { listen } from "@tauri-apps/api/event";
-import { ChevronLeft, Code, Server, Settings as SettingsIcon, SquareTerminal } from "lucide-react";
+import { ChevronLeft, Code, Server, Settings as SettingsIcon, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PhoneChrome, Title, TitleLead, TitleTools } from "../../components/chrome";
-import { LayerProvider, cx } from "../../components/ui";
-import { type PhoneSection, phoneSections } from "../../lib/layout";
-import { HOME, useStore } from "../../lib/store";
-import { EnvironmentsView } from "../EnvironmentsView";
+import { PhoneChrome, TitleLead } from "../../components/chrome";
+import { HostMark, Lamp, LayerProvider, Sheet, SheetTitle, cx } from "../../components/ui";
+import { type PhoneSection, phoneSections, usePhoneViewport } from "../../lib/layout";
+import { HOME, type Tab, allPanes, tabColor, tabTitle, useStore } from "../../lib/store";
 import { FilesView } from "../FilesView";
-import { ForwardsView } from "../ForwardsView";
-import { HostsView } from "../HostsView";
-import { KeysView } from "../KeysView";
-import { KnownHostsView } from "../KnownHostsView";
-import { ConnectionsPane, GeneralPane, TerminalPane, VaultPane } from "../SettingsWindow";
 import { SnippetRunView } from "../SnippetRunView";
-import { SnippetsView } from "../SnippetsView";
-import { TerminalView } from "../TerminalView";
+import { PhoneEnvironments } from "./PhoneEnvironments";
+import { PhoneHosts } from "./PhoneHosts";
+import { PhoneSettings } from "./PhoneSettings";
+import { PhoneSnippets } from "./PhoneSnippets";
+import { PhoneTerminal } from "./PhoneTerminal";
 
 const ICONS: Record<PhoneSection, typeof Server> = {
   hosts: Server,
@@ -57,8 +54,11 @@ export function PhoneShell({
   const activeTab = useStore((s) => s.activeTab);
   const sections = phoneSections(info?.capabilities);
   const [chosen, setChosen] = useState<PhoneSection>("hosts");
+  // Settings asked for from elsewhere comes up afresh, on its list.
+  const [settingsKey, setSettingsKey] = useState(0);
   const section = sections.includes(chosen) ? chosen : sections[0];
   const inSession = activeTab !== HOME && tabs.some((tab) => tab.id === activeTab);
+  const keyboard = usePhoneViewport(true);
 
   // Settings asked for from elsewhere (the palette): its section, in front.
   useEffect(() => {
@@ -66,6 +66,7 @@ export function PhoneShell({
     let stop: (() => void) | undefined;
     void listen("show-settings", () => {
       setChosen("settings");
+      setSettingsKey((key) => key + 1);
       useStore.getState().activate(HOME);
     }).then((unlisten) => (live ? (stop = unlisten) : unlisten()));
     return () => {
@@ -81,48 +82,53 @@ export function PhoneShell({
   }, [section]);
 
   const choose = (next: PhoneSection) => {
+    if (next === section && next === "settings") setSettingsKey((key) => key + 1);
     setChosen(next);
     useStore.getState().activate(HOME);
   };
 
   return (
-    <div className="window flex h-full flex-col overflow-hidden" data-shell="phone">
+    <div className="window phone flex flex-col overflow-hidden" data-shell="phone" data-keyboard={keyboard || undefined}>
       <div className="sand" />
-      <PhoneChrome>
-        {failure ? (
+      {failure ? (
+        <PhoneChrome>
           <div className="relative flex min-h-0 flex-1 flex-col">{failure}</div>
-        ) : (
-          ready && (
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div inert={locked} aria-hidden={locked || undefined} className={cx("flex min-h-0 flex-1 flex-col", locked && "invisible")}>
-                <main className="relative min-h-0 flex-1">
-                  <Layer active={!locked && !inSession}>
-                    <SectionView section={section} sessions={tabs.length} />
-                  </Layer>
-                  {tabs.map((tab) => {
-                    const active = !locked && activeTab === tab.id;
-                    return (
-                      <Layer key={tab.id} active={active}>
-                        <BackToSections label={section} />
-                        {tab.kind === "terminal" ? (
-                          <TerminalView tab={tab} active={active} />
-                        ) : tab.kind === "run" ? (
-                          <SnippetRunView tab={tab} />
-                        ) : (
-                          <FilesView tab={tab} active={active} />
-                        )}
-                      </Layer>
-                    );
-                  })}
-                </main>
-                {!inSession && <SectionBar sections={sections} section={section} onChoose={choose} />}
-              </div>
-              {locked && lockScreen}
+        </PhoneChrome>
+      ) : (
+        ready && (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div inert={locked} aria-hidden={locked || undefined} className={cx("flex min-h-0 flex-1 flex-col", locked && "invisible")}>
+              <main className="relative min-h-0 flex-1">
+                <Layer active={!locked && !inSession}>
+                  {section === "hosts" && <PhoneHosts />}
+                  {section === "environments" && <PhoneEnvironments />}
+                  {section === "snippets" && <PhoneSnippets />}
+                  {section === "settings" && <PhoneSettings key={settingsKey} />}
+                </Layer>
+                {tabs.map((tab) => {
+                  const active = !locked && activeTab === tab.id;
+                  return (
+                    <Layer key={tab.id} active={active}>
+                      {tab.kind === "terminal" ? (
+                        <PhoneTerminal tab={tab} active={active} />
+                      ) : (
+                        <PhoneChrome>
+                          <BackToSections section={section} />
+                          {tab.kind === "run" ? <SnippetRunView tab={tab} /> : <FilesView tab={tab} active={active} />}
+                        </PhoneChrome>
+                      )}
+                    </Layer>
+                  );
+                })}
+              </main>
+              {!inSession && tabs.length > 0 && <SessionsStrip tabs={tabs} />}
+              {!inSession && <SectionBar sections={sections} section={section} onChoose={choose} />}
             </div>
-          )
-        )}
-        {children}
-      </PhoneChrome>
+            {locked && lockScreen}
+          </div>
+        )
+      )}
+      {children}
     </div>
   );
 }
@@ -137,110 +143,102 @@ function Layer({ active, children }: { active: boolean; children: ReactNode }) {
   );
 }
 
-/** Back from a session to the section it was opened from; the session stays open. */
-function BackToSections({ label }: { label: PhoneSection }) {
+/** Back from a snippet's run or a host's files to the sections; it stays open. */
+function BackToSections({ section }: { section: PhoneSection }) {
   const { t } = useTranslation();
   return (
     <TitleLead>
       <button
         type="button"
-        className="tool flex min-h-11 items-center gap-0.5 pr-2"
-        aria-label={t("phone.back")}
+        className="phone-back"
+        aria-label={t("phone.backTo", { page: t(`phone.${section}`) })}
         onClick={() => useStore.getState().activate(HOME)}
       >
-        <ChevronLeft size={20} />
-        <span className="text-[15px]">{t(`phone.${label}`)}</span>
+        <ChevronLeft size={24} className="-ml-1 flex-none" style={{ strokeWidth: 2.2 }} />
+        <span className="truncate">{t(`phone.${section}`)}</span>
       </button>
     </TitleLead>
   );
 }
 
-function SectionView({ section, sessions }: { section: PhoneSection; sessions: number }) {
-  return (
-    <>
-      {sessions > 0 && <BackToSession count={sessions} />}
-      {section === "hosts" && <HostsView />}
-      {section === "environments" && <EnvironmentsView />}
-      {section === "snippets" && <SnippetsView />}
-      {section === "settings" && <PhoneSettings />}
-    </>
-  );
+/** What a tab is, in a row: a session's host, a snippet's run, a host's files. */
+function tabLive(tab: Tab): { tone: "good" | "warn" | "off"; hollow: boolean } {
+  const panes = allPanes([tab]);
+  if (panes.length === 0) return { tone: "good", hollow: false };
+  if (panes.some((pane) => pane.status === "open")) return { tone: "good", hollow: false };
+  if (panes.some((pane) => pane.lostAt !== null && pane.status !== "closed")) return { tone: "warn", hollow: true };
+  return { tone: "off", hollow: true };
 }
 
-/** The sessions left open behind the sections: back to the last one. */
-function BackToSession({ count }: { count: number }) {
+/**
+ * The sessions left open behind the sections, over the bar: one tap back to
+ * the only one, or with more a page of them to pick from or close.
+ */
+function SessionsStrip({ tabs }: { tabs: Tab[] }) {
   const { t } = useTranslation();
+  const [listing, setListing] = useState(false);
+  const last = tabs.at(-1);
+  if (!last) return null;
+  const live = tabLive(last);
   return (
-    <TitleTools>
+    <>
       <button
         type="button"
-        className="tool min-h-11 px-2 text-[13px]"
-        onClick={() => {
-          const { tabs, activate } = useStore.getState();
-          const last = tabs.at(-1);
-          if (last) activate(last.id);
-        }}
+        className="phone-sessions"
+        aria-haspopup={tabs.length > 1 ? "dialog" : undefined}
+        aria-label={t("phone.sessions", { count: tabs.length })}
+        onClick={() => (tabs.length > 1 ? setListing(true) : useStore.getState().activate(last.id))}
       >
-        {t("phone.sessions", { count })}
+        <Lamp tone={live.tone} hollow={live.hollow} />
+        <span className="min-w-0 truncate font-semibold">{tabTitle(last)}</span>
+        <span className="flex-1" />
+        <span className="flex-none text-ink3">{t("phone.sessions", { count: tabs.length })}</span>
       </button>
-    </TitleTools>
+      {listing && <SessionsSheet tabs={tabs} onClose={() => setListing(false)} />}
+    </>
   );
 }
 
-const SETTINGS_PANES = ["general", "terminal", "connections", "vault"] as const;
-/** The vault's other sections, which the desktop has in its sidebar: here until the phone's own screens place them. */
-const VAULT_SECTIONS = ["keys", "knownHosts", "forwards"] as const;
-type SettingsPane = (typeof SETTINGS_PANES)[number] | (typeof VAULT_SECTIONS)[number];
-
-/** Settings: the desktop's panes one at a time, chosen at the top, and the vault's other sections. */
-function PhoneSettings() {
-  const [pane, setPane] = useState<SettingsPane>("general");
+function SessionsSheet({ tabs, onClose }: { tabs: Tab[]; onClose(): void }) {
   const { t } = useTranslation();
-  const label = (id: SettingsPane) => {
-    switch (id) {
-      case "keys":
-        return t("sidebar.keys");
-      case "knownHosts":
-        return t("sidebar.knownHosts");
-      case "forwards":
-        return t("sidebar.forwards");
-      default:
-        return t(`settings.panes.${id}`);
-    }
-  };
-  const vaultSection = (VAULT_SECTIONS as readonly string[]).includes(pane);
+  const { activate, requestCloseTab } = useStore.getState();
   return (
-    <>
-      {!vaultSection && <Title mono={false}>{t("phone.settings")}</Title>}
-      <div role="tablist" aria-label={t("phone.settings")} className="flex flex-none gap-1 overflow-x-auto px-3 py-2">
-        {[...SETTINGS_PANES, ...VAULT_SECTIONS].map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={pane === id}
-            className={cx("btn min-h-9 flex-none px-3", pane === id && "btn-primary")}
-            onClick={() => setPane(id)}
-          >
-            {label(id)}
-          </button>
-        ))}
+    <Sheet label={t("phone.sessionList.title")} onClose={onClose}>
+      <SheetTitle>{t("phone.sessionList.title")}</SheetTitle>
+      <div role="list" aria-label={t("phone.sessionList.title")} className="min-h-0 flex-1 overflow-y-auto pb-(--safe-bottom)">
+        {tabs.map((tab) => {
+          const live = tabLive(tab);
+          const color = tabColor(tab);
+          return (
+            <div key={tab.id} role="listitem" className="phone-row !py-0 !pr-0">
+              <button
+                type="button"
+                className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 text-left"
+                onClick={() => {
+                  onClose();
+                  activate(tab.id);
+                }}
+              >
+                <span className="flex w-5 flex-none justify-center">{color ? <HostMark color={color} size={12} /> : <SquareTerminal size={16} className="text-ink2" />}</span>
+                <span className="phone-row-title min-w-0 flex-1">{tabTitle(tab)}</span>
+                <Lamp tone={live.tone} hollow={live.hollow} />
+              </button>
+              <button
+                type="button"
+                className="flex h-[52px] w-12 flex-none items-center justify-center text-ink3"
+                aria-label={t("phone.sessionList.close", { name: tabTitle(tab) })}
+                onClick={() => {
+                  if (tabs.length === 1) onClose();
+                  requestCloseTab(tab.id);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+          );
+        })}
       </div>
-      {vaultSection ? (
-        <div role="tabpanel" className="relative flex min-h-0 flex-1 flex-col">
-          {pane === "keys" && <KeysView />}
-          {pane === "knownHosts" && <KnownHostsView />}
-          {pane === "forwards" && <ForwardsView />}
-        </div>
-      ) : (
-        <div role="tabpanel" className="selectable min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-          {pane === "general" && <GeneralPane />}
-          {pane === "terminal" && <TerminalPane />}
-          {pane === "connections" && <ConnectionsPane />}
-          {pane === "vault" && <VaultPane />}
-        </div>
-      )}
-    </>
+    </Sheet>
   );
 }
 

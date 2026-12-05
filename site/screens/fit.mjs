@@ -31,6 +31,8 @@ const root = join(here, "..", "..");
 // The default sizes of the windows (src-tauri/tauri.conf.json, settings_window.rs).
 const MAIN = { width: 1280, height: 820 };
 const SETTINGS = { width: 760, height: 640 };
+// A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
+const PHONE = { width: 390, height: 844, mobile: true };
 export const SCENES = {
   hosts: MAIN,
   hostEditor: MAIN,
@@ -60,6 +62,18 @@ export const SCENES = {
   "settings-terminal": SETTINGS,
   "settings-connections": SETTINGS,
   "settings-vault": SETTINGS,
+  "phone-hosts": PHONE,
+  "phone-terminal": PHONE,
+  "phone-environments": PHONE,
+  "phone-environments-ios": PHONE,
+  "phone-hostEditor": PHONE,
+  "phone-snippets": PHONE,
+  "phone-settings": PHONE,
+  "phone-vault": PHONE,
+  "phone-keys": PHONE,
+  "phone-knownHosts": PHONE,
+  "phone-forwards": PHONE,
+  "phone-lock": PHONE,
 };
 const LANGS = ["en", "ru", "zh-Hans"];
 

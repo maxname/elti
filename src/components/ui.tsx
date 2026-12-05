@@ -513,7 +513,7 @@ export function Sheet({
 /** The opening of a form sheet. */
 export function SheetTitle({ mark, children }: { mark?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-none items-center gap-[9px] px-6 pt-[18px] pb-[14px]">
+    <div className="sheet-title flex flex-none items-center gap-[9px] px-6 pt-[18px] pb-[14px]">
       {mark}
       <h2 className="min-w-0 truncate text-[15px] leading-5 font-semibold">{children}</h2>
     </div>
@@ -522,7 +522,7 @@ export function SheetTitle({ mark, children }: { mark?: ReactNode; children: Rea
 
 /** The rows of a form sheet. */
 export function SheetForm({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto px-6 pt-1 pb-[18px]">{children}</div>;
+  return <div className="sheet-form flex min-h-0 flex-col gap-2.5 overflow-y-auto px-6 pt-1 pb-[18px]">{children}</div>;
 }
 
 /** "Label — field". Labels are sentence case and sit right-aligned in one column. */
@@ -539,9 +539,9 @@ export function FormRow({
   children: ReactNode;
 }) {
   return (
-    <div className={cx("flex min-h-6 gap-2.5", top ? "items-start" : "items-center")}>
-      {/* One line, in a column as wide as the language needs (--form-label in styles.css). */}
-      <label htmlFor={htmlFor} className="w-(--form-label) flex-none text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
+    <div className={cx("form-row flex min-h-6 gap-2.5", top ? "items-start" : "items-center")}>
+      {/* One line, in a column as wide as the language needs (--form-label in styles.css); on a phone, above the field. */}
+      <label htmlFor={htmlFor} className="form-label w-(--form-label) flex-none text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
         {label}
       </label>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>

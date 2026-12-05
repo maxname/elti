@@ -845,7 +845,7 @@ function FindBar({
  * arrives. Shells that asked for bracketed paste take a paste as text, and
  * are not asked about.
  */
-function PasteSheet({
+export function PasteSheet({
   lines,
   target,
   onPaste,
@@ -912,6 +912,6 @@ function PasteSheet({
   );
 }
 
-function firstLine(script: string): string {
+export function firstLine(script: string): string {
   return script.trim().split("\n", 1)[0];
 }

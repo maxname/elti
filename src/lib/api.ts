@@ -14,7 +14,7 @@ export interface Capabilities {
   mobile?: boolean;
   /** A shell on this device: not on iOS; on Android, the system's `sh`. */
   localTerminal: boolean;
-  /** Environments to list: shells on this device (not on iOS). Left out by cores from before them. */
+  /** Environments to list: shells on this device (none on iOS) and containers on the saved hosts. Left out by cores from before them. */
   environments?: boolean;
   sshAgent: boolean;
   sshConfigImport: boolean;
@@ -328,7 +328,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface VaultLocation {
   file: string;
-  keyKept: "keychain" | "credentialManager" | "secretService" | "keyFile";
+  keyKept: "keychain" | "credentialManager" | "secretService" | "androidKeystore" | "keyFile";
 }
 
 export interface Group {
@@ -745,6 +745,9 @@ export type CliInstall =
 /** What last locked or unlocked the vault (`sshterm_core::vault::lock::LockEvent`). */
 export type LockEvent = "opened" | "touchId" | "password" | "manual" | "sleep" | "idle";
 
+/** Touch ID (a Mac, an iPhone with a home button), Face ID, or Android's fingerprint or face unlock. */
+export type Biometry = "touchId" | "faceId" | "fingerprint" | "face";
+
 /** The vault's lock (`src-tauri/src/lock.rs`), also the payload of the `vault-lock` event. */
 export interface VaultLock {
   locked: boolean;
@@ -753,8 +756,10 @@ export interface VaultLock {
   how: LockEvent;
   /** "system": macOS asks (Touch ID, the account password); "password": the vault's own. */
   unlockWith: "system" | "password";
-  /** The Mac has Touch ID ready. */
+  /** The Mac has Touch ID ready; a phone, Face ID, Touch ID or a fingerprint. */
   touchId: boolean;
+  /** Which, when `touchId` (`src-tauri/src/lock.rs`): the words a phone shows depend on it. Absent from older cores. */
+  biometry?: Biometry | null;
   /** The vault has a password of its own. */
   passwordSet: boolean;
   /** There is a way back in, so the vault may be locked. */

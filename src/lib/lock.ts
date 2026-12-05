@@ -5,11 +5,11 @@
 
 import { create } from "zustand";
 
-import { type ImportSummary, type VaultLock, api, isCancelled } from "./api";
+import { type Biometry, type ImportSummary, type VaultLock, api, isCancelled } from "./api";
 import { errorText } from "./errors";
 import { isShortcut } from "./shortcuts";
 import { locale, sentences, t } from "./i18n";
-import { type Os, onThisMachine } from "./platform";
+import { type Os, isPhone, onThisMachine } from "./platform";
 import { useStore } from "./store";
 
 interface LockState {
@@ -91,17 +91,27 @@ function fixMonth(day: string): string {
 }
 
 /** The line beside the lamp in Settings: "Unlocked with Touch ID today at 08:54". */
-export function lockLine(lock: VaultLock, now = Date.now()): string {
+export function lockLine(lock: VaultLock, now = Date.now(), os: Os = ""): string {
   const when = lockMoment(lock.since, now);
   if (lock.locked) return t("lock.now.locked", { when });
   switch (lock.how) {
     case "touchId":
-      return t("lock.now.touchId", { when });
+      return t(`lock.now.${biometryOf(lock, os)}`, { when });
     case "password":
-      return lock.unlockWith === "system" ? t("lock.now.accountPassword", { when }) : t("lock.now.vaultPassword", { when });
+      if (lock.unlockWith !== "system") return t("lock.now.vaultPassword", { when });
+      return t(isPhone(os) ? "lock.now.passcode" : "lock.now.accountPassword", { when });
     default:
       return t("lock.now.opened", { when });
   }
+}
+
+/**
+ * Which biometry the lock speaks of: what the core says is set up, or, when
+ * none is, what this kind of device usually has (Face ID on an iPhone, a
+ * fingerprint on Android, Touch ID on a Mac).
+ */
+export function biometryOf(lock: Pick<VaultLock, "biometry">, os: Os): Biometry {
+  return lock.biometry ?? (os === "ios" ? "faceId" : os === "android" ? "fingerprint" : "touchId");
 }
 
 /** Why the vault is locked, for the main window: "Locked after 15 minutes without use, today at 18:42." */
@@ -109,7 +119,7 @@ export function lockReason(lock: VaultLock, idleMinutes: number, os: Os, now = D
   const when = lockMoment(lock.since, now);
   switch (lock.how) {
     case "sleep":
-      return t(onThisMachine(os, { mac: "lock.screen.sleepMac", windows: "lock.screen.sleepWindows", other: "lock.screen.sleep" } as const), { when });
+      return t(onThisMachine(os, { mac: "lock.screen.sleepMac", windows: "lock.screen.sleepWindows", other: "lock.screen.sleep", phone: "lock.screen.sleepPhone" } as const), { when });
     case "idle":
       return t("lock.screen.idle", { when, after: idleLabel(idleMinutes) });
     default:

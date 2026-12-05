@@ -277,7 +277,7 @@ function RunsOnCell({ snippet, hosts }: { snippet: Snippet; hosts: Host[] }) {
   }
 }
 
-function SnippetDetails({
+export function SnippetDetails({
   snippet,
   hosts,
   onRun,
@@ -614,7 +614,7 @@ export function RunQuestion({
 const LOCAL = "__local__";
 
 /** Picks where a snippet that runs in a terminal goes from here: a new session on a host, or a local shell. */
-function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: Host | null): void; onClose(): void }) {
+export function RunSheet({ snippet, onRun, onClose }: { snippet: Snippet; onRun(host: Host | null): void; onClose(): void }) {
   const hosts = useStore((s) => s.vault.hosts);
   const localTerminal = useStore((s) => s.info?.capabilities.localTerminal);
   const os = useOs();

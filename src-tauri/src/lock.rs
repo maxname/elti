@@ -57,6 +57,10 @@ pub struct VaultLock {
     pub unlock_with: &'static str,
     /// The Mac has Touch ID ready; a phone, Face ID, Touch ID or a fingerprint.
     pub touch_id: bool,
+    /// Which, when `touch_id`: "touchId" (a Mac, an iPhone with a home
+    /// button), "faceId", "fingerprint" or "face" (Android). The words a
+    /// phone shows depend on it.
+    pub biometry: Option<&'static str>,
     /// The vault has a password of its own (where it unlocks with one).
     pub password_set: bool,
     /// Whether the vault can be locked now: only when there is a way back in.
@@ -80,16 +84,26 @@ fn touch_id() -> bool {
     false
 }
 
+/// Which biometry `touch_id` is (see `VaultLock::biometry`).
+fn biometry(touch_id: bool) -> Option<&'static str> {
+    #[cfg(mobile)]
+    return crate::mobile::biometry_kind().filter(|_| touch_id);
+    #[cfg(not(mobile))]
+    touch_id.then_some("touchId")
+}
+
 /// Whether there is a way to unlock the vault once it is locked.
 fn can_unlock(core: &Core) -> bool {
     UNLOCK_WITH == "system" || core.vault.has_unlock_password()
 }
 
 pub fn describe(core: &Core) -> VaultLock {
+    let touch_id = touch_id();
     VaultLock {
         status: core.vault.lock_status(),
         unlock_with: UNLOCK_WITH,
-        touch_id: touch_id(),
+        touch_id,
+        biometry: biometry(touch_id),
         password_set: core.vault.has_unlock_password(),
         can_lock: can_unlock(core),
         closed_sessions: false,

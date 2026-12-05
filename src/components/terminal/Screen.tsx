@@ -40,6 +40,8 @@ export interface ScreenControl {
   readonly open: boolean;
   /** Whether the shell takes a paste as text (bracketed paste) rather than running it line by line. */
   readonly bracketed: boolean;
+  /** Whether the program asked for the arrows' application form (`ESC O A`, as vim and less do): the phone's key row sends what it asked for. */
+  readonly applicationCursor: boolean;
 }
 
 export interface FindOptions {
@@ -424,6 +426,9 @@ export function Screen({
       },
       get bracketed() {
         return term.modes.bracketedPasteMode;
+      },
+      get applicationCursor() {
+        return term.modes.applicationCursorKeysMode;
       },
     };
 

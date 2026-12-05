@@ -311,3 +311,21 @@ site-search button[data-open-modal] {
     display: none;
   }
 }
+
+/* The phone app's screenshots: phones in a row, wrapping on a narrow page. */
+.sl-markdown-content .phone-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 45%), 1fr));
+  gap: 1rem;
+  margin: 1.75rem 0;
+}
+.sl-markdown-content .phone-shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.45);
+}

@@ -239,8 +239,9 @@ describe("colours", () => {
   });
 
   it("name only tokens that are there", () => {
-    // Custom properties a rule or a component sets for itself, and Tailwind's own.
-    const local = new Set(["--lamp", "--i2", "--i3", "--tag-ring", "--btn-ring", "--under", "--row"]);
+    // Custom properties a rule or a component sets for itself, and Tailwind's own;
+    // the phone's safe areas and the height the keyboard leaves (`.phone`, src/lib/layout.ts).
+    const local = new Set(["--lamp", "--i2", "--i3", "--tag-ring", "--btn-ring", "--under", "--row", "--phone-height", "--safe-top", "--safe-right", "--safe-bottom", "--safe-left"]);
     const named = new Set<string>();
     for (const text of [css, ...Object.values(SOURCES)]) {
       for (const [, name] of text.matchAll(/var\((--[\w-]+)/g)) named.add(name);

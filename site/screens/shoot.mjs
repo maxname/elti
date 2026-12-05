@@ -35,6 +35,8 @@ const out = join(here, "..", "src", "assets", "screens");
 
 const MAIN = { width: 1280, height: 800 };
 const SETTINGS = { width: 760, height: 640 };
+// A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
+const PHONE = { width: 390, height: 844, mobile: true };
 const SCENES = {
   hosts: MAIN,
   split: MAIN,
@@ -47,6 +49,11 @@ const SCENES = {
   knownHosts: MAIN,
   palette: MAIN,
   "settings-vault": SETTINGS,
+  "phone-hosts": PHONE,
+  "phone-terminal": PHONE,
+  "phone-environments": PHONE,
+  "phone-environments-ios": PHONE,
+  "phone-vault": PHONE,
   "settings-terminal": SETTINGS,
   "settings-general": SETTINGS,
 };
