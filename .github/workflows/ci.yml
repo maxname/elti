@@ -434,10 +434,12 @@ jobs:
 
       # A throwaway sshd with a password, which the emulator reaches at
       # 10.0.2.2:2222. The password is a test one, for this container only.
+      # The user's shell is bash, which the shell integration hooks, so the
+      # session keeps a command journal to check.
       - name: Start a test sshd
         run: |
           docker run -d --name sshd -p 2222:22 alpine:3.21 sh -c \
-            'apk add --no-cache openssh >/dev/null && ssh-keygen -A && adduser -D elti && echo "elti:elti-e2e-only" | chpasswd && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes'
+            'apk add --no-cache openssh bash >/dev/null && ssh-keygen -A && adduser -D -s /bin/bash elti && echo "elti:elti-e2e-only" | chpasswd && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes'
           for _ in $(seq 1 60); do
             docker logs sshd 2>&1 | grep -q "Server listening" && break
             sleep 1

@@ -21,6 +21,14 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  BILLING_PROVIDER?: string;
+  LAVA_CHECKOUT_ENABLED?: string;
+  LAVA_API_KEY?: string;
+  LAVA_WEBHOOK_SECRET?: string;
+  LAVA_PRODUCT_PRO?: string;
+  LAVA_OFFER_PRO_MONTHLY?: string;
+  LAVA_OFFER_PRO_ANNUAL?: string;
+  LAVA_CURRENCY?: string;
   PADDLE_API_KEY?: string;
   PADDLE_WEBHOOK_SECRET?: string;
   PADDLE_PRICE_PRO_MONTHLY?: string;

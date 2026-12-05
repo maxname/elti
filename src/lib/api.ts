@@ -1254,6 +1254,8 @@ export const api = {
   phoneFilesImport: (tab: Id) => invoke<FileEntry[]>("phone_files_import", { tab }),
   phoneFilesExport: (path: string) => invoke<void>("phone_files_export", { path }),
   phoneFilesCleanup: (tab: Id) => invoke<void>("phone_files_cleanup", { tab }),
+  /** On a phone: the journal's commands to a document the system's save dialog places, CSV or JSON as `name` ends; false when cancelled. */
+  phoneJournalExport: (entries: JournalEntry[], name: string) => invoke<boolean>("phone_journal_export", { entries, name }),
   /**
    * For each of `names`, what in the local folder `path` it would land on: the same name, or
    * one its file system takes as the same ("Readme" for "README" on APFS or NTFS, NFC for NFD).

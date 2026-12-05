@@ -254,7 +254,7 @@ paths:
                   intent_id: { $ref: '#/components/schemas/Id' }
                   url: { type: string, format: uri }
         '202':
-          description: Paddle creation is pending. Retry with the same idempotency key and body.
+          description: Checkout creation or reconciliation is pending. Retry with the same idempotency key and body.
           headers:
             Retry-After: { $ref: '#/components/headers/RetryAfter' }
         '409': { $ref: '#/components/responses/Error' }
@@ -262,7 +262,7 @@ paths:
   /v1/billing/portal:
     post:
       operationId: createCustomerPortal
-      summary: Open a temporary Paddle portal session for an owned billing scope
+      summary: Open the payment provider portal for an owned billing scope
       requestBody:
         required: true
         content:
@@ -273,7 +273,7 @@ paths:
                 workspace_id: { $ref: '#/components/schemas/Id' }
       responses:
         '200':
-          description: Temporary customer portal URL. Omit workspace_id for personal billing.
+          description: Customer portal URL. Omit workspace_id for personal billing.
           content:
             application/json:
               schema:
@@ -282,6 +282,36 @@ paths:
                 properties:
                   url: { type: string, format: uri }
         default: { $ref: '#/components/responses/Error' }
+  /v1/billing/stop-renewal:
+    post:
+      operationId: stopRenewal
+      summary: Turn off renewal for the authenticated account's lava.top subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '204': { description: Renewal is off. Paid access remains valid through its verified expiry. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/webhooks/lava:
+    post:
+      operationId: receiveLavaWebhook
+      summary: Authenticate and durably enqueue a lava.top billing event
+      description: Requires the documented lava.top source IP as seen by Cloudflare. Limit the JSON body to 256 KiB.
+      security:
+        - lavaWebhookKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: 'Event persisted, already received or explicitly ignored.' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /v1/webhooks/paddle:
     post:
       operationId: receivePaddleWebhook
@@ -668,6 +698,10 @@ paths:
 components:
   securitySchemes:
     session: { type: http, scheme: bearer, bearerFormat: opaque }
+    lavaWebhookKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
     paddleSignature: { type: apiKey, in: header, name: Paddle-Signature, description: Paddle HMAC-SHA256 signature over the raw body and timestamp. }
   parameters:
     IdempotencyKey:

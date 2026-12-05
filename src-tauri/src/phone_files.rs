@@ -133,6 +133,42 @@ mod native {
         return export_ios(app, file);
     }
 
+    /// `bytes` to a document the user names with the system's dialog,
+    /// offered as `name`: Android's save dialog, which gives back a
+    /// content URI only the fs plugin can write; on iOS, a file of Elti's
+    /// cache handed to the document picker as a copy. False when the dialog
+    /// was cancelled (Android; iOS says nothing back).
+    pub fn save(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<bool, Described> {
+        if !valid_name(name) {
+            return Err(failed("the document has an invalid name"));
+        }
+        #[cfg(target_os = "android")]
+        {
+            let Some(target) = app.dialog().file().set_file_name(name).blocking_save_file() else {
+                return Ok(false);
+            };
+            let mut options = tauri_plugin_fs::OpenOptions::new();
+            options.write(true).truncate(true).create(true);
+            let mut out = app.fs().open(target, options).map_err(failed)?;
+            std::io::Write::write_all(&mut out, bytes).map_err(failed)?;
+            Ok(true)
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let dir = app
+                .path()
+                .app_cache_dir()
+                .map_err(failed)?
+                .join("exports")
+                .join(Uuid::new_v4().to_string());
+            fs::create_dir_all(&dir).map_err(failed)?;
+            let file = dir.join(name);
+            fs::write(&file, bytes).map_err(failed)?;
+            export_ios(app, file)?;
+            Ok(true)
+        }
+    }
+
     #[cfg(target_os = "ios")]
     fn export_ios(app: &AppHandle, file: PathBuf) -> Result<(), Described> {
         use objc2::MainThreadMarker;
@@ -215,6 +251,26 @@ pub fn phone_files_export(app: AppHandle, path: String) -> Result<(), Described>
     #[cfg(desktop)]
     {
         let _ = (app, path);
+        Err(unsupported())
+    }
+}
+
+/// The journal's commands (a session's, as its Journal page shows them) to a
+/// document on the phone, CSV or JSON as `name` ends: the system's save
+/// dialog chooses where. False when it was cancelled.
+#[tauri::command(async)]
+pub fn phone_journal_export(
+    app: AppHandle,
+    entries: Vec<sshterm_core::journal::Entry>,
+    name: String,
+) -> Result<bool, Described> {
+    let bytes = sshterm_core::journal::render(&entries, std::path::Path::new(&name))
+        .map_err(|error| error.describe())?;
+    #[cfg(mobile)]
+    return native::save(&app, &name, &bytes);
+    #[cfg(desktop)]
+    {
+        let _ = (app, bytes);
         Err(unsupported())
     }
 }

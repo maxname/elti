@@ -644,6 +644,40 @@ function rowNamed(text: string) {
   row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
 }
 
+/** A morning's work on staging-api, as its journal kept it; the last command still running. */
+function seedJournal(paneId: string) {
+  const at = NOW - 40 * MIN;
+  const cast = { path: "/demo/recordings/elti-1-a-0001.cast", at: 0 };
+  const lines: [string, number, number | null, string][] = [
+    ["cd /srv/api", 120, 0, "/home/deploy"],
+    ["git pull --ff-only", 2_300, 0, "/srv/api"],
+    ["docker compose build api", 94_000, 0, "/srv/api"],
+    ["docker compose up -d api", 6_100, 0, "/srv/api"],
+    ["curl -fsS localhost:8080/health", 380, 7, "/srv/api"],
+    ["journalctl -u api --since '10 min ago' | grep -i error", 1_200, 1, "/srv/api"],
+    ["docker compose logs --tail=200 api", 900, 0, "/srv/api"],
+    ["sudo systemctl restart nginx", 1_700, 0, "/srv/api"],
+    ["curl -fsS localhost:8080/health", 210, 0, "/srv/api"],
+    ["tail -f /var/log/nginx/access.log", -1, null, "/srv/api"],
+  ];
+  let started = at;
+  lines.forEach(([command, took, exitCode, folder], index) => {
+    useJournal.getState().note(paneId, {
+      journal: "elti-1-a",
+      id: index + 1,
+      command,
+      startedAt: started,
+      endedAt: took < 0 ? null : started + took,
+      exitCode,
+      folder,
+      host: "staging-api",
+      cast: { ...cast, at: (started - at) / 1000 },
+      file: "/demo/recordings/elti-1-a.journal.jsonl",
+    });
+    started += Math.max(took, 0) + 45_000;
+  });
+}
+
 async function main() {
   await document.fonts.load('13px "JetBrains Mono Variable"').catch(() => undefined);
   await document.fonts.load('bold 13px "JetBrains Mono Variable"').catch(() => undefined);
@@ -764,36 +798,7 @@ async function main() {
       await wait(700);
       const tab = useStore.getState().tabs.at(-1)!;
       const paneId = tab.kind === "terminal" ? tab.panes[0].id : "";
-      const at = NOW - 40 * MIN;
-      const cast = { path: "/demo/recordings/elti-1-a-0001.cast", at: 0 };
-      const lines: [string, number, number | null, string][] = [
-        ["cd /srv/api", 120, 0, "/home/deploy"],
-        ["git pull --ff-only", 2_300, 0, "/srv/api"],
-        ["docker compose build api", 94_000, 0, "/srv/api"],
-        ["docker compose up -d api", 6_100, 0, "/srv/api"],
-        ["curl -fsS localhost:8080/health", 380, 7, "/srv/api"],
-        ["journalctl -u api --since '10 min ago' | grep -i error", 1_200, 1, "/srv/api"],
-        ["docker compose logs --tail=200 api", 900, 0, "/srv/api"],
-        ["sudo systemctl restart nginx", 1_700, 0, "/srv/api"],
-        ["curl -fsS localhost:8080/health", 210, 0, "/srv/api"],
-        ["tail -f /var/log/nginx/access.log", -1, null, "/srv/api"],
-      ];
-      let started = at;
-      lines.forEach(([command, took, exitCode, folder], index) => {
-        useJournal.getState().note(paneId, {
-          journal: "elti-1-a",
-          id: index + 1,
-          command,
-          startedAt: started,
-          endedAt: took < 0 ? null : started + took,
-          exitCode,
-          folder,
-          host: "staging-api",
-          cast: { ...cast, at: (started - at) / 1000 },
-          file: "/demo/recordings/elti-1-a.journal.jsonl",
-        });
-        started += Math.max(took, 0) + 45_000;
-      });
+      seedJournal(paneId);
       press(t("terminal.journal.show"));
       await wait(300);
       const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
@@ -1010,6 +1015,25 @@ async function main() {
       const tab = useStore.getState().tabs.at(-1);
       if (tab?.kind === "terminal") store.splitPane(tab.focus, "right", HOSTS[4]);
       await wait(700);
+      break;
+    }
+    case "phone-journal":
+    case "phone-journal-entry":
+    case "phone-journal-rerun":
+    case "phone-journal-export": {
+      store.openTerminal(HOSTS[4]);
+      await until(() => Boolean(document.querySelector("[data-session]")));
+      const tab = useStore.getState().tabs.at(-1)!;
+      seedJournal(tab.kind === "terminal" ? tab.panes[0].id : "");
+      press(t("terminal.journal.title"));
+      await until(() => Boolean(document.querySelector("[data-phone-journal] [role=listitem]")));
+      if (scene === "phone-journal-export") press(t("terminal.journal.export"));
+      if (scene === "phone-journal-entry" || scene === "phone-journal-rerun") {
+        document.querySelectorAll<HTMLElement>("[data-phone-journal] [role=listitem] button")[5]?.click();
+        await wait(200);
+        if (scene === "phone-journal-rerun") press(t("terminal.journal.rerun"));
+      }
+      await wait(250);
       break;
     }
     case "phone-files":

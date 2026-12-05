@@ -774,6 +774,40 @@ pub async fn account_logout(app: AppHandle, state: State<'_, AccountState>) -> C
     Ok(())
 }
 
+fn billing_portal_url(url: &str) -> bool {
+    url == "https://app.lava.top/ru/my-purchases"
+        || [
+            "sandbox-customer-portal.paddle.com",
+            "customer-portal.paddle.com",
+        ]
+        .iter()
+        .any(|host| external(url, host, None))
+}
+
+#[cfg(test)]
+mod billing_portal_tests {
+    use super::billing_portal_url;
+
+    #[test]
+    fn accepts_the_lava_purchases_page_and_paddle_sessions() {
+        for url in [
+            "https://app.lava.top/ru/my-purchases",
+            "https://sandbox-customer-portal.paddle.com/session/test",
+            "https://customer-portal.paddle.com/session/test",
+        ] {
+            assert!(billing_portal_url(url));
+        }
+        for url in [
+            "http://app.lava.top/ru/my-purchases",
+            "https://app.lava.top/ru/my-purchases?redirect=example",
+            "https://app.lava.top/ru/other",
+            "https://app.lava.top.invalid/ru/my-purchases",
+        ] {
+            assert!(!billing_portal_url(url));
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn account_portal(app: AppHandle, state: State<'_, AccountState>) -> Command<()> {
     let mut account = state.0.lock().await;
@@ -787,13 +821,7 @@ pub async fn account_portal(app: AppHandle, state: State<'_, AccountState>) -> C
         url: String,
     }
     let portal: Portal = read(response).await.map_err(|e| e.describe())?;
-    if ![
-        "sandbox-customer-portal.paddle.com",
-        "customer-portal.paddle.com",
-    ]
-    .iter()
-    .any(|host| external(&portal.url, host, None))
-    {
+    if !billing_portal_url(&portal.url) {
         return Err(error("accountUnavailable").describe());
     }
     app.opener()
