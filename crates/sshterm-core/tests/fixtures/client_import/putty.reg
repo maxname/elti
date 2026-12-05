@@ -1,0 +1,10 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions\Test%20PPK]
+"HostName"="db.example.test"
+"PortNumber"=dword:00000898
+"Protocol"="ssh"
+"UserName"="deploy"
+"PublicKeyFile"="fixture.ppk"
+"PortForwardings"="L15432=database:5432,D1080=,R127.0.0.1:8080=localhost:80"
+"RemoteCommand"="df -h"

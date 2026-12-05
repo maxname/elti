@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RoyalDocument>
+  <RoyalFolder><ID>f1</ID><Name>Prod</Name></RoyalFolder>
+  <RoyalSSHConnection>
+    <ID>h1</ID><ParentID>f1</ParentID><Name>Database</Name><URI>db.example.test</URI>
+    <Port>2200</Port><CredentialUsername>deploy</CredentialUsername>
+  </RoyalSSHConnection>
+</RoyalDocument>

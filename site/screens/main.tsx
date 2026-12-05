@@ -280,6 +280,20 @@ mockIPC(
           loginMissing: null,
         };
       }
+      case "plugin:dialog|open":
+        if (scene === "clientImport") return "/Users/demo/Downloads/MobaXterm.ini";
+        return null;
+      case "client_import_preview":
+        return {
+          revision: "demo",
+          skipped: 0,
+          snippets: [{ name: "Disk usage", duplicate: false }],
+          hosts: [
+            { name: "lab-gateway", address: "edge.example.net", user: "deploy", port: 22, group: "Lab", jump: "", jumpIndex: null, key: null, forwards: 0, duplicate: false },
+            { name: "lab-db", address: "10.0.4.12", user: "postgres", port: 2222, group: "Lab/Databases", jump: "lab-gateway", jumpIndex: 0, key: "database.ppk", forwards: 0, duplicate: false },
+            { name: "staging-api", address: "staging.northwind.dev", user: "deploy", port: 22, group: "Staging", jump: "", jumpIndex: null, key: null, forwards: 0, duplicate: true },
+          ],
+        };
       case "vault_location":
         if (phone) return { file: phone === "ios" ? "/var/mobile/Containers/Data/Application/Elti/Library/Application Support/vault.bin" : "/data/user/0/sh.elti.app/files/vault.bin", keyKept: phone === "ios" ? "keychain" : "androidKeystore" };
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
@@ -588,6 +602,18 @@ async function main() {
     case "knownHosts":
       await vaultScene("knownHosts", "staging.northwind.dev");
       break;
+    case "clientImport": {
+      await vaultScene("hosts");
+      press(t("clientImport.title"));
+      await until(() => !!document.querySelector('[role="dialog"] select'));
+      const source = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+      source.value = "mobaXterm";
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(100);
+      document.querySelector<HTMLFormElement>('form[role="dialog"]')?.requestSubmit();
+      await until(() => !!document.querySelector('[role="dialog"] [role="table"]'));
+      break;
+    }
     case "importKnownHosts":
       await vaultScene("knownHosts");
       press(t("importKnownHosts.button"));

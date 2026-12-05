@@ -27,7 +27,7 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
-import { type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
+import { type ClientImportReport, type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
@@ -36,6 +36,7 @@ import { type Os, onThisMachine } from "../lib/platform";
 import { type SortKeys, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { HostEditor } from "./HostEditor";
+import { ClientImportSheet } from "./ClientImportSheet";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
@@ -80,7 +81,7 @@ export function HostsView() {
   const [deleting, setDeleting] = useState<Host | null>(null);
   const [renaming, setRenaming] = useState<Group | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<"source" | "config" | false>(false);
 
   const connected = useMemo(
     () => new Set(allPanes(tabs).flatMap((pane) => (pane.status === "open" ? [pane.hostId] : []))),
@@ -142,18 +143,21 @@ export function HostsView() {
   useEffect(() => {
     if (!vaultRequest) return;
     if (vaultRequest === "newHost") setEditing("new");
-    else setImporting(true);
+    else setImporting("config");
     useStore.getState().requestVaultSheet(null);
   }, [vaultRequest]);
 
   // The file is read first; what to take from it is chosen in a sheet.
-  const importConfig = () => setImporting(true);
-  const imported = (report: ImportReport) => {
+  const importConfig = () => setImporting("config");
+  const importSource = () => setImporting("source");
+  const imported = (report: ImportReport | ClientImportReport) => {
     void useStore.getState().refreshVault();
     const parts = [t("hosts.imported.hosts", { count: report.imported })];
     if (report.keys) parts.push(t("hosts.imported.keys", { count: report.keys }));
     if (report.skipped) parts.push(t("hosts.imported.skipped", { count: report.skipped }));
-    notify(sentences(sentence(clauses(parts)), report.notes.length > 0 ? errorText(report.notes[0]) : ""));
+    if ("snippets" in report && report.snippets) parts.push(t("clientImport.snippets", { count: report.snippets }));
+    if ("forwards" in report && report.forwards) parts.push(t("clientImport.forwards", { count: report.forwards }));
+    notify(sentences(sentence(clauses(parts)), "notes" in report && report.notes.length > 0 ? errorText(report.notes[0]) : ""));
   };
 
   const toggle = (key: string) =>
@@ -167,7 +171,7 @@ export function HostsView() {
   const filterLabel = filter.kind === "group" ? filterGroup?.name : filter.kind === "tag" ? filter.tag : undefined;
   const empty = vault.hosts.length === 0;
   // On first launch the hosts already in ~/.ssh/config are the quickest start.
-  const offer = useConfigOffer(empty && !!capabilities?.sshConfigImport, importing);
+  const offer = useConfigOffer(empty && !!capabilities?.sshConfigImport, !!importing);
 
   let index = 0;
 
@@ -181,7 +185,7 @@ export function HostsView() {
           {t("hosts.newHost")}
         </Button>
         {capabilities?.sshConfigImport && (
-          <ToolButton label={t("hosts.importConfigTool")} disabled={importing} onClick={importConfig}>
+          <ToolButton label={t("clientImport.title")} disabled={!!importing} onClick={importSource}>
             <Download size={16} />
           </ToolButton>
         )}
@@ -215,10 +219,10 @@ export function HostsView() {
                 offer === null ? undefined : (
                   <FirstLaunch
                     found={offer}
-                    importing={importing}
+                    importing={!!importing}
                     canImport={!!capabilities?.sshConfigImport}
                     os={capabilities?.os ?? ""}
-                    onImport={importConfig}
+                    onImport={offer ? importConfig : importSource}
                     onNew={() => setEditing("new")}
                   />
                 )
@@ -321,7 +325,8 @@ export function HostsView() {
         />
       </StatusRow>
 
-      {importing && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
+      {importing === "source" && <ClientImportSheet onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
+      {importing === "config" && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
       {editing && (
         <HostEditor
           host={editing === "new" ? null : editing}
@@ -453,7 +458,7 @@ function FirstLaunch({
           </Button>
           {canImport && (
             <Button size="lg" disabled={importing} onClick={onImport}>
-              {t("hosts.empty.import")}
+              {t("clientImport.title")}
             </Button>
           )}
         </>

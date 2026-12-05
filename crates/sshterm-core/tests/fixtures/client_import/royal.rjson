@@ -1,0 +1,1 @@
+{"Name":"Example","Objects":[{"Type":"Credential","Name":"Deploy","Username":"deploy"},{"Type":"Folder","Name":"Prod","Objects":[{"Type":"TerminalConnection","TerminalConnectionType":"SSH","Name":"Database","ComputerName":"db.example.test","Port":2200,"Credential":{"Name":"Deploy"}},{"Type":"CommandTask","Name":"Disk usage","Command":"df -h"}]}]}
