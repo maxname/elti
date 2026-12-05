@@ -290,6 +290,7 @@
     "serialFailed": "Serial port error: {{reason}}",
     "requiresSsh": "This operation requires an SSH host.",
     "transportUnavailable": "This protocol is unavailable on this device.",
+    "themeFile": "Choose a supported theme file up to 512 KiB.",
     "castInvalid": "Choose a valid asciinema v2 .cast file of up to 8 MiB.",
     "agentSocketPath": "Enter an absolute path to the agent socket.",
     "keyCertificate": "Paste an OpenSSH user certificate issued for this key.",
@@ -1260,6 +1261,16 @@
       "updateShow": "Show in Settings"
     },
     "terminal": {
+      "gallery": {
+        "scope": "Apply to",
+        "global": "All terminals",
+        "host": "Host: {{name}}",
+        "profile": "Profile: {{name}}",
+        "inherit": "Use global theme",
+        "import": "Import themes…",
+        "export": "Export theme…",
+        "invalid": "Choose an iTerm2, Windows Terminal JSON or base16 YAML theme. Check the colours and the 128-theme limit."
+      },
       "font": "Font",
       "fontSize": "Font size",
       "points": "pt",

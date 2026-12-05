@@ -36,7 +36,7 @@ import {
 import { savedSnippet, startSnippet } from "../lib/snippetRun";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { type RunTab, showInKnownHosts, useStore } from "../lib/store";
-import { terminalColours, terminalGround } from "../lib/terminalLook";
+import { chosenTheme, terminalColours, terminalGround } from "../lib/terminalLook";
 import { useTheme } from "../lib/theme";
 
 // Widths from SnippetRun.dc.html.
@@ -312,11 +312,11 @@ function endOf(row: HostRun): string {
 
 /** The selected host's output, as a terminal would have shown it, under the line it was typed on. */
 function Output({ row, script, canOpen, onOpenTerminal }: { row: HostRun; script: string; canOpen: boolean; onOpenTerminal(): void }) {
-  const colours = useStore((s) => s.settings.terminal.colours);
+  const terminal = useStore((s) => s.settings.terminal);
   const { t } = useTranslation();
   // The colours of a terminal, as the settings and the appearance have them.
   const scheme = useTheme((s) => s.scheme);
-  const set = terminalColours(colours, scheme);
+  const set = terminalColours(chosenTheme(terminal,row.host.id), scheme,terminal.themes);
   const look = set.theme;
   const ground = terminalGround(set, scheme);
   const text = useMemo(() => plainText(row.output), [row.output]);

@@ -9,6 +9,8 @@ import { ArrowLeftRight, type LucideIcon, Lock, ShieldCheck, SlidersHorizontal, 
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ThemeScope } from "./ThemeScope";
+import { exportTheme, importThemes } from "../lib/themeFiles";
 import { AssistantSettings } from "../components/terminal/Assistant";
 import { WindowButtons, useSystemMenu } from "../components/chrome";
 import { Button, Checkbox, Confirm, Lamp, Popup, Refusal, Segmented, TextField, cx } from "../components/ui";
@@ -38,6 +40,7 @@ import {
   type TerminalColours,
   fontsFor,
   isTerminalColours,
+  importedColours,
   terminalColours,
   terminalFont,
   terminalGround,
@@ -545,6 +548,33 @@ export function TerminalPane() {
   const fontKnown = fonts.some(([key]) => key === look.font);
   const { t } = useTranslation();
 
+  const [scope,setScope]=useState("");
+  const [themeError,setThemeError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const scheme=useTheme(s=>s.scheme);
+  const selected=scope ? look.themeOverrides?.[scope] : look.colours;
+  const preview=terminalColours(selected??look.colours,scheme,look.themes);
+  const pick=(value:string)=>{
+    if(!scope) {terminal({colours:value});return;}
+    const themeOverrides={...look.themeOverrides};
+    if(value)themeOverrides[scope]=value;else delete themeOverrides[scope];
+    terminal({themeOverrides});
+  };
+  const loadThemes=async()=>{
+    setThemeError("");setBusy(true);
+    try {
+      const input=await api.themePick();if(!input)return;
+      const palettes=importThemes(input.name,input.text);
+      const themes={...look.themes};
+      if(Object.keys(themes).length+palettes.length>128)throw new Error("limit");
+      for(const palette of palettes)themes[`custom:${crypto.randomUUID()}`]=palette;
+      terminal({themes});
+    } catch {setThemeError(t("settings.terminal.gallery.invalid"));} finally {setBusy(false);}
+  };
+  const saveTheme=async()=>{
+    setThemeError("");setBusy(true);
+    try {await api.themeExport(exportTheme(preview));}catch(error){setThemeError(errorText(error));}finally{setBusy(false);}
+  };
   return (
     <>
       <Row label={t("settings.terminal.font")} htmlFor="set-font">
@@ -559,17 +589,23 @@ export function TerminalPane() {
         <Words quiet>{t("settings.terminal.points")}</Words>
         <Checkbox label={t("settings.terminal.ligatures")} checked={look.ligatures} onChange={(ligatures) => terminal({ ligatures })} />
       </Row>
+      <Row label={t("settings.terminal.gallery.scope")}><ThemeScope value={scope} onChange={setScope} />
+        {scope && <Button size="sm" disabled={!selected} onClick={()=>pick("")}>{t("settings.terminal.gallery.inherit")}</Button>}
+      </Row>
       <Row label={t("settings.terminal.colours")}>
         <div role="radiogroup" aria-label={t("settings.terminal.colours")} className="flex flex-wrap gap-[10px] pt-[3px] pl-[3px]">
           {/* Following the appearance is the default; a key this version does not know follows it too. */}
-          <MatchTile on={!isTerminalColours(look.colours)} onPick={() => terminal({ colours: MATCH_APPEARANCE })} />
-          {Object.entries(TERMINAL_COLOURS).map(([key, colours]) => (
-            <ColoursTile key={key} colours={colours} on={look.colours === key} onPick={() => terminal({ colours: key })} />
+          <MatchTile on={!!selected && !isTerminalColours(selected) && !look.themes?.[selected]} onPick={() => pick(MATCH_APPEARANCE)} />
+          {Object.entries({...TERMINAL_COLOURS, ...Object.fromEntries(Object.entries(look.themes??{}).map(([k,p])=>[k,importedColours(p)]))}).map(([key, colours]) => (
+            <ColoursTile key={key} colours={colours} on={selected === key} onPick={() => pick(key)} />
           ))}
         </div>
       </Row>
       <Row>
-        <Sample settings={settings} />
+        <Button size="sm" disabled={busy} onClick={()=>void loadThemes()}>{t("settings.terminal.gallery.import")}</Button>
+        <Button size="sm" disabled={busy} onClick={()=>void saveTheme()}>{t("settings.terminal.gallery.export")}</Button>
+        <Refusal>{themeError}</Refusal>
+        <Sample settings={settings} colours={preview} />
       </Row>
       <Row label={t("settings.terminal.cursor")}>
         <Segmented
@@ -678,14 +714,14 @@ function MatchTile({ on, onPick }: { on: boolean; onPick(): void }) {
 }
 
 function TileLabel({ on, children }: { on: boolean; children: ReactNode }) {
-  return <span className={cx("max-w-20 text-center text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{children}</span>;
+  return <span className={cx("max-w-20 break-all text-center text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{children}</span>;
 }
 
 /** A few lines of output in the chosen face, size, colours and cursor. */
-function Sample({ settings }: { settings: Settings }) {
+function Sample({ settings, colours }: { settings: Settings; colours:TerminalColours }) {
   const look = settings.terminal;
   const scheme = useTheme((s) => s.scheme);
-  const colours = terminalColours(look.colours, scheme);
+
   const ground = terminalGround(colours, scheme);
   const t = colours.theme;
   const { t: say } = useTranslation();

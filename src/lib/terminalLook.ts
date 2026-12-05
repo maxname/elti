@@ -6,6 +6,8 @@
 import type { ISearchOptions } from "@xterm/addon-search";
 import type { ITheme } from "@xterm/xterm";
 
+import type { Palette } from "./themeFiles";
+import type { Settings } from "./api";
 import type { Scheme } from "./theme";
 
 export interface TerminalFont {
@@ -196,6 +198,27 @@ export const TERMINAL_COLOURS: Record<string, TerminalColours> = {
   },
 };
 
+// Additional opaque grounds for users who do not want the window veil.
+TERMINAL_COLOURS.midnight = {
+  ...TERMINAL_COLOURS.slate, label: "Midnight", ground: "#080F20", swatch: "#080F20",
+  theme: { ...TERMINAL_COLOURS.slate.theme, foreground: "#EEF3FF", blue: "#8AC6FF", cyan: "#82DDDF" },
+};
+TERMINAL_COLOURS.ivory = {
+  ...TERMINAL_COLOURS.paper, label: "Ivory", veil: false, ground: "#FFFDF5", swatch: "#FFFDF5",
+  theme: { ...TERMINAL_COLOURS.paper.theme, foreground: "#332A1C", red: "#9C313A", green: "#336632" },
+};
+
+const ansiKeys = ["black","red","green","yellow","blue","magenta","cyan","white","brightBlack","brightRed","brightGreen","brightYellow","brightBlue","brightMagenta","brightCyan","brightWhite"];
+export function importedColours(palette: Palette): TerminalColours {
+  const rgb=[1,3,5].map(i=>parseInt(palette.background.slice(i,i+2),16));
+  const light = rgb[0]*0.2126 + rgb[1]*0.7152 + rgb[2]*0.0722 > 140;
+  return {label:palette.name,ground:palette.background,swatch:palette.background,scheme:light?"light":"dark",veil:false,theme:{...(light?ON_LIGHT:ON_DARK),foreground:palette.foreground,cursor:palette.cursor??palette.foreground,cursorAccent:palette.background,...(palette.selection?{selectionBackground:palette.selection}:{}),...Object.fromEntries(ansiKeys.map((key,i)=>[key,palette.ansi[i]]))}};
+}
+export function chosenTheme(look:Settings["terminal"],host?:string|null,profile?:string|null):string {
+  const target=host?`host:${host}`:profile?`profile:${profile}`:"";
+  return look.themeOverrides?.[target] ?? look.colours;
+}
+
 /**
  * The setting that follows the appearance: Ember on dark, Paper on light
  * (LightTerminal.dc.html). The default; any other key is a set chosen, kept
@@ -211,7 +234,8 @@ export const MATCHING: Record<Scheme, string> = { dark: "ember", light: "paper" 
  * `scheme`. A key this version does not know follows the appearance, as the
  * default does.
  */
-export function terminalColours(key: string, scheme: Scheme): TerminalColours {
+export function terminalColours(key: string, scheme: Scheme, library?: Record<string,Palette>): TerminalColours {
+  if(library && key.startsWith("custom:") && Object.hasOwn(library,key))return importedColours(library[key]);
   return isTerminalColours(key) ? TERMINAL_COLOURS[key] : TERMINAL_COLOURS[MATCHING[scheme]];
 }
 

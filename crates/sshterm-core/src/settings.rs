@@ -264,6 +264,32 @@ impl From<Appearance> for String {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Palette {
+    pub name: String,
+    pub foreground: String,
+    pub background: String,
+    pub ansi: [String; 16],
+    pub cursor: Option<String>,
+    pub selection: Option<String>,
+}
+impl Palette {
+    fn valid(&self) -> bool {
+        fn colour(s: &str) -> bool {
+            s.len() == 7
+                && s.starts_with('#')
+                && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        }
+        !self.name.trim().is_empty()
+            && self.name.chars().count() <= 128
+            && self.ansi.iter().all(|s| colour(s))
+            && colour(&self.foreground)
+            && colour(&self.background)
+            && self.cursor.as_deref().is_none_or(colour)
+            && self.selection.as_deref().is_none_or(colour)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TerminalSettings {
     /// Which face: the app knows the names. One it does not know means its own.
@@ -274,6 +300,8 @@ pub struct TerminalSettings {
     /// other is a set chosen, kept in both appearances. The app knows the
     /// names, as with `font`.
     pub colours: String,
+    pub themes: std::collections::BTreeMap<String, Palette>,
+    pub theme_overrides: std::collections::BTreeMap<String, String>,
     pub cursor: CursorShape,
     pub cursor_blink: bool,
     /// Lines kept above the screen, for each session.
@@ -301,6 +329,8 @@ impl Default for TerminalSettings {
             font: "jetbrains-mono".into(),
             font_size: 13,
             colours: MATCH_APPEARANCE.into(),
+            themes: Default::default(),
+            theme_overrides: Default::default(),
             cursor: CursorShape::Block,
             cursor_blink: false,
             scrollback: 10_000,
@@ -561,6 +591,8 @@ impl Settings {
     /// The same settings with every number in its range.
     pub fn normalised(mut self) -> Self {
         let t = &mut self.terminal;
+        t.themes
+            .retain(|id, p| id.starts_with("custom:") && p.valid());
         t.font_size = t.font_size.clamp(9, 28);
         t.scrollback = t.scrollback.min(100_000);
         if t.font.trim().is_empty() {
