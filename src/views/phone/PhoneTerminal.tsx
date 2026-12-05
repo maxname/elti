@@ -4,7 +4,7 @@
 // the keys it lacks. A dropped connection says so over the screen and comes
 // back by itself, as on the desktop (SessionPane).
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, SquareTerminal } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -16,6 +16,7 @@ import { pasteAction } from "../../components/terminal/typing";
 import { type TerminalTab, HOME, focusedPane, paneTitle, reconnectDelays, useStore } from "../../lib/store";
 import { onTerminalRequest } from "../../lib/terminalRequests";
 import { PasteSheet } from "../TerminalView";
+import { CastSheet } from "../CastSheet";
 import { type Modifier, type Modifiers, NO_MODIFIERS, type RowKey, afterKey, anyHeld, rowKeyText, tapModifier, typedText } from "./keys";
 import { PhoneNav } from "./parts";
 import { PhoneSnippetPicker } from "./PhoneSnippets";
@@ -30,6 +31,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
   const [report, setReport] = useState<PaneReport>({ size: null, heard: NOTHING_HEARD, position: null });
   const [modifiers, setModifiers] = useState<Modifiers>(NO_MODIFIERS);
   const [picking, setPicking] = useState(false);
+  const [recordings, setRecordings] = useState(false);
   const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
   const held = useRef(modifiers);
   held.current = modifiers;
@@ -91,10 +93,12 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
               <span role="status" className={cx("flex items-center gap-1.5 text-[13px] leading-4", tone)}>
                 <Lamp tone={state.lamp.tone} hollow={state.lamp.hollow} />
                 <span className="truncate">{status}</span>
+                {open && pane.recording && <span className="text-bad" aria-label={t("terminal.cast.active")}>●</span>}
               </span>
             </>
           }
         >
+          <button type="button" aria-label={t("terminal.cast.title")} aria-haspopup="dialog" className="flex size-11 items-center justify-center text-ink2" onClick={() => setRecordings(true)}><Circle size={17} /></button>
           <button
             type="button"
             className="flex size-11 items-center justify-center text-ink2"
@@ -126,6 +130,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
       <KeyRow modifiers={modifiers} enabled={open} onKey={pressKey} onModifier={(which) => setModifiers((now) => tapModifier(now, which))} />
 
       {picking && <PhoneSnippetPicker tabId={tab.id} enabled={open} onClose={() => setPicking(false)} />}
+      {recordings && <CastSheet pane={pane} size={report.size} close={() => setRecordings(false)} />}
       {pasting && (
         <PasteSheet
           lines={pasting.lines}

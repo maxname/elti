@@ -1,3 +1,5 @@
+import { errorText } from "../lib/errors";
+import { open as choosePath } from "@tauri-apps/plugin-dialog";
 // Creating and editing a host: a form sheet over the host list.
 
 import { type KeyboardEvent, useState } from "react";
@@ -66,6 +68,7 @@ export function HostEditor({
   const [agentSocket, setAgentSocket] = useState(host?.agentSocket ?? "");
   const [knownSockets, setKnownSockets] = useState<string[]>([]);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
+  const [castFolder,setCastFolder] = useState(host ? localStorage.getItem(`elti.cast.host.${host.id}`) : null);
   const [monitorOff, setMonitorOff] = useState(host?.monitorOff ?? false);
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
@@ -132,6 +135,7 @@ export function HostEditor({
     setSaving(false);
     if (!saved) return;
     onClose();
+    if(castFolder) localStorage.setItem(`elti.cast.host.${saved.id}`,castFolder); else localStorage.removeItem(`elti.cast.host.${saved.id}`);
     onSaved(saved);
   };
 
@@ -322,6 +326,10 @@ export function HostEditor({
               ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
               : t("hostEditor.forwardAgentOff")}
           </Hint>
+        </FormRow>
+        <FormRow label={t("terminal.cast.label")} top>
+          <Checkbox label={t("terminal.cast.host")} checked={!!castFolder} onChange={async on => { if (!on) {setCastFolder(null);return;} try {const path=await choosePath({directory:true}); if(path)setCastFolder(path);} catch(e){setRefusal(errorText(e));} }} />
+          {castFolder && <Hint>{castFolder}</Hint>}
         </FormRow>
         <FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
         <FormRow label={t("hostEditor.containers")} top>

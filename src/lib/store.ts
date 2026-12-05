@@ -60,6 +60,8 @@ interface TabBase {
  * own. A tab's first pane has the tab's id.
  */
 export interface TerminalPane {
+  sessionId?: Id;
+  recording?: boolean;
   id: string;
   /** `null` for a shell on this machine. */
   hostId: Id | null;

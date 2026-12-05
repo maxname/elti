@@ -788,6 +788,8 @@ export type Answer =
   | { kind: "hostKeyChanged"; replace: boolean };
 
 /** Terminal output arrives as raw bytes, everything else as an object. */
+export interface CastData { header: { width: number; height: number }; events: [number, string, string][] }
+
 export type TerminalMessage =
   | ArrayBuffer
   /**
@@ -1029,8 +1031,13 @@ export const api = {
   knownHostsImport: (picks: KnownHostPick[]) => invoke<KnownHostsReport>("known_hosts_import", { picks }),
 
   /** `attempt` names the attempt for `connectCancel`. */
-  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string) =>
-    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null }),
+  castRead: (path: string) => invoke<CastData>("cast_read", { path }),
+  castExport: (path: string, destination: string) => invoke<void>("cast_export", { path, destination }),
+  castStart: (id: Id, folder: string, cols: number, rows: number, input: boolean) => invoke<void>("cast_start", { id, folder, size:{cols,rows}, input }),
+  castStop: (id: Id) => invoke<void>("cast_stop", { id }),
+  castActive: (id: Id) => invoke<boolean>("cast_active", { id }),
+  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string, recordFolder?: string) =>
+    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null, ...(recordFolder ? { recordFolder } : {}) }),
   /** Gives up on a connection still being made: its command fails with `cancelled`, its questions close. */
   connectCancel: (attempt: string) => invoke<void>("connect_cancel", { attempt }),
   /** `profile` `null`: the one new local tabs open. */

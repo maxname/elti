@@ -212,6 +212,8 @@
     "commandConnectionLost": "命令完成前与 {{target}} 的连接已断开",
     "jumpLoop": "此主机的跳板机构成了循环",
     "portRange": "端口必须介于 1 到 65535 之间",
+    "castFolder": "请选择已有的录制文件夹。",
+    "castInvalid": "请选择不超过 8 MiB 的有效 asciinema v2 .cast 文件。",
     "agentSocketPath": "请输入代理套接字的绝对路径。",
     "keyCertificate": "请粘贴为此密钥签发的 OpenSSH 用户证书。",
     "enclaveUnavailable": "安全隔区无法使用此密钥。请检查设备和生物识别设置，然后重试。",
@@ -1587,6 +1589,24 @@
     }
   },
   "terminal": {
+    "cast": {
+      "label": "录制",
+      "interrupted": "录制已停止。请检查目标文件夹和可用空间。",
+      "position": "{{now}} / {{end}} 秒",
+      "title": "会话录制",
+      "host": "在此设备上录制新 SSH 会话",
+      "active": "录制中",
+      "input": "包含本地终端回显的按键",
+      "hint": "输出保存在您选择的文件夹中。默认不记录输入。仅可保存已确认开启回显的本地 Unix 终端单次按键。SSH 输入、隐藏输入、粘贴文本和回显状态未知时的输入均不保存。",
+      "start": "录制到文件夹…",
+      "stop": "停止录制",
+      "open": "打开录像…",
+      "export": "导出副本…",
+      "play": "播放",
+      "pause": "暂停",
+      "speed": "播放速度",
+      "seek": "播放位置"
+    },
     "browseFiles": "浏览文件",
     "hideSnippets": "隐藏代码片段",
     "showSnippets": "显示代码片段",
