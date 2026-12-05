@@ -432,6 +432,8 @@ mockIPC(
           : VAULT;
       case "sync_status":
         return SYNC_SCENES[scene] ?? SYNC;
+      case "sync_inspect":
+        return { inUse: false, place: "http://nas.local:8080/Elti Sync/", writes: "unchecked" };
       case "sync_cloud_folders":
         return [];
       case "forward_statuses":
@@ -621,6 +623,8 @@ const SYNC_SCENES: Record<string, unknown> = {
     storage: { kind: "s3", endpoint: "https://s3.eu-central-003.backblazeb2.com", region: "eu-central-003", bucket: "northwind-elti", prefix: "", accessKey: "003a8f61c2e9d7b0000000004" },
   },
   "settings-sync-git": { ...SYNC_OFF, storage: { kind: "git", repo: "/srv/git/elti.git", host: "bastion", branch: "" } },
+  // About to start on a server that does not check versions: the Start sheet says so.
+  "settings-sync-start": { ...SYNC_OFF, storage: { kind: "webdav", url: "http://nas.local:8080/", username: "anna" } },
   // On, through a server that does not check versions.
   "settings-sync-unchecked": {
     ...SYNC,
@@ -741,6 +745,11 @@ async function main() {
     localStorage.setItem("settings-pane", scene.replace("settings-", "").replace(/-linux$/, "").replace(/^sync-.*/, "sync"));
     root.render(<SettingsWindow />);
     await wait(500);
+    if (scene === "settings-sync-start") {
+      press(t("settings.sync.turnOn"));
+      await until(() => document.querySelector(".sync-unchecked") !== null);
+      await wait(300);
+    }
     return;
   }
 

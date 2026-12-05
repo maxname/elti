@@ -85,6 +85,8 @@ Two devices may write the shared file at the same moment, for instance when both
 
 Elti does not take a server's word for this. When you turn sync on it tries, in a folder of its own on the storage, whether the server refuses a write over a file that changed. A server that does not (`rclone serve webdav` is one, and some NAS) still syncs, because each device writes only its own files, but Elti says so before you start, and Settings › Sync shows **The server does not check versions on writes**. With such a server, add and remove devices from one device at a time. Elti reads every change of the shared file back after writing it and stops with “another device changed the sync in the storage at the same moment” when it catches one.
 
+![Turn On Sync on a WebDAV server that does not check versions: the warning in the sheet.](../../../assets/screens/en/settings-sync-start.webp)
+
 ![Settings › Sync on a WebDAV server that does not check versions: the note under Storage.](../../../assets/screens/en/settings-sync-unchecked.webp)
 
 A WebDAV or S3 server that is busy or briefly out of reach (a timeout, a dropped connection, `429`, `503`) is tried again up to five times, a little later each time; a Git push that lost the race to another device's is fetched again and retried the same way. After that, the next sync tries again. A password the server does not take is not tried again.

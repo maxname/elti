@@ -92,6 +92,7 @@ export const SCENES = {
   "settings-sync-s3": SETTINGS,
   "settings-sync-git": SETTINGS,
   "settings-sync-unchecked": SETTINGS,
+  "settings-sync-start": SETTINGS,
   ...(process.env.ELTI_ACCOUNT === "1" ? { "settings-team": SETTINGS, "team-hosts": MAIN } : {}),
   menubar: MENU_BAR,
   "phone-hosts": PHONE,
