@@ -170,8 +170,23 @@ function resize() {
   for (const callback of observers) callback();
 }
 
-/** Lets animation frames, microtasks and settled promises run. */
-const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+const macrotask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Lets microtasks and settled promises run, then one animation frame, then
+ * what that frame set going. By order, not by time: what the view asked a
+ * frame for while the microtasks ran (the screen's fit once a pane has
+ * stopped, say) was asked before this frame, and jsdom runs a frame's
+ * callbacks together in the order they were asked for. A fixed wait could
+ * end before that frame on a busy computer.
+ */
+const tick = () =>
+  act(async () => {
+    await macrotask();
+    await frame();
+    await macrotask();
+  });
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");

@@ -193,7 +193,10 @@ mod on_a_server {
 
     /// A `docker` that answers from the files in `state/`: a container per
     /// `state/c/<id>.json`, `state/mode` to be denied or down, `state/bash-<id>`
-    /// for one with bash. Every call is noted in `state/calls`.
+    /// for one with bash. Every call is noted in `state/calls`. With
+    /// `state/hold`, `ps` notes in `state/listed` that it has listed, then
+    /// waits for `state/go` before it answers (or until the folder is gone,
+    /// a test that ended early).
     const FAKE_DOCKER: &str = r##"#!/bin/sh
 d=$(dirname "$0")/state
 echo "$*" >> "$d/calls"
@@ -204,10 +207,7 @@ case "$mode" in
 esac
 case "$1" in
   ps) listed=$(ls "$d/c" | sed 's/[.]json$//')
-    if [ -f "$d/slow" ]; then
-      printf ready > "$d/ps-snapshot"
-      sleep 1
-    fi
+    if [ -f "$d/hold" ]; then : > "$d/listed"; while [ ! -f "$d/go" ] && [ -d "$d" ]; do sleep 0.02; done; fi
     echo "WARN[0000] The cgroupv2 manager is set to systemd but there is no systemd user session available" >&2
     echo "$listed" ;;
   version) echo 27.3.1 ;;
@@ -716,11 +716,12 @@ exec "$@"
     async fn asked_while_it_is_being_looked_at_a_host_is_looked_at_again() {
         let mut s = setup(true).await;
         s.bin.container("aaa111", "api", true, true);
-        s.bin.set("slow", "");
+        s.bin.set("hold", "");
         s.hosts.look_on(s.host);
         s.until(|l| l.state == HostState::Looking).await;
+        // Not merely called: `ps` has listed, and waits to answer.
         tokio::time::timeout(WAIT, async {
-            while s.bin.read("ps-snapshot") != "ready" {
+            while !s.bin.state().join("listed").exists() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
@@ -730,6 +731,16 @@ exec "$@"
         // meanwhile, the host is looked at once more when it is done.
         s.bin.container("bbb222", "worker", true, false);
         s.hosts.look_on(s.host);
+        // Answered only once that ask is left for the look under way, so it
+        // is that look that takes it up, not a fresh one after it.
+        tokio::time::timeout(WAIT, async {
+            while !lock(&s.hosts.state).again.contains_key(&s.host) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the second ask was never left for the look under way");
+        s.bin.set("go", "");
         let look = s
             .until(|l| {
                 matches!(l.state, HostState::Looked { .. })
