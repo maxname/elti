@@ -1,5 +1,6 @@
-//! iOS's half: hearing when Elti leaves the screen and comes back, and
-//! keeping the vault out of iCloud and computer backups.
+//! iOS's half: hearing when Elti leaves the screen and comes back, keeping
+//! the vault out of iCloud and computer backups, and asking for the passcode
+//! alone.
 //!
 //! iOS suspends an app soon after it leaves the screen and may end it
 //! later; nothing keeps an SSH connection open meanwhile. Elti does not
@@ -14,7 +15,10 @@ use block2::RcBlock;
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSNumber, NSString, NSURL, NSURLIsExcludedFromBackupKey,
 };
+use sshterm_core::Error;
 use tauri::AppHandle;
+
+use crate::local_auth::{self, Refusal};
 
 /// UIKit's names for the two moments (`UIApplicationDidEnterBackgroundNotification`,
 /// `UIApplicationWillEnterForegroundNotification`); a notification's name is
@@ -68,4 +72,15 @@ pub fn keep_out_of_backups(dir: &Path) {
             e.localizedDescription()
         );
     }
+}
+
+/// The iPhone's passcode alone, without Face ID or Touch ID: for when the
+/// person turned unlocking with them off. Blocks until it is answered: call
+/// it off the main thread.
+pub fn passcode(words: &str) -> Result<(), Error> {
+    local_auth::passcode(words).map_err(|refused| match refused {
+        Refusal::Cancelled => Error::Cancelled,
+        Refusal::NoPassword => super::refusal(Some("passcodeNotSet"), None),
+        Refusal::Failed(code, words) => super::failed(words, Some(&code.to_string())),
+    })
 }

@@ -2,14 +2,20 @@ package sh.elti.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
+import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -42,6 +48,12 @@ class KeepAlive {
 }
 
 @InvokeArg
+class Ask {
+  lateinit var title: String
+  lateinit var reason: String
+}
+
+@InvokeArg
 class Watch {
   lateinit var channel: Channel
 }
@@ -54,6 +66,9 @@ class Watch {
  *   that the Android Keystore makes once and never hands out (in secure
  *   hardware where the phone has it). The sealed bytes are kept by Rust,
  *   beside the vault.
+ * - `askPasscode`: the phone's PIN, pattern or password alone, without the
+ *   fingerprint, for when the person turned unlocking with it off. (With it
+ *   on, Rust asks through the biometric plugin.)
  * - `keepAlive`: starts, updates or stops [SessionService], the foreground
  *   service that keeps sessions and tunnels open while Elti is out of sight.
  * - `watchLifecycle`: tells Rust when the activity leaves the screen and when
@@ -135,6 +150,68 @@ class EltiPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject(e.message ?: e.javaClass.simpleName)
     }
+  }
+
+  // ---- the screen lock alone ------------------------------------------------
+
+  @Command
+  fun askPasscode(invoke: Invoke) {
+    val args = invoke.parseArgs(Ask::class.java)
+    val keyguard = activity.getSystemService(KeyguardManager::class.java)
+    if (keyguard == null || !keyguard.isDeviceSecure) {
+      invoke.reject("this phone has no screen lock", "passcodeNotSet")
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      // The system's prompt, told to take the screen lock only.
+      val prompt = BiometricPrompt.Builder(activity)
+        .setTitle(args.title)
+        .setSubtitle(args.reason)
+        .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        .build()
+      activity.runOnUiThread {
+        prompt.authenticate(
+          CancellationSignal(),
+          activity.mainExecutor,
+          object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+              invoke.resolve()
+            }
+
+            override fun onAuthenticationError(code: Int, message: CharSequence) {
+              invoke.reject(message.toString(), passcodeError(code))
+            }
+          }
+        )
+      }
+    } else {
+      // Android 8 to 10: the screen lock's own confirmation screen.
+      @Suppress("DEPRECATION")
+      val intent = keyguard.createConfirmDeviceCredentialIntent(args.title, args.reason)
+      if (intent == null) {
+        invoke.reject("this phone has no screen lock", "passcodeNotSet")
+        return
+      }
+      startActivityForResult(invoke, intent, "passcodeAnswered")
+    }
+  }
+
+  @ActivityCallback
+  private fun passcodeAnswered(invoke: Invoke, result: ActivityResult) {
+    if (result.resultCode == Activity.RESULT_OK) {
+      invoke.resolve()
+    } else {
+      invoke.reject("the screen lock was not confirmed", "userCancel")
+    }
+  }
+
+  /** The prompt's errors in the words the biometric plugin uses, which Rust reads. */
+  private fun passcodeError(code: Int): String = when (code) {
+    BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> "userCancel"
+    BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+    BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT -> "systemCancel"
+    BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> "passcodeNotSet"
+    else -> "unknown"
   }
 
   // ---- connections in the background ---------------------------------------

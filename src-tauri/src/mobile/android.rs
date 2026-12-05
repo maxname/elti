@@ -13,8 +13,10 @@ use std::sync::OnceLock;
 
 use data_encoding::BASE64;
 use serde::{Deserialize, Serialize};
+use sshterm_core::Error;
 use sshterm_core::vault::keystore::{SealedKeyStore, Sealer};
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{PluginApi, PluginHandle};
 use tauri::{AppHandle, Wry};
 
@@ -80,6 +82,30 @@ impl Sealer for KeystoreSealer {
 /// in a file beside the vault.
 pub fn keystore(_app: &AppHandle, app_data: &Path) -> SealedKeyStore<KeystoreSealer> {
     SealedKeyStore::in_dir(app_data, KeystoreSealer)
+}
+
+#[derive(Serialize)]
+struct Ask<'a> {
+    title: &'a str,
+    reason: &'a str,
+}
+
+/// The phone's screen lock alone (its PIN, pattern or password), without the
+/// fingerprint: for when the person turned unlocking with it off. Blocks
+/// until it is answered: call it off the main thread.
+pub fn passcode(words: &str) -> Result<(), Error> {
+    let native = native().map_err(|e| super::failed(e, None))?;
+    let ask = Ask {
+        title: "Elti",
+        reason: words,
+    };
+    match native.run_mobile_plugin::<serde_json::Value>("askPasscode", ask) {
+        Ok(_) => Ok(()),
+        Err(PluginInvokeError::InvokeRejected(rejected)) => {
+            Err(super::refusal(rejected.code.as_deref(), rejected.message))
+        }
+        Err(e) => Err(super::failed(e.to_string(), None)),
+    }
 }
 
 #[derive(Serialize)]

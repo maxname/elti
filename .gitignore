@@ -6,3 +6,6 @@
 /src-tauri/binaries
 .DS_Store
 *.log
+
+# Python bytecode (src-tauri/icon-src/*.py)
+__pycache__/

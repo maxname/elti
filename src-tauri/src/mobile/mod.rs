@@ -8,7 +8,9 @@
 //!   key out, and keeps the sealed bytes beside the vault (`android.rs`).
 //! - **Unlocking.** Face ID, Touch ID or a fingerprint, falling back to the
 //!   device's passcode, through the official biometric plugin, where a Mac
-//!   asks for Touch ID or the account password.
+//!   asks for Touch ID or the account password. With unlocking by them
+//!   turned off in Settings (or none set up), the passcode alone: Android's
+//!   prompt for the screen lock, iOS's LocalAuthentication.
 //! - **The background.** Leaving the screen locks the vault when Settings ›
 //!   Vault says to lock with the device (`lock_on_sleep`). Android keeps
 //!   sessions and tunnels alive with a foreground service and its
@@ -23,6 +25,11 @@
 mod android;
 #[cfg(target_os = "ios")]
 mod ios;
+
+#[cfg(target_os = "android")]
+use android::passcode;
+#[cfg(target_os = "ios")]
+use ios::passcode;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -123,17 +130,21 @@ pub fn refresh_biometry(app: &AppHandle) {
 /// Asks the person holding the phone to prove it is them, saying why
 /// (`reason` is a key under `native.unlock`): Face ID, Touch ID or a
 /// fingerprint when the settings and the phone allow, the device's passcode
-/// otherwise or when they choose it. Blocks until it is answered: call it
-/// off the main thread.
+/// when they choose it; the passcode alone otherwise, as a Mac with Touch ID
+/// turned off asks for the account password alone. Blocks until it is
+/// answered: call it off the main thread.
 pub fn ask_owner(app: &AppHandle, core: &Core, reason: &str) -> Result<LockEvent, Error> {
+    let words = sentence(i18n::t(&format!("native.unlock.{reason}"), &[]));
+    if !(core.settings.get().vault.touch_id && biometry_available(app)) {
+        passcode(&words)?;
+        return Ok(LockEvent::Password);
+    }
     let biometric = app
         .try_state::<tauri_plugin_biometric::Biometric<Wry>>()
         .ok_or_else(|| failed("the biometric plugin is not loaded".into(), None))?;
-    let words = sentence(i18n::t(&format!("native.unlock.{reason}"), &[]));
-    let with_biometry = core.settings.get().vault.touch_id && biometry_available(app);
     let options = AuthOptions {
-        // The passcode is always a way in: without it a phone with no face
-        // or finger set up could never unlock the vault.
+        // The passcode stays a way in from the prompt too: a face not
+        // recognised, a finger too wet to read.
         allow_device_credential: true,
         title: Some("Elti".into()),
         subtitle: Some(words.clone()),
@@ -142,8 +153,8 @@ pub fn ask_owner(app: &AppHandle, core: &Core, reason: &str) -> Result<LockEvent
         ..AuthOptions::default()
     };
     match biometric.authenticate(words, options) {
-        Ok(()) if with_biometry => Ok(LockEvent::TouchId),
-        Ok(()) => Ok(LockEvent::Password),
+        // Perhaps the passcode, chosen in the prompt: the plugin does not say.
+        Ok(()) => Ok(LockEvent::TouchId),
         Err(tauri_plugin_biometric::Error::PluginInvoke(
             tauri::plugin::mobile::PluginInvokeError::InvokeRejected(rejected),
         )) => Err(refusal(rejected.code.as_deref(), rejected.message)),

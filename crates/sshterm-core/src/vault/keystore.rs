@@ -243,7 +243,10 @@ impl KeyStore for KeychainKeyStore {
             PasswordOptions, delete_generic_password, set_generic_password_options,
         };
         // An item kept before goes first: an update would keep its old
-        // accessibility.
+        // accessibility. Only safe because a key is stored once, for a new
+        // vault, when there is none to lose: for rotating a key this would
+        // need to add the new item under another account first, and only
+        // then delete the old one.
         let _ = delete_generic_password(&self.service, &self.account);
         let access = SecAccessControl::create_with_protection(
             Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),

@@ -33,7 +33,7 @@ Elti for iOS and Android is built from the same code as the desktop app: the sam
 - **Android:** the vault's key is sealed with a key that the Android Keystore makes and never hands out, in the phone's secure hardware where it has one.
 - On both, the vault is kept out of iCloud, Google and computer backups: restored on another phone it could not be opened without this phone's key. To move it, export it (**Settings › Vault**) and import the file on the other device.
 
-**Locking.** In **Settings › Vault**, **Lock the vault: When the computer sleeps** means, on a phone, *when Elti leaves the screen*: for the home screen, another app, or the screen turning off. **After … without use** and **Lock Now** work as on the desktop, and **Keep open sessions and tunnels running** decides whether locking closes them. **Unlock it: With Touch ID** offers Face ID, Touch ID or a fingerprint first; the phone's passcode is always there as well, so a phone with no face or finger set up can still unlock.
+**Locking.** In **Settings › Vault**, **Lock the vault: When the computer sleeps** means, on a phone, *when Elti leaves the screen*: for the home screen, another app, or the screen turning off. **After … without use** and **Lock Now** work as on the desktop, and **Keep open sessions and tunnels running** decides whether locking closes them. **Unlock it: With Touch ID** offers Face ID, Touch ID or a fingerprint first, with the phone's passcode a tap away in the same prompt. Turned off, or with no face or finger set up, Elti asks for the passcode alone (on Android, the screen lock's PIN, pattern or password).
 
 ## Building it
 

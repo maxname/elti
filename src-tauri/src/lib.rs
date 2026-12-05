@@ -10,6 +10,8 @@ mod background;
 mod cli_install;
 mod commands;
 mod i18n;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod local_auth;
 mod lock;
 mod login_item;
 #[cfg(target_os = "macos")]
