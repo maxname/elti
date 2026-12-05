@@ -237,6 +237,11 @@ pub fn name_of_target(target: &str) -> String {
     target.strip_prefix("name:").unwrap_or(target).to_owned()
 }
 
+/// One container asked for by its ID: there (`Some`), not there any more
+/// (`None`: the engine answered that it has no such container), or the
+/// engine did not answer, which says nothing about the container.
+pub type Inspected = std::result::Result<Option<Container>, Failure>;
+
 /// Why an engine did not list its containers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -418,8 +423,8 @@ pub trait Engines: Send + Sync {
     /// Whether a running container has bash; `None` when that could not be
     /// told (no answer, no `sh` to ask with).
     async fn has_bash(&self, engine: &EngineSpec, container: &str) -> Option<bool>;
-    /// One container as it is now; `None` when it is gone.
-    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container>;
+    /// One container as it is now; `Ok(None)` when the engine says it is gone.
+    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Inspected;
     async fn start(&self, engine: &EngineSpec, container: &str) -> Result<()>;
     /// A message for each change to the engine's containers, until it stops
     /// telling (it went away). `None` when it cannot tell at all.
@@ -453,8 +458,8 @@ impl Engines for NoEngines {
     async fn has_bash(&self, _: &EngineSpec, _: &str) -> Option<bool> {
         None
     }
-    async fn inspect(&self, _: &EngineSpec, _: &str) -> Option<Container> {
-        None
+    async fn inspect(&self, _: &EngineSpec, _: &str) -> Inspected {
+        Err(Failure::NotRunning)
     }
     async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
         Err(Error::Unsupported("containers"))
@@ -490,7 +495,7 @@ impl Engines for Local {
         }
     }
 
-    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container> {
+    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Inspected {
         match &engine.endpoint {
             Endpoint::Api { address } => api::inspect(address, container).await,
             Endpoint::Cli => cli::inspect(engine, container).await,
@@ -854,13 +859,12 @@ impl Containers {
         self.ask_bash(engine, container).await
     }
 
-    /// A container as it is now; `None` when it is gone or the engine does
-    /// not answer.
-    pub async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container> {
+    /// A container as it is now; `Ok(None)` when the engine says it is
+    /// gone, an error when the engine does not answer (in time).
+    pub async fn inspect(&self, engine: &EngineSpec, container: &str) -> Inspected {
         tokio::time::timeout(LIST_LIMIT, self.engines.inspect(engine, container))
             .await
-            .ok()
-            .flatten()
+            .unwrap_or(Err(Failure::NotAnswering))
     }
 
     /// Starts a stopped container (the user asked: Elti never does by itself).
@@ -963,18 +967,19 @@ pub fn bash_then_sh(has_bash: Option<bool>) -> (Vec<String>, bool) {
     }
 }
 
-/// What to tell when a shell in container `name` ended and the container
-/// is now as `now` says (`None`: removed): that it stopped, when it did,
-/// with its exit code and what that code usually means; or nothing, when
-/// it still runs (the shell itself was left).
-pub fn stopped_under(name: &str, now: Option<&Container>) -> Option<Described> {
+/// Why a shell in container `name` of engine `engine` ended by itself, from
+/// what the engine says of the container now: `None` while it still runs
+/// (the shell alone ended), stopped with its exit code, removed only when
+/// the engine answered that it is gone, and the engine's own going away
+/// when it did not answer.
+pub fn stopped_under(name: &str, engine: &str, now: &Inspected) -> Option<Described> {
     match now {
-        Some(container)
+        Ok(Some(container))
             if container.running() || matches!(container.state, ContainerState::Restarting) =>
         {
             None
         }
-        Some(container) => {
+        Ok(Some(container)) => {
             let code = container.exit_code;
             let at = container.finished_at.unwrap_or_else(now_ms);
             Some(
@@ -994,11 +999,21 @@ pub fn stopped_under(name: &str, now: Option<&Container>) -> Option<Described> {
                 .describe(),
             )
         }
-        None => Some(
+        Ok(None) => Some(
             Error::coded(
                 "containerRemoved",
                 format!("the container {name} was removed"),
                 [("name", name.to_owned())],
+            )
+            .describe(),
+        ),
+        // Docker Desktop or colima stopped: every exec ends, and nothing is
+        // known of the container itself.
+        Err(_) => Some(
+            Error::coded(
+                "containerEngineLost",
+                format!("{engine} stopped answering, and the shell in {name} ended"),
+                [("name", name.to_owned()), ("engine", engine.to_owned())],
             )
             .describe(),
         ),

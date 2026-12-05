@@ -265,6 +265,7 @@
     "containerNotRunning": "{{name}} не запущен",
     "containerStopped": "контейнер {{name}} остановился",
     "containerRemoved": "контейнер {{name}} удалён",
+    "containerEngineLost": "{{engine}} перестал отвечать, и оболочка в {{name}} завершилась",
     "containerCliMissing": "{{program}} не установлен: через него Elti открывает оболочку в контейнере {{engine}}",
     "containerStartFailed": "{{name}} не запустился: {{reason}}",
     "containerStartTimeout": "{{name}} не запустился вовремя",
@@ -1805,7 +1806,10 @@
       "startAndReopen": "Запустить и открыть снова",
       "exited": "Завершён ({{code}})",
       "asRoot": "как root",
-      "inContainer": "{{shell}} в {{image}}"
+      "inContainer": "{{shell}} в {{image}}",
+      "engineLostTitle": "{{engine}} перестал отвечать, и оболочка в {{name}} завершилась.",
+      "engineLostNote": "Когда {{engine}} снова заработает, «Открыть снова» откроет оболочку заново.",
+      "reopen": "Открыть снова"
     }
   },
   "connect": {

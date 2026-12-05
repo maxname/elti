@@ -9,7 +9,9 @@ use bollard::query_parameters::{EventsOptions, ListContainersOptions};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
-use super::{BASH_PROBE, Container, Failure, Listing, bash_answer, changes_list, from_inspect};
+use super::{
+    BASH_PROBE, Container, Failure, Inspected, Listing, bash_answer, changes_list, from_inspect,
+};
 use crate::error::{Error, Result};
 
 /// Seconds a request may take before bollard gives up on it.
@@ -103,9 +105,18 @@ async fn inspect_with(docker: &Docker, id: &str) -> Option<Container> {
     from_inspect(&serde_json::to_value(inspected).ok()?)
 }
 
-pub(super) async fn inspect(address: &str, id: &str) -> Option<Container> {
-    let docker = client(address).await.ok()?;
-    inspect_with(&docker, id).await
+pub(super) async fn inspect(address: &str, id: &str) -> Inspected {
+    let docker = client(address).await?;
+    match docker.inspect_container(id, None).await {
+        Ok(inspected) => Ok(serde_json::to_value(inspected)
+            .ok()
+            .and_then(|v| from_inspect(&v))),
+        // The engine answered: there is no such container.
+        Err(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404, ..
+        }) => Ok(None),
+        Err(e) => Err(failure(&e)),
+    }
 }
 
 /// Asks the container's `sh` whether there is a bash.
@@ -215,9 +226,14 @@ mod tests {
                         };
                         let path = text.split_whitespace().nth(1).unwrap_or("/").to_owned();
                         request.drain(..end + 4);
-                        let body = answer(&path);
+                        let body = if status(&path).starts_with("404") {
+                            r#"{"message":"No such container: gone"}"#.to_owned()
+                        } else {
+                            answer(&path)
+                        };
                         let reply = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nApi-Version: 1.47\r\nContent-Length: {}\r\n\r\n{body}",
+                            "HTTP/1.1 {}\r\nContent-Type: application/json\r\nApi-Version: 1.47\r\nContent-Length: {}\r\n\r\n{body}",
+                            status(&path),
                             body.len()
                         );
                         if stream.write_all(reply.as_bytes()).await.is_err() {
@@ -262,6 +278,15 @@ mod tests {
         "{}".into()
     }
 
+    /// The status line of an answer: 404 for a container the engine does not have.
+    fn status(path: &str) -> &'static str {
+        if path.contains("/containers/gone/") {
+            "404 Not Found"
+        } else {
+            "200 OK"
+        }
+    }
+
     fn socket() -> std::path::PathBuf {
         // Short: a Unix socket's path has a small limit.
         std::env::temp_dir().join(format!(
@@ -285,7 +310,12 @@ mod tests {
         assert_eq!(api.ports, ["3000→3000"]);
         assert_eq!(api.target(), "compose:acme-api/api");
         assert_eq!(listing.containers[1].exit_code, Some(0));
-        assert_eq!(inspect(&address, "77b1").await.unwrap().name, "migrate");
+        assert_eq!(
+            inspect(&address, "77b1").await.unwrap().unwrap().name,
+            "migrate"
+        );
+        // A 404: the engine says there is no such container.
+        assert_eq!(inspect(&address, "gone").await, Ok(None));
         let _ = std::fs::remove_file(path);
     }
 

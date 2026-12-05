@@ -11,8 +11,8 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use super::{
-    BASH_PROBE, Container, EngineKind, EngineSpec, Failure, Listing, bash_answer, changes_list,
-    from_inspect,
+    BASH_PROBE, Container, EngineKind, EngineSpec, Failure, Inspected, Listing, bash_answer,
+    changes_list, from_inspect,
 };
 use crate::error::{Error, Result};
 
@@ -132,11 +132,19 @@ pub(super) fn parse_inspect(json: &[u8]) -> Vec<Container> {
     items.iter().filter_map(from_inspect).collect()
 }
 
-pub(super) async fn inspect(engine: &EngineSpec, id: &str) -> Option<Container> {
-    inspect_all(engine, &[id.to_owned()])
-        .await
-        .into_iter()
-        .next()
+pub(super) async fn inspect(engine: &EngineSpec, id: &str) -> Inspected {
+    match run(engine, &["inspect", id]).await {
+        Ok(json) => Ok(parse_inspect(&json).into_iter().next()),
+        Err(Failure::Failed(said)) if no_such_container(&said) => Ok(None),
+        Err(failure) => Err(failure),
+    }
+}
+
+/// Whether the command line said the container is not there: Docker's
+/// "No such object" / "No such container", Podman's "no such container".
+pub(super) fn no_such_container(said: &str) -> bool {
+    let said = said.to_lowercase();
+    said.contains("no such container") || said.contains("no such object")
 }
 
 pub(super) async fn has_bash(engine: &EngineSpec, id: &str) -> Option<bool> {

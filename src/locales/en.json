@@ -257,6 +257,7 @@
     "containerNotRunning": "{{name}} is not running",
     "containerStopped": "the container {{name}} stopped",
     "containerRemoved": "the container {{name}} was removed",
+    "containerEngineLost": "{{engine}} stopped answering, and the shell in {{name}} ended with it",
     "containerCliMissing": "{{program}} is not installed: Elti opens a shell in a container of {{engine}} with it",
     "containerStartFailed": "{{name}} did not start: {{reason}}",
     "containerStartTimeout": "{{name}} did not start in time",
@@ -1623,7 +1624,10 @@
       "startAndReopen": "Start and Reopen",
       "exited": "Exited ({{code}})",
       "asRoot": "as root",
-      "inContainer": "{{shell}} in {{image}}"
+      "inContainer": "{{shell}} in {{image}}",
+      "engineLostTitle": "{{engine}} stopped answering, and the shell in {{name}} ended with it.",
+      "engineLostNote": "Once {{engine}} is running again, Reopen opens the shell anew.",
+      "reopen": "Reopen"
     }
   },
   "connect": {

@@ -296,7 +296,7 @@ impl Core {
             let (id, name) = (current.id.clone(), view.name.clone());
             Box::new(move |_code: Option<u32>| {
                 let now = runtime.block_on(containers.inspect(&spec, &id));
-                containers::stopped_under(&name, now.as_ref())
+                containers::stopped_under(&name, &spec.name, &now)
             }) as terminal::EndCheck
         };
         self.terminals

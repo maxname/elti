@@ -120,6 +120,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   containerNotRunning: [],
   containerStopped: [],
   containerRemoved: [],
+  containerEngineLost: [],
   containerGone: [],
   containerCliMissing: [],
   containerStartFailed: ["tryAgain"],

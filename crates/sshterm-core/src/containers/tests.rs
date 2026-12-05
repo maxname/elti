@@ -138,14 +138,15 @@ impl Engines for Fake {
         self.bash.lock().unwrap().get(container).copied()
     }
 
-    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Option<Container> {
+    async fn inspect(&self, engine: &EngineSpec, container: &str) -> Inspected {
         match self.lists.lock().unwrap().get(&engine.id) {
-            Some(Ok(listing)) => listing
+            Some(Ok(listing)) => Ok(listing
                 .containers
                 .iter()
                 .find(|c| c.id == container)
-                .cloned(),
-            _ => None,
+                .cloned()),
+            Some(Err(failure)) => Err(failure.clone()),
+            None => Err(Failure::NotRunning),
         }
     }
 
@@ -542,8 +543,8 @@ async fn a_slow_first_look_does_not_hold_up_the_list() {
         async fn has_bash(&self, _: &EngineSpec, _: &str) -> Option<bool> {
             None
         }
-        async fn inspect(&self, _: &EngineSpec, _: &str) -> Option<Container> {
-            None
+        async fn inspect(&self, _: &EngineSpec, _: &str) -> Inspected {
+            Err(Failure::NotAnswering)
         }
         async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
             Ok(())
@@ -573,8 +574,8 @@ async fn a_slow_first_look_does_not_hold_up_the_list() {
         async fn has_bash(&self, _: &EngineSpec, _: &str) -> Option<bool> {
             None
         }
-        async fn inspect(&self, _: &EngineSpec, _: &str) -> Option<Container> {
-            None
+        async fn inspect(&self, _: &EngineSpec, _: &str) -> Inspected {
+            Err(Failure::NotAnswering)
         }
         async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
             Ok(())
@@ -838,25 +839,74 @@ fn bash_then_sh_says_when_it_opened_sh() {
 #[test]
 fn a_container_that_stopped_under_the_shell_is_told_with_its_exit_code() {
     let running = container("a", "api-dev", ContainerState::Running);
-    assert_eq!(stopped_under("api-dev", Some(&running)), None);
+    assert_eq!(
+        stopped_under("api-dev", "Docker Desktop", &Ok(Some(running))),
+        None
+    );
     let mut killed = container("a", "api-dev", ContainerState::Exited);
     killed.exit_code = Some(137);
     killed.finished_at = Some(1_796_392_931_000);
-    let told = stopped_under("api-dev", Some(&killed)).unwrap();
+    let told = stopped_under("api-dev", "Docker Desktop", &Ok(Some(killed.clone()))).unwrap();
     assert_eq!(told.code, "containerStopped");
     assert_eq!(told.args["code"], "137");
     assert_eq!(told.args["why"], "killed");
     assert_eq!(told.args["at"], "1796392931000");
     killed.oom_killed = true;
     assert_eq!(
-        stopped_under("api-dev", Some(&killed)).unwrap().args["why"],
+        stopped_under("api-dev", "Docker Desktop", &Ok(Some(killed)))
+            .unwrap()
+            .args["why"],
         "oom"
     );
     assert_eq!(stop_reason(Some(143), false), "terminated");
     assert_eq!(stop_reason(Some(0), false), "done");
     assert_eq!(stop_reason(Some(2), false), "failed");
     assert_eq!(
-        stopped_under("api-dev", None).unwrap().code,
+        stopped_under("api-dev", "Docker Desktop", &Ok(None))
+            .unwrap()
+            .code,
         "containerRemoved"
+    );
+}
+
+#[test]
+fn an_engine_that_stopped_answering_is_not_told_as_a_removed_container() {
+    // Docker Desktop quit: every exec ends, and the container may well be there.
+    for failure in [
+        Failure::NotRunning,
+        Failure::NotAnswering,
+        Failure::NoAccess,
+    ] {
+        let told = stopped_under("api-dev", "Docker Desktop", &Err(failure)).unwrap();
+        assert_eq!(told.code, "containerEngineLost");
+        assert_eq!(told.args["engine"], "Docker Desktop");
+        assert_eq!(told.args["name"], "api-dev");
+    }
+}
+
+#[test]
+fn the_command_line_tells_a_container_not_there_from_an_engine_not_answering() {
+    assert!(cli::no_such_container("Error: No such object: 3f2a"));
+    assert!(cli::no_such_container(
+        "Error response from daemon: No such container: 3f2a"
+    ));
+    assert!(cli::no_such_container("Error: no such container 3f2a"));
+    assert!(!cli::no_such_container(
+        "Cannot connect to the Docker daemon"
+    ));
+    assert!(!cli::no_such_container("no such file or directory"));
+}
+
+#[tokio::test]
+async fn the_manager_says_an_engine_that_does_not_answer_rather_than_gone() {
+    let fake = Arc::new(Fake::default());
+    let engine = spec("docker:desktop-linux", "Docker Desktop");
+    fake.engine(engine.clone(), listing(vec![]));
+    let manager = Containers::new(fake.clone());
+    assert_eq!(manager.inspect(&engine, "nope").await, Ok(None));
+    fake.set(&engine.id, Err(Failure::NotRunning));
+    assert_eq!(
+        manager.inspect(&engine, "nope").await,
+        Err(Failure::NotRunning)
     );
 }

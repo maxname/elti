@@ -580,6 +580,23 @@ describe("a shell in a container", () => {
     expect(screen.queryByText(/stopped at 14:02:11\./)).toBeNull();
   });
 
+  it("does not call the container removed when its engine stopped answering, and Reopen opens it again", async () => {
+    await openBox();
+    act(() =>
+      local!.onmessage({
+        type: "closed",
+        exitCode: 1,
+        error: { code: "containerEngineLost", args: { name: "postgres-16", engine: "Docker Desktop" }, message: "lost" },
+      }),
+    );
+    const banner = screen.getByText("Docker Desktop stopped answering, and the shell in postgres-16 ended with it.").closest("[role=status]") as HTMLElement;
+    expect(screen.queryByText(/was removed/)).toBeNull();
+    expect(within(banner).getAllByRole("button").map((b) => b.textContent)).toEqual(["Reopen", "Close Tab"]);
+    fireEvent.click(within(banner).getByRole("button", { name: "Reopen" }));
+    await tick();
+    expect(api.terminalOpenLocal).toHaveBeenCalledTimes(2);
+  });
+
   it("offers only Close Tab when the container was removed", async () => {
     await openBox();
     act(() => local!.onmessage({ type: "closed", exitCode: null, error: { code: "containerRemoved", args: { name: "postgres-16" }, message: "removed" } }));

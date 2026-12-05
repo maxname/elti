@@ -260,6 +260,11 @@ export function SessionPane({
               {t("terminal.container.startAndReopen")}
             </Button>
           )}
+          {box.reopen && (
+            <Button size="sm" onClick={() => reconnect(pane.id)}>
+              {t("terminal.container.reopen")}
+            </Button>
+          )}
           <Button size="sm" onClick={() => closePane(pane.id)}>
             {split ? t("terminal.split.closePaneButton") : t("terminal.ended.closeTab")}
           </Button>
@@ -380,7 +385,7 @@ export function SessionPane({
 }
 
 /** What the banner says of a container that went from under its shell, and whether Start and Reopen helps. */
-function containerEnd(error: CoreError | null): { title: string; why: string | null; note: string; start: boolean } | null {
+function containerEnd(error: CoreError | null): { title: string; why: string | null; note: string; start: boolean; reopen?: boolean } | null {
   if (!error) return null;
   const name = error.args.name ?? "";
   if (error.code === "containerStopped") {
@@ -395,6 +400,17 @@ function containerEnd(error: CoreError | null): { title: string; why: string | n
   }
   if (error.code === "containerNotRunning") {
     return { title: t("terminal.container.notRunningTitle", { name }), why: null, note: t("terminal.container.notRunningNote"), start: true };
+  }
+  if (error.code === "containerEngineLost") {
+    // Docker Desktop or colima went away: the container may be there still, once it is back.
+    const engine = error.args.engine ?? "";
+    return {
+      title: t("terminal.container.engineLostTitle", { name, engine }),
+      why: null,
+      note: t("terminal.container.engineLostNote", { engine }),
+      start: false,
+      reopen: true,
+    };
   }
   if (error.code === "containerRemoved" || error.code === "containerGone") {
     return { title: t("terminal.container.removedTitle", { name }), why: null, note: t("terminal.container.removedNote"), start: false };
