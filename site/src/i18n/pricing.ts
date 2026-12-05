@@ -82,12 +82,12 @@ export const pricing = {
     email: "电子邮件地址", send: "发送验证码", code: "八位验证码", confirm: "验证并继续",
     resend: "发送新验证码", cancel: "取消",
     lava: {
-      monthly: "按月", annual: "按年", buy: "前往 lava.top 结账",
-      pricing: "请在 lava.top 查看价格和管理订阅。",
+      monthly: "按月", annual: "按年", buy: "前往 lava.top 付款",
+      pricing: "请在 lava.top 查看实际价格，也可在那里管理订阅。",
     },
     status: {
-      paymentReturn: "请在 Elti 中刷新账户以确认支付结果。",
-      finished: "此结账已结束。请在 Elti 中检查账户，或在取消后重试。",
+      paymentReturn: "请在 Elti 中刷新账户，确认付款是否成功。",
+      finished: "本次付款流程已结束。请在 Elti 中查看订阅状态。如果已取消付款，可以重试。",
       sent: "请查收含有八位验证码的电子邮件。",
       pending: "正在准备结账，请稍后重试。",
       completed: "Paddle 已收到付款。请在 Elti 中刷新账户以检查访问权限。",
