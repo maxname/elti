@@ -447,6 +447,7 @@ mod tests {
                     shell_integration: None,
                     monitor_off: None,
                     transport: None,
+                    persistent_session: None,
                 })
                 .unwrap();
         }

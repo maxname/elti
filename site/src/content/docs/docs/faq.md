@@ -45,7 +45,7 @@ By default they stay connected and tunnels keep running; hosts, keys and snippet
 
 ## A program stopped after the connection came back. Why?
 
-A reconnected session is a new shell, and the server stops programs that ran in the old one. Run long jobs inside `tmux` or `screen` to keep them.
+A reconnected session is a new shell, and the server stops programs that ran in the old one. Set **Session** to tmux or screen in the host editor, and Elti attaches to the same session after a drop with everything still running; Mosh and Eternal Terminal keep the session through sleep and a change of network. See [Sessions that outlive the connection](/docs/terminal/#sessions-that-outlive-the-connection).
 
 ## Is it open source?
 

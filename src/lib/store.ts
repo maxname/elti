@@ -124,6 +124,12 @@ export interface TerminalPane {
    * the banner offers to open it again.
    */
   withoutStatus?: boolean;
+  /**
+   * The tmux or screen session the pane attaches to, on a host with one
+   * (src/lib/persistent.ts): named at its first connection and kept, so that
+   * every later one comes back to it.
+   */
+  session?: string | null;
 }
 
 /** Where a new pane goes beside the one it is split from. */
@@ -483,7 +489,8 @@ interface State {
   toggleSidebar(): void;
   toggleInspector(): void;
   activate(tabId: string): void;
-  openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile): void;
+  /** `session`: the tmux or screen session on the host to attach to (the inspector's list). */
+  openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile, session?: string): void;
   openFiles(host: Host): void;
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
@@ -672,9 +679,11 @@ export const useStore = create<State>((set, get) => ({
     }),
   activate: (activeTab) => set({ activeTab }),
 
-  openTerminal: (host, initialInput, localProfile) => {
+  openTerminal: (host, initialInput, localProfile, session) => {
     const profile = host ? null : (localProfile ?? profileOf(get().environments, null));
-    const tab = singlePaneTab(newPane(crypto.randomUUID(), host, initialInput ?? null, profile));
+    const pane = newPane(crypto.randomUUID(), host, initialInput ?? null, profile);
+    if (host && session) pane.session = session;
+    const tab = singlePaneTab(pane);
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },
 

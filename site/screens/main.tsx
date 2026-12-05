@@ -62,9 +62,9 @@ function host(id: string, label: string, address: string, extra: Partial<Host> =
 
 const HOSTS: Host[] = [
   host("bastion", "bastion", "bastion.northwind.dev", { groupId: "g-prod", tags: ["edge"], color: "purple", lastConnectedAt: NOW - 3 * MIN }),
-  host("web1", "web-01", "10.0.4.21", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, lastConnectedAt: NOW - 3 * MIN }),
+  host("web1", "web-01", "10.0.4.21", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, persistentSession: "tmux", lastConnectedAt: NOW - 3 * MIN }),
   host("web2", "web-02", "10.0.4.22", { groupId: "g-prod", jumpHostId: "bastion", tags: ["nginx"], color: "green", agentAccess: true, lastConnectedAt: NOW - 3 * MIN }),
-  host("db", "db-primary", "10.0.4.12", { groupId: "g-prod", jumpHostId: "bastion", port: 5022, username: "postgres", tags: ["postgres"], color: "blue", lastConnectedAt: NOW - 2 * DAY }),
+  host("db", "db-primary", "10.0.4.12", { groupId: "g-prod", jumpHostId: "bastion", port: 5022, username: "postgres", tags: ["postgres"], color: "blue", persistentSession: "tmux", lastConnectedAt: NOW - 2 * DAY }),
   host("stg", "staging-api", "staging.northwind.dev", { groupId: "g-stg", tags: ["api"], color: "teal", agentAccess: true, lastConnectedAt: NOW - 1 * DAY }),
   host("ci", "ci-runner", "ci.northwind.dev", { groupId: "g-stg", username: "runner", tags: ["ci"], color: "yellow", lastConnectedAt: NOW - 5 * DAY }),
   host("pi", "raspberry", "192.168.1.40", { groupId: "g-home", username: "pi", keyId: "k-home", hasPassword: true, color: "pink", lastConnectedAt: NOW - 9 * DAY }),
@@ -349,6 +349,13 @@ mockIPC(
           : VAULT;
       case "forward_statuses":
         return forwardStatus;
+      case "persistent_sessions":
+        return [
+          { name: "elti", windows: 3, attached: false, createdAt: NOW - 2 * DAY },
+          { name: "deploy", windows: 1, attached: true, createdAt: NOW - 3 * MIN },
+        ];
+      case "persistent_tools":
+        return { mosh: true, et: false, supported: !phone };
       case "tray_sessions":
         return [
           { tabId: "t-db", title: "db-primary", color: "#5B9DF5", since: NOW - 72 * MIN },
@@ -580,6 +587,8 @@ async function main() {
     case "hosts":
       store.openTerminal(HOSTS[1]);
       await vaultScene("hosts", "web-01");
+      press(t("hosts.details.sessions.show"));
+      await wait(100);
       break;
     case "serialEditor": {
       await vaultScene("hosts");

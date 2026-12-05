@@ -6,8 +6,13 @@ export interface Env {
   API_ORIGIN: string;
   WEB_ORIGIN: string;
   AUTH_SECRET: string;
-  RESEND_API_KEY: string;
+  MAIL_PROVIDER?: string;
+  RESEND_API_KEY?: string;
   MAIL_FROM: string;
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USERNAME?: string;
+  SMTP_PASSWORD?: string;
   APPLE_CLIENT_ID?: string;
   APPLE_TEAM_ID?: string;
   APPLE_KEY_ID?: string;

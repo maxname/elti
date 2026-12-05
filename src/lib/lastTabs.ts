@@ -29,6 +29,8 @@ interface SavedPane {
   /** The profile a local pane ran, and its name then (the list may come after the tabs). */
   profileId?: Id;
   title?: string;
+  /** The tmux or screen session a pane on a host attached to. */
+  session?: string;
 }
 
 type SavedTab = { kind: "terminal"; layout: PaneLayout; panes: SavedPane[]; focus: string } | { kind: "files"; hostId: Id };
@@ -42,6 +44,7 @@ export interface SavedTabs {
 
 function savePane(pane: TerminalPane): SavedPane {
   if (pane.hostId === null && pane.profileId) return { id: pane.id, hostId: null, profileId: pane.profileId, title: pane.title };
+  if (pane.hostId !== null && pane.session) return { id: pane.id, hostId: pane.hostId, session: pane.session };
   return { id: pane.id, hostId: pane.hostId };
 }
 
@@ -181,6 +184,7 @@ export function restoreTabs(
             : null;
         const pane = newPane(crypto.randomUUID(), host, null, profile);
         if (host && wouldAsk(host, vault)) pane.held = true;
+        if (host && typeof savedPane.session === "string" && savedPane.session) pane.session = savedPane.session;
         ids.set(savedPane.id, pane.id);
         panes.push(pane);
       }

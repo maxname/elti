@@ -15,6 +15,19 @@ use uuid::Uuid;
 
 pub type Id = Uuid;
 
+/// How a terminal on a host outlives a dropped connection
+/// ([`crate::terminal::persistent`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PersistentSession {
+    #[default]
+    Off,
+    Tmux,
+    Screen,
+    Mosh,
+    EternalTerminal,
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -79,6 +92,9 @@ pub struct Host {
     /// host.
     #[serde(default = "yes")]
     pub shell_integration: bool,
+    /// Keeps the remote shell alive across network interruptions.
+    #[serde(default)]
+    pub persistent_session: PersistentSession,
     #[serde(default)]
     pub monitor_off: bool,
     #[serde(default)]
@@ -112,6 +128,7 @@ pub struct HostView {
     pub monitor_off: bool,
     #[serde(default)]
     pub transport: crate::transport::Transport,
+    pub persistent_session: PersistentSession,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -137,6 +154,7 @@ impl From<&Host> for HostView {
             shell_integration: h.shell_integration,
             monitor_off: h.monitor_off,
             transport: h.transport.clone(),
+            persistent_session: h.persistent_session,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -616,6 +634,9 @@ pub struct HostInput {
     pub monitor_off: Option<bool>,
     #[serde(default)]
     pub transport: Option<crate::transport::Transport>,
+    /// How to keep the remote shell alive after a dropped connection.
+    #[serde(default)]
+    pub persistent_session: Option<PersistentSession>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

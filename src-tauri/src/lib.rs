@@ -386,6 +386,8 @@ pub fn run() {
             commands::known_hosts_preview,
             commands::known_hosts_import,
             commands::terminal_open_ssh,
+            commands::persistent_sessions,
+            commands::persistent_tools,
             commands::terminal_open_local,
             commands::terminal_write,
             commands::terminal_break,

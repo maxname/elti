@@ -2,7 +2,7 @@
 // password kept, set or removed, tags, a group made on the way, and the
 // core's refusal said in the sheet.
 
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, DEFAULT_SETTINGS, type Group, type Host, type HostInput, type SshKey, type Vault, api } from "../lib/api";
@@ -164,6 +164,7 @@ describe("a new host", () => {
         forwardAgent: false,
         containersSudo: false,
         shellIntegration: true,
+        persistentSession: "off",
       },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -419,5 +420,84 @@ describe("transport settings", () => {
     type("Baud rate", "9600");type("Parity", "even");type("Stop bits", "2");type("Flow control", "hardware");
     await submit();
     expect(saved[0]).toMatchObject({ address:"/dev/ttyUSB0", transport:{kind:"serial",baud:9600,parity:"even",stopBits:2,flow:"hardware"} });
+  });
+});
+
+describe("the persistent session", () => {
+  const choice = () => screen.getByLabelText<HTMLSelectElement>("Session");
+  const tools = (found: { mosh: boolean; et: boolean; supported?: boolean }) =>
+    vi.spyOn(api, "persistentTools").mockResolvedValue({ supported: true, ...found });
+
+  it("is a plain shell until chosen, and says what each kind does on this host", async () => {
+    tools({ mosh: true, et: true });
+    open(BASTION);
+    expect(choice().value).toBe("off");
+    expect([...choice().options].map((o) => o.text)).toEqual(["Plain shell", "tmux", "screen", "Mosh", "Eternal Terminal"]);
+    expect(screen.getByText(/A lost connection ends what runs in the shell/)).toBeInTheDocument();
+    fireEvent.change(choice(), { target: { value: "tmux" } });
+    expect(screen.getByText(/Each terminal on bastion opens a tmux session of its own \(elti, elti-2, …\)/)).toBeInTheDocument();
+    fireEvent.change(choice(), { target: { value: "screen" } });
+    expect(screen.getByText(/opens a screen session of its own/)).toBeInTheDocument();
+    await submit();
+    expect(saved.at(-1)?.persistentSession).toBe("screen");
+  });
+
+  it("is saved as off when turned off again, not left as it was", async () => {
+    tools({ mosh: true, et: true });
+    open({ ...BASTION, persistentSession: "tmux" });
+    expect(choice().value).toBe("tmux");
+    fireEvent.change(choice(), { target: { value: "off" } });
+    await submit();
+    expect(saved.at(-1)?.persistentSession).toBe("off");
+  });
+
+  it("says when this Mac has no mosh-client or et, and how to get it", async () => {
+    tools({ mosh: false, et: false });
+    open({ ...BASTION, persistentSession: "mosh" });
+    expect(await screen.findByText("mosh-client is not installed on this Mac: install Mosh with Homebrew (brew install mosh) or from mosh.org.")).toBeInTheDocument();
+    fireEvent.change(choice(), { target: { value: "eternalTerminal" } });
+    expect(screen.getByText(/et is not installed on this Mac: install Eternal Terminal with Homebrew/)).toBeInTheDocument();
+    expect(screen.getByText(/not with Elti’s keys/)).toBeInTheDocument();
+  });
+
+  it("says nothing is missing while it does not know, or when the client is there", async () => {
+    tools({ mosh: true, et: true });
+    open({ ...BASTION, persistentSession: "mosh" });
+    await act(async () => {});
+    expect(screen.queryByText(/is not installed/)).not.toBeInTheDocument();
+  });
+
+  it("says Mosh and ET cannot go through a jump host", async () => {
+    tools({ mosh: true, et: true });
+    open({ ...DB, persistentSession: "mosh" });
+    expect(screen.getByText("Mosh cannot go through a jump host: it connects to the host directly.")).toBeInTheDocument();
+  });
+
+  it("does not offer Mosh or ET on a phone, but says why a host that has one does not open there", async () => {
+    tools({ mosh: false, et: false, supported: false });
+    useStore.setState({ info: { ...INFO, capabilities: { ...INFO.capabilities, os: "ios" } } });
+    open(BASTION);
+    expect([...choice().options].map((o) => o.value)).toEqual(["off", "tmux", "screen"]);
+    cleanup();
+    open({ ...BASTION, persistentSession: "mosh" });
+    expect([...choice().options].map((o) => o.value)).toEqual(["off", "tmux", "screen", "mosh"]);
+    expect(screen.getByText("Mosh runs only in Elti on a computer: on this phone a terminal on this host does not open.")).toBeInTheDocument();
+  });
+
+  it("is not offered for Telnet, and saved as off there", async () => {
+    tools({ mosh: true, et: true });
+    open({ ...BASTION, persistentSession: "tmux" });
+    type("Protocol", "telnet");
+    expect(screen.queryByLabelText("Session")).toBeNull();
+    await submit();
+    expect(saved.at(-1)?.persistentSession).toBe("off");
+  });
+
+  it("is said in Russian", async () => {
+    tools({ mosh: true, et: true });
+    applyLanguageSetting("ru");
+    open({ ...BASTION, persistentSession: "tmux" });
+    expect(screen.getByLabelText<HTMLSelectElement>("Сессия").value).toBe("tmux");
+    expect(screen.getByText(/Каждый терминал на bastion открывает свою сессию tmux/)).toBeInTheDocument();
   });
 });

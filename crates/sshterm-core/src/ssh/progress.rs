@@ -865,6 +865,7 @@ mod tests {
             shell_integration: true,
             monitor_off: false,
             transport: Default::default(),
+            persistent_session: Default::default(),
             last_connected_at: None,
             updated_at: 0,
         }

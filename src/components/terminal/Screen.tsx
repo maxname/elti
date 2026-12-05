@@ -17,7 +17,8 @@ import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { rendererFor, webglFailed } from "../../lib/renderer";
 import { isShortcut } from "../../lib/shortcuts";
 import { listenToShell, patchPane } from "./shellReports";
-import { type TerminalPane, useStore } from "../../lib/store";
+import { clientFailed, onHost, sessionFor } from "../../lib/persistent";
+import { type TerminalPane, allPanes, useStore } from "../../lib/store";
 import { chosenTheme, findDecorations, terminalColours, terminalFont } from "../../lib/terminalLook";
 import { type Scheme, useTheme } from "../../lib/theme";
 
@@ -634,7 +635,7 @@ export function Screen({
         } else if (!message.error && (message.exitCode ?? 0) === 0) {
           // The shell was left on purpose (`exit`, Ctrl-D): the pane goes with it, and the tab with its last pane.
           closePane(pane.id);
-        } else if (message.error && remote && session) {
+        } else if (message.error && remote && session && !clientFailed(message.error.code)) {
           // The connection went away underneath an open shell. The view tries again.
           term.write(`\r\n${notice(t("terminal.notice.lost", { time: clock(now) }))}\r\n`);
           updateTerminal(pane.id, { status: "failed", note: errorText(message.error), lostAt: now, failedAt: now, retries: 0 });
@@ -654,8 +655,14 @@ export function Screen({
     // Closing the pane while this is connecting (Cancel does) gives up on it in the core.
     const attemptId = crypto.randomUUID();
     const folder = pane.hostId ? localStorage.getItem(`elti.cast.host.${pane.hostId}`) : null;
+    // On a host with tmux or screen the pane attaches to its own session there, named once and kept.
+    const state = useStore.getState();
+    const host = pane.hostId ? state.vault.hosts.find((h) => h.id === pane.hostId) : undefined;
+    const ssh = !host?.transport || host.transport.kind === "ssh";
+    const attachTo = ssh && onHost(host?.persistentSession) ? sessionFor(pane, allPanes(state.tabs)) : null;
+    if (attachTo && attachTo !== pane.session) updateTerminal(pane.id, { session: attachTo });
     const opening = pane.hostId
-      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, ...(folder ? [folder] : []))
+      ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, folder ?? undefined, attachTo)
       : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
     opening.then(
       (id) => {

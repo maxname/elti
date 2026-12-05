@@ -27,7 +27,7 @@ A terminal tab is named after what is going on in it: the program running (`vim`
 - **On this Mac** Elti asks the terminal itself which program is in front and which folder it is in, and reads the branch from the repository's `.git` (a worktree and a detached commit too), without running `git`.
 - **On a host** the shell says it. Elti starts your own bash, zsh or fish there with a few hooks of its own (**Shell integration**), which tell the folder, the command and the branch at each prompt. Nothing on the host is changed: the hooks live in a private temporary folder, read once by the shell as it starts and then removed, after your own startup files, and the message of the day is shown as at a login. With any other shell, or a server that runs something else, the session opens as before and the tab makes do with the window title the shell sets (`deploy@web-01: ~/app` on Debian and Ubuntu).
 
-Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone. Elti runs nothing else on the host for this: the session runs one short command in place of the bare login shell, which starts your shell with the hooks, or as it is if Elti has none for it. A server that runs a command of its own for every session (`ForceCommand`, or `command=` on the key in `authorized_keys`) runs it once, as for a plain shell; Elti then opens the plain shell on that host from then on and looks at its containers only when you ask. Servers that may have no Unix shell behind them (Windows, network devices) get the plain shell: the hooks go only to OpenSSH and Dropbear on Unix.
+Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone. Elti runs nothing else on the host for this: the session runs one short command in place of the bare login shell, which starts your shell with the hooks, or as it is if Elti has none for it. A server that runs a command of its own for every session (`ForceCommand`, or `command=` on the key in `authorized_keys`) runs it once, as for a plain shell; Elti then opens the plain shell on that host from then on and looks at its containers only when you ask. Servers that may have no Unix shell behind them (Windows, network devices) get the plain shell: the hooks go only to OpenSSH and Dropbear on Unix. A host with a persistent session (tmux, screen, Mosh or Eternal Terminal) starts its shell without the hooks.
 
 ## Split panes
 
@@ -63,12 +63,29 @@ Select text with the mouse and copy it with <kbd>⌘</kbd> <kbd>C</kbd>, or turn
 A session whose server stops answering is marked as lost, with the time it was lost. Elti then reconnects in the same tab, up to the number of times set in **Settings › Connections** (five by default), and shows the next attempt as it waits; **Reconnect Now** does not wait.
 
 :::note
-A reconnected session is a new shell. Programs that ran outside `tmux` or `screen` have been stopped by the server.
+A reconnected session is a new shell. Programs that ran outside `tmux` or `screen` have been stopped by the server. To keep them, give the host a persistent session (below).
 :::
 
 The output that was there stays above the new prompt, with a line saying when the connection was lost and when it came back.
 
 A session the server closes without an exit code, for example a shell killed by a signal, while the connection itself is still up, is not marked as lost and is not reconnected: the tab says that the session ended without an exit code and that the connection was not lost, with the signal that ended the shell when the server names it, and **Reopen** opens a new shell in it. Elti first checks that the server still answers: a server that closes the session as it goes down and does not answer within a few seconds is a lost connection, and Elti reconnects.
+
+## Sessions that outlive the connection
+
+**Session** in the host editor decides what happens to the shell when the connection goes:
+
+| Session | What it does |
+| --- | --- |
+| Plain shell | The default. A lost connection ends what ran in the shell; Elti reconnects with a new one. |
+| tmux, screen | Each terminal on the host attaches to a session of its own there, `elti` for the first and `elti-2`, `elti-3` for panes open beside it, and starts it when it is not there. After a lost connection Elti attaches to the same session again: what ran in it went on, and the screen comes back as it was. The program has to be installed on the host; when it is not, the tab says so. |
+| Mosh | Elti starts `mosh-server` on the host over SSH, then runs `mosh-client` on your computer, which talks to it over UDP (ports 60000–61000 have to be open). The session stays through sleep and a change of network, and Mosh reconnects by itself. Closing the tab ends the session on the server too. |
+| Eternal Terminal | Elti runs `et` on your computer. It signs in with your own `ssh` and `~/.ssh/config`, not with Elti’s keys, and reaches `etserver` on the host at port 2022. Like Mosh, it reconnects and roams by itself. |
+
+The banner of a lost connection on a host with tmux or screen names the session it will attach to again. A pane keeps its session when Elti quits and opens again with the same tabs. The same host opened in Elti on another computer attaches to the same names and takes a session over: the terminal attached to it before is detached, and its tab closes. To keep both, open the other one’s session from the list below, or a new tab, which gets the next name.
+
+The host’s details on the right list its tmux or screen sessions, with how many windows each has and whether something is attached to it: at once while a terminal on the host is open, or with **List Sessions**, which connects to the host. Clicking a session opens a new tab attached to it.
+
+Mosh and Eternal Terminal need their client on your computer: Elti uses the ones from mosh.org and eternalterminal.dev, because there is no implementation of their protocols in Rust mature enough to build on. When the client is missing, the host editor and the tab say so and how to install it (`brew install mosh` on a Mac, `sudo apt install mosh` on Debian and Ubuntu). Neither goes through a jump host, and neither has a client for Windows or a phone that Elti can run: choose tmux or screen there.
 
 ## Snippets in the terminal
 

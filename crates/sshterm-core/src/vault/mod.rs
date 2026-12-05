@@ -634,6 +634,12 @@ impl Vault {
                 shell_integration: input
                     .shell_integration
                     .unwrap_or_else(|| existing.as_ref().is_none_or(|h| h.shell_integration)),
+                persistent_session: input.persistent_session.unwrap_or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|h| h.persistent_session)
+                        .unwrap_or_default()
+                }),
                 last_connected_at: existing.and_then(|h| h.last_connected_at),
                 updated_at: now_ms(),
             };
@@ -1546,6 +1552,7 @@ mod tests {
             shell_integration: None,
             monitor_off: None,
             transport: None,
+            persistent_session: None,
         }
     }
 

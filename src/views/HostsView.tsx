@@ -37,8 +37,10 @@ import { type SortKeys, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
 import type { HostSample } from "../lib/api";
+import { kindLabel } from "../lib/persistent";
 import { HostEditor } from "./HostEditor";
 import { ClientImportSheet } from "./ClientImportSheet";
+import { HostSessions } from "./HostSessions";
 import { ImportConfigSheet } from "./ImportConfigSheet";
 
 const COLUMNS = {
@@ -600,8 +602,13 @@ function HostDetails({
         </Fact>
         <Fact label={t("hosts.details.jump")} faint={!jump}>
           {jump?.label ?? t("common.none")}
+        </Fact>
+        <Fact label={t("hosts.details.session")} faint={(host.persistentSession ?? "off") === "off"}>
+          {kindLabel(host.persistentSession)}
         </Fact></>}
       </InspectorSection>
+
+      {ssh && <HostSessions key={host.id} host={host} connected={connected} />}
 
       {ssh && <InspectorSection title={t("hosts.details.authentication")}>
         <Fact label={t("hosts.details.key")} faint={!key}>

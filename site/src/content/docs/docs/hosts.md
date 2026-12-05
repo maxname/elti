@@ -24,6 +24,7 @@ A host is a server you connect to: an address with the user, port and way of sig
 | Colour | A mark beside the host in lists and tabs. **Automatic** picks one. |
 | Agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
 | SSH agent | **Forward my SSH agent to this host**: programs on the host can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Off by default; Settings › Connections can turn it off for every host. |
+| Session | **Plain shell**, or a session that outlives a lost connection: **tmux** or **screen** on the host, **Mosh** or **Eternal Terminal**. See [Sessions that outlive the connection](/docs/terminal/#sessions-that-outlive-the-connection). |
 | Containers | **Run docker and podman with sudo -n**: for a user on the host who is not in the `docker` group but may use sudo without a password. Elti never types a password for sudo. Off by default. See [Containers on your hosts](/docs/environments/#containers-on-your-hosts). |
 | Shell | **Shell integration**: bash, zsh and fish on the host tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed. On by default; Settings › Terminal can turn it off for every host. See [What a tab is called](/docs/terminal/#what-a-tab-is-called). |
 
@@ -55,7 +56,7 @@ In the list, the **Jump host** column shows the way, and connecting shows each h
 
 ## The details on the right
 
-Selecting a host shows its connection, how it signs in (key, password, the fingerprint of its trusted host key), its group, tags and whether agents may use it, its port forwarding rules, and when it was last connected. **Connect**, **Files** and **Edit…** are at the top.
+Selecting a host shows its connection, how it signs in (key, password, the fingerprint of its trusted host key), its group, tags and whether agents may use it, its port forwarding rules, its tmux or screen sessions when it has them, and when it was last connected. **Connect**, **Files** and **Edit…** are at the top.
 
 ## Deleting a host
 

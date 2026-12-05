@@ -788,6 +788,10 @@ fn terminal_progress(channel: Channel<InvokeResponseBody>) -> Arc<Progress> {
     )
 }
 
+/// `record_folder`: record the terminal from its first byte to an
+/// asciinema file there. `session`: the tmux or screen session to attach
+/// to, on a host with one (`None`: the default one).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn terminal_open_ssh(
     state: State<'_, AppState>,
@@ -797,6 +801,7 @@ pub async fn terminal_open_ssh(
     events: Channel<InvokeResponseBody>,
     attempt: Option<Uuid>,
     record_folder: Option<PathBuf>,
+    session: Option<String>,
 ) -> Cmd<TerminalId> {
     let core = core(&state)?;
     let progress = terminal_progress(events.clone());
@@ -819,12 +824,13 @@ pub async fn terminal_open_ssh(
             .map_err(message);
     }
     let integrate = core.settings.get().terminal.shell_integration;
-    let opening = core.terminals.open_ssh_recorded(
+    let opening = core.terminals.open_ssh_session(
         &ctx,
         host_id,
         TerminalSize { cols, rows },
         terminal_sink(events),
         integrate,
+        session,
         record_folder,
     );
     let terminals = core.terminals.clone();
@@ -832,6 +838,42 @@ pub async fn terminal_open_ssh(
         .watch_or(opening, |id| terminals.close(id))
         .await
         .map_err(message)
+}
+
+/// The tmux or screen sessions on a host (Host › Persistent session), for
+/// the inspector.
+#[tauri::command]
+pub async fn persistent_sessions(
+    state: State<'_, AppState>,
+    host_id: Id,
+) -> Cmd<Vec<sshterm_core::terminal::persistent::RemoteSession>> {
+    core(&state)?
+        .persistent_sessions(host_id)
+        .await
+        .map_err(message)
+}
+
+/// Whether the clients of Mosh and Eternal Terminal are on this computer,
+/// for what the host editor says under the choice.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistentTools {
+    mosh: bool,
+    et: bool,
+    /// Whether this device can run them at all (not a phone).
+    supported: bool,
+}
+
+#[tauri::command(async)]
+pub fn persistent_tools() -> PersistentTools {
+    use sshterm_core::terminal::persistent::find_local;
+    let supported = cfg!(not(any(target_os = "ios", target_os = "android")));
+    let path = std::env::var_os("PATH");
+    PersistentTools {
+        mosh: supported && find_local("mosh-client", path.clone()).is_some(),
+        et: supported && find_local("et", path).is_some(),
+        supported,
+    }
 }
 
 /// Opens a local terminal with a profile (`None`: the one new tabs open).

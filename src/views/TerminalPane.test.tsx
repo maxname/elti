@@ -760,3 +760,71 @@ describe("the tab's name", () => {
     expect(theTab()).toHaveTextContent(/^\/srv\/app$/);
   });
 });
+
+describe("a host with a persistent session", () => {
+  const TMUX: Host = { ...DB, persistentSession: "tmux" };
+  const MOSH: Host = { ...DB, persistentSession: "mosh" };
+  const LOST = { code: "terminalConnectionLost", args: { target: "deploy@10.0.4.12:22" }, message: "lost" };
+  const sessions = () => vi.mocked(api.terminalOpenSsh).mock.calls.map((call) => call[6]);
+  const withHost = (host: Host) => useStore.setState({ vault: { ...useStore.getState().vault, hosts: [host] } });
+
+  it("attaches to its tmux session, comes back to it after a lost connection, and says what ran goes on", async () => {
+    withHost(TMUX);
+    await openOn(TMUX);
+    expect(sessions()).toEqual(["elti"]);
+    const [tab] = useStore.getState().tabs;
+    expect(tab.kind === "terminal" && tab.panes[0].session).toBe("elti");
+
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: LOST }));
+    const banner = screen.getByText(/Connection to db-primary lost/).closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("When the connection is back, Elti attaches to the tmux session elti again: what ran in it goes on.");
+    expect(banner).not.toHaveTextContent("A new shell starts");
+    fireEvent.click(within(banner).getByRole("button", { name: "Reconnect Now" }));
+    await tick();
+    expect(sessions()).toEqual(["elti", "elti"]);
+  });
+
+  it("gives a second pane on the host a session of its own", async () => {
+    withHost(TMUX);
+    await openOn(TMUX);
+    const [tab] = useStore.getState().tabs;
+    act(() => useStore.getState().splitPane(tab.kind === "terminal" ? tab.panes[0].id : "", "right", TMUX));
+    await tick();
+    expect(sessions()).toEqual(["elti", "elti-2"]);
+  });
+
+  it("opens the session chosen in the inspector", async () => {
+    withHost(TMUX);
+    useStore.getState().openTerminal(TMUX, undefined, undefined, "work room");
+    render(
+      <WindowChrome mac>
+        <Live />
+        <div id="overlay" />
+      </WindowChrome>,
+    );
+    await tick();
+    expect(sessions()).toEqual(["work room"]);
+  });
+
+  it("asks for no session on a host without one", async () => {
+    await openOn(DB);
+    expect(sessions()).toEqual([null]);
+  });
+
+  it("does not try again by itself when mosh-client never got going, and says why", async () => {
+    withHost(MOSH);
+    await openOn(MOSH);
+    expect(sessions()).toEqual([null]);
+    act(() =>
+      channel!.onmessage({
+        type: "closed",
+        exitCode: 1,
+        error: { code: "persistentClientFailed", args: { tool: "mosh-client", code: "1" }, message: "x" },
+      }),
+    );
+    await tick();
+    expect(screen.queryByText(/Connection to db-primary lost/)).toBeNull();
+    expect(screen.getAllByText(/mosh-client ended as soon as it started, with code 1/i).length).toBeGreaterThan(0);
+    expect(api.terminalOpenSsh).toHaveBeenCalledTimes(1);
+  });
+});

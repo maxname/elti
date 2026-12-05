@@ -116,6 +116,7 @@ fn saved_host(sudo: bool) -> Host {
         shell_integration: true,
         monitor_off: false,
         transport: Default::default(),
+        persistent_session: Default::default(),
         last_connected_at: None,
         updated_at: 0,
     }
@@ -425,6 +426,7 @@ exec "$@"
                     shell_integration: None,
                     monitor_off: None,
                     transport: None,
+                    persistent_session: None,
                 })
                 .unwrap();
         }

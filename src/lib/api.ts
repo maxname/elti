@@ -404,6 +404,32 @@ export interface HostSample {
 
 export type SerialConfig = {kind:"serial";baud:number;dataBits:number;stopBits:number;parity:"none"|"even"|"odd";flow:"none"|"hardware"|"software"};
 export type HostTransport = {kind:"ssh"}|{kind:"telnet"}|SerialConfig;
+
+/**
+ * How a terminal on a host outlives a dropped connection (Host › Persistent
+ * session): tmux or screen on the host, attached to again after a drop; Mosh
+ * or Eternal Terminal, run on this computer, which reconnect and roam by themselves.
+ */
+export type PersistentSession = "off" | "tmux" | "screen" | "mosh" | "eternalTerminal";
+
+/** A tmux or screen session on a host, as the inspector lists it. */
+export interface RemoteSession {
+  name: string;
+  /** How many windows it has (tmux only). */
+  windows: number | null;
+  /** Whether a client is attached to it now. */
+  attached: boolean;
+  /** When it was started (tmux only). */
+  createdAt: number | null;
+}
+
+/** Whether the clients of Mosh and Eternal Terminal are on this computer, and whether it can run them at all. */
+export interface PersistentTools {
+  mosh: boolean;
+  et: boolean;
+  supported: boolean;
+}
+
 export interface Host {
   id: Id;
   label: string;
@@ -426,6 +452,7 @@ export interface Host {
   shellIntegration?: boolean;
   monitorOff?: boolean;
   transport?: HostTransport;
+  persistentSession?: PersistentSession;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -601,6 +628,7 @@ export interface HostInput {
   shellIntegration?: boolean;
   monitorOff?: boolean;
   transport?: HostTransport;
+  persistentSession?: PersistentSession;
 }
 
 export interface ForwardInput {
@@ -1104,8 +1132,12 @@ export const api = {
   castStart: (id: Id, folder: string, cols: number, rows: number, input: boolean) => invoke<void>("cast_start", { id, folder, size:{cols,rows}, input }),
   castStop: (id: Id) => invoke<void>("cast_stop", { id }),
   castActive: (id: Id) => invoke<boolean>("cast_active", { id }),
-  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string, recordFolder?: string) =>
-    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null, ...(recordFolder ? { recordFolder } : {}) }),
+  /** `recordFolder`: record from the first byte there. `session`: the tmux or screen session to attach to on a host with one (`null`: the default one). */
+  terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string, recordFolder?: string, session?: string | null) =>
+    invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null, ...(recordFolder ? { recordFolder } : {}), session: session ?? null }),
+  /** The tmux or screen sessions on a host, as its persistent session is set; none for the other kinds. */
+  persistentSessions: (hostId: Id) => invoke<RemoteSession[]>("persistent_sessions", { hostId }),
+  persistentTools: () => invoke<PersistentTools>("persistent_tools"),
   /** Gives up on a connection still being made: its command fails with `cancelled`, its questions close. */
   connectCancel: (attempt: string) => invoke<void>("connect_cancel", { attempt }),
   /** `profile` `null`: the one new local tabs open. */

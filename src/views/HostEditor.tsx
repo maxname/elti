@@ -2,7 +2,7 @@ import { errorText } from "../lib/errors";
 import { open as choosePath } from "@tauri-apps/plugin-dialog";
 // Creating and editing a host: a form sheet over the host list.
 
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -21,8 +21,11 @@ import {
   Tag,
   TextField,
 } from "../components/ui";
-import { type Host, type HostInput, type Id, api } from "../lib/api";
+import { type Host, type HostInput, type Id, type PersistentSession, type PersistentTools, api } from "../lib/api";
 import { HOST_COLORS, colorKey, hostColor } from "../lib/colors";
+import { sentence, t } from "../lib/i18n";
+import { PERSISTENT_KINDS, kindLabel, roams } from "../lib/persistent";
+import { type Os, isPhone, useOs } from "../lib/platform";
 import { mutate, useStore } from "../lib/store";
 
 import {SerialFields,DEFAULT_SERIAL} from "./SerialFields";
@@ -80,6 +83,20 @@ export function HostEditor({
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const [shellIntegration, setShellIntegration] = useState(host?.shellIntegration ?? true);
   const integrationAllowed = useStore((s) => s.settings.terminal.shellIntegration ?? true);
+  const [persistentSession, setPersistentSession] = useState<PersistentSession>(host?.persistentSession ?? "off");
+  // Whether Mosh's and ET's clients are on this computer, to say so under the choice.
+  const [tools, setTools] = useState<PersistentTools | null>(null);
+  const os = useOs();
+  useEffect(() => {
+    let live = true;
+    api.persistentTools().then(
+      (found) => live && setTools(found),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
   const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -141,6 +158,8 @@ export function HostEditor({
       ...(monitorOff !== (host?.monitorOff ?? false) ? { monitorOff } : {}),
       containersSudo,
       shellIntegration,
+      // Telnet and serial have no shell on the host to keep: their terminals are plain.
+      persistentSession: kind === "ssh" ? persistentSession : "off",
     };
     const saved = await mutate(() => api.hostSave(input), setRefusal);
     setSaving(false);
@@ -351,6 +370,29 @@ export function HostEditor({
           {castFolder && <Hint>{castFolder}</Hint>}
         </FormRow>
         {kind === "ssh" && <><FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
+        <FormRow label={t("hostEditor.persistent.label")} htmlFor="host-persistent-session" top>
+          <Popup
+            id="host-persistent-session"
+            value={persistentSession}
+            onChange={(event) => setPersistentSession(event.target.value as PersistentSession)}
+          >
+            {/* A phone has no client for Mosh or ET to run: they are offered only to a host that already has one. */}
+            {PERSISTENT_KINDS.filter((each) => !isPhone(os) || !roams(each) || each === host?.persistentSession).map((each) => (
+              <option key={each} value={each}>
+                {each === "off" ? t("hostEditor.persistent.off") : kindLabel(each)}
+              </option>
+            ))}
+          </Popup>
+          {persistentHints({
+            kind: persistentSession,
+            host: label.trim() || address.trim() || t("hostEditor.thisHost"),
+            jump: jumpHostId !== null,
+            tools,
+            os,
+          }).map((hint) => (
+            <Hint key={hint}>{hint}</Hint>
+          ))}
+        </FormRow>
         <FormRow label={t("hostEditor.containers")} top>
           <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
           <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
@@ -423,4 +465,50 @@ function Swatch({
       }}
     />
   );
+}
+
+/**
+ * What the editor says under the persistent session: what the choice does,
+ * and what stands in its way here (a jump host, a client this computer does
+ * not have, a phone).
+ */
+export function persistentHints({
+  kind,
+  host,
+  jump,
+  tools,
+  os,
+}: {
+  kind: PersistentSession;
+  host: string;
+  jump: boolean;
+  tools: PersistentTools | null;
+  os: Os;
+}): string[] {
+  const hints: string[] = [];
+  switch (kind) {
+    case "off":
+      hints.push(t("hostEditor.persistent.offHint"));
+      break;
+    case "tmux":
+    case "screen":
+      hints.push(t("hostEditor.persistent.onHostHint", { tool: kindLabel(kind), host }));
+      break;
+    case "mosh":
+      hints.push(t("hostEditor.persistent.moshHint", { host }));
+      break;
+    case "eternalTerminal":
+      hints.push(t("hostEditor.persistent.etHint", { host }));
+      break;
+  }
+  if (!roams(kind)) return hints;
+  if (isPhone(os)) return [...hints, t("hostEditor.persistent.notHere", { tool: kindLabel(kind) })];
+  if (jump) hints.push(t("hostEditor.persistent.viaJump", { tool: kindLabel(kind), host }));
+  const missing = tools && (kind === "mosh" ? !tools.mosh : !tools.et);
+  if (missing) {
+    const tool = kind === "mosh" ? "mosh" : "et";
+    const where = os === "macos" ? "Mac" : os === "windows" ? "Windows" : "";
+    hints.push(sentence(t(`errors.${tool}Missing${where}` as "errors.moshMissing")));
+  }
+  return hints;
 }
