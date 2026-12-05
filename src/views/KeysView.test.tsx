@@ -386,3 +386,24 @@ describe("the Keys table sorted by a header", () => {
     expect(sortState()).toEqual({ Name: "ascending" });
   });
 });
+
+describe("SSH certificates", () => {
+  it("shows expiry and principals, and replaces the certificate only on Save", async () => {
+    const item = key({ certificate: { validAfter: 100, validBefore: 200, principals: ["deploy", "build"] } });
+    const before = vaultWith([item]);
+    useStore.setState({ vault: before, query: "" });
+    vi.spyOn(api, "vault").mockResolvedValue(before);
+    const attach = vi.spyOn(api, "keyCertificate").mockResolvedValue(item);
+    render(<KeysView />);
+    fireEvent.mouseDown(document.querySelector<HTMLElement>("[data-row]")!);
+    expect(await screen.findByText("This certificate has expired.")).toBeInTheDocument();
+    expect(screen.getByText("deploy, build")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "SSH certificate…" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(sheet.getByRole("button", { name: /Save/ })).toBeDisabled();
+    fireEvent.change(sheet.getByRole("textbox"), { target: { value: "  ssh-ed25519-cert-v01@openssh.com fixture  " } });
+    fireEvent.click(sheet.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(attach).toHaveBeenCalledWith(item.id, "ssh-ed25519-cert-v01@openssh.com fixture"));
+    vi.restoreAllMocks();
+  });
+});

@@ -38,7 +38,7 @@ pub struct ClientHandler {
 /// agent; a server that opens an agent channel before that, or on a
 /// connection that never asked, is refused.
 #[derive(Clone, Default)]
-pub struct AgentGate(Arc<AtomicBool>);
+pub struct AgentGate(Arc<AtomicBool>, pub(super) Option<String>);
 
 impl AgentGate {
     pub(super) fn open(&self) {
@@ -203,7 +203,7 @@ impl client::Handler for ClientHandler {
                 .await;
             return Ok(());
         }
-        let agent = match super::agent_forward::connect().await {
+        let agent = match super::agent_forward::connect(self.agent.1.as_deref()).await {
             Ok(agent) => agent,
             Err(e) => {
                 log::info!("the SSH agent cannot be reached for forwarding: {e}");

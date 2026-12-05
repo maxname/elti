@@ -135,6 +135,7 @@ impl Env {
                     color: None,
                     agent_access,
                     forward_agent: None,
+                    agent_socket: None,
                     containers_sudo: None,
                 })
                 .unwrap()
@@ -204,6 +205,7 @@ impl Env {
                 color: host.color,
                 agent_access,
                 forward_agent: None,
+                agent_socket: None,
                 containers_sudo: None,
             })
             .unwrap();
@@ -520,6 +522,7 @@ fn says_so_while_the_app_keeps_the_vault_locked() {
             color: None,
             agent_access: true,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap();

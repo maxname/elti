@@ -65,6 +65,8 @@ pub struct Host {
     /// the settings allow it at all. Never on the `elti` command line.
     #[serde(default)]
     pub forward_agent: bool,
+    #[serde(default)]
+    pub agent_socket: Option<String>,
     /// Whether Elti runs `docker` and `podman` on the host with `sudo -n`
     /// to list its containers and open a shell in one: for a user who is
     /// not in the docker group but may use sudo without a password. Off
@@ -92,6 +94,8 @@ pub struct HostView {
     pub color: Option<String>,
     pub agent_access: bool,
     pub forward_agent: bool,
+    #[serde(default)]
+    pub agent_socket: Option<String>,
     pub containers_sudo: bool,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
@@ -113,6 +117,7 @@ impl From<&Host> for HostView {
             color: h.color.clone(),
             agent_access: h.agent_access,
             forward_agent: h.forward_agent,
+            agent_socket: h.agent_socket.clone(),
             containers_sudo: h.containers_sudo,
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
@@ -147,11 +152,17 @@ pub struct SshKey {
     /// as an absolute path). `private_key` is empty then.
     #[serde(default)]
     pub file: Option<String>,
+    #[serde(default)]
+    pub certificate: Option<String>,
+    #[serde(default)]
+    pub enclave_tag: Option<Id>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyView {
+    pub enclave: bool,
+    pub certificate: Option<CertificateView>,
     pub id: Id,
     pub name: String,
     pub public_key: String,
@@ -168,9 +179,27 @@ pub struct KeyView {
     pub file: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CertificateView {
+    pub valid_after: u64,
+    pub valid_before: Option<u64>,
+    pub principals: Vec<String>,
+}
+
 impl From<&SshKey> for KeyView {
     fn from(k: &SshKey) -> Self {
         Self {
+            enclave: k.enclave_tag.is_some(),
+            certificate: k
+                .certificate
+                .as_deref()
+                .and_then(|text| russh::keys::Certificate::from_openssh(text).ok())
+                .map(|cert| CertificateView {
+                    valid_after: cert.valid_after(),
+                    valid_before: (cert.valid_before() != u64::MAX).then(|| cert.valid_before()),
+                    principals: cert.valid_principals().to_vec(),
+                }),
             id: k.id,
             name: k.name.clone(),
             public_key: k.public_key.clone(),
@@ -200,6 +229,7 @@ fn rsa_bits(public_key: &str) -> Option<u32> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KeyKind {
+    SecureEnclave,
     #[default]
     Ed25519,
     /// RSA with 4096 bits, for servers too old to take Ed25519.
@@ -489,6 +519,9 @@ pub struct HostInput {
     /// does not show the setting does not turn it off.
     #[serde(default)]
     pub forward_agent: Option<bool>,
+    /// Omitted keeps the socket, empty selects the session agent.
+    #[serde(default)]
+    pub agent_socket: Option<String>,
     /// As `forward_agent`: `None` keeps what the host had.
     #[serde(default)]
     pub containers_sudo: Option<bool>,

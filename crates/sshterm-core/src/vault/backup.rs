@@ -361,6 +361,7 @@ mod tests {
             color: Some("blue".into()),
             agent_access: true,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         }
     }
@@ -789,6 +790,7 @@ mod tests {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                agent_socket: None,
                 containers_sudo: None,
             })
             .unwrap();

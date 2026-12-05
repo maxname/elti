@@ -63,6 +63,8 @@ export function HostEditor({
   const [tagDraft, setTagDraft] = useState("");
   const [color, setColor] = useState<string | null>(colorKey(host?.color));
   const [agentAccess, setAgentAccess] = useState(host?.agentAccess ?? false);
+  const [agentSocket, setAgentSocket] = useState(host?.agentSocket ?? "");
+  const [knownSockets, setKnownSockets] = useState<string[]>([]);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
   const [containersSudo, setContainersSudo] = useState(host?.containersSudo ?? false);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
@@ -120,6 +122,7 @@ export function HostEditor({
       tags: draft && !tags.includes(draft) ? [...tags, draft] : tags,
       color,
       agentAccess,
+      ...(agentSocket !== (host?.agentSocket ?? "") ? { agentSocket: agentSocket.trim() } : {}),
       forwardAgent,
       containersSudo,
     };
@@ -303,6 +306,13 @@ export function HostEditor({
           <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
           <Hint>{t("hostEditor.agentsHint")}</Hint>
         </FormRow>
+        {agent && <FormRow label={t("hostEditor.agentSocket")} htmlFor="host-agent-socket">
+          <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
+            placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
+            onFocus={() => { void api.knownAgentSockets().then(setKnownSockets).catch(() => setKnownSockets([])); }}
+            onChange={(event) => setAgentSocket(event.target.value)} />
+          <datalist id="host-agent-sockets">{knownSockets.map((path) => <option key={path} value={path} />)}</datalist>
+        </FormRow>}
         <FormRow label={t("hostEditor.agentForwarding")} top>
           <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
           <Hint>

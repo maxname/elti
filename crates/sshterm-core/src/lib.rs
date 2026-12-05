@@ -14,6 +14,8 @@
 pub mod authorized_keys;
 pub mod client_import;
 pub mod containers;
+#[cfg(target_vendor = "apple")]
+mod enclave;
 pub mod environments;
 pub mod error;
 pub mod exec;

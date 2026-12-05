@@ -41,7 +41,11 @@ pub fn agent_address() -> Option<String> {
 /// (an agent that has gone) counts as none; a Windows pipe is taken on trust
 /// until it is connected to.
 pub fn agent_running() -> bool {
-    match agent_address() {
+    running_at(None)
+}
+
+pub(super) fn running_at(socket: Option<&str>) -> bool {
+    match socket.map(str::to_owned).or_else(agent_address) {
         #[cfg(unix)]
         Some(path) => std::path::Path::new(&path).exists(),
         #[cfg(not(unix))]
@@ -50,8 +54,10 @@ pub fn agent_running() -> bool {
     }
 }
 
-pub(super) async fn connect() -> io::Result<Box<dyn AgentStream>> {
-    let address = agent_address()
+pub(super) async fn connect(socket: Option<&str>) -> io::Result<Box<dyn AgentStream>> {
+    let address = socket
+        .map(str::to_owned)
+        .or_else(agent_address)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no SSH agent is running"))?;
     #[cfg(unix)]
     {
@@ -70,5 +76,36 @@ pub(super) async fn relay(channel: Channel<client::Msg>, mut agent: Box<dyn Agen
     let mut stream = channel.into_stream();
     if let Err(e) = tokio::io::copy_bidirectional(&mut stream, &mut agent).await {
         log::debug!("agent forwarding channel ended: {e}");
+    }
+}
+
+/// Known providers on this computer. Discovery only inspects file types;
+/// an agent is contacted only when the user selects it for a host.
+pub fn known_agent_sockets() -> Vec<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        let Some(home) = std::env::home_dir() else {
+            return vec![];
+        };
+        [
+            ".1password/agent.sock",
+            "Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock",
+            ".bitwarden-ssh-agent.sock",
+            "Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock",
+            "Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh",
+        ]
+        .iter()
+        .map(|path| home.join(path))
+        .filter(|path| {
+            path.metadata()
+                .is_ok_and(|meta| meta.file_type().is_socket())
+        })
+        .filter_map(|path| path.into_os_string().into_string().ok())
+        .collect()
+    }
+    #[cfg(not(unix))]
+    {
+        vec![]
     }
 }

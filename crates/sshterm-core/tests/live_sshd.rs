@@ -248,6 +248,7 @@ impl Env {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                agent_socket: None,
                 containers_sudo: None,
             })
             .unwrap()
@@ -714,6 +715,7 @@ async fn connects_through_a_jump_host() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -783,6 +785,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -932,6 +935,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -974,6 +978,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -1021,6 +1026,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -1215,6 +1221,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -2032,6 +2039,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -2601,6 +2609,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -3129,6 +3138,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap();
@@ -3278,6 +3288,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
         })
         .unwrap()
@@ -3789,6 +3800,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         color: host.color,
         agent_access: host.agent_access,
         forward_agent: Some(on),
+        agent_socket: None,
         containers_sudo: None,
     }
 }
@@ -4286,4 +4298,117 @@ async fn imports_an_encrypted_ppk_and_signs_in_with_the_openssh_copy() {
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(out, b"signed-in\n");
     client.disconnect().await;
+}
+
+/// No authorised user keys: only a matching user certificate can succeed.
+#[tokio::test(flavor = "multi_thread")]
+async fn signs_in_with_an_openssh_user_certificate_and_in_a_custom_agent() {
+    let Some(mut env) = Env::start().await else {
+        return;
+    };
+    let host = env.core.vault.host(env.host).unwrap();
+    let key_id = host.key_id.unwrap();
+    let ca = env.dir.join("user_ca");
+    let key = env.dir.join("client");
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&ca)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::write(key.with_extension("pub"), &env.authorized_key).unwrap();
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-q", "-s"])
+            .arg(&ca)
+            .args(["-I", "test", "-n", &host.username, "-V", "-1m:+5m"])
+            .arg(key.with_extension("pub"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let cert = std::fs::read_to_string(env.dir.join("client-cert.pub")).unwrap();
+    let vault = &env.core.vault;
+    let other = vault.generate_key("other".into()).unwrap();
+    assert!(vault.certify_key(other.id, Some(cert.clone())).is_err());
+    let view = vault
+        .certify_key(key_id, Some(cert))
+        .unwrap()
+        .certificate
+        .unwrap();
+    assert_eq!(view.principals, std::slice::from_ref(&host.username));
+    assert!(view.valid_before.unwrap() > view.valid_after);
+    env.sshd.kill().unwrap();
+    env.sshd.wait().unwrap();
+    env.sshd = spawn_sshd_with(
+        &env.dir,
+        env.port,
+        "",
+        &format!("TrustedUserCAKeys {}\n", ca.with_extension("pub").display()),
+    )
+    .await
+    .unwrap();
+    let mut ctx = env.core.ssh();
+    ctx.settings.use_agent = false;
+    SshClient::connect(&ctx, env.host)
+        .await
+        .unwrap()
+        .disconnect()
+        .await;
+    vault.certify_key(key_id, None).unwrap();
+    assert!(SshClient::connect(&ctx, env.host).await.is_err());
+
+    // The same key and cert, this time exclusively through an isolated agent.
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&key)
+        .unwrap();
+    file.write_all(
+        vault
+            .key(key_id)
+            .unwrap()
+            .private_text()
+            .unwrap()
+            .as_bytes(),
+    )
+    .unwrap();
+    drop(file);
+    let socket = env.dir.join("provider.sock");
+    let mut agent = tokio::process::Command::new("ssh-agent")
+        .args(["-D", "-a"])
+        .arg(&socket)
+        .kill_on_drop(true)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        Command::new("ssh-add")
+            .arg(&key)
+            .env("SSH_AUTH_SOCK", &socket)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut input = forwarding(&env.core, env.host, false);
+    input.key_id = None;
+    input.agent_socket = Some(socket.to_str().unwrap().into());
+    vault.save_host(input).unwrap();
+    ctx.settings.use_agent = true;
+    SshClient::connect(&ctx, env.host)
+        .await
+        .unwrap()
+        .disconnect()
+        .await;
+    agent.kill().await.unwrap();
 }
