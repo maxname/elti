@@ -783,6 +783,7 @@ fn terminal_progress(channel: Channel<InvokeResponseBody>) -> Arc<Progress> {
 /// `record_folder`: record the terminal from its first byte to an
 /// asciinema file there. `session`: the tmux or screen session to attach
 /// to, on a host with one (`None`: the default one).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn terminal_open_ssh(
     state: State<'_, AppState>,

@@ -233,7 +233,7 @@ impl TerminalManager {
             env.push(("MOSH_KEY".to_owned(), key));
             vec![ip.to_string(), port.to_string()]
         } else {
-            persistent::et_args(host)
+            persistent::et_args(host)?
         };
         // Both clients refuse to start without a UTF-8 locale.
         let utf8 = |name: &str| {

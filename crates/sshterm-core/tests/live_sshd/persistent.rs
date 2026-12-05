@@ -49,6 +49,9 @@ fn persistent_host(env: &Env, label: &str, port: u16, kind: PersistentSession) -
             forward_agent: None,
             containers_sudo: None,
             persistent_session: Some(kind),
+            agent_socket: None,
+            monitor_off: None,
+            transport: None,
         })
         .unwrap()
         .id
@@ -289,6 +292,9 @@ async fn persistent_sessions_that_cannot_work_say_why() {
         forward_agent: None,
         containers_sudo: None,
         persistent_session: None,
+        agent_socket: None,
+        monitor_off: None,
+        transport: None,
     };
     env.core.vault.save_host(input.clone()).unwrap();
     let (sink, _events) = collector();

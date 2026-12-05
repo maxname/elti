@@ -87,10 +87,12 @@ pub fn attach_command(kind: PersistentSession, name: &str) -> Option<String> {
         // `-u`: the terminal speaks UTF-8, whatever the host's locale.
         // `-A`: attach when there is one by that name (exactly). `-D` with
         // `-A`: detach the others (tmux 1.8 and later).
-        PersistentSession::Tmux => Some(format!("exec tmux -u new-session -A -D -s {name}")),
+        PersistentSession::Tmux => Some(format!(
+            "{HOST_PATH}exec tmux -u new-session -A -D -s {name}"
+        )),
         // `-D -R`: detach elsewhere and reattach, or start one; `-S` names
         // a new one and picks the one to reattach to.
-        PersistentSession::Screen => Some(format!("exec screen -D -R -S {name}")),
+        PersistentSession::Screen => Some(format!("{HOST_PATH}exec screen -D -R -S {name}")),
         _ => None,
     }
 }
@@ -99,7 +101,10 @@ pub fn attach_command(kind: PersistentSession, name: &str) -> Option<String> {
 /// so that a missing tmux is said as such rather than as a shell that
 /// exited with code 127.
 pub async fn check_on_host(client: &SshClient, program: &str) -> Result<()> {
-    let command = format!("command -v {} >/dev/null 2>&1", shell_quote(program));
+    let command = format!(
+        "{HOST_PATH}command -v {} >/dev/null 2>&1",
+        shell_quote(program)
+    );
     let status = exec::run(client, &command, Some(CHECK_WITHIN), |_, _| {}).await?;
     if status.exit_code == Some(0) {
         return Ok(());
@@ -116,6 +121,13 @@ fn missing_on_host(program: &str, target: &str) -> Error {
 }
 
 const CHECK_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Put before every command run on the host: a command over SSH runs in a
+/// shell that is not a login shell, whose `PATH` lacks where Homebrew,
+/// MacPorts, Linuxbrew and snap put programs (on a Mac most of all: sshd
+/// gives `/usr/bin:/bin:/usr/sbin:/sbin`), so tmux or mosh-server installed
+/// there would be said to be missing.
+pub const HOST_PATH: &str = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:/snap/bin\"; export PATH; ";
 
 /// `value` in single quotes for a POSIX shell.
 pub fn shell_quote(value: &str) -> String {
@@ -140,12 +152,12 @@ pub struct RemoteSession {
 /// The command that lists the sessions of `kind`, with its errors on
 /// standard output (`-u`: names as they are, not with `_` for what is not
 /// ASCII, on a host without a UTF-8 locale).
-pub fn list_command(kind: PersistentSession) -> Option<&'static str> {
+pub fn list_command(kind: PersistentSession) -> Option<String> {
     match kind {
-        PersistentSession::Tmux => Some(
-            "tmux -u list-sessions -F '#{session_windows}:#{session_attached}:#{session_created}:#{session_name}' 2>&1",
-        ),
-        PersistentSession::Screen => Some("screen -ls 2>&1"),
+        PersistentSession::Tmux => Some(format!(
+            "{HOST_PATH}tmux -u list-sessions -F '#{{session_windows}}:#{{session_attached}}:#{{session_created}}:#{{session_name}}' 2>&1"
+        )),
+        PersistentSession::Screen => Some(format!("{HOST_PATH}screen -ls 2>&1")),
         _ => None,
     }
 }
@@ -159,7 +171,7 @@ pub async fn list_sessions(
         return Ok(Vec::new());
     };
     let mut output = Vec::new();
-    let status = exec::run(client, command, Some(CHECK_WITHIN), |_, bytes| {
+    let status = exec::run(client, &command, Some(CHECK_WITHIN), |_, bytes| {
         if output.len() < LIST_KEPT {
             output.extend_from_slice(bytes);
         }
@@ -275,7 +287,10 @@ pub fn mosh_locales(local: Option<&str>) -> Vec<String> {
 
 /// The command that starts `mosh-server` on the host with `locale`.
 pub fn mosh_server_command(locale: &str) -> String {
-    format!("mosh-server new -s -c 256 -l LANG={}", shell_quote(locale))
+    format!(
+        "{HOST_PATH}mosh-server new -s -c 256 -l LANG={}",
+        shell_quote(locale)
+    )
 }
 
 /// Starts `mosh-server` on the host and returns its port and key. The SSH
@@ -386,13 +401,21 @@ pub fn refuse_jump(host: &Host, kind: PersistentSession) -> Result<()> {
 
 /// The arguments of `et` for the host: `user@address`. The port is the SSH
 /// one only when it is 22; ET reads any other from `~/.ssh/config`.
-pub fn et_args(host: &Host) -> Vec<String> {
+pub fn et_args(host: &Host) -> Result<Vec<String>> {
     let target = if host.username.trim().is_empty() {
-        host.address.clone()
+        host.address.trim().to_owned()
     } else {
-        format!("{}@{}", host.username.trim(), host.address)
+        format!("{}@{}", host.username.trim(), host.address.trim())
     };
-    vec![target]
+    // `et` would read it as an option.
+    if target.starts_with('-') {
+        return Err(Error::coded(
+            "persistentResolve",
+            format!("{target} cannot be given to et"),
+            [("host", target.clone())],
+        ));
+    }
+    Ok(vec![target])
 }
 
 /// The numeric address `mosh-client` is given: it does not look names up.
@@ -472,11 +495,11 @@ mod tests {
     fn attach_commands_quote_the_name_and_detach_stale_clients() {
         assert_eq!(
             attach_command(PersistentSession::Tmux, "ops room").as_deref(),
-            Some("exec tmux -u new-session -A -D -s 'ops room'")
+            Some(format!("{HOST_PATH}exec tmux -u new-session -A -D -s 'ops room'").as_str())
         );
         assert_eq!(
             attach_command(PersistentSession::Screen, "a'b").as_deref(),
-            Some("exec screen -D -R -S 'a'\\''b'")
+            Some(format!("{HOST_PATH}exec screen -D -R -S 'a'\\''b'").as_str())
         );
         assert_eq!(attach_command(PersistentSession::Off, "x"), None);
         assert_eq!(attach_command(PersistentSession::Mosh, "x"), None);
@@ -484,6 +507,40 @@ mod tests {
             attach_command(PersistentSession::EternalTerminal, "x"),
             None
         );
+    }
+
+    #[test]
+    fn commands_on_the_host_find_programs_homebrew_put_there() {
+        for command in [
+            attach_command(PersistentSession::Tmux, "elti").unwrap(),
+            attach_command(PersistentSession::Screen, "elti").unwrap(),
+            list_command(PersistentSession::Tmux).unwrap(),
+            list_command(PersistentSession::Screen).unwrap(),
+            mosh_server_command("C.UTF-8"),
+        ] {
+            assert!(command.starts_with(HOST_PATH), "{command}");
+        }
+        assert!(HOST_PATH.contains("/opt/homebrew/bin"));
+        assert!(
+            list_command(PersistentSession::Tmux)
+                .unwrap()
+                .contains("'#{session_windows}:")
+        );
+        assert_eq!(list_command(PersistentSession::Mosh), None);
+    }
+
+    #[test]
+    fn et_is_given_user_at_address_and_never_an_option() {
+        let mut host: Host = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::nil(), "label": "db", "address": " db.example.net ",
+            "port": 22, "username": "deploy", "updatedAt": 0
+        }))
+        .unwrap();
+        assert_eq!(et_args(&host).unwrap(), ["deploy@db.example.net"]);
+        host.username = String::new();
+        assert_eq!(et_args(&host).unwrap(), ["db.example.net"]);
+        host.address = "-oProxyCommand=x".into();
+        assert!(et_args(&host).is_err());
     }
 
     #[test]
@@ -567,7 +624,7 @@ mod tests {
         );
         assert_eq!(
             mosh_server_command("C.UTF-8"),
-            "mosh-server new -s -c 256 -l LANG='C.UTF-8'"
+            format!("{HOST_PATH}mosh-server new -s -c 256 -l LANG='C.UTF-8'")
         );
     }
 

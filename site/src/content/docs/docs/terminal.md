@@ -72,7 +72,7 @@ A session the server closes without an exit code, for example a shell killed by 
 | Mosh | Elti starts `mosh-server` on the host over SSH, then runs `mosh-client` on your computer, which talks to it over UDP (ports 60000–61000 have to be open). The session stays through sleep and a change of network, and Mosh reconnects by itself. Closing the tab ends the session on the server too. |
 | Eternal Terminal | Elti runs `et` on your computer. It signs in with your own `ssh` and `~/.ssh/config`, not with Elti’s keys, and reaches `etserver` on the host at port 2022. Like Mosh, it reconnects and roams by itself. |
 
-The banner of a lost connection on a host with tmux or screen names the session it will attach to again. A pane keeps its session when Elti quits and opens again with the same tabs.
+The banner of a lost connection on a host with tmux or screen names the session it will attach to again. A pane keeps its session when Elti quits and opens again with the same tabs. The same host opened in Elti on another computer attaches to the same names and takes a session over: the terminal attached to it before is detached, and its tab closes. To keep both, open the other one’s session from the list below, or a new tab, which gets the next name.
 
 The host’s details on the right list its tmux or screen sessions, with how many windows each has and whether something is attached to it: at once while a terminal on the host is open, or with **List Sessions**, which connects to the host. Clicking a session opens a new tab attached to it.
 
