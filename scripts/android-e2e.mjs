@@ -93,7 +93,8 @@ async function until(what, check, seconds = 60) {
 }
 
 const tap = (selector) => page(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error("no ${selector.replace(/"/g, "'")}"); el.click(); return true;`);
-const buttonWith = (text) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+// A button's words, before the key it may show (Trust and Connect ↵; hidden on a phone, still in its text).
+const buttonWith = (text) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))`;
 
 /** Types into the session as the keyboard would: the text, then Return. */
 async function typeLine(text) {

@@ -1992,7 +1992,6 @@
     "environments": "环境",
     "snippets": "代码片段",
     "settings": "设置",
-    "back": "返回",
     "sessions_other": "{{count}} 个会话",
     "search": "搜索",
     "backTo": "返回{{page}}",

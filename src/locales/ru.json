@@ -2352,7 +2352,6 @@
     "environments": "Окружения",
     "snippets": "Сниппеты",
     "settings": "Настройки",
-    "back": "Назад",
     "sessions_one": "{{count}} сеанс",
     "sessions_few": "{{count}} сеанса",
     "sessions_many": "{{count}} сеансов",

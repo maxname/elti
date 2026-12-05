@@ -2112,7 +2112,6 @@
     "environments": "Environments",
     "snippets": "Snippets",
     "settings": "Settings",
-    "back": "Back",
     "sessions_one": "{{count}} session",
     "sessions_other": "{{count}} sessions",
     "search": "Search",
