@@ -105,7 +105,7 @@ export function PhoneShell({
                   {section === "snippets" && <PhoneSnippets />}
                   {section === "settings" && <PhoneSettings key={settingsKey} />}
                 </Layer>
-                {tabs.map((tab) => {
+                {tabs.filter((tab) => tab.kind !== "kubeLogs").map((tab) => {
                   const active = !locked && activeTab === tab.id;
                   return (
                     <Layer key={tab.id} active={active}>

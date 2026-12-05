@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::model::{Id, ProfileSource, VaultData};
+use crate::model::{ForwardKind, Id, ProfileSource, VaultData};
 use crate::settings::Settings;
 
 /// One record as sync sees it.
@@ -317,7 +317,7 @@ pub(crate) fn repair(data: &mut VaultData, now: i64) -> usize {
     let orphans: Vec<Id> = data
         .forwards
         .iter()
-        .filter(|f| !hosts.contains(&f.host_id))
+        .filter(|f| f.kind != ForwardKind::Kubernetes && !hosts.contains(&f.host_id))
         .map(|f| f.id)
         .collect();
     for id in orphans {
@@ -521,6 +521,7 @@ mod tests {
             label: "db".into(),
             host_id: Uuid::new_v4(),
             kind: ForwardKind::Local,
+            kubernetes: None,
             bind_address: "127.0.0.1".into(),
             bind_port: 5432,
             dest_host: "localhost".into(),
@@ -566,6 +567,34 @@ mod tests {
         assert_eq!(data.known_hosts[0].id, Uuid::from_u128(3));
         // Mended once is mended.
         assert_eq!(repair(&mut data, 78), 0);
+    }
+
+    #[test]
+    fn a_synced_kubernetes_forward_needs_no_saved_ssh_host() {
+        let target = crate::kubernetes::PodTarget {
+            context: "lab".into(),
+            namespace: "orders".into(),
+            pod: "database".into(),
+            container: None,
+        };
+        let mut source = VaultData::default();
+        source.forwards.push(PortForward {
+            id: Uuid::new_v4(),
+            label: "Orders database".into(),
+            host_id: Uuid::nil(),
+            kind: ForwardKind::Kubernetes,
+            kubernetes: Some(target.clone()),
+            bind_address: "127.0.0.1".into(),
+            bind_port: 15432,
+            dest_host: "orders/database".into(),
+            dest_port: 5432,
+            start_on_launch: false,
+            updated_at: 1,
+        });
+        let mut destination = VaultData::default();
+        assert_eq!(apply(&mut destination, &export(&source), &[], 2).changed, 1);
+        assert_eq!(repair(&mut destination, 2), 0);
+        assert_eq!(destination.forwards[0].kubernetes, Some(target));
     }
 
     #[test]

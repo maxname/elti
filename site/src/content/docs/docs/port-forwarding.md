@@ -15,6 +15,10 @@ A port forwarding rule tunnels a port through one of your hosts: reach a databas
 | **Remote** | Connections to an address and port on the host come back through the tunnel to the destination, as this Mac sees it. Like `ssh -R`. The server decides whether anything but `127.0.0.1` may be listened on. |
 | **Dynamic (SOCKS5 proxy)** | A SOCKS5 proxy on this Mac. Whatever uses it reaches the network from the host. Like `ssh -D`. |
 
+## Forwarding to a Kubernetes pod
+
+On desktop, choose a pod in [Environments › Kubernetes](/docs/environments/#kubernetes) and select **Forward Port**. Set the pod and local TCP ports. The saved rule appears as **Pod**, with the kubeconfig context in **Through**. Start or stop it here like any other rule. The listener binds to loopback, and the Kubernetes API carries connections to the selected pod. The rule uses the local kubeconfig when you start it.
+
 ## A new rule
 
 **New Rule** asks for:

@@ -14,6 +14,7 @@ import {
   type EnvironmentList,
   type EnvironmentProfile,
   type Id,
+  type KubeTarget,
   type OnExisting,
   type Question,
   type Settings,
@@ -37,7 +38,7 @@ export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys
  * all of them, all containers (`container`), one engine's (`engine:docker:colima`), or
  * one saved host's (`host:<id>`).
  */
-export type EnvironmentFilter = EnvironmentGroup | "all" | `engine:${string}` | `host:${string}`;
+export type EnvironmentFilter = EnvironmentGroup | "all" | "kubernetes" | `engine:${string}` | `host:${string}`;
 
 /** What the host list is narrowed to from the source list. */
 export type HostFilter = { kind: "all" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };
@@ -60,6 +61,7 @@ interface TabBase {
  * own. A tab's first pane has the tab's id.
  */
 export interface TerminalPane {
+  kubernetes?: KubeTarget;
   sessionId?: Id;
   recording?: boolean;
   id: string;
@@ -225,7 +227,12 @@ export interface RunTab extends TabBase {
   hosts: number;
 }
 
-export type Tab = TerminalTab | FilesTab | RunTab;
+export interface KubeLogsTab extends TabBase {
+  kind: "kubeLogs";
+  kubernetes: KubeTarget;
+}
+
+export type Tab = TerminalTab | FilesTab | RunTab | KubeLogsTab;
 
 /** A tab's name in the language spoken now: the host's label (of the pane with the keyboard), or "Local". */
 export function tabTitle(tab: Tab): string {
@@ -491,6 +498,7 @@ interface State {
   activate(tabId: string): void;
   /** `session`: the tmux or screen session on the host to attach to (the inspector's list). */
   openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile, session?: string): void;
+  openKubernetes(target: KubeTarget, mode: "shell" | "logs"): void;
   openFiles(host: Host): void;
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
@@ -685,6 +693,16 @@ export const useStore = create<State>((set, get) => ({
     if (host && session) pane.session = session;
     const tab = singlePaneTab(pane);
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
+  },
+  openKubernetes: (kubernetes, mode) => {
+    const id = crypto.randomUUID();
+    const { context, namespace, pod, container } = kubernetes;
+    const title = container ? `${pod}/${container}` : pod;
+    const target = `${context} · ${namespace}`;
+    const tab: Tab = mode === "shell"
+      ? singlePaneTab({ ...newPane(id, null, null), kubernetes, title, target })
+      : { id, kind: "kubeLogs", kubernetes, title, target, color: null };
+    set((state) => ({ tabs: [...state.tabs, tab], activeTab: id }));
   },
 
   openFiles: (host) => {

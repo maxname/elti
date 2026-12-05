@@ -6,6 +6,8 @@
 #[cfg(not(target_os = "ios"))]
 mod foreground;
 pub mod integration;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod kubernetes;
 #[cfg(not(target_os = "ios"))]
 mod local;
 pub mod persistent;
@@ -118,6 +120,16 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub async fn open_kubernetes(
+        self: &Arc<Self>,
+        target: &crate::kubernetes::PodTarget,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        kubernetes::open(self, target, size, sink).await
+    }
+
     /// Connects to a host and starts its login shell. Returns once the shell
     /// is running; connection problems are returned, later ones arrive as
     /// [`TerminalEvent::Closed`]. `integrate`: the settings let the shell

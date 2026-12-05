@@ -182,6 +182,20 @@
   "errors": {
     "agentAccessDuration": "укажите срок от одной минуты до суток",
     "agentAccessSsh": "выберите сохранённый SSH-хост",
+    "kubeTargetInvalid": "укажите контекст, пространство имён и имя пода Kubernetes",
+    "kubeUnsupported": "Kubernetes доступен в настольном приложении",
+    "kubeConfig": "проверьте выбранный контекст и файл kubeconfig",
+    "kubeUnreachable": "не удалось связаться с кластером контекста {{context}}. Проверьте сеть и адрес API",
+    "kubeCredentials": "учётные данные для {{context}} отклонены или истекли. Войдите заново или обновите их в kubeconfig",
+    "kubePluginMissing": "не найден плагин входа{{plugin}} для контекста {{context}}",
+    "kubeAuthTimeout": "вход для контекста {{context}} не завершился за {{seconds}} с",
+    "kubeNoShell": "в контейнере {{name}} нет ни Bash, ни sh",
+    "kubeCurrentLogs": "логи текущего запуска недоступны. Выберите «Предыдущий запуск»",
+    "kubeForbidden": "API Kubernetes запретил доступ для {{context}}. Проверьте разрешения RBAC",
+    "kubeNotFound": "ресурс в {{context}} больше недоступен",
+    "kubeRequest": "API Kubernetes не смог выполнить запрос для {{context}}",
+    "kubePortFailed": "под {{pod}} не принял соединение на порту {{port}}",
+    "kubeForwardLoopback": "проброс портов Kubernetes работает только на loopback-адресе",
     "aiInput": "введите текст допустимой длины",
     "aiResponse": "ответ провайдера имеет неподдерживаемый формат",
     "aiProvider": "провайдер не смог выполнить запрос",
@@ -893,6 +907,7 @@
     "switchStop": "{{label}}: остановить",
     "switchStart": "{{label}}: запустить",
     "kind": {
+      "kubernetes": "Под",
       "local": "Локальный",
       "remote": "Удалённый",
       "dynamic": "Динамический"
@@ -3150,6 +3165,59 @@
       "unlockPasscode": "Разблокировать код-паролем",
       "unlockFace": "Разблокировать по лицу"
     }
+  },
+  "kubernetes": {
+    "title": "Kubernetes",
+    "context": "Контекст",
+    "namespace": "Пространство имён",
+    "pod": "Под",
+    "pods": "Поды",
+    "container": "Контейнер",
+    "containers": "Контейнеры",
+    "search": "Найти поды…",
+    "show": "Показать поды",
+    "actions": "Действия с подом…",
+    "podTitle": "{{pod}}",
+    "problem": "Не удалось загрузить список подов",
+    "namespaceProblem": "Введите пространство имён, чтобы увидеть его поды",
+    "loading": "Загружаем список подов…",
+    "noPods": "Нет подов для показа",
+    "empty": {
+      "title": "Нет контекстов Kubernetes",
+      "text": "Добавьте контекст в ~/.kube/config или задайте KUBECONFIG и обновите список."
+    },
+    "shell": "Открыть оболочку",
+    "phase": {
+      "running": "Работает",
+      "pending": "Ожидает",
+      "succeeded": "Завершён",
+      "failed": "Сбой",
+      "unknown": "Неизвестно"
+    },
+    "logs": {
+      "previous": "Предыдущий запуск",
+      "readingPrevious": "Загружаем логи предыдущего запуска",
+      "open": "Открыть логи",
+      "tab": "{{name}} — логи",
+      "restart": "Перезапустить поток логов",
+      "output": "Вывод логов пода",
+      "connecting": "Подключение…",
+      "live": "Логи поступают",
+      "ended": "Поток логов завершился",
+      "failed": "Поток логов прервался"
+    },
+    "forward": {
+      "title": "Пробросить порт…",
+      "edit": "Правило проброса в под",
+      "add": "Добавить правило",
+      "podPort": "Порт пода",
+      "localPort": "Локальный порт",
+      "viaApi": "Через API Kubernetes"
+    },
+    "count_one": "{{count}} под",
+    "count_few": "{{count}} пода",
+    "count_many": "{{count}} подов",
+    "count_other": "{{count}} пода"
   },
   "containers": {
     "title": "Все контейнеры",

@@ -105,3 +105,17 @@ On iOS the containers on your saved hosts are all Environments lists: iOS lets n
 **−** under the list hides a found profile and deletes one of your own (after asking). Hidden profiles are counted under the list; **Show Hidden** shows them again. A found profile you renamed or changed that is not found any more stays in the list, marked **not found**, until you **Forget** it.
 
 Your own profiles are kept in the vault, encrypted, and travel with an exported vault. Found ones, containers among them, are found again on each computer.
+
+## Kubernetes
+
+In the desktop app, choose **Kubernetes** under **Environments**. Elti reads the contexts in `KUBECONFIG` or `~/.kube/config`, with the current context selected when available. Choose a namespace, or enter its exact name and select **Show Pods**. Entering it directly works even if your role cannot list namespaces. Elti watches the selected namespace for pod changes. Use **Refresh** to reread kubeconfig or retry after changing credentials.
+
+![Pods and their containers in the selected Kubernetes context and namespace.](../../../assets/screens/en/kubernetes.webp)
+
+Open **Pod Actions** by double-clicking a pod. Choose a container, then **Open Shell** to start a terminal with a PTY. Elti tries Bash first and uses `sh` when Bash is unavailable. **View Logs** opens a read-only tab with the latest 200 lines and follows new output. Use **Previous run** to read the last terminated container’s logs after a restart. **Restart log stream** opens a fresh stream. Closing the tab ends it.
+
+![A live log tab for a Kubernetes container.](../../../assets/screens/en/kubeLogs.webp)
+
+**Forward Port** adds a Pod rule in [Port Forwarding](/docs/port-forwarding/). Enter the TCP port inside the pod and the port to open locally, then start the rule there.
+
+Elti uses kubeconfig credentials, including exec credential plugins. A plugin runs as your account when Elti connects, so only use kubeconfig files you trust. On macOS, Elti searches the usual Homebrew and Google Cloud SDK directories for credential plugins in addition to its inherited PATH. A sign-in attempt can wait up to two minutes, and the provider may stay open afterwards. If the API is unreachable, check the selected context's API address and network. A credentials error means you may need to sign in again with your provider. For an RBAC denial, check that your role can list and watch pods in the namespace and access the appropriate `pods/exec`, `pods/log`, or `pods/portforward` subresource. Pod terminals and log tabs are opened explicitly after an app restart.

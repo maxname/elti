@@ -17,6 +17,9 @@ use crate::error::{Described, Error, Result};
 use crate::model::{ForwardKind, Id, PortForward, now_ms};
 use crate::ssh::{SshClient, SshContext};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod kube;
+
 const HEALTH_CHECK: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -219,6 +222,12 @@ impl ForwardManager {
         rule: &PortForward,
         mut stop_rx: oneshot::Receiver<()>,
     ) -> Result<Launched> {
+        if rule.kind == ForwardKind::Kubernetes {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            return kube::launch(self, rule, stop_rx).await;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            return Err(crate::kubernetes::unsupported());
+        }
         // Stopped while connecting: the attempt is dropped, and with it any
         // question it was waiting on.
         let client = tokio::select! {
@@ -277,6 +286,7 @@ impl ForwardManager {
                     manager.finished(rule_id, failure);
                 });
             }
+            ForwardKind::Kubernetes => unreachable!("Kubernetes rules have their own transport"),
         }
         Ok(Launched::Running)
     }

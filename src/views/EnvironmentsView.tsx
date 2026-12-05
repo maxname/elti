@@ -3,8 +3,8 @@
 // the inspector. A row opens in a tab (Return, a double click) or in a split.
 
 import { open as chooseFile } from "@tauri-apps/plugin-dialog";
-import { Columns2, Info, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Columns2, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Panes, PaletteButton, StatusRow, Title, TitleTools, sessionsItem, useActivity } from "../components/chrome";
@@ -28,6 +28,7 @@ import {
   TableHeader,
   useInspector,
 } from "../components/panes";
+import { EngineNote, EnvironmentSheet } from "../components/EnvironmentSheet";
 import { ProfileMark } from "../components/ProfileMenu";
 import {
   Button,
@@ -41,11 +42,9 @@ import {
   Popup,
   Refusal,
   Segmented,
-  Sheet,
   SheetFooter,
   SheetForm,
   SheetRule,
-  SheetTitle,
   TextField,
   ToolButton,
   cx,
@@ -85,6 +84,7 @@ import { locale, t } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortValue, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, notifyError, useStore } from "../lib/store";
+import { KubernetesView } from "./KubernetesView";
 
 const COLUMNS = {
   name: { label: "environments.columns.name", flex: "1.1 1 170px" },
@@ -158,6 +158,11 @@ function inputOf(profile: EnvironmentProfile, patch: Partial<ProfileInput> = {})
 }
 
 export function EnvironmentsView() {
+  const kubernetes = useStore((s) => s.environmentFilter === "kubernetes");
+  return kubernetes ? <KubernetesView /> : <ProfileEnvironmentsView />;
+}
+
+function ProfileEnvironmentsView() {
   const list = useStore((s) => s.environments);
   const looking = useStore((s) => s.lookingForEnvironments);
   const filter = useStore((s) => s.environmentFilter);
@@ -633,28 +638,6 @@ function HostNote({ host, onLook }: { host: HostContainers; onLook(): void }) {
         />
       );
   }
-}
-
-/** A line in the table that says something instead of listing: a look still going. */
-function EngineNote({ tone, title, text, actions }: { tone: "wait" | "warn" | "bad" | "info"; title: string; text?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div role="row" className="flex min-h-[46px] items-center gap-3 border-b border-edge py-1.5 pr-2.5 pl-[30px]">
-      <span className="flex w-4 flex-none justify-center">
-        {tone === "wait" ? (
-          <RotateCw size={13} className="animate-spin text-ink3" />
-        ) : tone === "info" ? (
-          <Info size={14} className="text-ink3" />
-        ) : (
-          <TriangleAlert size={14} className={tone === "bad" ? "text-bad" : "text-warn"} />
-        )}
-      </span>
-      <div role="cell" className="min-w-0 flex-1">
-        <p className={cx("text-[13px] leading-[18px]", tone === "bad" && "text-bad")}>{title}</p>
-        {text && <p className="selectable text-[11px] leading-[15px] text-ink2">{text}</p>}
-      </div>
-      {actions && <div className="flex flex-none items-center gap-1.5">{actions}</div>}
-    </div>
-  );
 }
 
 /** An engine that did not answer, in its group: why, and what helps (ui-rules §10). */
@@ -1307,8 +1290,7 @@ export function ProfileSheet({
   const title = profile ? t("environments.sheet.editTitle", { name: profile.name }) : t("environments.sheet.newTitle");
   const mark: EnvironmentGroup = inContainer ? "container" : (profile?.group ?? "custom");
   return (
-    <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={() => void save()}>
-      <SheetTitle mark={<ProfileMark group={mark} size={16} />}>{title}</SheetTitle>
+    <EnvironmentSheet group={mark} label={title} refusal={refusal} onClose={onClose} onSubmit={() => void save()}>
       <SheetForm>
         <FormRow label={t("environments.sheet.name")} htmlFor="profile-name">
           <TextField id="profile-name" value={name} data-autofocus onChange={(event) => setName(event.target.value)} />
@@ -1469,7 +1451,7 @@ export function ProfileSheet({
           {t("common.save")}
         </Button>
       </SheetFooter>
-    </Sheet>
+    </EnvironmentSheet>
   );
 }
 

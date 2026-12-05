@@ -28,6 +28,7 @@ import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, openSince, tabColor, useStore } from "./lib/store";
 import { watchForUpdates } from "./lib/updates";
 import { EnvironmentsView } from "./views/EnvironmentsView";
+import { KubeLogsView } from "./views/KubeLogsView";
 import { FilesView } from "./views/FilesView";
 import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
@@ -100,7 +101,7 @@ async function startLaunchRules(cancelled: () => boolean) {
   for (const rule of useStore.getState().vault.forwards) {
     if (cancelled()) return;
     const state = statuses[rule.id]?.state ?? "stopped";
-    if (!rule.startOnLaunch || state === "active" || state === "starting") continue;
+    if (rule.kind === "kubernetes" || !rule.startOnLaunch || state === "active" || state === "starting") continue;
     await api.forwardStart(rule.id).catch(() => undefined);
   }
 }
@@ -398,6 +399,8 @@ export function App() {
                         <TerminalView tab={tab} active={!locked && activeTab === tab.id} />
                       ) : tab.kind === "run" ? (
                         <SnippetRunView tab={tab} />
+                      ) : tab.kind === "kubeLogs" ? (
+                        <KubeLogsView tab={tab} />
                       ) : (
                         <FilesView tab={tab} active={!locked && activeTab === tab.id} />
                       )}
