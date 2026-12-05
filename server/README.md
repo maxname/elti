@@ -1,0 +1,21 @@
+# Elti paid API
+
+The sandbox Worker implements the account and billing portion of [ADR 0001](../docs/adr/0001-paid-services.md). It uses the [v1 contract](../docs/adr/0001-paid-services.openapi.yaml). Workspace, sync and AI endpoints are reserved for later work.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @elti/server typecheck
+pnpm --filter @elti/server test
+pnpm --filter @elti/server build
+```
+
+The build only bundles and writes an output directory. Vitest runs the routes with mocked provider HTTP requests and applies the committed migration to local Miniflare D1.
+
+## Sandbox setup
+
+- **Paddle owner:** Create an independent sandbox account. Register and verify the live seller for future production use. Create the Pro product at USD 5 monthly and USD 48 annually in each account. Create the Team product at USD 9 per seat monthly and keep it out of Checkout until Workspaces and seats ship. Supply the sandbox Pro `pri_...` IDs for `PADDLE_PRICE_PRO_MONTHLY` and `PADDLE_PRICE_PRO_ANNUAL` and a public `test_` Paddle.js token for the pricing site. Set the sandbox default payment link to the staging pricing page and submit the live Checkout domain for Paddle approval before going live. Create a sandbox notification destination at `https://api-staging.elti.sh/v1/webhooks/paddle` for `transaction.completed`, `transaction.canceled`, `subscription.created`, `subscription.updated`, `subscription.activated`, `subscription.paused`, `subscription.resumed`, `subscription.past_due`, `subscription.canceled`, `adjustment.created` and `adjustment.updated`. Supply the destination's signing secret. Create a sandbox API key with `customer.read`, `customer.write`, `transaction.read`, `transaction.write`, `subscription.read`, `adjustment.read` and `customer_portal_session.write`. [Paddle permissions](https://developer.paddle.com/api-reference/about/permissions/), [Paddle Sandbox](https://developer.paddle.com/sdks/sandbox/).
+- **Пуфик:** Provision the sandbox D1 database and replace the development placeholder ID. Keep a separate D1 database, Worker and private R2 bucket for each environment. R2 is for the sync implementation. Configure the staging Worker domain and staging web origin, and reserve `api.elti.sh` for a future production Worker. Apply the migration when deployment is authorized. Store `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, a random 32-byte or longer `AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `APPLE_PRIVATE_KEY` and `ENTITLEMENT_PRIVATE_KEY` as Worker secrets. Use separate values in each environment. Keep `PADDLE_PRO_CHECKOUT_ENABLED=false` until the plan's features exist and an authorized sandbox test is arranged.
+- **Identity and email setup:** Register Google and GitHub OAuth web clients and a Sign in with Apple Services ID. Supply `GOOGLE_CLIENT_ID`, `GITHUB_CLIENT_ID`, `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and the corresponding secrets. Register the exact return URLs `https://api-staging.elti.sh/v1/auth/oauth/callback/google`, `https://api-staging.elti.sh/v1/auth/oauth/callback/github` and `https://api-staging.elti.sh/v1/auth/oauth/callback/apple`. Keep the Apple private key in its original PEM format. Verify the transactional sender domain with Resend and set `MAIL_FROM` to an address on that domain.
+- **Entitlement signing:** Generate a dedicated Ed25519 keypair for the sandbox. Store the unpadded base64url PKCS#8 private key as `ENTITLEMENT_PRIVATE_KEY`. Provide the raw 32-byte public key and corresponding `ENTITLEMENT_KID`, issuer and audience for the client pin. Keep private signing material out of clients and the repository. Coordinate public pin rotation with a client release before changing the signing key.
+
+Fixture tests use no provider credentials. Once staging is provisioned, validate provider callbacks, mail delivery, an approved Paddle.js checkout, a declined payment, close and resume, a portal cancellation, a refund and offline verification with the sandbox public key.

@@ -1,0 +1,26 @@
+name = "elti-api-sandbox"
+main = "src/index.ts"
+compatibility_date = "2026-11-20"
+workers_dev = false
+preview_urls = false
+
+[vars]
+API_ORIGIN = "https://api-staging.elti.sh"
+WEB_ORIGIN = "https://staging.elti.sh"
+ENTITLEMENT_AUDIENCE = "elti-sandbox"
+ENTITLEMENT_KID = "sandbox-1"
+PADDLE_PRO_CHECKOUT_ENABLED = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "elti-sandbox"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+[observability.logs]
+invocation_logs = false
