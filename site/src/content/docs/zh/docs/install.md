@@ -1,26 +1,27 @@
 ---
 title: "安装与首次启动"
-description: "下载适用于 macOS、Windows、Linux 或 Android 的 Elti，或从源代码构建；首次打开它，并导入 ~/.ssh/config 中的主机。"
+description: "在 macOS、Windows、Linux、iOS 或 Android 上安装 Elti，并在桌面版导入已有的主机。"
 ---
 
 ## 下载
 
-[下载页面](/zh/download/)提供每个系统的最新版本，附校验和与系统要求；每个版本也都在 [GitHub](https://github.com/maxname/elti/releases) 上。
+[下载页面](/zh/download/)提供最新的公开安装包，附校验和与系统要求；每个版本也都在 [GitHub](https://github.com/maxname/elti/releases) 上。
 
 | 系统 | 文件 | 要求 |
 | --- | --- | --- |
 | macOS | `Elti_<version>_universal.dmg`：打开后将 Elti 拖到“应用程序” | macOS 11 或更高版本，Apple 芯片或 Intel |
-| Windows | `Elti_<version>_x64-setup.exe`（或 `_arm64-setup.exe`，或 `.msi`） | Windows 10 或 11，需要 WebView2（安装程序会添加） |
-| Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、WebKitGTK 4.1、Secret Service |
+| Windows | `Elti_<version>_x64-setup.exe`（或 `_arm64-setup.exe`，或 `.msi`） | Windows 10 或 11（x64），或 Windows 11 on Arm（Arm64），需要 WebView2 |
+| Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、Secret Service |
 | Android | `Elti_<version>_android.apk`：在手机上打开并允许安装 | Android 8.0 或更高版本 |
+| iOS / iPadOS | [从源代码构建](/zh/docs/mobile/) | iOS 16 或 iPadOS 16 及更高版本，需要装有 Xcode 的 Mac |
 
 在版本签名之前，macOS 和 Windows 会在首次启动前询问：在 Mac 上，先打开一次 Elti，然后前往 **系统设置 › 隐私与安全性 › 仍要打开**；在 Windows 上，在 SmartScreen 窗口中点击 **更多信息 › 仍要运行**。下载页面会说明当前版本是否需要这样做。
 
-安装后，Elti 会自行更新：参见[设置 › 通用 › 更新](/zh/docs/settings/#通用)。
+桌面版可检查更新，在你确认后安装。Android 版直接安装新版 APK 即可更新。
 
 ### Linux
 
-- AppImage 可在任何地方运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。
+- AppImage 可在兼容的 Linux 系统上运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。 AppImage 自带 WebKitGTK 4.1，挂载时需要 FUSE。请参阅 [FUSE 设置](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。`.deb` 和 `.rpm` 依赖系统的 WebKitGTK 4.1。
 - `.deb`（`sudo apt install ./Elti_*_amd64.deb`）和 `.rpm`（`sudo dnf install ./Elti-*.x86_64.rpm`）还会把 `elti` 命令放到 `/usr/bin`。
 - Elti 将保管库的密钥保存在 Secret Service 中，GNOME（GNOME Keyring）和 KDE（KWallet）都提供它。在没有它的桌面环境中，请安装 `gnome-keyring`；没有它时，Elti 会提示没有 Secret Service 响应，并且不会打开保管库。
 - Linux 上暂时没有托盘图标：关闭主窗口会退出 Elti，其会话和隧道也随之停止。
@@ -58,7 +59,7 @@ pnpm tauri dev
 
 主机列表一开始是空的。如果 Elti 在 `~/.ssh/config` 中找到了主机，会告诉你数量并提供导入；否则请用 **新建主机** 添加主机。
 
-## 从 ~/.ssh/config 导入
+## 在桌面版从 ~/.ssh/config 导入
 
 **从 ~/.ssh/config 导入**（位于空的主机列表、主机工具栏或命令面板中）会读取该文件并列出找到的所有条目。勾选的条目会被拷贝到保管库中，文件本身不会更改。
 

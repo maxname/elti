@@ -13,6 +13,8 @@
 -->
 <plist version="1.0">
 <dict>
+  <key>CFBundleDisplayName</key>
+  <string>Elti</string>
   <key>NSFaceIDUsageDescription</key>
   <string>Elti uses Face ID to unlock your vault of hosts, keys and passwords.</string>
   <key>NSLocalNetworkUsageDescription</key>

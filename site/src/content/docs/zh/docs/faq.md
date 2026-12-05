@@ -5,11 +5,11 @@ description: "关于下载、平台、数据存放位置、~/.ssh/config、智�
 
 ## 在哪里下载 Elti？
 
-在[下载页面](/zh/download/)：这里有适用于 macOS、Windows 和 Linux 的最新版本，附校验和与系统要求；所有版本也都在 [Releases 页面](https://github.com/maxname/elti/releases)上。在第一个正式版本发布之前，Elti 需要从源代码构建：参见[安装](/zh/docs/install/)。
+[下载页面](/zh/download/)和 [GitHub Releases](https://github.com/maxname/elti/releases)提供 macOS、Windows、Linux 和 Android 的最新安装包。iPhone 或 iPad 版请参阅[移动端构建指南](/zh/docs/mobile/)。
 
-## 它能在 Windows、Linux 或 iOS 上运行吗？
+## Elti 支持哪些平台？
 
-Elti 用同一份代码为 macOS、Windows（x64 和 Arm）、Linux（x64）和 Android 8.0 及更高版本构建，在 Mac 上使用和测试得最多。这些页面描述的是 Mac；在 Windows 上，窗口会绘制自己的标题栏，带有最小化、最大化和关闭按钮，按键用文字书写（Mac 上的 <kbd>⌘</kbd> <kbd>T</kbd> 在那里是 <kbd>Ctrl</kbd>+<kbd>T</kbd>），而这些页面中说“这台 Mac”的地方，Elti 会说“这台电脑”。Linux 上暂时没有托盘图标，因此关闭主窗口会退出 Elti，保管库的密钥保存在 Secret Service 中。在 Android 上，需要手动安装[下载页面](/zh/download/)上的 APK，它暂时不会自行更新。iOS 版已在计划中，内核在编写时就考虑了它，但目前还没有发布。
+Elti 支持 macOS、Windows、Linux、iOS 和 Android。系统要求见[安装](/zh/docs/install/)，桌面按键见[快捷键](/zh/docs/shortcuts/)。移动端的界面和功能差异见[移动端指南](/zh/docs/mobile/)。
 
 ## Elti 会更改我的 ~/.ssh/config 或 ~/.ssh/known_hosts 吗？
 
@@ -25,11 +25,11 @@ Elti 用同一份代码为 macOS、Windows（x64 和 Arm）、Linux（x64）和 
 
 ## 我的主机和密钥保存在哪里？
 
-保存在一个加密文件 `~/Library/Application Support/dev.sshterm.app/vault.bin` 中，其密钥位于 macOS 钥匙串中。参见[安全](/zh/docs/security/)。
+主机和密钥保存在加密的 `vault.bin` 文件中，文件位置和密钥保管方式取决于设备。请参阅[安全](/zh/docs/security/)。
 
-## 如何把主机迁移到另一台 Mac？
+## 如何把主机迁移到另一台设备？
 
-“设置 › 保管库”中的 **导出…** 会把所有内容写入一个以你选择的密码加密的文件；在另一台 Mac 上用 **导入…** 将其添加到那里的保管库。参见[保管库](/zh/docs/vault/#导出与导入)。
+“设置 › 保管库”中的 **导出…** 会把所有内容写入一个以你选择的密码加密的文件；在另一台设备上用 **导入…** 将其添加到那里的保管库。参见[保管库](/zh/docs/vault/#导出与导入)。
 
 ## 为什么有些地方写着“sshterm”？
 

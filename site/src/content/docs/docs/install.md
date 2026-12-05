@@ -1,26 +1,27 @@
 ---
 title: "Installation and first launch"
-description: "Download Elti for macOS, Windows, Linux or Android, or build it from source; open it for the first time and bring over the hosts in ~/.ssh/config."
+description: "Install Elti on macOS, Windows, Linux, iOS or Android, and import existing hosts on desktop."
 ---
 
 ## Download
 
-The [download page](/download/) has the latest release for each system, with its checksums and system requirements; every release is also on [GitHub](https://github.com/maxname/elti/releases).
+The [download page](/download/) has the latest public installers, with its checksums and system requirements; every release is also on [GitHub](https://github.com/maxname/elti/releases).
 
 | System | File | Requirements |
 | --- | --- | --- |
 | macOS | `Elti_<version>_universal.dmg`: open it and drag Elti to Applications | macOS 11 or later, Apple silicon or Intel |
-| Windows | `Elti_<version>_x64-setup.exe` (or `_arm64-setup.exe`, or the `.msi`) | Windows 10 or 11 with WebView2 (the installer adds it) |
-| Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), WebKitGTK 4.1, a Secret Service |
+| Windows | `Elti_<version>_x64-setup.exe` (or `_arm64-setup.exe`, or the `.msi`) | Windows 10 or 11 (x64), or Windows 11 on Arm (Arm64), with WebView2 |
+| Linux | `.AppImage`, `.deb` or `.rpm`, x64 | glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), a Secret Service |
 | Android | `Elti_<version>_android.apk`: open it on the phone and allow the install | Android 8.0 or later |
+| iOS / iPadOS | [Build from source](/docs/mobile/) | iOS 16 or iPadOS 16 or later, Mac with Xcode |
 
 Until the builds are signed, macOS and Windows ask before the first start: on a Mac, open Elti once, then **System Settings › Privacy & Security › Open Anyway**; on Windows, **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
 
-Once installed, Elti updates itself: see [Settings › General › Updates](/docs/settings/#general).
+Desktop builds can check for updates and install them with your approval. Install newer Android APKs over the current version.
 
 ### Linux
 
-- The AppImage runs anywhere: `chmod +x Elti_*.AppImage`, then start it. It updates itself in place.
+- The AppImage works on compatible Linux systems. Run `chmod +x Elti_*.AppImage`, then start it. It updates itself in place. It includes WebKitGTK 4.1 and needs FUSE to mount. See [FUSE setup](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The `.deb` and `.rpm` depend on the system’s WebKitGTK 4.1.
 - The `.deb` (`sudo apt install ./Elti_*_amd64.deb`) and `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) also put the `elti` command in `/usr/bin`.
 - Elti keeps the vault's key in the Secret Service, which GNOME (GNOME Keyring) and KDE (KWallet) provide. On a desktop without one, install `gnome-keyring`; without it Elti says that no Secret Service answered and does not open the vault.
 - There is no tray icon on Linux yet: closing the main window quits Elti, and its sessions and tunnels stop.
@@ -58,7 +59,7 @@ On first launch Elti creates its vault, an encrypted file for your hosts, keys a
 
 The Hosts list starts empty. If Elti finds hosts in `~/.ssh/config`, it says how many and offers to import them; otherwise add a host with **New Host**.
 
-## Import from ~/.ssh/config
+## Desktop import from ~/.ssh/config
 
 **Import from ~/.ssh/config** (on the empty Hosts list, in the Hosts toolbar, or in the command palette) reads the file and lists every entry it found. The ones you tick are copied into the vault; the file itself is not changed.
 

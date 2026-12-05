@@ -40,7 +40,7 @@ export const cli = once((): Cli => parseCli(readSource("cli")));
 export const mcp = once((): McpTool[] => parseMcp(readSource("mcp")));
 export const errors = once((): ErrorEntry[] => errorEntries(catalogue("en"), catalogue("ru"), parseRemedies(readSource("errors")), catalogue("zh")));
 
-/** The shortcuts of the Mac app. */
-export function shortcuts(lang: Lang): ShortcutGroupRows[] {
-  return shortcutGroups(catalogue(lang), true);
+/** The shortcuts of the desktop app for the selected platform. */
+export function shortcuts(lang: Lang, mac: boolean): ShortcutGroupRows[] {
+  return shortcutGroups(catalogue(lang), mac);
 }

@@ -5,6 +5,8 @@ description: "SSH sessions and local shells in tabs, split panes, typing sent to
 
 Every session opens in a tab of the main window: an SSH session to a host, or a shell on this Mac. A tab can be split into panes, each with a session of its own.
 
+Desktop examples below use macOS. On Windows and Linux, see [Keyboard shortcuts](/docs/shortcuts/). On mobile, use the [session list](/docs/mobile/).
+
 ![One tab split into three panes: web-01 and web-02 receive the same typing, db-primary follows a log.](../../../assets/screens/en/split.webp)
 
 ## Opening a session

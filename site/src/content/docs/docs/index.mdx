@@ -5,9 +5,12 @@ description: "How to install Elti and use its hosts, terminal, files, port forwa
 
 import { CardGrid, LinkCard } from "@astrojs/starlight/components";
 
-Elti is an SSH client for macOS, Windows and Linux: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the interface; the window is Tauri 2 with React and xterm.js.
+Open-source SSH client for macOS, Windows, Linux, iOS and Android: hosts, tabs and split panes, SFTP, port forwarding, local shells and Docker, with every secret in an encrypted vault.
 
-The [download page](/download/) has the latest release for each system, and [Installation](/docs/install/) says how to build it from source. Elti is used and tested most on the Mac; iOS is planned, but it is not built today.
+The [download page](/download/) has installers for macOS, Windows, Linux and Android. The [mobile guide](/docs/mobile/) explains how to build Elti for iPhone and iPad.
+
+Examples and desktop screenshots show macOS. See [Keyboard shortcuts](/docs/shortcuts/) for the bindings on macOS, Windows and Linux.
+These docs describe the current code on GitHub. See the [release notes](https://github.com/maxname/elti/releases) for what ships in a download. The mobile layout and remote container support were added after v0.1.0.
 
 ## Start here
 

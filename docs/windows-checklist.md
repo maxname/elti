@@ -70,7 +70,7 @@ The main window has no system frame: the title bar draws Minimize, Maximize (Res
 - [ ] On a dark taskbar the glyph is white; on a light taskbar it is black. It is sharp at 100 %, 125 %, 150 % and 200 %.
 - [ ] Switching the taskbar between dark and light while Elti runs redraws the glyph within a couple of seconds. Changing only the accent colour or the apps' mode leaves it as it is.
 - [ ] A left click brings the main window back from hidden or minimized, and to the front.
-- [ ] A right click opens the menu, the same as the Mac's menu bar item: the number of tunnels running, each rule with a check mark (a click starts or stops it), the open sessions, **Connect To** with the hosts, **Open Elti**, **Port Forwarding…** and **Quit Elti**. It is in Elti's language, and changes when the language does.
+- [ ] A left click opens the tunnels panel with switches, open sessions, host search, **Open Elti**, **Port Forwarding…**, **Settings…** and **Quit Elti**. The panel uses Elti's language and closes when focus leaves it or you press Escape. A right click opens the native menu with **Open Elti** and **Quit Elti**.
 - [ ] Settings › General › System tray off removes the icon; on brings it back. Turning it off while the window is hidden brings the window back.
 - [ ] With **Keep the tunnels running after the window is closed** on: start a tunnel, close the window. Elti only hides, the tunnel keeps working, and the icon brings the window back.
 - [ ] With the tray icon off, Keep running is unavailable, with the note that it needs the icon. Closing the window quits Elti.

@@ -5,20 +5,28 @@ description: "What Elti stores and where, how it is encrypted, what the lock doe
 
 ## What is stored where
 
-For an installed Elti, everything is in `~/Library/Application Support/dev.sshterm.app/`:
+The file locations below are for installed desktop builds. On mobile, Elti uses its private app data directory.
+
+| System | Vault directory | Key storage |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/dev.sshterm.app/` | macOS Keychain |
+| Windows | `%APPDATA%\dev.sshterm.app` | Windows Credential Manager |
+| Linux | `$XDG_DATA_HOME/dev.sshterm.app/` (`~/.local/share/dev.sshterm.app/`) | Secret Service |
+| iOS / iPadOS | `sh.elti.app` | iOS Keychain (this device only) |
+| Android | `sh.elti.app` | Android Keystore-backed encryption |
 
 | File | What it holds | Protected by |
 | --- | --- | --- |
-| `vault.bin` | Hosts, groups, passwords, private keys and saved passphrases, snippets, port forwarding rules, known host keys | XChaCha20-Poly1305 with a random 24-byte nonce; the 32-byte key is in the macOS Keychain |
+| `vault.bin` | Hosts, groups, passwords, private keys and saved passphrases, snippets, port forwarding rules, known host keys | XChaCha20-Poly1305 with a random 24-byte nonce |
 | `settings.json` | Preferences: language, terminal look, keep-alive and the like. Nothing secret | Readable by you alone |
 | `agent-log.jsonl` | The journal of what was done through `elti` | Readable by you alone |
 | `vault.locked` | Present only while the vault is locked | |
 
-The Keychain item belongs to the service `dev.sshterm.app` with the account `vault-master-key`. Because a platform has to protect only that one small key, the vault file can be copied or synced as it is; without the key it cannot be read.
+On macOS, the Keychain item belongs to the service `dev.sshterm.app` with the account `vault-master-key`. Because a platform has to protect only that one small key, the vault file can be copied or synced as it is; without the key it cannot be read.
 
 A key imported **In Its File** stays in its file; the vault keeps only its path.
 
-Development builds keep a separate vault in a `dev` folder, with the key in `master.key` beside it, and never touch the Keychain or the vault of an installed app.
+Desktop development builds keep a separate vault in a `dev` folder, with the key in `master.key` beside it, and never touch the Keychain or the vault of an installed app.
 
 ## Exports
 
@@ -26,16 +34,16 @@ An export is one file encrypted with a password you choose: Argon2id (64 MiB, th
 
 ## Locking
 
-A locked vault forgets what it holds in memory until it is unlocked with Touch ID or the password of your Mac account. While it is locked, `elti` and its MCP server refuse to work.
+Unlocking uses Touch ID or the account password on macOS, biometrics or the device screen lock on mobile, and a separate vault password on Windows and Linux. A desktop lock also blocks the CLI and its MCP server.
 
-The lock keeps the vault from the screen and from agents, not from someone who can already read your files and Keychain.
+The vault lock hides data in the app. At-rest protection depends on the system protecting both the file and its key.
 
 ## Connections
 
 - **Host keys.** A server's key is checked against Known Hosts before anything is sent. A new key is shown for you to accept; a changed key stops the connection until you decide. Settings › Connections can instead save a new key without asking, or refuse every host whose key is not in Known Hosts yet. `elti` never accepts a host key on its own.
 - **Agent forwarding** is off unless you turn it on for a host. Then only that host gets the agent, never a jump host on the way, and `elti` never forwards it.
 - **Passwords** travel to the server inside the encrypted connection and go nowhere else.
-- **Passphrases** unlock a key on this Mac and are never sent to the server.
+- **Passphrases** unlock a key locally and are never sent to the server.
 - **Server questions.** The words in a question from the server come from the server, not from Elti, and the sheet says so.
 
 ## Agents
@@ -53,5 +61,5 @@ media-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none';
 base-uri 'none'; form-action 'none'
 ```
 
-Nothing is loaded from the network: no scripts, fonts or images from elsewhere, and the window talks only to its own core. Links in the terminal open in your browser only when you click them with <kbd>⌘</kbd> held.
+Nothing is loaded from the network: no scripts, fonts or images from elsewhere, and the window talks only to its own core. Links in the terminal open in your browser only when you click them with <kbd>⌘</kbd> (macOS) or <kbd>Ctrl</kbd> (Windows and Linux) held.
 

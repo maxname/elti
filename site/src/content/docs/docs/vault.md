@@ -1,11 +1,11 @@
 ---
 title: "Vault"
-description: "The encrypted vault that holds hosts, passwords and keys; locking it, unlocking with Touch ID, export, import and erasing."
+description: "The encrypted vault that holds hosts, passwords and keys; locking and unlocking, export, import and erasing."
 ---
 
-Everything Elti knows about your servers lives in one vault file: hosts, groups, passwords, private keys, snippets, port forwarding rules and known host keys. The file is sealed with XChaCha20-Poly1305, and the 32-byte key to it is kept in the macOS Keychain, so the file on its own is of no use to anyone. See [Security](/docs/security/) for the details.
+Open **Settings › Vault** to manage the vault. The location of `vault.bin` and how its key is stored depend on the platform. See [Security](/docs/security/) for the paths and key stores.
 
-The vault's settings are in **Settings › Vault**.
+On a phone, enable **When Elti leaves the screen** to lock the vault when Elti goes into the background.
 
 ![Vault settings: unlocked with Touch ID, locks when the Mac sleeps and after 15 minutes without use, with export and import below.](../../../assets/screens/en/settings-vault.webp)
 
@@ -13,8 +13,9 @@ The vault's settings are in **Settings › Vault**.
 
 The vault locks:
 
-- by hand: **Lock Now** in Settings › Vault, or **Lock Vault** in the Elti menu (<kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>L</kbd>);
-- **When the Mac sleeps or its screen locks** (on by default);
+- by hand: **Lock Now** in Settings › Vault, or **Lock Vault** in the macOS Elti menu (<kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>L</kbd>);
+- **When the Mac sleeps or its screen locks** (macOS, on by default);
+- **When Elti leaves the screen** on a phone, if enabled.
 - **After** a time **without use**: 1, 5, 15, 30, 60 minutes or 4 hours (15 minutes by default).
 
 A locked vault forgets its contents in memory: hosts, keys and snippets are hidden until it is unlocked. While it is locked, a marker file `vault.locked` lies beside the vault, and the `elti` command and its MCP server refuse to work. A vault locked when Elti quits is still locked when it starts.
@@ -27,15 +28,17 @@ The lock keeps the vault from the screen and from agents, not from someone who c
 
 ## Unlocking
 
-The locked window has **Unlock with Touch ID**. With **Unlock it › With Touch ID** turned off, or on a Mac without Touch ID ready, the vault asks for the password of your Mac account instead.
+Vault lock methods vary by platform. On macOS use Touch ID or your account password. On Windows and Linux set a vault password. On a phone use biometrics or the device screen lock. See [Mobile](/docs/mobile/) for details.
 
 ## Export and import
 
-**Export…** writes the whole vault, passwords and private keys included, to one file encrypted with a password you choose. The password needs at least 8 characters; without it the file cannot be opened, and Elti does not keep it. Exporting asks for Touch ID or your Mac password first.
+Export and erase require an unlocked vault. macOS, iOS and Android also ask for local authentication.
+
+**Export…** writes the whole vault, passwords and private keys included, to one file encrypted with a password you choose. The password needs at least 8 characters; without it the file cannot be opened, and Elti does not keep it.
 
 **Import…** takes such a file and its password and adds what it holds to the vault, including what was deleted here since; nothing is removed. Where the file has a different host key for a server than the one saved here, the saved one is kept, and Elti says how many.
 
-An export can be imported by any copy of Elti, on this Mac or another one.
+An export can be imported by any copy of Elti, on any supported device.
 
 ## Where the file is
 
@@ -49,4 +52,4 @@ An export can be imported by any copy of Elti, on this Mac or another one.
 
 ## Erasing
 
-**Erase Vault…** removes every host, key, snippet, port forwarding rule and known host key from this Mac, after Touch ID or your Mac password. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.
+**Erase Vault…** removes every host, key, snippet, port forwarding rule and known host key from this device. Servers are not touched, and open sessions stay connected. To keep a copy, export the vault first.
