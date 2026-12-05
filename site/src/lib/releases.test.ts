@@ -31,6 +31,7 @@ const RELEASE: GitHubRelease = {
     asset("Elti_0.2.0_amd64.AppImage", 84_200_000, `sha256:${HASH("A")}`),
     asset("Elti_0.2.0_amd64.AppImage.sig"),
     asset("Elti_0.2.0_amd64.deb", 9_700_000),
+    asset("Elti_0.2.0_android.apk", 31_000_000),
     asset("Elti_0.2.0_arm64-setup.exe", 7_000_000),
     asset("Elti_0.2.0_arm64_en-US.msi", 8_000_000),
     asset("Elti_0.2.0_universal.app.tar.gz", 15_000_000),
@@ -54,6 +55,7 @@ describe("release files", () => {
     expect(classifyAsset("Elti_0.2.0_amd64.AppImage")).toEqual({ os: "linux", arch: "x64", kind: "appimage" });
     expect(classifyAsset("Elti_0.2.0_aarch64.AppImage")).toEqual({ os: "linux", arch: "arm64", kind: "appimage" });
     expect(classifyAsset("Elti-0.2.0-1.x86_64.rpm")).toEqual({ os: "linux", arch: "x64", kind: "rpm" });
+    expect(classifyAsset("Elti_0.2.0_android.apk")).toEqual({ os: "android", arch: "universal", kind: "apk" });
   });
 
   it("leave out what is not a download", () => {
@@ -75,6 +77,7 @@ describe("a release", () => {
       "Elti_0.2.0_arm64_en-US.msi",
     ]);
     expect(downloadsFor(release, "linux").map((d) => d.name)).toEqual(["Elti_0.2.0_amd64.AppImage", "Elti_0.2.0_amd64.deb", "Elti-0.2.0-1.x86_64.rpm"]);
+    expect(downloadsFor(release, "android").map((d) => d.name)).toEqual(["Elti_0.2.0_android.apk"]);
   });
 
   it("takes each file's checksum from GitHub, or else from SHA256SUMS", () => {
@@ -99,6 +102,7 @@ describe("a release", () => {
     expect(primaryDownload(release, "windows")?.name).toBe("Elti_0.2.0_x64-setup.exe");
     expect(primaryDownload(release, "windows", "arm64")?.name).toBe("Elti_0.2.0_arm64-setup.exe");
     expect(primaryDownload(release, "linux")?.name).toBe("Elti_0.2.0_amd64.AppImage");
+    expect(primaryDownload(release, "android")?.name).toBe("Elti_0.2.0_android.apk");
     const noAppImage = parseRelease({ ...RELEASE, assets: RELEASE.assets.filter((a) => !a.name.includes("AppImage")) })!;
     expect(primaryDownload(noAppImage, "linux")?.name).toBe("Elti_0.2.0_amd64.deb");
     const macOnly = parseRelease({ ...RELEASE, assets: [asset("Elti_0.2.0_universal.dmg")] })!;
@@ -127,10 +131,14 @@ describe("the browser's system", () => {
     expect(detectOs("Mozilla/5.0 (X11; Ubuntu; Linux x86_64) Chrome/131.0", "Linux")).toBe("linux");
   });
 
-  it("is none of the three on a phone, a tablet or a Chromebook", () => {
+  it("is Android on an Android phone, though its user agent says Linux", () => {
+    expect(detectOs("Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0 Mobile")).toBe("android");
+    expect(detectOs("Mozilla/5.0 (Linux; Android 14; SM-X710) Chrome/131.0", "Android")).toBe("android");
+  });
+
+  it("is none of them on an iPhone, an iPad or a Chromebook", () => {
     expect(detectOs("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/15E148")).toBeNull();
     expect(detectOs("Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X)")).toBeNull();
-    expect(detectOs("Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0 Mobile")).toBeNull();
     expect(detectOs("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/131.0")).toBeNull();
     expect(detectOs("")).toBeNull();
   });

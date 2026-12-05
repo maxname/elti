@@ -11,11 +11,11 @@ export const REPO = "maxname/elti";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
-export type Os = "macos" | "windows" | "linux";
+export type Os = "macos" | "windows" | "linux" | "android";
 export type Arch = "universal" | "x64" | "arm64";
-export type Kind = "dmg" | "exe" | "msi" | "appimage" | "deb" | "rpm";
+export type Kind = "dmg" | "exe" | "msi" | "appimage" | "deb" | "rpm" | "apk";
 
-export const OSES: readonly Os[] = ["macos", "windows", "linux"];
+export const OSES: readonly Os[] = ["macos", "windows", "linux", "android"];
 
 export interface Download {
   os: Os;
@@ -60,6 +60,7 @@ const KINDS: { suffix: string; os: Os; kind: Kind }[] = [
   { suffix: ".AppImage", os: "linux", kind: "appimage" },
   { suffix: ".deb", os: "linux", kind: "deb" },
   { suffix: ".rpm", os: "linux", kind: "rpm" },
+  { suffix: ".apk", os: "android", kind: "apk" },
 ];
 
 const ARCHES: Record<string, Arch> = {
@@ -77,7 +78,8 @@ export function classifyAsset(name: string): { os: Os; arch: Arch; kind: Kind } 
   if (!kind) return null;
   const stem = name.slice(0, -kind.suffix.length);
   const found = [...stem.matchAll(/(?<=^|[_.-])(universal|aarch64|arm64|x86_64|x64|amd64)(?=$|[_.-])/g)];
-  const arch = found.at(-1)?.[1];
+  // The APK is one for every processor (Elti_0.2.0_android.apk).
+  const arch = found.at(-1)?.[1] ?? (kind.kind === "apk" ? "universal" : null);
   if (!arch) return null;
   return { os: kind.os, arch: ARCHES[arch], kind: kind.kind };
 }
@@ -93,7 +95,7 @@ export function parseSums(text: string): Map<string, string> {
 }
 
 /** The order files are listed in under each system: the one to take first, then the others. */
-const ORDER: Kind[] = ["dmg", "exe", "msi", "appimage", "deb", "rpm"];
+const ORDER: Kind[] = ["dmg", "exe", "msi", "appimage", "deb", "rpm", "apk"];
 const ARCH_ORDER: Arch[] = ["universal", "x64", "arm64"];
 
 /** The page's view of a release; null when it has nothing to download. */
@@ -127,22 +129,26 @@ export function downloadsFor(release: Release, os: Os): Download[] {
   return release.downloads.filter((download) => download.os === os);
 }
 
-/** The file to offer first on a system: the .dmg, the x64 (or Arm) installer, the AppImage. */
+const FIRST: Record<Os, Kind> = { macos: "dmg", windows: "exe", linux: "appimage", android: "apk" };
+
+/** The file to offer first on a system: the .dmg, the x64 (or Arm) installer, the AppImage, the APK. */
 export function primaryDownload(release: Release, os: Os, arch: Arch = "x64"): Download | null {
   const files = downloadsFor(release, os);
-  const first: Kind = os === "macos" ? "dmg" : os === "windows" ? "exe" : "appimage";
+  const first = FIRST[os];
   const ofKind = files.filter((file) => file.kind === first);
   return ofKind.find((file) => file.arch === arch || file.arch === "universal") ?? ofKind[0] ?? files[0] ?? null;
 }
 
 /**
  * The system a browser runs on, from its user agent (and the Client Hints
- * platform, when there is one). Phones and tablets are none of the three.
- * Also inlined into the page (download.ts), where it runs in the browser.
+ * platform, when there is one). An iPhone or iPad is none of them: Elti for
+ * iOS is not on the App Store yet. Also inlined into the page
+ * (Download.astro), where it runs in the browser.
  */
 export function detectOs(userAgent: string, platform = ""): Os | null {
   const ua = `${platform} ${userAgent}`;
-  if (/iPhone|iPad|iPod|Android/i.test(ua)) return null;
+  if (/iPhone|iPad|iPod/i.test(ua)) return null;
+  if (/Android/i.test(ua)) return "android";
   if (/Mac/i.test(ua)) return "macos";
   if (/Win/i.test(ua)) return "windows";
   if (/CrOS/i.test(ua)) return null;

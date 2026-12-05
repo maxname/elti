@@ -2,7 +2,7 @@
 
 How the iOS and Android builds are signed and published, for whoever maintains `.github/workflows/release.yml`. The pull request builds (`.github/workflows/ci.yml`: Android, Android (emulator), iOS) need none of this: they make a debug APK and a simulator build, signed by nobody.
 
-The release workflow came in its own pull request (MAK-114). Its mobile jobs go beside `desktop`, after `prepare`, and their files join the release with the desktop ones. The jobs below are ready to paste; they only need `needs:` and the upload step matched to that workflow.
+Both jobs are in `release.yml` as `android` and `ios`, beside `desktop` and after `prepare`. The APK joins the release as `Elti_<version>_android.apk`, with its checksum in `SHA256SUMS`, and elti.sh/download offers it; the iOS build goes to TestFlight and adds nothing to the release. The jobs are shown below as they were first written; `release.yml` is the one that runs.
 
 ## Android: a signed APK
 

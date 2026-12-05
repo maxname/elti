@@ -1,6 +1,6 @@
 ---
 title: "安装与首次启动"
-description: "下载适用于 macOS、Windows 或 Linux 的 Elti，或从源代码构建；首次打开它，并导入 ~/.ssh/config 中的主机。"
+description: "下载适用于 macOS、Windows、Linux 或 Android 的 Elti，或从源代码构建；首次打开它，并导入 ~/.ssh/config 中的主机。"
 ---
 
 ## 下载
@@ -12,6 +12,7 @@ description: "下载适用于 macOS、Windows 或 Linux 的 Elti，或从源代�
 | macOS | `Elti_<version>_universal.dmg`：打开后将 Elti 拖到“应用程序” | macOS 11 或更高版本，Apple 芯片或 Intel |
 | Windows | `Elti_<version>_x64-setup.exe`（或 `_arm64-setup.exe`，或 `.msi`） | Windows 10 或 11，需要 WebView2（安装程序会添加） |
 | Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、WebKitGTK 4.1、Secret Service |
+| Android | `Elti_<version>_android.apk`：在手机上打开并允许安装 | Android 8.0 或更高版本 |
 
 在版本签名之前，macOS 和 Windows 会在首次启动前询问：在 Mac 上，先打开一次 Elti，然后前往 **系统设置 › 隐私与安全性 › 仍要打开**；在 Windows 上，在 SmartScreen 窗口中点击 **更多信息 › 仍要运行**。下载页面会说明当前版本是否需要这样做。
 

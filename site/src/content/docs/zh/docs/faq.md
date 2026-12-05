@@ -9,7 +9,7 @@ description: "关于下载、平台、数据存放位置、~/.ssh/config、智�
 
 ## 它能在 Windows、Linux 或 iOS 上运行吗？
 
-Elti 用同一份代码为 macOS、Windows（x64 和 Arm）和 Linux（x64）构建，在 Mac 上使用和测试得最多。这些页面描述的是 Mac；在 Windows 上，窗口会绘制自己的标题栏，带有最小化、最大化和关闭按钮，按键用文字书写（Mac 上的 <kbd>⌘</kbd> <kbd>T</kbd> 在那里是 <kbd>Ctrl</kbd>+<kbd>T</kbd>），而这些页面中说“这台 Mac”的地方，Elti 会说“这台电脑”。Linux 上暂时没有托盘图标，因此关闭主窗口会退出 Elti，保管库的密钥保存在 Secret Service 中。iOS 版已在计划中，内核在编写时就考虑了它，但目前还没有发布。
+Elti 用同一份代码为 macOS、Windows（x64 和 Arm）、Linux（x64）和 Android 8.0 及更高版本构建，在 Mac 上使用和测试得最多。这些页面描述的是 Mac；在 Windows 上，窗口会绘制自己的标题栏，带有最小化、最大化和关闭按钮，按键用文字书写（Mac 上的 <kbd>⌘</kbd> <kbd>T</kbd> 在那里是 <kbd>Ctrl</kbd>+<kbd>T</kbd>），而这些页面中说“这台 Mac”的地方，Elti 会说“这台电脑”。Linux 上暂时没有托盘图标，因此关闭主窗口会退出 Elti，保管库的密钥保存在 Secret Service 中。在 Android 上，需要手动安装[下载页面](/zh/download/)上的 APK，它暂时不会自行更新。iOS 版已在计划中，内核在编写时就考虑了它，但目前还没有发布。
 
 ## Elti 会更改我的 ~/.ssh/config 或 ~/.ssh/known_hosts 吗？
 

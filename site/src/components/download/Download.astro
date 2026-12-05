@@ -15,7 +15,7 @@ interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
-const EXTENSION = { dmg: ".dmg", exe: ".exe", msi: ".msi", appimage: ".AppImage", deb: ".deb", rpm: ".rpm" } as const;
+const EXTENSION = { dmg: ".dmg", exe: ".exe", msi: ".msi", appimage: ".AppImage", deb: ".deb", rpm: ".rpm", apk: ".apk" } as const;
 const w = words[lang];
 const hrefs = pathsOf(downloadHref("en"));
 const release = await latestRelease();
@@ -96,7 +96,7 @@ const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") :
                                     {file.sha256 ?? w.noSha}
                                   </code>
                                 </td>
-                                <td>{w.arch[file.arch]}</td>
+                                <td>{os === "android" ? w.androidArch : w.arch[file.arch]}</td>
                                 <td class="num">{formatSize(file.size, lang)}</td>
                               </tr>
                             ))}
@@ -149,12 +149,24 @@ const unsignedOses = release ? release.unsigned.filter((os) => os !== "linux") :
               </ul>
               <p>{w.linux.keyring}</p>
             </section>
+            {downloadsFor(release, "android").length > 0 && (
+              <section aria-labelledby="android-title">
+                <h2 id="android-title">{w.android.title}</h2>
+                <ol>
+                  {w.android.steps.map((step) => (
+                    <li>{step}</li>
+                  ))}
+                </ol>
+                <p>{w.android.updates}</p>
+              </section>
+            )}
             <section aria-labelledby="verify-title">
               <h2 id="verify-title">{w.verify.title}</h2>
               <p>{w.verify.text}</p>
 <pre class="code" tabindex="0"><code>shasum -a 256 Elti_*.dmg               # macOS
 sha256sum -c SHA256SUMS --ignore-missing  # Linux
-Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)</code></pre>
+Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)
+apksigner verify --print-certs Elti_*.apk  # Android: who signed it</code></pre>
             </section>
             <section aria-labelledby="updates-title">
               <h2 id="updates-title">{w.updates.title}</h2>
@@ -189,7 +201,8 @@ Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)</code></pre>
       const hints = navigator.userAgentData;
       const all = `${(hints && hints.platform) || navigator.platform || ""} ${ua}`;
       let os = null;
-      if (/iPhone|iPad|iPod|Android/i.test(all)) os = null;
+      if (/iPhone|iPad|iPod/i.test(all)) os = null;
+      else if (/Android/i.test(all)) os = "android";
       else if (/Mac/i.test(all)) os = "macos";
       else if (/Win/i.test(all)) os = "windows";
       else if (/CrOS/i.test(all)) os = null;
@@ -247,7 +260,7 @@ Get-FileHash .\Elti_*-setup.exe         # Windows (PowerShell)</code></pre>
   /* ---- the three systems ---- */
   .dl-systems {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-top: 56px;
   }
