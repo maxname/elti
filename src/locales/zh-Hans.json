@@ -286,6 +286,7 @@
     "serialFailed": "串口错误：{{reason}}",
     "requiresSsh": "此操作需要 SSH 主机。",
     "transportUnavailable": "此设备不支持该协议。",
+    "themeFile": "请选择不超过 512 KiB 的有效主题文件。",
     "castInvalid": "请选择不超过 8 MiB 的有效 asciinema v2 .cast 文件。",
     "agentSocketPath": "请输入代理套接字的绝对路径。",
     "keyCertificate": "请粘贴为此密钥签发的 OpenSSH 用户证书。",
@@ -1213,6 +1214,16 @@
       "updateShow": "在设置中显示"
     },
     "terminal": {
+      "gallery": {
+        "scope": "应用范围",
+        "global": "所有终端",
+        "host": "主机：{{name}}",
+        "profile": "配置：{{name}}",
+        "inherit": "使用全局主题",
+        "import": "导入主题…",
+        "export": "导出主题…",
+        "invalid": "请选择 iTerm2、Windows Terminal JSON 或 base16 YAML 主题。请检查颜色和 128 个主题的数量限制。"
+      },
       "font": "字体",
       "fontSize": "字号",
       "points": "pt",

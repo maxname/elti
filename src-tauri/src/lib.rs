@@ -336,6 +336,8 @@ pub fn run() {
             commands::cli_install,
             commands::settings_get,
             commands::settings_set,
+            commands::theme_pick,
+            commands::theme_export,
             commands::settings_open,
             commands::app_quit,
             commands::environments_list,

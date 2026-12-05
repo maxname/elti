@@ -15,7 +15,7 @@ import { punctuation, t } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
 import { onThisMachine, useOs } from "../../lib/platform";
 import { type TerminalPane, allPanes, mutate, notifyError, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
-import { terminalColours, terminalGround } from "../../lib/terminalLook";
+import { chosenTheme, terminalColours, terminalGround } from "../../lib/terminalLook";
 import { useTheme } from "../../lib/theme";
 import { HostEditor } from "../../views/HostEditor";
 import { ConnectProgress } from "../ConnectProgress";
@@ -86,7 +86,8 @@ export function SessionPane({
   const os = useOs();
   const profile = useStore((s) => (pane.hostId ? undefined : s.environments?.profiles.find((p) => p.id === pane.profileId)));
   const scheme = useTheme((s) => s.scheme);
-  const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours), scheme), scheme);
+  const look = useStore(s=>s.settings.terminal);
+  const ground = terminalGround(terminalColours(chosenTheme(look,pane.hostId,pane.profileId),scheme,look.themes),scheme);
   const delays = reconnectDelays(useStore((s) => s.settings));
   const { t } = useTranslation();
 

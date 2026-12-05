@@ -205,6 +205,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   serialFailed: ["editHost"],
   requiresSsh: ["editHost"],
   transportUnavailable: ["editHost"],
+  themeFile: [],
   castInvalid: [],
   agentSocketPath: ["editHost"],
   keyCertificate: [],

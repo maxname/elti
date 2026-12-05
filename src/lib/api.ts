@@ -78,6 +78,8 @@ export interface Settings {
     fontSize: number;
     /** A key of `TERMINAL_COLOURS`, or "match" to follow the appearance (`MATCH_APPEARANCE`). */
     colours: string;
+    themes?: Record<string, import("./themeFiles").Palette>;
+    themeOverrides?: Record<string,string>;
     cursor: "block" | "bar" | "underline";
     cursorBlink: boolean;
     scrollback: number;
@@ -980,6 +982,8 @@ export const api = {
   cliInstall: (replace: boolean) => invoke<CliInstall>("cli_install", { replace }),
 
   settings: () => invoke<Settings>("settings_get"),
+  themePick: () => invoke<{name:string;text:string}|null>("theme_pick"),
+  themeExport: (text:string) => invoke<void>("theme_export",{text}),
   settingsSave: (settings: Settings) => invoke<Settings>("settings_set", { settings }),
   settingsOpen: () => invoke<void>("settings_open"),
   /** Quits Elti, tunnels and all. */
