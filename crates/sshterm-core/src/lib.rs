@@ -11,6 +11,7 @@
 //! system's `sh`) and the SSH agent lookup in `ssh::auth`. [`Capabilities`]
 //! tells the UI what is available.
 
+pub mod ai;
 pub mod authorized_keys;
 pub mod client_import;
 pub mod containers;
@@ -36,6 +37,7 @@ pub mod ssh_config;
 pub mod terminal;
 #[cfg(test)]
 pub(crate) mod test_ports;
+pub mod transport;
 pub mod vault;
 
 use std::path::{Path, PathBuf};

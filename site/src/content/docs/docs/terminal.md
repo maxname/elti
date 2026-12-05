@@ -81,3 +81,15 @@ Recording starts off. Open **Session recording** in a terminal tab and choose **
 Elti writes asciinema v2 `.cast` files **outside the vault**, in the selected folder. Terminal output (including anything the remote program prints) and size changes are recorded. Input is off by default. Only local Unix terminals offer input capture, and only individual keystrokes with echo confirmed on are saved. SSH input, hidden input and input with unknown echo state are skipped. Printed secrets are still output: inspect a recording before sharing it.
 
 Each session keeps its four newest segments, up to 8 MiB each. **Open recording…** loads a segment; play, pause, seek or change speed without sending anything to a shell. **Export copy…** copies the original segment to a new `.cast` file, including any input events it contains.
+
+## Terminal Assistant
+
+![Request preview showing the local model, destination and the exact text to be sent.](../../../assets/screens/en/terminal-ai.webp)
+
+Open **Terminal Assistant** (the sparkles button) from the session toolbar. **Explain output** starts from the selection or the last reported error. Shells with OSC 133 integration can report a failed command and its output. You can also paste a specific excerpt. **Generate command** takes a description of what you want to do.
+
+**Review Request** shows the destination, model and the complete text, including the instructions Elti adds. The preview is prepared on the device. Elti excludes vault fields and terminal history from the request and redacts known credentials and common secret formats from the excerpt. Review the text for any remaining sensitive information, and use **Edit Request** to change it. Only **Approve and Send** starts a request. The answer arrives as a stream. Use **Stop** to interrupt it. After a connection failure, review and approve the request again.
+
+A suggested command remains text until you act. **Insert Command** pastes it as a single line into the current pane if its shell supports bracketed paste. Review it there and press Enter yourself to run it. **Copy Command** works in any shell. Elti asks for a separate acknowledgment before copying or inserting commands that match destructive patterns such as `rm -rf`, `dd`, `mkfs`, recursive `chmod` on `/`, and `curl | sh`. Review all generated commands.
+
+Turn off **Allow assistant on this host** in the assistant to block requests for that saved host. Configure providers in **Settings → Terminal → Assistant Settings**. See [Settings](/docs/settings/#terminal) for where each provider receives your request.

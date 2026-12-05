@@ -79,3 +79,11 @@ Clear the checkboxes for entries you wish to leave behind. A host with the same 
 ## Monitoring an open session
 
 While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name; select the row to see the mount point and a warning when usage exceeds 90%. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in Edit Host.
+
+## Serial and Telnet
+
+In **Edit Host → Protocol**, choose SSH, Telnet or (on macOS, Windows and Linux) **Serial**. For serial, select a detected device or type its port name. Match the baud rate, data bits, parity, stop bits and flow control to the device. **Send break** in the terminal toolbar holds the line break for 250 ms. If the port is busy, close the other terminal. On Linux systems where the port belongs to `dialout`, run `sudo usermod -aG dialout "$USER"`, then log out and back in.
+
+**Telnet is unencrypted.** Passwords and output travel as plain text. Set the address and TCP port (default 23); type any login credentials in the terminal. Both protocols support terminal splits, snippets and output recording. Files, jump hosts and SSH authentication require an SSH host.
+
+![Serial device and line settings](../../../assets/screens/en/serialEditor.webp)

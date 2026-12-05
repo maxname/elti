@@ -1016,6 +1016,7 @@ mod tests {
                 containers_sudo: None,
                 shell_integration: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap()
             .id;
@@ -1079,6 +1080,7 @@ mod tests {
                         containers_sudo: None,
                         shell_integration: None,
                         monitor_off: None,
+                        transport: None,
                     })
                     .unwrap()
                     .id

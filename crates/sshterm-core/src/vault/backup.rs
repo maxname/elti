@@ -365,6 +365,7 @@ mod tests {
             containers_sudo: None,
             shell_integration: None,
             monitor_off: None,
+            transport: None,
         }
     }
 
@@ -797,6 +798,7 @@ mod tests {
                 containers_sudo: None,
                 shell_integration: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap();
         vault

@@ -82,6 +82,8 @@ pub struct Host {
     #[serde(default)]
     pub monitor_off: bool,
     #[serde(default)]
+    pub transport: crate::transport::Transport,
+    #[serde(default)]
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -108,6 +110,8 @@ pub struct HostView {
     pub shell_integration: bool,
     #[serde(default)]
     pub monitor_off: bool,
+    #[serde(default)]
+    pub transport: crate::transport::Transport,
     pub last_connected_at: Option<i64>,
     pub updated_at: i64,
 }
@@ -132,6 +136,7 @@ impl From<&Host> for HostView {
             containers_sudo: h.containers_sudo,
             shell_integration: h.shell_integration,
             monitor_off: h.monitor_off,
+            transport: h.transport.clone(),
             last_connected_at: h.last_connected_at,
             updated_at: h.updated_at,
         }
@@ -534,6 +539,8 @@ pub(crate) struct VaultData {
     /// the account password). Never exported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlock_password: Option<crate::vault::password::PasswordCheck>,
+    pub(crate) ai_config: Option<crate::ai::Config>,
+    pub(crate) ai_disabled_hosts: std::collections::HashSet<Id>,
 }
 
 /// What the UI sees of the vault: no passwords, no private keys.
@@ -607,6 +614,8 @@ pub struct HostInput {
     pub shell_integration: Option<bool>,
     #[serde(default)]
     pub monitor_off: Option<bool>,
+    #[serde(default)]
+    pub transport: Option<crate::transport::Transport>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

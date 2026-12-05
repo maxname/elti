@@ -342,6 +342,7 @@ pub fn import_chosen(
             containers_sudo: None,
             shell_integration: None,
             monitor_off: None,
+            transport: None,
         })?;
         by_label.insert(entry.alias.to_lowercase(), view.id);
         imported.push((view.id, entry));
@@ -374,6 +375,7 @@ pub fn import_chosen(
                     containers_sudo: None,
                     shell_integration: None,
                     monitor_off: None,
+                    transport: None,
                 })?;
             }
             _ => report.notes.push(
@@ -594,6 +596,7 @@ Host *
                 containers_sudo: None,
                 shell_integration: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap();
         let config = dir.join("config");

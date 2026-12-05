@@ -139,6 +139,7 @@ impl Env {
                     containers_sudo: None,
                     shell_integration: None,
                     monitor_off: None,
+                    transport: None,
                 })
                 .unwrap()
                 .id
@@ -211,6 +212,7 @@ impl Env {
                 containers_sudo: None,
                 shell_integration: None,
                 monitor_off: None,
+                transport: None,
             })
             .unwrap();
     }
@@ -530,6 +532,7 @@ fn says_so_while_the_app_keeps_the_vault_locked() {
             containers_sudo: None,
             shell_integration: None,
             monitor_off: None,
+            transport: None,
         })
         .unwrap();
     owner.lock(LockEvent::Idle).unwrap();

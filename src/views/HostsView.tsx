@@ -132,7 +132,7 @@ export function HostsView() {
   // Without groups there is nothing to fold: the hosts are just a list.
   const grouped = vault.groups.length > 0;
   const visible = sections.flatMap((section) => (grouped && collapsed.has(section.key) ? [] : section.hosts));
-  const samples = useHostMonitor(visible.filter(h => connected.has(h.id) && !h.monitorOff).map(h => h.id));
+  const samples = useHostMonitor(visible.filter(h => connected.has(h.id) && (!h.transport || h.transport.kind==="ssh") && !h.monitorOff).map(h => h.id));
   const ids = visible.map((host) => host.id);
   const host = vault.hosts.find((h) => h.id === selected) ?? null;
 
@@ -265,7 +265,7 @@ export function HostsView() {
                         alt={index++ % 2 === 1}
                         selected={h.id === selected}
                         connected={connected.has(h.id)}
-                        sample={connected.has(h.id) && !h.monitorOff ? samples[h.id] : null}
+                        sample={connected.has(h.id) && (!h.transport || h.transport.kind==="ssh") && !h.monitorOff ? samples[h.id] : null}
                         jump={vault.hosts.find((other) => other.id === h.jumpHostId)}
                         onSelect={() => setSelected(h.id)}
                         onConnect={() => openTerminal(h)}
@@ -562,6 +562,7 @@ function HostDetails({
   const setSection = useStore((s) => s.setSection);
   const { t } = useTranslation();
 
+  const ssh=!host.transport || host.transport.kind==="ssh";
   const jump = vault.hosts.find((other) => other.id === host.jumpHostId);
   const key = vault.keys.find((k) => k.id === host.keyId);
   const group = vault.groups.find((g) => g.id === host.groupId);
@@ -578,9 +579,9 @@ function HostDetails({
         <Button kind="primary" size="lg" className="flex-1" keys="↵" onClick={onConnect}>
           {t("common.connect")}
         </Button>
-        <Button size="lg" onClick={onFiles}>
+        {ssh && <Button size="lg" onClick={onFiles}>
           {t("hosts.details.files")}
-        </Button>
+        </Button>}
         <Button size="lg" onClick={onEdit}>
           {t("common.editEllipsis")}
         </Button>
@@ -590,18 +591,19 @@ function HostDetails({
         <Fact label={t("hosts.details.address")} mono>
           {host.address}
         </Fact>
-        <Fact label={t("hosts.details.port")} mono>
+        {!ssh && <Fact label={t("hostEditor.line.protocol")}>{host.transport?.kind==="serial"?t("hostEditor.line.serial"):"Telnet"}</Fact>}
+        {host.transport?.kind!=="serial" && <Fact label={t("hosts.details.port")} mono>
           {host.port}
-        </Fact>
-        <Fact label={t("hosts.details.user")} mono>
+        </Fact>}
+        {ssh && <><Fact label={t("hosts.details.user")} mono>
           {host.username}
         </Fact>
         <Fact label={t("hosts.details.jump")} faint={!jump}>
           {jump?.label ?? t("common.none")}
-        </Fact>
+        </Fact></>}
       </InspectorSection>
 
-      <InspectorSection title={t("hosts.details.authentication")}>
+      {ssh && <InspectorSection title={t("hosts.details.authentication")}>
         <Fact label={t("hosts.details.key")} faint={!key}>
           {key?.name ?? t("common.none")}
         </Fact>
@@ -619,7 +621,7 @@ function HostDetails({
             </Fact>
           ))
         )}
-      </InspectorSection>
+      </InspectorSection>}
 
       <InspectorSection title={t("hosts.details.organisation")}>
         <Fact label={t("hosts.details.group")} faint={!group}>
@@ -667,7 +669,7 @@ function HostDetails({
         </InspectorSection>
       )}
 
-      {connected && !host.monitorOff && <MonitorDetails sample={sample} />}
+      {ssh && connected && !host.monitorOff && <MonitorDetails sample={sample} />}
       <InspectorSection title={t("hosts.details.activity")}>
         <Fact label={t("hosts.details.lastSession")} faint={!connected && !host.lastConnectedAt}>
           {connected ? t("hosts.details.openNow") : host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : t("common.never")}

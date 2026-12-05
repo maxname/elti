@@ -205,6 +205,7 @@ export async function scheduledWork(env: Env) {
     db.prepare('DELETE FROM oauth_attempts WHERE expires_at <= ?').bind(time),
     db.prepare("DELETE FROM session_tokens WHERE kind = 'access' AND expires_at <= ?").bind(time),
     db.prepare('DELETE FROM session_families WHERE hard_expiry <= ?').bind(time),
+    db.prepare('DELETE FROM ai_reservations WHERE started_at <= ?').bind(time - 90 * day),
     db.prepare('DELETE FROM throttle WHERE reset_at <= ?').bind(time),
     db.prepare('DELETE FROM webhook_inbox WHERE received_at <= ?').bind(time - 90 * day),
     db.prepare(`UPDATE webhook_inbox SET event_type = NULL, occurred_at = NULL, customer_id = NULL, transaction_id = NULL,

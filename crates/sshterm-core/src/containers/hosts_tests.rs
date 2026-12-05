@@ -115,6 +115,7 @@ fn saved_host(sudo: bool) -> Host {
         containers_sudo: sudo,
         shell_integration: true,
         monitor_off: false,
+        transport: Default::default(),
         last_connected_at: None,
         updated_at: 0,
     }
@@ -423,6 +424,7 @@ exec "$@"
                     containers_sudo: Some(on),
                     shell_integration: None,
                     monitor_off: None,
+                    transport: None,
                 })
                 .unwrap();
         }

@@ -177,6 +177,7 @@ async fn without_the_setting_or_for_a_host_that_turned_it_off_the_shell_is_plain
             containers_sudo: None,
             shell_integration: Some(false),
             monitor_off: None,
+            transport: None,
         })
         .unwrap();
     let (sink, mut events) = collector();

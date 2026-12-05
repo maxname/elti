@@ -802,6 +802,22 @@ pub async fn terminal_open_ssh(
     let progress = terminal_progress(events.clone());
     let _attempt = attempt.map(|id| attempts().begin(id, &progress));
     let ctx = core.ssh().with_progress(progress.clone());
+    let host = core
+        .vault
+        .host(host_id)
+        .ok_or_else(|| message(Error::NotFound("host")))?;
+    if host.transport != sshterm_core::transport::Transport::Ssh {
+        let opening = core.terminals.open_plain(
+            &host,
+            TerminalSize { cols, rows },
+            terminal_sink(events),
+            record_folder,
+        );
+        return progress
+            .watch_or(opening, |id| core.terminals.close(id))
+            .await
+            .map_err(message);
+    }
     let integrate = core.settings.get().terminal.shell_integration;
     let opening = core.terminals.open_ssh_recorded(
         &ctx,
@@ -1362,4 +1378,20 @@ pub fn cast_read(path: PathBuf) -> Cmd<sshterm_core::recording::Playback> {
 #[tauri::command(async)]
 pub fn cast_export(path: PathBuf, destination: PathBuf) -> Cmd<()> {
     sshterm_core::recording::export(&path, &destination).map_err(message)
+}
+
+#[tauri::command(async)]
+pub fn serial_ports() -> Cmd<Vec<String>> {
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    {
+        sshterm_core::terminal::serial_ports().map_err(message)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        Ok(Vec::new())
+    }
+}
+#[tauri::command]
+pub fn terminal_break(state: State<'_, AppState>, id: TerminalId) -> Cmd<()> {
+    core(&state)?.terminals.send_break(id).map_err(message)
 }

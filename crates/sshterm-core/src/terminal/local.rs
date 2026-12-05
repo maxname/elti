@@ -253,6 +253,7 @@ pub(super) fn spawn(
                     Command::Resize(size) => {
                         let _ = master.resize(pty_size(size));
                     }
+                    Command::Break => {}
                     Command::Close => {
                         typed_in.store(true, Ordering::Relaxed);
                         closed_in.store(true, Ordering::Relaxed);

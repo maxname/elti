@@ -6,7 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITerminalAddon, type ITerminalOptions, Terminal } from "@xterm/xterm";
+import { type IMarker, type ITerminalAddon, type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Channel, type ConnectEvent, type CoreError, type Id, type RendererSetting, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
@@ -36,6 +36,8 @@ export interface ScreenControl {
   stopFinding(): void;
   /** Pastes text into this shell alone, the way the clipboard would: in the shell's bracketed paste if it asked for it. */
   paste(text: string): void;
+  /** A snapshot for the assistant preview, taken only when explicitly requested. */
+  assistantContext?(): { selection: string; lastError: string };
   /** Clears the screen and the scrollback. */
   clear(): void;
   /** Whether keystrokes go anywhere: a shell is open. */
@@ -329,11 +331,19 @@ export function Screen({
       callbacks.current.onSize({ cols, rows });
       wire.current?.resize(cols, rows);
     });
+    let commandStart: IMarker | undefined;
+    let lastError = "";
+    const clear = () => {
+      term.clear();
+      commandStart?.dispose();
+      commandStart = undefined;
+      lastError = "";
+    };
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
       // Option+Cmd+K on a Mac, where Cmd+K opens the palette; Ctrl+Shift+K elsewhere.
       if (isShortcut(event, "clearTerminal", mac)) {
-        term.clear();
+        clear();
         return false;
       }
       return true;
@@ -376,6 +386,29 @@ export function Screen({
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
     // What the shell says of itself (folder, command, branch, title) names the tab.
     const offShell = listenToShell(term, pane.id, pane.hostId !== null);
+    // A failed command's output, for the assistant. Registered after the
+    // tab's handlers: xterm asks the newest first, and this one passes each
+    // mark on to them.
+    const onCommand = term.parser.registerOscHandler(133, (data) => {
+      if (data === "C" || data.startsWith("C;")) {
+        commandStart?.dispose();
+        commandStart = term.registerMarker(0);
+      } else if (data.startsWith("D;")) {
+        const status = data.split(";")[1];
+        if (/^[0-9]{1,3}$/.test(status) && Number(status) !== 0) {
+          const buffer = term.buffer.active;
+          const end = buffer.baseY + buffer.cursorY;
+          const first = commandStart?.line ?? -1;
+          const start = first >= 0 && buffer.type === "normal" ? Math.max(end - 48, first) : end + 1;
+          const lines = [];
+          for (let line = start; line <= end; line++) lines.push(buffer.getLine(line)?.translateToString(true) ?? "");
+          lastError = lines.join("\n").trim().slice(-8000) || t("terminal.notice.exited", { code: status });
+        }
+        commandStart?.dispose();
+        commandStart = undefined;
+      }
+      return false;
+    });
     const offTheme = useTheme.subscribe((state) => {
       if (state.scheme === scheme) return;
       scheme = state.scheme;
@@ -440,7 +473,8 @@ export function Screen({
           alone = false;
         }
       },
-      clear: () => term.clear(),
+      assistantContext: () => ({ selection: term.getSelection(), lastError }),
+      clear,
       get open() {
         return wire.current?.open ?? false;
       },
@@ -456,6 +490,8 @@ export function Screen({
       disposed = true;
       onBell.dispose();
       offShell();
+      onCommand.dispose();
+      commandStart?.dispose();
       observer.disconnect();
       offSettled();
       cancelAnimationFrame(frame);

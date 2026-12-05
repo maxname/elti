@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TabStrip, WindowChrome } from "../components/chrome";
 import { asTyped, cwdOfOsc7, pastedLines } from "../components/terminal/Screen";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type TerminalMessage, api } from "../lib/api";
+import { assistant } from "../lib/assistant";
 import { i18n } from "../lib/i18n";
 import { dockerList, macList } from "../test/environments";
 import { type TerminalTab, useStore } from "../lib/store";
@@ -26,7 +27,13 @@ interface FakeScreen {
   title: ((title: string) => void) | null;
 }
 
-const fake = vi.hoisted(() => ({ screens: [] as FakeScreen[], bracketed: false, osc: [] as ((data: string) => boolean)[], written: [] as string[] }));
+const fake = vi.hoisted(() => ({
+  screens: [] as FakeScreen[],
+  bracketed: false,
+  osc: new Map<number, (data: string) => boolean>(),
+  lines: [] as string[],
+  written: [] as string[],
+}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(() => new Promise(() => {})),
@@ -57,7 +64,7 @@ vi.mock("@xterm/xterm", () => ({
     write(data: string | Uint8Array) {
       fake.written.push(typeof data === "string" ? data : new TextDecoder().decode(data));
     }
-    clear() {}
+    clear() { fake.lines = []; }
     // As xterm.js does: a paste is handed on like typing.
     paste(text: string) {
       this.data?.(text);
@@ -67,6 +74,20 @@ vi.mock("@xterm/xterm", () => ({
     hasSelection() {
       return false;
     }
+    getSelection() {
+      return "";
+    }
+    registerMarker() {
+      return { line: fake.lines.length, dispose() {} };
+    }
+    buffer = {
+      active: {
+        type: "normal",
+        baseY: 0,
+        get cursorY() { return fake.lines.length - 1; },
+        getLine: (line: number) => ({ translateToString: () => fake.lines[line] }),
+      },
+    };
     attachCustomKeyEventHandler() {}
     onData(handler: (data: string) => void) {
       this.data = handler;
@@ -88,10 +109,14 @@ vi.mock("@xterm/xterm", () => ({
     }
     parser = {
       registerOscHandler(code: number, handler: (data: string) => boolean) {
-        // OSC 7 in `osc`, the order the tests read them in; every code in `oscs`.
-        if (code === 7) fake.osc.push(handler);
-        (fake as { oscs?: Record<number, (data: string) => boolean> }).oscs ??= {};
-        (fake as { oscs?: Record<number, (data: string) => boolean> }).oscs![code] = handler;
+        // Every handler of a code, called newest first until one takes the
+        // sequence, as xterm does; `osc.get(code)` runs them.
+        type Chain = ((data: string) => boolean) & { handlers?: ((data: string) => boolean)[] };
+        const handlers = (fake.osc.get(code) as Chain | undefined)?.handlers ?? [];
+        handlers.push(handler);
+        const run: Chain = (data: string) => [...handlers].reverse().some((each) => each(data));
+        run.handlers = handlers;
+        fake.osc.set(code, run);
         return { dispose() {} };
       },
     };
@@ -170,7 +195,8 @@ function settingsWith(terminal: Partial<Settings["terminal"]>): Settings {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   fake.screens = [];
-  fake.osc = [];
+  fake.osc.clear();
+  fake.lines = [];
   fake.written = [];
   fake.bracketed = false;
   writes = [];
@@ -263,7 +289,7 @@ describe("a local tab", () => {
     await tick();
     expect(api.terminalOpenLocal).toHaveBeenCalledWith("p-zsh", expect.any(Number), expect.any(Number), expect.anything());
     act(() => {
-      expect(fake.osc.at(-1)!("file://studio.local/Users/test/code/api")).toBe(true);
+      expect(fake.osc.get(7)!("file://studio.local/Users/test/code/api")).toBe(true);
     });
     const tab = useStore.getState().tabs[0] as TerminalTab;
     expect(tab.panes[0].cwd).toBe("/Users/test/code/api");
@@ -303,9 +329,27 @@ describe("a local tab", () => {
   it("takes the folder from a remote shell's OSC 7 as well", async () => {
     await openOn(DB);
     act(() => {
-      fake.osc.at(-1)!("file://db/srv");
+      fake.osc.get(7)!("file://db/srv");
     });
     expect((useStore.getState().tabs[0] as TerminalTab).panes[0].cwd).toBe("/srv");
+  });
+
+  it("only pre-fills the failed command's reported output for the assistant", async () => {
+    vi.spyOn(assistant, "status").mockResolvedValue({
+      allowed: true, hostedAvailable: false,
+      config: { provider: "local", model: "fake", endpoint: "", hasKey: false },
+    });
+    await openOn(DB);
+    const osc = fake.osc.get(133)!;
+    fake.lines = ["unrelated previous output"];
+    osc("C");
+    fake.lines.push("connection refused", "request failed");
+    osc("D;1");
+    osc("C");
+    fake.lines.push("success");
+    osc("D;0");
+    fireEvent.click(screen.getByRole("button", { name: "Terminal Assistant" }));
+    expect(await screen.findByLabelText("Terminal output")).toHaveValue("connection refused\nrequest failed");
   });
 });
 
@@ -639,7 +683,7 @@ describe("a shell in a container", () => {
 });
 
 describe("the tab's name", () => {
-  const osc = (code: number, data: string) => act(() => void (fake as unknown as { oscs: Record<number, (data: string) => boolean> }).oscs[code](data));
+  const osc = (code: number, data: string) => act(() => void fake.osc.get(code)!(data));
   const theTab = () => screen.getByRole("navigation", { name: "Tabs" }).querySelector<HTMLButtonElement>(".tab:not(:first-child) > button:first-child")!;
   const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 

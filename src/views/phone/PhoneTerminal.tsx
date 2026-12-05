@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { HostMark, Lamp, cx } from "../../components/ui";
+import { AssistantButton } from "../../components/terminal/Assistant";
 import { type ScreenControl, asTyped } from "../../components/terminal/Screen";
 import { type PaneReport, SessionPane } from "../../components/terminal/SessionPane";
 import { NOTHING_HEARD, sessionState } from "../../components/terminal/session";
@@ -82,6 +83,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
     <div className="flex min-h-0 flex-1 flex-col" data-session={pane.id}>
       <div className="bar">
         <PhoneNav
+          compact
           back={pane.hostId ? t("phone.hosts") : t("phone.environments")}
           onBack={() => activate(HOME)}
           title={
@@ -90,14 +92,16 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
                 {pane.color ? <HostMark color={pane.color} size={12} /> : <SquareTerminal size={15} className="flex-none text-ink2" />}
                 <span className="truncate text-[17px] leading-[22px] font-semibold" data-clip>{title}</span>
               </span>
-              <span role="status" className={cx("flex items-center gap-1.5 text-[13px] leading-4", tone)}>
+              <span role="status" className={cx("flex max-w-full min-w-0 items-center gap-1.5 text-[13px] leading-4", tone)}>
                 <Lamp tone={state.lamp.tone} hollow={state.lamp.hollow} />
-                <span className="truncate">{status}</span>
+                <span className="min-w-0 wrap-anywhere">{status}</span>
                 {open && pane.recording && <span className="text-bad" aria-label={t("terminal.cast.active")}>●</span>}
               </span>
             </>
           }
         >
+          <AssistantButton key={`${pane.id}:${pane.attempt}`} screen={() => control.current} host={pane.hostId}
+            note={pane.note} open={open} active={active} phone />
           <button type="button" aria-label={t("terminal.cast.title")} aria-haspopup="dialog" className="flex size-11 items-center justify-center text-ink2" onClick={() => setRecordings(true)}><Circle size={17} /></button>
           <button
             type="button"

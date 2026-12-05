@@ -32,6 +32,7 @@ let providerToken: string;
 let providerJwk: Record<string, unknown> | null;
 let started: number;
 let txCreates: number;
+let aiProvider: ((body: unknown, signal: AbortSignal) => Response) | undefined;
 
 beforeEach(async () => {
   started = now();
@@ -40,8 +41,10 @@ beforeEach(async () => {
     d1Databases: ['DB'],
   });
   const db = await mf.getD1Database('DB');
-  const sql = await readFile(new URL('../migrations/0001_paid_accounts.sql', import.meta.url), 'utf8');
-  await db.batch(sql.split(';').map((statement) => statement.trim()).filter(Boolean).map((statement) => db.prepare(statement)));
+  for (const migration of ['0001_paid_accounts.sql', '0002_ai_usage.sql']) {
+    const sql = await readFile(new URL('../migrations/' + migration, import.meta.url), 'utf8');
+    await db.batch(sql.split(';').map((statement) => statement.trim()).filter(Boolean).map((statement) => db.prepare(statement)));
+  }
   env = {
     DB: db as unknown as Env['DB'],
     API_ORIGIN: 'https://api-staging.elti.sh',
@@ -64,6 +67,7 @@ beforeEach(async () => {
   transaction = subscription = renewal = vendorCustomer = undefined;
   adjustments = [];
   txCreates = 0;
+  aiProvider = undefined;
   code = '';
   mailFailure = failPurchaseResponse = false;
   providerEmail = 'provider@example.test';
@@ -72,6 +76,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (url.hostname === 'api.anthropic.com' && aiProvider) return aiProvider(body, init!.signal!);
     if (url.hostname === 'api.resend.com') {
       code = body.text.match(/[0-9]{8}/)[0];
       return json({}, mailFailure ? 503 : 200);
@@ -433,5 +438,111 @@ describe('sandbox billing', () => {
     expect(claims.refresh_after - claims.iat).toBe(86400);
     expect(JSON.stringify(claims)).not.toContain('buyer@example.test');
     expect(await crypto.subtle.verify('Ed25519', keys.publicKey, fromBase64url(signature), encoder.encode(head + '.' + body))).toBe(true);
+  });
+});
+
+describe('AI proxy against Miniflare D1', () => {
+  const input = { input: 'Precisely the approved text', model: 'claude-sonnet-5-5', max_output_tokens: 1024 };
+  const ai = (token?: string, key = 'ai-request-key-1234567', message: unknown = input) =>
+    request('/ai/requests', message, { ...(token ? authHeader(token) : {}), 'Idempotency-Key': key });
+  const enable = () => {
+    env.AI_PROXY_ENABLED = 'true';
+    env.AI_ANTHROPIC_KEY = 'test-ai-key';
+  };
+  const paidAccount = async () => {
+    const { access_token } = await login();
+    expect((await buy(access_token)).status).toBe(200);
+    activatePurchase();
+    await scheduledWork(env);
+    return access_token;
+  };
+
+  it('fails closed until enabled and checks sessions, payloads, scope and the current grant', async () => {
+    aiProvider = vi.fn(() => new Response());
+    expect((await ai()).status).toBe(403);
+    enable();
+    expect((await ai()).status).toBe(401);
+    const { access_token } = await login();
+    expect((await ai(access_token, undefined, { ...input, model: 'any-model' })).status).toBe(400);
+    expect((await ai(access_token, undefined, { ...input, input: '汉'.repeat(12000) })).status).toBe(400);
+    expect((await ai(access_token, undefined, { ...input, workspace_id: 'a-different-workspace' })).status).toBe(403);
+    expect((await ai(access_token)).status).toBe(403);
+    expect(aiProvider).not.toHaveBeenCalled();
+  });
+
+  it('streams text, settles exact usage, and makes concurrent duplicate requests idempotent', async () => {
+    enable();
+    const token = await paidAccount();
+    aiProvider = vi.fn((body) => {
+      expect(body).toEqual({ model: input.model, max_tokens: 1024, stream: true, messages: [{ role: 'user', content: input.input }] });
+      const events = [
+        { type: 'message_start', message: { usage: { input_tokens: 12 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: '✓' } },
+        { type: 'message_delta', usage: { output_tokens: 3 } },
+        { type: 'message_stop' },
+      ];
+      return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\r\n\r\n').join(''));
+    });
+    const [first, second] = await Promise.all([ai(token), ai(token)]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const streamed = await (first.ok ? first : second).text();
+    expect(streamed).toContain('event: delta');
+    expect(streamed).toContain('✓');
+    expect(streamed).toContain('event: done');
+    expect(aiProvider).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare('SELECT spent_microusd, price_version FROM ai_reservations').first())
+      .toEqual({ spent_microusd: 54, price_version: '2026-12-05' });
+    expect((await ai(token)).status).toBe(409);
+
+    aiProvider = () => new Response([
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
+      'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":1024}}',
+      'data: {"type":"message_stop"}',
+    ].join('\n\n') + '\n\n');
+    const truncated = await (await ai(token, 'ai-request-key-truncated')).text();
+    expect(truncated).toContain('response_truncated');
+    expect(truncated).not.toContain('event: done');
+    expect(await env.DB.prepare('SELECT spent_microusd FROM ai_reservations WHERE request_key = ?')
+      .bind('ai-request-key-truncated').first()).toEqual({ spent_microusd: 10264 });
+
+    aiProvider = (_body, signal) => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(new Error('cancelled')), { once: true });
+        controller.enqueue(encoder.encode([
+          'data: {"type":"message_start","message":{"usage":{"input_tokens":11}}}',
+          'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}',
+          'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"confirmed"}}',
+        ].join('\n\n') + '\n\n'));
+      },
+    }));
+    const stream = (await ai(token, 'ai-request-key-known-usage')).body!.getReader();
+    expect(new TextDecoder().decode((await stream.read()).value)).toContain('confirmed');
+    await stream.cancel();
+    await vi.waitFor(async () => {
+      expect(await env.DB.prepare('SELECT spent_microusd FROM ai_reservations WHERE request_key = ?')
+        .bind('ai-request-key-known-usage').first()).toEqual({ spent_microusd: 62 });
+    });
+  });
+
+  it('reserves pending cost and aborts upstream on disconnect', async () => {
+    enable();
+    const token = await paidAccount();
+    aiProvider = vi.fn((_body, signal) => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(new Error('cancelled')), { once: true });
+        controller.enqueue(encoder.encode('data: {"type":"ping"}\n\n'));
+      },
+    })));
+    const replies = await Promise.all([ai(token), ai(token, 'ai-request-key-7654321'), ai(token, 'ai-request-key-1111111')]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 200, 429]);
+    for (const reply of replies.filter((item) => item.ok)) await reply.body!.cancel();
+    await vi.waitFor(async () => {
+      expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM ai_reservations WHERE spent_microusd = reserved_microusd').first())
+        .toEqual({ count: 2 });
+    });
+    for (const [, signal] of vi.mocked(aiProvider).mock.calls) expect(signal.aborted).toBe(true);
+    await env.DB.prepare('UPDATE ai_reservations SET spent_microusd = 250000').run();
+    expect((await ai(token, 'ai-request-key-2222222')).status).toBe(429);
+    expect(aiProvider).toHaveBeenCalledTimes(2);
   });
 });

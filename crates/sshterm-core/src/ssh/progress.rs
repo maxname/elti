@@ -864,6 +864,7 @@ mod tests {
             containers_sudo: false,
             shell_integration: true,
             monitor_off: false,
+            transport: Default::default(),
             last_connected_at: None,
             updated_at: 0,
         }

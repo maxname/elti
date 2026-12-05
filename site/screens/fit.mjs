@@ -37,6 +37,7 @@ const PHONE = { width: 390, height: 844, mobile: true };
 const MENU_BAR = { width: 330, height: 449 };
 export const SCENES = {
   hosts: MAIN,
+  serialEditor: MAIN,
   clientImport: MAIN,
   hostEditor: MAIN,
   newHost: MAIN,
@@ -44,6 +45,8 @@ export const SCENES = {
   split: MAIN,
   terminal: MAIN,
   tabNames: MAIN,
+  "terminal-ai": MAIN,
+  "phone-terminal-ai": PHONE,
   connecting: MAIN,
   hostKey: MAIN,
   hostKeyChanged: MAIN,

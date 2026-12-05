@@ -150,6 +150,7 @@ pub(super) async fn spawn(
                             .window_change(u32::from(size.cols), u32::from(size.rows), 0, 0)
                             .await;
                     }
+                    Some(Command::Break) => {},
                     Some(Command::Close) | None => {
                         closed_by_user = true;
                         let _ = writer.close().await;
