@@ -5,7 +5,7 @@ What CI cannot see on Windows, to go through by hand on a real Windows desktop b
 What CI already does, so there is no need to repeat it:
 
 - The **Windows** job of `ci.yml` builds the app and runs the Rust tests on `windows-latest`.
-- The **Smoke test (Windows x64)** step of `release.yml` (`scripts/release/windows-smoke.ps1`) installs the x64 NSIS build silently, starts Elti and finds its main window through UI Automation. It then opens a local PowerShell from the + in the tab bar, types a command into the terminal and checks that it ran, and quits through the close button and **Quit Elti**, checking that the shell went with it. It runs with Keep running off and never looks at pixels, so everything below is still to check.
+- The **Smoke test (Windows x64)** step of `release.yml` (`scripts/release/windows-smoke.ps1`) installs the x64 NSIS build silently, starts Elti and finds its main window through UI Automation. It then opens a local PowerShell from the + in the tab bar (pressing the + and the menu item through UI Automation, as Narrator and Voice Access press), types a command into the terminal and checks that it ran, and quits through the close button and **Quit Elti**, checking that the shell went with it. It runs with Keep running off and never looks at pixels, so everything below is still to check.
 
 ## Before you start
 
@@ -89,7 +89,7 @@ The main window has no system frame: the title bar draws Minimize, Maximize (Res
 - [ ] Copy and paste work, colours and the cursor look right, and resizing the window reflows the text (`Get-ChildItem` and a long line).
 - [ ] `exit` closes the shell's tab.
 - [ ] Typing Russian and Chinese (Microsoft Pinyin) works, the candidate window included.
-- [ ] With Narrator on (`Win+Ctrl+Enter`), the + in the tab bar and the shells in its menu are read out, and activating a shell (`Caps Lock+Enter`) opens it. CI found that pressing a shell in that menu through UI Automation, the way Narrator and Voice Access press, closed the menu and opened nothing. The smoke test reports it as a warning for as long as it lasts.
+- [ ] With Narrator on (`Win+Ctrl+Enter`), the + in the tab bar and the shells in its menu are read out, and activating a shell (`Caps Lock+Enter`) opens it. With Voice Access, saying a shell's name opens it.
 
 ## 9. Words
 
