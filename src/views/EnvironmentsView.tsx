@@ -523,7 +523,7 @@ function LookOnHosts({ sweep }: { sweep: { done: number; total: number } | null 
   const { t } = useTranslation();
   if (sweep) {
     return (
-      <span className="flex items-center gap-2 text-[12px] text-ink2">
+      <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[12px] text-ink2">
         <RotateCw size={13} className="animate-spin text-ink3" />
         <span role="status">{t("containers.hosts.sweeping", { done: sweep.done, total: sweep.total })}</span>
         <Button size="sm" onClick={() => void api.containerLookCancel().catch((error) => notifyError(error))}>
