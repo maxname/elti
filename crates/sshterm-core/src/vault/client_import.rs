@@ -225,7 +225,7 @@ impl Vault {
     }
 }
 
-fn import_group(data: &mut VaultData, name: &str, now: i64) -> Option<Id> {
+pub(super) fn import_group(data: &mut VaultData, name: &str, now: i64) -> Option<Id> {
     let name = name.trim();
     if name.is_empty() {
         return None;

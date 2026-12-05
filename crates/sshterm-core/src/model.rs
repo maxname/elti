@@ -531,6 +531,8 @@ pub(crate) struct VaultData {
     /// the account password). Never exported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlock_password: Option<crate::vault::password::PasswordCheck>,
+    pub discovery_sources: crate::discovery::Sources,
+    pub discovery_hosts: crate::discovery::Bindings,
     pub(crate) ai_config: Option<crate::ai::Config>,
     pub(crate) ai_disabled_hosts: std::collections::HashSet<Id>,
 }
@@ -539,6 +541,7 @@ pub(crate) struct VaultData {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultSnapshot {
+    pub discovery_labels: std::collections::BTreeMap<Id, String>,
     pub groups: Vec<Group>,
     pub hosts: Vec<HostView>,
     pub keys: Vec<KeyView>,

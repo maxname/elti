@@ -1,0 +1,115 @@
+{
+  "aws": {
+    "Reservations": [
+      {
+        "Instances": [
+          {
+            "InstanceId": "i-123",
+            "PublicIpAddress": "192.0.2.7",
+            "PrivateIpAddress": "10.0.0.7",
+            "Tags": [
+              {
+                "Key": "Name",
+                "Value": "web"
+              },
+              {
+                "Key": "Group",
+                "Value": "production"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "hetzner": {
+    "servers": [
+      {
+        "id": 123,
+        "name": "web",
+        "public_net": {
+          "ipv4": {
+            "ip": "192.0.2.7"
+          }
+        },
+        "private_net": [
+          {
+            "ip": "10.0.0.7"
+          }
+        ],
+        "labels": {
+          "env": "prod"
+        }
+      }
+    ],
+    "meta": {
+      "pagination": {
+        "next_page": null
+      }
+    }
+  },
+  "digitalOcean": {
+    "droplets": [
+      {
+        "id": 123,
+        "name": "web",
+        "networks": {
+          "v4": [
+            {
+              "type": "public",
+              "ip_address": "192.0.2.7"
+            },
+            {
+              "type": "private",
+              "ip_address": "10.0.0.7"
+            }
+          ]
+        },
+        "tags": [
+          "prod"
+        ]
+      }
+    ]
+  },
+  "proxmoxVm": {
+    "data": {
+      "result": [
+        {
+          "name": "lo",
+          "ip-addresses": [
+            {
+              "ip-address": "127.0.0.1"
+            }
+          ]
+        },
+        {
+          "name": "eth0",
+          "ip-addresses": [
+            {
+              "ip-address": "10.0.0.7"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "proxmoxContainer": {
+    "data": [
+      {
+        "name": "eth0",
+        "inet": "10.0.0.7/24"
+      }
+    ]
+  },
+  "tailscale": {
+    "BackendState": "Running",
+    "Peer": {
+      "machine-key": {
+        "ID": "n123",
+        "HostName": "web",
+        "DNSName": "web.example.ts.net."
+      }
+    },
+    "Self": {}
+  }
+}

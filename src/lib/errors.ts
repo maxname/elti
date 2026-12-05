@@ -206,6 +206,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   requiresSsh: ["editHost"],
   transportUnavailable: ["editHost"],
   themeFile: [],
+  discoveryInvalid: [],
+  discoveryUnavailable: ["tryAgain"],
   castInvalid: [],
   agentSocketPath: ["editHost"],
   keyCertificate: [],

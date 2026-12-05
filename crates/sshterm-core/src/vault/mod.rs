@@ -17,6 +17,7 @@
 pub mod backup;
 mod client_import;
 pub mod crypto;
+mod discovery;
 pub mod keystore;
 pub mod lock;
 pub mod password;
@@ -43,7 +44,7 @@ pub(crate) const VAULT_FILE: &str = "vault.bin";
 /// 2: environment profiles. An Elti from before would drop them on its
 /// next save, so it is told that the vault is newer instead.
 // 3: an older client must not silently drop certificate, device key or agent bindings.
-const VAULT_VERSION: u32 = 4; // Serial/Telnet must never be interpreted as SSH by older clients.
+const VAULT_VERSION: u32 = 5; // Serial/Telnet must never be interpreted as SSH by older clients.
 
 pub struct Vault {
     file: PathBuf,
@@ -381,6 +382,13 @@ impl Vault {
     pub fn snapshot(&self) -> VaultSnapshot {
         let data = self.data();
         VaultSnapshot {
+            discovery_labels: data
+                .discovery_hosts
+                .iter()
+                .filter_map(|(id, o)| {
+                    Some((*id, data.discovery_sources.get(&o.source)?.name.clone()))
+                })
+                .collect(),
             groups: data.groups.clone(),
             hosts: data.hosts.iter().map(HostView::from).collect(),
             keys: data.keys.iter().map(KeyView::from).collect(),
@@ -645,6 +653,7 @@ impl Vault {
         self.mutate(|data| {
             remove(&mut data.hosts, |h| h.id == id, "host")?;
             data.ai_disabled_hosts.remove(&id);
+            data.discovery_hosts.remove(&id);
             let now = now_ms();
             for host in data.hosts.iter_mut().filter(|h| h.jump_host_id == Some(id)) {
                 host.jump_host_id = None;
