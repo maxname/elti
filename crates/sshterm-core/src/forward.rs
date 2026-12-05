@@ -605,12 +605,12 @@ mod tests {
             Machine::Pc => "portInUseWindows",
             Machine::Computer => "portInUse",
         };
-        // A port of this run's block that nothing here is handed besides, and
-        // that is never let go of until the end: once free, a program that
-        // keeps to no scheme of test ports could take it before it is opened
-        // again (as the test once failed: "a freed port opens"). So a free
-        // port opens, and what opened it holds it while it is checked as
-        // taken. A port another program holds is passed over for the next.
+        // A port of this run's block, never let go of until the end: once
+        // free, a program outside the scheme of test ports could take it
+        // before it is opened again (this test lost it so between a probe and
+        // its bind, and before "a freed port opens"). So a free port opens,
+        // and what opened it holds it while it is checked as taken. A port
+        // another program holds is passed over for the next.
         let (port, opened) = loop {
             let port = crate::test_ports::claimed_port();
             match listen("127.0.0.1", port).await {
