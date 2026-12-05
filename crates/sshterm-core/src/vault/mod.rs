@@ -37,7 +37,7 @@ use password::PasswordCheck;
 use unlocked::UnlockedKeys;
 pub(crate) use unlocked::{Outcome as UnlockOutcome, Unlocking, wait as wait_for_unlock};
 
-const VAULT_FILE: &str = "vault.bin";
+pub(crate) const VAULT_FILE: &str = "vault.bin";
 /// 2: environment profiles. An Elti from before would drop them on its
 /// next save, so it is told that the vault is newer instead.
 const VAULT_VERSION: u32 = 2;

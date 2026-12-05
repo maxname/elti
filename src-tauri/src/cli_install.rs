@@ -7,10 +7,11 @@
 //! directory in the user's home needs no administrator password.
 //!
 //! Only macOS offers this (see `menu.rs`); the code below is plain Unix.
+//! Phones have no `elti` at all (`capabilities.cli` is false there).
 
 // Elsewhere the command answers that it is unsupported, and the Unix half
 // stays unused.
-#![cfg_attr(not(unix), allow(dead_code))]
+#![cfg_attr(any(not(unix), mobile), allow(dead_code))]
 
 use std::path::PathBuf;
 
@@ -100,7 +101,7 @@ fn refusal<const N: usize>(
     sshterm_core::Error::coded(code, text, args).describe()
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), mobile))]
 pub fn install(_home: &std::path::Path, _replace: bool) -> Result<Outcome, Described> {
     Err(refusal(
         "cli.unavailable",
@@ -109,10 +110,10 @@ pub fn install(_home: &std::path::Path, _replace: bool) -> Result<Outcome, Descr
     ))
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, desktop))]
 pub use unix::install;
 
-#[cfg(unix)]
+#[cfg(all(unix, desktop))]
 mod unix {
     use std::ffi::OsStr;
     use std::io::{self, Read};

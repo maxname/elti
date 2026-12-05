@@ -30,8 +30,13 @@ sha1 = "0.11"
 # Names that a file system takes as the same when written in NFC or NFD (APFS).
 unicode-normalization = "0.1"
 
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"
+
+# The vault's master key in the iOS Keychain, kept on this device only
+# (vault/keystore.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+security-framework = "3"
 
 # Where PowerShell 7, Git, Cygwin and the WSL distributions are (environments).
 [target.'cfg(windows)'.dependencies]

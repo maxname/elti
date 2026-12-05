@@ -8,6 +8,12 @@
 //! vault; this binary opens it read-only, can use only the hosts the user
 //! shared with agents there, and declines whatever would need a person to
 //! decide (see `store` and `agent`).
+//!
+//! Not for phones: iOS and Android have no terminal of their own to run it
+//! in, and their apps leave it out (`capabilities.cli`).
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+compile_error!("the elti command line and its MCP server are not built for iOS or Android");
 
 mod agent;
 mod capture;

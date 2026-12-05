@@ -1,8 +1,11 @@
 //! Where the vault's master key lives.
 //!
 //! The vault file itself is portable; only this 32-byte key is tied to the
-//! device. On macOS and iOS it goes to the Keychain, on Windows to the
-//! Credential Manager (both through the `keyring` crate), so adding a platform
+//! device. On macOS it goes to the Keychain and on Windows to the Credential
+//! Manager (both through the `keyring` crate); on iOS to the Keychain as an
+//! item that never leaves this device ([`KeychainKeyStore`]); on Android it is
+//! sealed by a key that the Android Keystore keeps and never hands out
+//! ([`SealedKeyStore`], with the sealing done by the app). Adding a platform
 //! means adding a `KeyStore`, not touching the vault.
 
 use std::path::{Path, PathBuf};
@@ -15,8 +18,13 @@ use crate::vault::crypto::{KEY_LEN, MasterKey};
 /// this name, and so does the vault key's entry in the OS credential store.
 /// Changing it would leave an existing vault behind.
 pub const APP_IDENTIFIER: &str = "dev.sshterm.app";
-const MASTER_KEY_ACCOUNT: &str = "vault-master-key";
+/// What the phone builds are installed as (tauri.ios.conf.json,
+/// tauri.android.conf.json): the name of their key's Keychain item.
+pub const MOBILE_IDENTIFIER: &str = "sh.elti.app";
+pub const MASTER_KEY_ACCOUNT: &str = "vault-master-key";
 const KEY_FILE: &str = "master.key";
+/// The master key as the Android Keystore sealed it, beside the vault.
+pub const SEALED_KEY_FILE: &str = "master.key.sealed";
 
 /// Where a desktop build keeps its vault and the vault's master key, given
 /// the app's per-user data directory. Every shell that opens the user's vault
@@ -62,7 +70,7 @@ fn to_key(bytes: &[u8]) -> Result<MasterKey> {
 
 /// The system's credential store would not answer: its own words are all
 /// there is to say why.
-fn key_store_failed(error: keyring::Error) -> Error {
+fn key_store_failed(error: impl std::fmt::Display) -> Error {
     let detail = error.to_string();
     Error::coded(
         "keyStoreFailed",
@@ -136,6 +144,118 @@ impl KeyStore for FileKeyStore {
     }
 }
 
+/// Seals and opens a key with a secret that the system keeps and never
+/// hands out. On Android the app does it with an AES key in the Android
+/// Keystore (src-tauri/src/mobile); the tests, with a fake. An error is the
+/// system's own words.
+pub trait Sealer: Send + Sync {
+    fn seal(&self, plain: &[u8]) -> std::result::Result<Vec<u8>, String>;
+    fn open(&self, sealed: &[u8]) -> std::result::Result<Vec<u8>, String>;
+}
+
+/// The master key sealed by a [`Sealer`], in a file of its own. Without the
+/// sealer's secret the file is of no use: copied to another device, or left
+/// after the system forgot the secret, it opens to nothing and says so.
+pub struct SealedKeyStore<S> {
+    path: PathBuf,
+    sealer: S,
+}
+
+impl<S: Sealer> SealedKeyStore<S> {
+    pub fn new(path: impl Into<PathBuf>, sealer: S) -> Self {
+        Self {
+            path: path.into(),
+            sealer,
+        }
+    }
+
+    /// The store of a vault directory, its sealed key beside the vault.
+    pub fn in_dir(dir: &Path, sealer: S) -> Self {
+        Self::new(dir.join(SEALED_KEY_FILE), sealer)
+    }
+}
+
+impl<S: Sealer> KeyStore for SealedKeyStore<S> {
+    fn load(&self) -> Result<Option<MasterKey>> {
+        let sealed = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut plain = self.sealer.open(&sealed).map_err(key_store_failed)?;
+        let key = to_key(&plain);
+        zeroize::Zeroize::zeroize(&mut plain);
+        key.map(Some)
+    }
+
+    fn store(&self, key: &MasterKey) -> Result<()> {
+        let sealed = self.sealer.seal(key).map_err(key_store_failed)?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        super::write_private(&self.path, &sealed)
+    }
+}
+
+/// The iOS Keychain, as an item readable only while the device is unlocked
+/// and never restored to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
+/// Face ID and Touch ID guard the vault's lock in the app, as Touch ID does
+/// on a Mac; the item itself asks for nothing, so that Elti can open the
+/// vault when it starts.
+#[cfg(target_os = "ios")]
+pub struct KeychainKeyStore {
+    service: String,
+    account: String,
+}
+
+#[cfg(target_os = "ios")]
+impl KeychainKeyStore {
+    pub fn new(service: impl Into<String>, account: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+            account: account.into(),
+        }
+    }
+
+    /// The key of the phone builds.
+    pub fn app() -> Self {
+        Self::new(MOBILE_IDENTIFIER, MASTER_KEY_ACCOUNT)
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl KeyStore for KeychainKeyStore {
+    fn load(&self) -> Result<Option<MasterKey>> {
+        use security_framework::passwords::{PasswordOptions, generic_password};
+        /// errSecItemNotFound
+        const NOT_FOUND: i32 = -25300;
+        let query = PasswordOptions::new_generic_password(&self.service, &self.account);
+        match generic_password(query) {
+            Ok(bytes) => to_key(&bytes).map(Some),
+            Err(e) if e.code() == NOT_FOUND => Ok(None),
+            Err(e) => Err(key_store_failed(e)),
+        }
+    }
+
+    fn store(&self, key: &MasterKey) -> Result<()> {
+        use security_framework::access_control::{ProtectionMode, SecAccessControl};
+        use security_framework::passwords::{
+            PasswordOptions, delete_generic_password, set_generic_password_options,
+        };
+        // An item kept before goes first: an update would keep its old
+        // accessibility.
+        let _ = delete_generic_password(&self.service, &self.account);
+        let access = SecAccessControl::create_with_protection(
+            Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
+            0,
+        )
+        .map_err(key_store_failed)?;
+        let mut item = PasswordOptions::new_generic_password(&self.service, &self.account);
+        item.set_access_control(access);
+        set_generic_password_options(key, item).map_err(key_store_failed)
+    }
+}
+
 /// Keeps the key in memory. For tests.
 #[derive(Default)]
 pub struct MemoryKeyStore(Mutex<Option<MasterKey>>);
@@ -154,6 +274,135 @@ impl KeyStore for MemoryKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seals by XOR with a secret byte, and forgets the secret when asked:
+    /// what the Android Keystore does, minus the security.
+    struct FakeSealer {
+        secret: Mutex<Option<u8>>,
+    }
+
+    impl FakeSealer {
+        fn new() -> Self {
+            Self {
+                secret: Mutex::new(Some(0x5a)),
+            }
+        }
+
+        fn forget(&self) {
+            *self.secret.lock().unwrap() = None;
+        }
+    }
+
+    impl Sealer for &FakeSealer {
+        fn seal(&self, plain: &[u8]) -> std::result::Result<Vec<u8>, String> {
+            let secret = self.secret.lock().unwrap().ok_or("no key to seal with")?;
+            let mut sealed = b"sealed:".to_vec();
+            sealed.extend(plain.iter().map(|b| b ^ secret));
+            Ok(sealed)
+        }
+
+        fn open(&self, sealed: &[u8]) -> std::result::Result<Vec<u8>, String> {
+            let secret = self
+                .secret
+                .lock()
+                .unwrap()
+                .ok_or("Key user not authenticated")?;
+            let body = sealed.strip_prefix(b"sealed:").ok_or("not sealed")?;
+            Ok(body.iter().map(|b| b ^ secret).collect())
+        }
+    }
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("elti-sealed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_sealed_key_comes_back_as_it_went_and_is_never_written_plain() {
+        let dir = temp_dir();
+        let sealer = FakeSealer::new();
+        let store = SealedKeyStore::in_dir(&dir.join("vault"), &sealer);
+        assert!(store.load().unwrap().is_none(), "nothing kept yet");
+
+        let key: MasterKey = [9; KEY_LEN];
+        store.store(&key).unwrap();
+        assert_eq!(store.load().unwrap(), Some(key));
+
+        let on_disk = std::fs::read(dir.join("vault").join(SEALED_KEY_FILE)).unwrap();
+        assert!(
+            !on_disk.windows(KEY_LEN).any(|w| w == key),
+            "the file holds the key in the clear"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("vault").join(SEALED_KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sealed_key_the_system_can_no_longer_open_is_a_key_store_failure_not_a_new_vault() {
+        let dir = temp_dir();
+        let sealer = FakeSealer::new();
+        let store = SealedKeyStore::in_dir(&dir, &sealer);
+        store.store(&[3; KEY_LEN]).unwrap();
+        sealer.forget();
+
+        let error = store.load().unwrap_err().describe();
+        assert_eq!(error.code, "keyStoreFailed");
+        assert_eq!(error.args["detail"], "Key user not authenticated");
+        // Opening the vault with it fails too, rather than make a new key
+        // over the vault that the old one opens.
+        std::fs::write(dir.join(crate::vault::VAULT_FILE), b"{}").unwrap();
+        assert!(crate::vault::Vault::open(&dir, &store).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sealed_key_of_the_wrong_length_is_damaged() {
+        let dir = temp_dir();
+        let sealer = FakeSealer::new();
+        let store = SealedKeyStore::in_dir(&dir, &sealer);
+        let short = (&sealer).seal(&[1, 2, 3]).unwrap();
+        std::fs::write(dir.join(SEALED_KEY_FILE), short).unwrap();
+        assert_eq!(
+            store.load().unwrap_err().describe().code,
+            "masterKeyDamaged"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_vault_on_a_sealed_key_opens_again_with_the_same_key() {
+        let dir = temp_dir();
+        let sealer = FakeSealer::new();
+        let store = SealedKeyStore::in_dir(&dir, &sealer);
+        drop(crate::vault::Vault::open(&dir, &store).unwrap());
+        let first = store.load().unwrap().expect("the vault made its key");
+        drop(crate::vault::Vault::open(&dir, &store).unwrap());
+        assert_eq!(store.load().unwrap(), Some(first));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sealer_that_cannot_seal_keeps_nothing() {
+        let dir = temp_dir();
+        let sealer = FakeSealer::new();
+        sealer.forget();
+        let store = SealedKeyStore::in_dir(&dir, &sealer);
+        assert_eq!(
+            store.store(&[1; KEY_LEN]).unwrap_err().describe().code,
+            "keyStoreFailed"
+        );
+        assert!(!dir.join(SEALED_KEY_FILE).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// Writes to the real credential store, so it only runs when asked for:
     /// `cargo test -p sshterm-core --lib -- --ignored os_key_store`.

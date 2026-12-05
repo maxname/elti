@@ -1,6 +1,6 @@
 [package]
 name = "sshterm-app"
-description = "Elti application shell (Tauri): desktop now, iOS from the same crate later"
+description = "Elti application shell (Tauri): macOS, Windows, Linux, iOS and Android from the same crate"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -33,6 +33,22 @@ sys-locale = "0.3"
 # Run key on Windows, an XDG autostart entry on Linux.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-autostart = "2"
+
+# Phones: Face ID, Touch ID or a fingerprint to unlock the vault, through
+# Tauri's own plugin (src/mobile).
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tauri-plugin-biometric = "2"
+
+# The master key goes to Elti's Kotlin plugin and back as base64 (src/mobile/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+data-encoding = "2"
+
+# Leaving and coming back to the screen, and the vault kept out of backups
+# (src/mobile/ios.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["block2", "NSNotification", "NSString", "NSOperation", "NSURL", "NSValue", "NSError", "NSObject"] }
 
 # Touch ID and the account password (LocalAuthentication), and the sleep
 # and screen-lock notifications that lock the vault (mac_auth.rs).

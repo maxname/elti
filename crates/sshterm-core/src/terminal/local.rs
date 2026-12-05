@@ -1,5 +1,6 @@
-//! A shell on this machine, in a pseudo-terminal. Desktop only: iOS has no
-//! shell to run, so this module is not compiled there.
+//! A shell on this machine, in a pseudo-terminal: on the desktops, and on
+//! Android its `/system/bin/sh`. iOS has no shell to run, so this module is
+//! not compiled there.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ fn login_shell() -> String {
     {
         let fallback = if cfg!(target_os = "macos") {
             "/bin/zsh"
+        } else if cfg!(target_os = "android") {
+            "/system/bin/sh"
         } else {
             "/bin/sh"
         };

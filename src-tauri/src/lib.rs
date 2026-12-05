@@ -2,9 +2,11 @@
 //! contains no SSH logic of its own.
 //!
 //! The same crate is the entry point on desktop and, through
-//! `mobile_entry_point`, on iOS. What differs per platform is decided in the
-//! core (`sshterm_core::capabilities`) and in the choice of key store below.
+//! `mobile_entry_point`, on iOS and Android. What differs per platform is
+//! decided in the core (`sshterm_core::capabilities`), in the choice of key
+//! store below, and for phones in `mobile`.
 
+mod background;
 mod cli_install;
 mod commands;
 mod i18n;
@@ -18,6 +20,8 @@ mod mac_quit;
 #[cfg(any(target_os = "macos", windows))]
 mod menu;
 mod menu_text;
+#[cfg(mobile)]
+mod mobile;
 mod prompts;
 mod quit;
 mod settings_window;
@@ -33,7 +37,9 @@ use std::sync::Arc;
 use serde_json::json;
 use sshterm_core::error::Described;
 use sshterm_core::settings::{Appearance, Language};
-use sshterm_core::vault::keystore::{self, KeyStore};
+#[cfg(desktop)]
+use sshterm_core::vault::keystore;
+use sshterm_core::vault::keystore::KeyStore;
 use sshterm_core::{Core, CoreConfig};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
@@ -48,17 +54,34 @@ pub struct AppState {
     lock: lock::Keeper,
 }
 
-/// Where the vault and its master key live. The core decides, so that the
-/// `elti` command line finds the same vault: release builds use the OS
-/// credential store, debug builds a key file and a separate vault.
-fn storage(app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+/// Where the vault and its master key live. On a desktop the core decides,
+/// so that the `elti` command line finds the same vault: release builds use
+/// the OS credential store, debug builds a key file and a separate vault.
+/// A phone keeps both to the app (`mobile::storage`).
+#[cfg(desktop)]
+fn storage(_app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
     keystore::desktop_storage(app_data, cfg!(debug_assertions))
+}
+
+#[cfg(mobile)]
+fn storage(app: &AppHandle, app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
+    mobile::storage(app, app_data)
+}
+
+/// The folder a local shell starts in: the user's home on a desktop, the
+/// app's own folder on a phone.
+fn home(app: &AppHandle) -> PathBuf {
+    #[cfg(mobile)]
+    return mobile::home(app);
+    #[cfg(desktop)]
+    app.path().home_dir().unwrap_or_default()
 }
 
 /// Brings the main window back: from the Dock, the menu bar, the system
 /// tray, Elti opened again, or for a question the core asks while it is hidden.
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(window_chrome::MAIN) {
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -100,6 +123,7 @@ pub(crate) fn apply_language(app: &AppHandle, setting: Language) {
 }
 
 /// The windows' own appearance for the setting: `None` follows the system.
+#[cfg_attr(mobile, allow(dead_code))]
 fn theme_for(setting: Appearance) -> Option<tauri::Theme> {
     match setting {
         Appearance::System => None,
@@ -124,7 +148,7 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
         .path()
         .app_data_dir()
         .map_err(|e| Described::plain(e.to_string()))?;
-    let (data_dir, keystore) = storage(&app_data);
+    let (data_dir, keystore) = storage(app, &app_data);
     let events = app.clone();
     let core = Core::new(CoreConfig {
         data_dir,
@@ -162,6 +186,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
     let builder = builder.plugin(login_item::plugin());
+    // Elti's own native half first: Android's key store is in it, and the
+    // vault is opened with that in `setup`.
+    #[cfg(mobile)]
+    let builder = builder
+        .plugin(mobile::plugin())
+        .plugin(tauri_plugin_biometric::init());
     builder
         .on_window_event(|window, event| {
             // Closing the main window hides it (Keep Running on a Mac), asks
@@ -203,7 +233,7 @@ pub fn run() {
             app.manage(AppState {
                 core,
                 prompts,
-                home: app.path().home_dir().unwrap_or_default(),
+                home: home(&handle),
                 lock: lock::Keeper::default(),
             });
             #[cfg(any(target_os = "macos", windows))]
@@ -235,6 +265,8 @@ pub fn run() {
                 }
             }
             lock::watch(&handle);
+            #[cfg(mobile)]
+            mobile::keep_alive(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -515,7 +515,8 @@ pub fn vault_lock(app: AppHandle, state: State<'_, AppState>) -> Cmd<VaultLock> 
     lock::lock(&app, &*core(&state)?, LockEvent::Manual)
 }
 
-/// On macOS the system asks for Touch ID or the account password, and this
+/// On macOS the system asks for Touch ID or the account password, on a
+/// phone for Face ID, Touch ID, a fingerprint or the passcode, and this
 /// returns once it is answered; elsewhere `password` is the vault's own.
 #[tauri::command(async)]
 pub fn vault_unlock(
@@ -545,11 +546,16 @@ pub fn vault_unlock_password(
 /// Writes everything in the vault to `path`, encrypted with `password`. The
 /// path comes from a save panel, which asked before replacing a file.
 #[tauri::command(async)]
-pub fn vault_export(state: State<'_, AppState>, path: String, password: String) -> Cmd<()> {
+pub fn vault_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+) -> Cmd<()> {
     let core = core(&state)?;
     // Refused before the owner is asked: a short password is the user's to fix first.
     sshterm_core::vault::password::require_export_password(&password).map_err(message)?;
-    lock::confirm_owner(&core, "exportReason")?;
+    lock::confirm_owner(&app, &core, "exportReason")?;
     let sealed = core.vault.export(&password).map_err(message)?;
     let path = PathBuf::from(path);
     write_private(&path, &sealed).map_err(|e| file_error("cannotWriteFile", "write", &path, e))
@@ -602,7 +608,7 @@ fn read_export(path: &std::path::Path) -> Cmd<Vec<u8>> {
 #[tauri::command(async)]
 pub fn vault_erase(app: AppHandle, state: State<'_, AppState>) -> Cmd<()> {
     let core = core(&state)?;
-    lock::confirm_owner(&core, "eraseReason")?;
+    lock::confirm_owner(&app, &core, "eraseReason")?;
     core.vault.erase().map_err(message)?;
     for id in core.forwards.statuses().into_keys() {
         core.forwards.stop(id);

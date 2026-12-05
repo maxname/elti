@@ -16,8 +16,10 @@
 // tests use that half.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+#[cfg(desktop)]
+use tauri::Manager;
 use tauri::utils::config::WindowConfig;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Runtime, WebviewWindow, WebviewWindowBuilder};
 
 pub const MAIN: &str = "main";
 
@@ -58,6 +60,8 @@ pub fn create_main(app: &AppHandle) -> tauri::Result<()> {
 
 /// A window made in code (Settings) with the frame this platform gets: on
 /// Windows none, the page drawing the title bar, as for the main window.
+/// Phones have one window, without a frame to speak of.
+#[cfg(desktop)]
 pub fn framed<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
 ) -> WebviewWindowBuilder<'a, R, M> {

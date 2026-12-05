@@ -10,11 +10,22 @@ export type Id = string;
 
 export interface Capabilities {
   os: string;
+  /** A phone or tablet (iOS, Android). Left out by cores from before phones. */
+  mobile?: boolean;
+  /** A shell on this device: not on iOS; on Android, the system's `sh`. */
   localTerminal: boolean;
   /** Environments to list: shells on this device (not on iOS). Left out by cores from before them. */
   environments?: boolean;
   sshAgent: boolean;
   sshConfigImport: boolean;
+  /** The `elti` command line and its MCP server come with the app (not on phones). */
+  cli?: boolean;
+  /**
+   * Sessions and tunnels go on while Elti is in the background: Android keeps
+   * them with a foreground service; iOS may drop them, and they reconnect
+   * when Elti is back (src/lib/lifecycle.ts).
+   */
+  backgroundSessions?: boolean;
 }
 
 /**
