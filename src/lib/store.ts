@@ -34,9 +34,10 @@ export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys
 
 /**
  * What the Environments list is narrowed to from the source list: one group,
- * all of them, all containers (`container`), or one engine's (`engine:docker:colima`).
+ * all of them, all containers (`container`), one engine's (`engine:docker:colima`), or
+ * one saved host's (`host:<id>`).
  */
-export type EnvironmentFilter = EnvironmentGroup | "all" | `engine:${string}`;
+export type EnvironmentFilter = EnvironmentGroup | "all" | `engine:${string}` | `host:${string}`;
 
 /** What the host list is narrowed to from the source list. */
 export type HostFilter = { kind: "all" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };

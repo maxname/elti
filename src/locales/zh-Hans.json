@@ -267,7 +267,13 @@
     "engineNoAccess": "无权访问 {{path}}",
     "engineNotAnswering": "{{name}} 没有及时响应",
     "engineFailed": "{{name}} 未能列出容器：{{reason}}",
-    "keyStoreMissing": "没有 Secret Service 响应：Elti 将保管库的密钥保存在 GNOME Keyring 或 KWallet 中。请确认其中之一已安装并正在运行，然后重试（{{detail}}）"
+    "keyStoreMissing": "没有 Secret Service 响应：Elti 将保管库的密钥保存在 GNOME Keyring 或 KWallet 中。请确认其中之一已安装并正在运行，然后重试（{{detail}}）",
+    "engineSudoRefused": "sudo -n 被拒绝，所以无法询问 {{name}}",
+    "hostNoAccessGroup": "{{user}} 无权在 {{host}} 上使用 {{name}}：请把该用户加入 docker 组",
+    "hostEngineNotRunning": "{{host}} 上的 {{name}} 没有在运行：请用 {{start}} 启动它",
+    "hostSudoRefused": "{{host}} 上的 sudo -n 要求 {{user}} 输入密码",
+    "hostLookTimeout": "{{target}} 未能及时列出容器",
+    "hostLookFailed": "无法向 {{target}} 询问容器：{{reason}}"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -853,6 +859,9 @@
     "forwardAgent": "将我的 SSH 代理转发到此主机",
     "forwardAgentHint": "连接期间，{{host}} 上的程序可以用你的密钥登录其他服务器，该主机上任何拥有 root 权限的人也可以。请只对信任的主机开启。",
     "forwardAgentOff": "“设置 › 连接”中已为所有主机关闭代理转发。",
+    "containers": "容器",
+    "containersSudo": "使用 sudo -n 运行 docker 和 podman",
+    "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
     "thisHost": "此主机"
   },
   "importConfig": {
@@ -2002,7 +2011,8 @@
     "where": {
       "context": "上下文 {{name}}",
       "rootless": "rootless，{{socket}}",
-      "machine": "Podman 虚拟机"
+      "machine": "Podman 虚拟机",
+      "overSsh": "{{engine}}，通过 SSH"
     },
     "engines": {
       "dockerDesktopNotRunning": {
@@ -2032,6 +2042,22 @@
       "engineFailed": {
         "title": "{{name}} 未能列出容器。",
         "text": "它说：{{reason}}"
+      },
+      "engineSudoRefused": {
+        "title": "sudo -n 被拒绝，所以无法询问 {{name}}。",
+        "text": "只有在 sudo 不要求密码时，Elti 才会使用它。"
+      },
+      "hostNoAccessGroup": {
+        "title": "{{user}} 无权在 {{host}} 上使用 Docker。",
+        "text": "在那里把该用户加入 docker 组，然后打开一个新的会话。或者在这台主机的设置中允许 Elti 使用 sudo -n："
+      },
+      "hostEngineNotRunning": {
+        "title": "{{host}} 上的 Docker 没有在运行。",
+        "text": "在那里启动它，然后重新查找："
+      },
+      "hostSudoRefused": {
+        "title": "{{host}} 上的 sudo -n 要求 {{user}} 输入密码。",
+        "text": "Elti 只在不要求密码时使用 sudo：在 sudoers 中允许 {{user}} 无密码运行 docker，或在 {{host}} 的设置中关闭 sudo。"
       }
     },
     "short": {
@@ -2041,7 +2067,11 @@
       "engineNoAccessGroup": "无权访问 {{name}}",
       "engineNoAccess": "无权访问 {{name}}",
       "engineNotAnswering": "{{name}} 没有响应",
-      "engineFailed": "{{name}} 没有响应"
+      "engineFailed": "{{name}} 没有响应",
+      "engineSudoRefused": "{{name}} 上的 sudo 被拒绝",
+      "hostNoAccessGroup": "无权访问 Docker",
+      "hostEngineNotRunning": "Docker 没有在运行",
+      "hostSudoRefused": "sudo 要求输入密码"
     },
     "looking": "正在查找容器…",
     "lookingText": "Docker 启动时响应较慢。它一响应，容器就会显示在这里。",
@@ -2093,7 +2123,9 @@
       "context": "上下文",
       "socket": "套接字",
       "gone": "这个配置文件现在没有对应的容器：可能已被删除，或尚未创建。",
-      "engineDown": "{{name}} 没有响应，因此无法知道容器是否还在。"
+      "engineDown": "{{name}} 没有响应，因此无法知道容器是否还在。",
+      "host": "主机",
+      "hostSudo": "{{host}}，使用 sudo -n"
     },
     "sheet": {
       "runs": "运行",
@@ -2121,6 +2153,20 @@
       "noEngineMac": "Elti 在这台 Mac 上没有找到 Docker 或 Podman。",
       "noEngineWindows": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
       "noContainer": "这个引擎没有容器。"
+    },
+    "hosts": {
+      "iosNote": "iOS 不允许任何应用在 iPhone 本身上启动 shell，所以这里没有本地终端。这里是你已保存主机上的容器。",
+      "lookOnHosts": "在主机上查找…",
+      "sweeping": "正在主机上查找：{{done}}/{{total}}",
+      "looking": "正在 {{host}} 上查找容器…",
+      "noEngine": "{{host}} 上既没有安装 Docker，也没有安装 Podman。",
+      "noEngineText": "在你要求之前，Elti 不会再去那里查找。",
+      "lookAgain": "重新查找",
+      "failed": "Elti 无法在 {{host}} 上查找。",
+      "notLooked": "尚未查找。",
+      "notLookedText": "当有到某台主机的会话打开时，或者在你要求时，Elti 会在该主机上查找容器。",
+      "lookOn": "在 {{host}} 上查找",
+      "noContainers": "{{host}} 上的 {{name}} 没有容器。"
     }
   }
 }

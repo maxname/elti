@@ -8,6 +8,7 @@
 //! everything a client asks of it, in order, for the tests to compare.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -92,6 +93,10 @@ pub(crate) struct Script {
     pub answers_allowed: usize,
     /// Lets anyone in without asking for anything ("none").
     pub anyone: bool,
+    /// Commands run for real, by `sh`, with only this directory on `PATH`
+    /// (a fake `docker` and the few tools it needs), their input from the
+    /// channel and their output back to it.
+    pub path: Option<std::path::PathBuf>,
 }
 
 impl Script {
@@ -116,6 +121,7 @@ impl Default for Script {
             passwords_allowed: usize::MAX,
             answers_allowed: usize::MAX,
             anyone: false,
+            path: None,
         }
     }
 }
@@ -185,6 +191,7 @@ impl TestServer {
                     answers_refused: 0,
                     key_taken: false,
                     deaf: Arc::default(),
+                    inputs: HashMap::new(),
                 };
                 let deaf = handler.deaf.clone();
                 // A second handle on the socket, to shut it down from outside.
@@ -221,6 +228,13 @@ impl TestServer {
     /// What clients did that `pick` cares for.
     pub(crate) fn seen_where(&self, pick: impl Fn(&Seen) -> bool) -> Vec<Seen> {
         self.seen().into_iter().filter(|seen| pick(seen)).collect()
+    }
+
+    /// How many connections were made to it (asked by tests that run
+    /// commands for real, which need a Unix shell).
+    #[cfg(unix)]
+    pub(crate) fn connections(&self) -> usize {
+        self.state.sockets.lock().unwrap().len()
     }
 
     /// Drops every open connection at once, without a goodbye.
@@ -264,6 +278,8 @@ struct Connection {
     key_taken: bool,
     /// The server stopped reading from this connection (`hang`).
     deaf: Arc<AtomicBool>,
+    /// The input of the commands run for real, by channel.
+    inputs: HashMap<ChannelId, tokio::sync::mpsc::UnboundedSender<Vec<u8>>>,
 }
 
 /// A connection's socket that can stop being read from while what is
@@ -461,6 +477,25 @@ impl server::Handler for Connection {
         Ok(())
     }
 
+    /// The end of a command's input: what runs for real gets it too.
+    async fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.inputs.remove(&channel);
+        Ok(())
+    }
+
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.inputs.remove(&channel);
+        Ok(())
+    }
+
     async fn window_change_request(
         &mut self,
         _channel: ChannelId,
@@ -494,6 +529,10 @@ impl server::Handler for Connection {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if let Some(input) = self.inputs.get(&channel) {
+            let _ = input.send(data.to_vec());
+            return Ok(());
+        }
         let line = String::from_utf8_lossy(data);
         let line = line.trim();
         if let Some(code) = line.strip_prefix("exit ") {
@@ -533,6 +572,12 @@ impl server::Handler for Connection {
         self.note(Seen::Exec(command.clone()));
         session.channel_success(channel)?;
         let handle = session.handle();
+        if let Some(path) = self.script().path.clone() {
+            let (input, received) = tokio::sync::mpsc::unbounded_channel();
+            self.inputs.insert(channel, input);
+            tokio::spawn(run_for_real(command, path, handle, channel, received));
+            return Ok(());
+        }
         let state = self.state.clone();
         tokio::spawn(async move {
             if let Some(count) = command.strip_prefix("output ") {
@@ -560,6 +605,81 @@ impl server::Handler for Connection {
         });
         Ok(())
     }
+}
+
+/// Runs `command` with `sh`, `path` alone on `PATH`, until it ends; its
+/// input from `received` (closed at the channel's end of input).
+async fn run_for_real(
+    command: String,
+    path: std::path::PathBuf,
+    handle: server::Handle,
+    channel: ChannelId,
+    mut received: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    use std::process::Stdio;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut child = tokio::process::Command::new(path.join("sh"))
+        .arg("-c")
+        .arg(&command)
+        .env_clear()
+        .env("PATH", &path)
+        .env("HOME", &path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take();
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let out = {
+        let handle = handle.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0; 8192];
+            while let Ok(n) = stdout.read(&mut buf).await {
+                if n == 0 || handle.data(channel, buf[..n].to_vec()).await.is_err() {
+                    break;
+                }
+            }
+        })
+    };
+    let err = {
+        let handle = handle.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0; 8192];
+            while let Ok(n) = stderr.read(&mut buf).await {
+                if n == 0
+                    || handle
+                        .extended_data(channel, 1, buf[..n].to_vec())
+                        .await
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    };
+    let feeding = async {
+        while let Some(bytes) = received.recv().await {
+            let Some(input) = stdin.as_mut() else { break };
+            if input.write_all(&bytes).await.is_err() {
+                break;
+            }
+        }
+        drop(stdin.take());
+        std::future::pending::<()>().await
+    };
+    let status = tokio::select! {
+        status = child.wait() => status,
+        () = feeding => unreachable!(),
+    };
+    let _ = out.await;
+    let _ = err.await;
+    let code = status.ok().and_then(|s| s.code()).unwrap_or(255);
+    let _ = handle.exit_status_request(channel, code as u32).await;
+    let _ = handle.eof(channel).await;
+    let _ = handle.close(channel).await;
 }
 
 /// `len` bytes of output starting at `offset` of an endless pattern in which
@@ -715,6 +835,7 @@ impl Client {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                containers_sudo: None,
             })
             .unwrap()
             .id

@@ -860,6 +860,7 @@ mod tests {
             color: None,
             agent_access: false,
             forward_agent: false,
+            containers_sudo: false,
             last_connected_at: None,
             updated_at: 0,
         }

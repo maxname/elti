@@ -1,9 +1,9 @@
 ---
 title: "环境"
-description: "Elti 在你的电脑上找到的 shell 和容器、你自己的配置文件、新标签页打开哪一个，以及本地标签页如何启动。"
+description: "Elti 在你的电脑和主机上找到的 shell 和容器、你自己的配置文件、新标签页打开哪一个，以及本地标签页如何启动。"
 ---
 
-**环境** 以配置文件的形式列出 Elti 能在这台电脑上打开的每个 shell，以及这台电脑上的 Docker 和 Podman 容器。它位于边栏中 **所有主机** 下方；按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> 可以显示它（在 Windows 和 Linux 上为 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd>）。
+**环境** 以配置文件的形式列出 Elti 能在这台电脑上打开的每个 shell，以及这台电脑上和你已保存主机上的 Docker 和 Podman 容器。它位于边栏中 **所有主机** 下方；按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> 可以显示它（在 Windows 和 Linux 上为 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd>）。
 
 ## Elti 会找到什么
 
@@ -74,6 +74,31 @@ Elti 从不自行启动或停止容器。如果容器在打开的 shell 下停�
 - **引擎没有在运行**，例如 colima 或 Podman 虚拟机：这一行会给出启动它的命令（`colima start`、`podman machine start`）。它启动后，Elti 会自行发现。
 - **无权访问 `/var/run/docker.sock`：** 在 Linux 上，你的用户不在 `docker` 组中。**拷贝命令** 会拷贝 `sudo usermod -aG docker $USER`；运行它，然后注销并重新登录。
 - **引擎没有及时响应**或出错：**重试** 会再次询问它。
+
+## 你的主机上的容器
+
+Elti 也会列出你已保存主机上的 Docker 和 Podman 容器：在完整列表中排在这台电脑的容器之后，每台主机的每个引擎一组（`staging-api`，旁边是 **Docker 27.3，通过 SSH**），并在边栏的 **容器** 下每台主机一项。
+
+- **何时查找：** 当有到某台主机的会话打开时，Elti 会查看这台主机。连接时它的容器就会显示出来，只要会话保持打开，Elti 就会像在这台电脑上一样关注其引擎的事件。列表下方的 **在主机上查找…** 会查看每一台已保存的主机，每次四台，并显示进度；**取消** 会停止查找。尚未查看过的主机，其分组中有 **在** *主机* **上查找**。
+- **如何查找：** Elti 通过 SSH 在主机上以命令的方式运行 `docker`（或 `podman`）：先列出容器，再用 `docker inspect` 获取详细信息。不会在主机上安装任何东西，也不会转发引擎的套接字。
+- **既没有 Docker 也没有 Podman 的主机** 会在其分组中说明这一点，在你点按 **重新查找** 之前，Elti 不会再去查看。
+
+打开主机上的容器会新建一个到该主机的 SSH 连接并分配终端，在那里运行 `docker exec -it`。它的配置文件与这台电脑上的相同：shell、用户和文件夹；没有 bash 时打开 sh 并显示黄色的说明行；容器在 shell 下停止时，会显示横幅并提供 **启动并重新打开**，它会在主机上运行 `docker start`。
+
+### sudo
+
+如果你在主机上的用户不在 `docker` 组中，但可以无密码使用 sudo，请在主机设置的 **容器** 下勾选 **使用 sudo -n 运行 docker 和 podman**。Elti 随后会在那里运行 `sudo -n docker …`。Elti 从不为 sudo 输入密码：如果 sudo 要求输入密码，主机的分组会说明这一点。
+
+### 主机没有响应时
+
+- **无权使用 Docker：** 这一行会说出你在主机上的用户，并给出适用于它的命令，例如 `sudo usermod -aG docker deploy`。**拷贝命令** 会拷贝它；在主机上运行它，然后打开一个新的会话。或者按上文开启 sudo。
+- **Docker 没有在那里运行：** **拷贝命令** 会拷贝 `sudo systemctl start docker`；在那里运行它，然后点按 **重试**。
+- **sudo -n 要求输入密码：** 在 sudoers 中允许该用户无密码运行 docker，或为这台主机关闭 sudo。
+- **无法连接到主机**或主机没有及时响应：会说明原因，并提供 **重试**。
+
+### 在 iPhone、iPad 和 Android 上
+
+在 iOS 上，环境列出的只有你已保存主机上的容器：iOS 不允许任何应用在设备本身上启动 shell。在 Android 上，它们排在系统 shell 之后。上述一切在两者上都一样。
 
 ## 隐藏与移除
 

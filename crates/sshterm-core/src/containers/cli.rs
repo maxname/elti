@@ -5,15 +5,14 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use super::{
-    BASH_PROBE, Container, EngineKind, EngineSpec, Failure, Inspected, Listing, bash_answer,
-    changes_list, from_inspect,
+use super::said::{
+    BASH_PROBE, bash_answer, classify, event_changes_list, no_such_container, parse_inspect,
 };
+use super::{Container, EngineKind, EngineSpec, Failure, Inspected, Listing};
 use crate::error::{Error, Result};
 
 const LIMIT: Duration = Duration::from_secs(8);
@@ -48,39 +47,6 @@ async fn run(engine: &EngineSpec, args: &[&str]) -> std::result::Result<Vec<u8>,
         return Ok(output.stdout);
     }
     Err(classify(&String::from_utf8_lossy(&output.stderr)))
-}
-
-/// What the command line's complaint says about the engine.
-pub(super) fn classify(stderr: &str) -> Failure {
-    let lower = stderr.to_lowercase();
-    if lower.contains("permission denied") {
-        return Failure::NoAccess;
-    }
-    let not_running = [
-        "cannot connect to the docker daemon",
-        "is the docker daemon running",
-        "cannot connect to podman",
-        "podman machine start",
-        "connection refused",
-        "no such file or directory",
-        "the system cannot find the file specified",
-        "error during connect",
-        "vm does not exist",
-    ];
-    if not_running.iter().any(|said| lower.contains(said)) {
-        return Failure::NotRunning;
-    }
-    let first = stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("it did not say why");
-    Failure::Failed(
-        first
-            .trim_start_matches("Error: ")
-            .trim_start_matches("error: ")
-            .to_owned(),
-    )
 }
 
 pub(super) async fn list(engine: &EngineSpec) -> std::result::Result<Listing, Failure> {
@@ -124,27 +90,12 @@ async fn inspect_all(engine: &EngineSpec, ids: &[String]) -> Vec<Container> {
     parse_inspect(&output.stdout)
 }
 
-/// The containers of `inspect`'s JSON array.
-pub(super) fn parse_inspect(json: &[u8]) -> Vec<Container> {
-    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(json) else {
-        return Vec::new();
-    };
-    items.iter().filter_map(from_inspect).collect()
-}
-
 pub(super) async fn inspect(engine: &EngineSpec, id: &str) -> Inspected {
     match run(engine, &["inspect", id]).await {
         Ok(json) => Ok(parse_inspect(&json).into_iter().next()),
         Err(Failure::Failed(said)) if no_such_container(&said) => Ok(None),
         Err(failure) => Err(failure),
     }
-}
-
-/// Whether the command line said the container is not there: Docker's
-/// "No such object" / "No such container", Podman's "no such container".
-pub(super) fn no_such_container(said: &str) -> bool {
-    let said = said.to_lowercase();
-    said.contains("no such container") || said.contains("no such object")
 }
 
 pub(super) async fn has_bash(engine: &EngineSpec, id: &str) -> Option<bool> {
@@ -162,12 +113,7 @@ pub(super) async fn start(engine: &EngineSpec, id: &str) -> Result<()> {
         .await
         .map(|_| ())
         .map_err(|failure| {
-            let reason = match failure {
-                Failure::Failed(reason) => reason,
-                Failure::NoAccess => "no access to the engine".into(),
-                Failure::NotRunning => "the engine is not running".into(),
-                Failure::NotAnswering => "the engine did not answer".into(),
-            };
+            let reason = failure.reason();
             Error::coded(
                 "containerStartFailed",
                 format!("{id} did not start: {reason}"),
@@ -199,16 +145,4 @@ pub(super) async fn watch(engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
         let _ = child.kill().await;
     });
     Some(rx)
-}
-
-/// Whether a line of `events --format '{{json .}}'` changes the list:
-/// Docker says `Action` (and `status`), Podman `Status`.
-pub(super) fn event_changes_list(line: &str) -> bool {
-    let Ok(event) = serde_json::from_str::<Value>(line) else {
-        return false;
-    };
-    ["Action", "status", "Status"]
-        .iter()
-        .filter_map(|key| event[*key].as_str())
-        .any(changes_list)
 }

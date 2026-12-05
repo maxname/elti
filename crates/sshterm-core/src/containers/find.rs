@@ -104,6 +104,8 @@ pub(super) fn from_place(
                     cli: Some(podman.clone()),
                     start_with: None,
                     desktop: false,
+                    host: None,
+                    sudo: false,
                 });
             }
             _ => {
@@ -135,6 +137,8 @@ pub(super) fn from_place(
                     cli: Some(podman.clone()),
                     start_with: machine.then(|| "podman machine start".into()),
                     desktop: false,
+                    host: None,
+                    sudo: false,
                 });
             }
         }
@@ -227,6 +231,8 @@ pub(super) fn from_place(
             cli: place.docker_cli.clone(),
             start_with,
             desktop,
+            host: None,
+            sudo: false,
         });
     }
     // Docker Desktop first, as the mockups have it, then the default

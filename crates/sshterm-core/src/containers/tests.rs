@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use super::said::{BASH_PROBE, bash_answer, changes_list};
 use super::*;
 use crate::environments::{self, Discovery, Group};
 use crate::model::{ContainerShell, Profile, ProfileSource};
@@ -32,6 +33,8 @@ pub(crate) fn spec(id: &str, name: &str) -> EngineSpec {
         cli: Some("/usr/bin/docker".into()),
         start_with: None,
         desktop: false,
+        host: None,
+        sudo: false,
     }
 }
 
@@ -301,10 +304,9 @@ fn what_exec_does_inside_a_container_does_not_list_again() {
     assert!(!changes_list("attach"));
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[test]
 fn the_command_line_says_what_is_wrong_with_the_engine() {
-    use super::cli::{classify, event_changes_list, parse_inspect};
+    use super::said::{classify, event_changes_list, parse_inspect};
     assert_eq!(
         classify(
             "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"
@@ -670,7 +672,13 @@ fn a_rebuilt_container_keeps_its_profile() {
         spec(engine, "Docker Desktop"),
         vec![composed("old-id", "acme-api", "db")],
     )]);
-    let listed = environments::list(&Discovery::default(), Some(&before), &[], None);
+    let listed = environments::list(
+        &Discovery::default(),
+        Some(&before),
+        &environments::OnHosts::default(),
+        &[],
+        None,
+    );
     let db = &listed.profiles[0];
     assert_eq!(db.group, Group::Container);
     assert_eq!(db.name, "acme-api-db-1");
@@ -692,6 +700,7 @@ fn a_rebuilt_container_keeps_its_profile() {
     let listed = environments::list(
         &Discovery::default(),
         Some(&after),
+        &environments::OnHosts::default(),
         std::slice::from_ref(&kept),
         None,
     );
@@ -718,6 +727,7 @@ fn a_profile_whose_container_went_is_missing_unless_its_engine_is_down() {
     let listed = environments::list(
         &Discovery::default(),
         Some(&up),
+        &environments::OnHosts::default(),
         std::slice::from_ref(&kept),
         None,
     );
@@ -729,6 +739,7 @@ fn a_profile_whose_container_went_is_missing_unless_its_engine_is_down() {
     let listed = environments::list(
         &Discovery::default(),
         Some(&look_of(vec![down])),
+        &environments::OnHosts::default(),
         std::slice::from_ref(&kept),
         None,
     );
@@ -741,6 +752,7 @@ fn a_profile_whose_container_went_is_missing_unless_its_engine_is_down() {
     let listed = environments::list(
         &Discovery::default(),
         None,
+        &environments::OnHosts::default(),
         std::slice::from_ref(&kept),
         None,
     );
@@ -766,6 +778,7 @@ fn a_second_profile_for_one_container_stands_beside_the_found_one() {
     let listed = environments::list(
         &Discovery::default(),
         Some(&look),
+        &environments::OnHosts::default(),
         std::slice::from_ref(&as_root),
         None,
     );
@@ -886,15 +899,15 @@ fn an_engine_that_stopped_answering_is_not_told_as_a_removed_container() {
 
 #[test]
 fn the_command_line_tells_a_container_not_there_from_an_engine_not_answering() {
-    assert!(cli::no_such_container("Error: No such object: 3f2a"));
-    assert!(cli::no_such_container(
+    assert!(said::no_such_container("Error: No such object: 3f2a"));
+    assert!(said::no_such_container(
         "Error response from daemon: No such container: 3f2a"
     ));
-    assert!(cli::no_such_container("Error: no such container 3f2a"));
-    assert!(!cli::no_such_container(
+    assert!(said::no_such_container("Error: no such container 3f2a"));
+    assert!(!said::no_such_container(
         "Cannot connect to the Docker daemon"
     ));
-    assert!(!cli::no_such_container("no such file or directory"));
+    assert!(!said::no_such_container("no such file or directory"));
 }
 
 #[tokio::test]

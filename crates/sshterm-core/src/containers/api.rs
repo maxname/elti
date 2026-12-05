@@ -10,7 +10,8 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
 use super::{
-    BASH_PROBE, Container, Failure, Inspected, Listing, bash_answer, changes_list, from_inspect,
+    Container, Failure, Inspected, Listing, from_inspect,
+    said::{BASH_PROBE, bash_answer, changes_list},
 };
 use crate::error::{Error, Result};
 
@@ -162,12 +163,7 @@ pub(super) async fn start(address: &str, id: &str) -> Result<()> {
 }
 
 fn start_error(id: &str, failure: &Failure) -> Error {
-    let reason = match failure {
-        Failure::Failed(reason) => reason.clone(),
-        Failure::NoAccess => "no access to the engine".into(),
-        Failure::NotRunning => "the engine is not running".into(),
-        Failure::NotAnswering => "the engine did not answer".into(),
-    };
+    let reason = failure.reason();
     Error::coded(
         "containerStartFailed",
         format!("{id} did not start: {reason}"),

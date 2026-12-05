@@ -338,6 +338,7 @@ pub fn import_chosen(
             color: None,
             agent_access: false,
             forward_agent: None,
+            containers_sudo: None,
         })?;
         by_label.insert(entry.alias.to_lowercase(), view.id);
         imported.push((view.id, entry));
@@ -366,6 +367,7 @@ pub fn import_chosen(
                     color: host.color,
                     agent_access: host.agent_access,
                     forward_agent: None,
+                    containers_sudo: None,
                 })?;
             }
             _ => report.notes.push(
@@ -582,6 +584,7 @@ Host *
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                containers_sudo: None,
             })
             .unwrap();
         let config = dir.join("config");

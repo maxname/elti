@@ -271,7 +271,13 @@
     "engineNoAccessGroup": "no access to {{path}}: add yourself to the docker group",
     "engineNoAccess": "no access to {{path}}",
     "engineNotAnswering": "{{name}} did not answer in time",
-    "engineFailed": "{{name}} did not list its containers: {{reason}}"
+    "engineFailed": "{{name}} did not list its containers: {{reason}}",
+    "engineSudoRefused": "sudo -n was refused, so {{name}} could not be asked",
+    "hostNoAccessGroup": "{{user}} may not use {{name}} on {{host}}: add the user to the docker group",
+    "hostEngineNotRunning": "{{name}} is not running on {{host}}: start it with {{start}}",
+    "hostSudoRefused": "sudo -n on {{host}} asks {{user}} for a password",
+    "hostLookTimeout": "{{target}} did not list its containers in time",
+    "hostLookFailed": "{{target}} could not be asked for its containers: {{reason}}"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -886,6 +892,9 @@
     "forwardAgent": "Forward my SSH agent to this host",
     "forwardAgentHint": "Programs on {{host}} can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Turn it on only for hosts you trust.",
     "forwardAgentOff": "Agent forwarding is off for every host in Settings, Connections.",
+    "containers": "Containers",
+    "containersSudo": "Run docker and podman with sudo -n",
+    "containersSudoHint": "For a user on {{host}} who is not in the docker group but may use sudo without a password. Elti never types a password for sudo.",
     "thisHost": "this host"
   },
   "importConfig": {
@@ -2123,7 +2132,8 @@
     "where": {
       "context": "context {{name}}",
       "rootless": "rootless, {{socket}}",
-      "machine": "Podman machine"
+      "machine": "Podman machine",
+      "overSsh": "{{engine}}, over SSH"
     },
     "engines": {
       "dockerDesktopNotRunning": {
@@ -2153,6 +2163,22 @@
       "engineFailed": {
         "title": "{{name}} did not list its containers.",
         "text": "It said: {{reason}}"
+      },
+      "engineSudoRefused": {
+        "title": "sudo -n was refused, so {{name}} could not be asked.",
+        "text": "Elti runs sudo only where it asks for no password."
+      },
+      "hostNoAccessGroup": {
+        "title": "{{user}} may not use Docker on {{host}}.",
+        "text": "Add the user to the docker group there, then open a new session to it. Or let Elti use sudo -n on this host, in its settings:"
+      },
+      "hostEngineNotRunning": {
+        "title": "Docker is not running on {{host}}.",
+        "text": "Start it there, and look again:"
+      },
+      "hostSudoRefused": {
+        "title": "sudo -n on {{host}} asks {{user}} for a password.",
+        "text": "Elti only runs sudo where it asks for none: allow docker for {{user}} without a password in sudoers, or turn sudo off in the settings of {{host}}."
       }
     },
     "short": {
@@ -2162,7 +2188,11 @@
       "engineNoAccessGroup": "No access to {{name}}",
       "engineNoAccess": "No access to {{name}}",
       "engineNotAnswering": "{{name}} does not answer",
-      "engineFailed": "{{name}} did not answer"
+      "engineFailed": "{{name}} did not answer",
+      "engineSudoRefused": "sudo refused on {{name}}",
+      "hostNoAccessGroup": "No access to Docker",
+      "hostEngineNotRunning": "Docker is not running",
+      "hostSudoRefused": "sudo asks for a password"
     },
     "looking": "Looking for containers…",
     "lookingText": "Docker answers slowly while it starts. Containers show up here as soon as it answers.",
@@ -2217,7 +2247,9 @@
       "context": "Context",
       "socket": "Socket",
       "gone": "There is no container for this profile now: removed since, or not made yet.",
-      "engineDown": "{{name}} is not answering, so whether the container is there is not known."
+      "engineDown": "{{name}} is not answering, so whether the container is there is not known.",
+      "host": "Host",
+      "hostSudo": "{{host}}, with sudo -n"
     },
     "sheet": {
       "runs": "Runs",
@@ -2245,6 +2277,20 @@
       "noEngineMac": "Elti found no Docker or Podman on this Mac.",
       "noEngineWindows": "Elti found no Docker or Podman on this PC.",
       "noContainer": "This engine has no containers."
+    },
+    "hosts": {
+      "iosNote": "iOS lets no app start a shell on the iPhone itself, so there is no local terminal here. The containers on your saved hosts are.",
+      "lookOnHosts": "Look on Hosts…",
+      "sweeping": "Looking on hosts: {{done}} of {{total}}",
+      "looking": "Looking for containers on {{host}}…",
+      "noEngine": "Neither Docker nor Podman is installed on {{host}}.",
+      "noEngineText": "Elti will not look there again until you ask.",
+      "lookAgain": "Look Again",
+      "failed": "Elti could not look on {{host}}.",
+      "notLooked": "Not looked yet.",
+      "notLookedText": "Elti looks for containers on a host while a session to it is open, or when you ask.",
+      "lookOn": "Look on {{host}}",
+      "noContainers": "{{name}} on {{host}} has no containers."
     }
   }
 }

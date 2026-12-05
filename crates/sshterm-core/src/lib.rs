@@ -38,6 +38,7 @@ use serde::Serialize;
 pub use error::{Error, Result};
 
 use containers::Containers;
+use containers::hosts::{self as host_containers, HostContainers};
 use environments::{EnvironmentList, Environments, Group, ProfileView};
 use forward::{ForwardManager, ForwardSink};
 use interaction::Interaction;
@@ -72,8 +73,13 @@ pub struct Core {
     pub environments: Arc<Environments>,
     /// Containers of Docker and Podman on this computer, kept up to date.
     pub containers: Arc<Containers>,
+    /// Containers on the saved hosts, looked at over SSH.
+    pub hosts: Arc<HostContainers>,
     interaction: Arc<dyn Interaction>,
 }
+
+/// Where what was found on the hosts is kept between runs, beside the vault.
+const HOST_CONTAINERS_FILE: &str = "host-containers.json";
 
 /// How long the list waits for the engines before it shows what it has; a
 /// slow one is listed when it answers.
@@ -102,7 +108,8 @@ impl Core {
     pub fn new(config: CoreConfig) -> Result<Self> {
         let vault = Vault::open(&config.data_dir, config.keystore.as_ref())?;
         let settings = SettingsStore::open(&config.data_dir);
-        Ok(Self::with_vault(vault, settings, config))
+        let memory = config.data_dir.join(HOST_CONTAINERS_FILE);
+        Ok(Self::with_vault(vault, settings, Some(memory), config))
     }
 
     /// For a process that works beside the one owning the vault: the vault
@@ -113,18 +120,49 @@ impl Core {
     pub fn read_only(config: CoreConfig) -> Result<Self> {
         let vault = Vault::open_read_only(&config.data_dir, config.keystore.as_ref())?;
         let settings = SettingsStore::open_read_only(&config.data_dir);
-        Ok(Self::with_vault(vault, settings, config))
+        Ok(Self::with_vault(vault, settings, None, config))
     }
 
-    fn with_vault(vault: Vault, settings: SettingsStore, config: CoreConfig) -> Self {
+    fn with_vault(
+        vault: Vault,
+        settings: SettingsStore,
+        memory: Option<PathBuf>,
+        config: CoreConfig,
+    ) -> Self {
+        let vault = Arc::new(vault);
+        let settings = Arc::new(settings);
+        let terminals: Arc<TerminalManager> = Arc::default();
+        let hosts = {
+            let (vault, settings, interaction) =
+                (vault.clone(), settings.clone(), config.interaction.clone());
+            HostContainers::new(
+                vault.clone(),
+                terminals.clone(),
+                move || SshContext {
+                    vault: vault.clone(),
+                    interaction: interaction.clone(),
+                    settings: settings.get().connections,
+                    progress: None,
+                },
+                memory,
+            )
+        };
+        // A session to a host is when its containers are looked at.
+        let seen = Arc::downgrade(&hosts);
+        terminals.on_connected(move |host| {
+            if let Some(hosts) = seen.upgrade() {
+                hosts.session_opened(host);
+            }
+        });
         Self {
-            vault: Arc::new(vault),
-            settings: Arc::new(settings),
-            terminals: Arc::default(),
+            vault,
+            settings,
+            terminals,
             sftp: Arc::default(),
             forwards: Arc::new(ForwardManager::new(config.on_forward_status)),
             environments: Arc::default(),
             containers: Containers::new(containers::local_engines()),
+            hosts,
             interaction: config.interaction,
         }
     }
@@ -167,9 +205,29 @@ impl Core {
         );
         self.carry_over_local_shell(&discovery);
         let kept = self.vault.profiles();
+        // The hosts of the user's own container profiles are listed even
+        // before they are looked at.
+        let own: Vec<Id> = kept
+            .profiles
+            .iter()
+            .filter_map(|p| match &p.source {
+                model::ProfileSource::Container { engine, .. } => {
+                    host_containers::host_of_engine(engine).map(|(host, _)| host)
+                }
+                model::ProfileSource::Found { key } => containers::split_key(key)
+                    .and_then(|(engine, _)| host_containers::host_of_engine(engine))
+                    .map(|(host, _)| host),
+                _ => None,
+            })
+            .collect();
+        let on_hosts = environments::OnHosts {
+            hosts: self.hosts.snapshot(&own),
+            sweep: self.hosts.sweep(),
+        };
         Ok(environments::list(
             &discovery,
             look.as_deref(),
+            &on_hosts,
             &kept.profiles,
             kept.default_profile,
         ))
@@ -241,7 +299,7 @@ impl Core {
         let spec = view
             .engine
             .as_deref()
-            .and_then(|engine| self.containers.engine(engine));
+            .and_then(|engine| self.engine(engine));
         let current = container.current.as_ref().filter(|c| c.running());
         let (Some(spec), Some(current)) = (spec, current) else {
             return Err(Error::coded(
@@ -253,6 +311,11 @@ impl Core {
                 ],
             ));
         };
+        if spec.host.is_some() {
+            return self
+                .open_host_container(view, &spec, current, size, sink)
+                .await;
+        }
         let (shell, no_bash) = match &container.shell {
             model::ContainerShell::BashThenSh => {
                 let has = match current.has_bash {
@@ -266,11 +329,7 @@ impl Core {
                 (environments::split_args(command, false)?, false)
             }
         };
-        let user = if container.root {
-            "0"
-        } else {
-            container.user.as_str()
-        };
+        let user = container_user(container);
         let launch = containers::exec_launch(
             &spec,
             &current.id,
@@ -281,14 +340,7 @@ impl Core {
             home,
         )?;
         if no_bash {
-            sink(terminal::TerminalEvent::Note(
-                Error::coded(
-                    "noBash",
-                    format!("bash is not in {}, so Elti opened sh", view.name),
-                    [("name", view.name.clone())],
-                )
-                .describe(),
-            ));
+            sink(no_bash_note(&view.name));
         }
         let check = {
             let containers = self.containers.clone();
@@ -303,6 +355,78 @@ impl Core {
             .open_launch_checked(size, launch, sink, Some(check))
     }
 
+    /// A shell in a container on a host: `docker exec -it` in a terminal
+    /// over a connection of its own (no socket forwarded), told when the
+    /// container stops under it by asking the host over that connection.
+    async fn open_host_container(
+        &self,
+        view: &ProfileView,
+        spec: &containers::EngineSpec,
+        current: &containers::Container,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let container = view.container.as_ref().ok_or(Error::NotFound("profile"))?;
+        let host = spec.host.ok_or(Error::NotFound("host"))?;
+        let (shell, no_bash) = match &container.shell {
+            // Not known yet: sh decides in the container, and says nothing.
+            model::ContainerShell::BashThenSh => containers::bash_then_sh(current.has_bash),
+            model::ContainerShell::Sh => (vec!["sh".to_owned()], false),
+            model::ContainerShell::Other { command } => {
+                (environments::split_args(command, false)?, false)
+            }
+        };
+        let command = host_containers::exec_command(
+            spec,
+            &current.id,
+            container_user(container),
+            &view.cwd,
+            &shell,
+        );
+        if no_bash {
+            sink(no_bash_note(&view.name));
+        }
+        let engine = view
+            .group_label
+            .clone()
+            .unwrap_or_else(|| spec.name.clone());
+        let check =
+            self.hosts
+                .end_check(spec.clone(), current.id.clone(), view.name.clone(), engine);
+        self.terminals
+            .open_ssh_command(&self.ssh(), host, size, sink, command, Some(check))
+            .await
+    }
+
+    /// An engine as last looked at: on this computer or on a host.
+    fn engine(&self, id: &str) -> Option<containers::EngineSpec> {
+        if host_containers::host_of_engine(id).is_some() {
+            self.hosts.engine(id)
+        } else {
+            self.containers.engine(id)
+        }
+    }
+
+    /// Looks for containers on one saved host, because the user asked.
+    pub fn look_on_host(&self, host: Id) -> Result<()> {
+        self.vault.ensure_unlocked()?;
+        self.vault.host(host).ok_or(Error::NotFound("host"))?;
+        self.hosts.look_on(host);
+        Ok(())
+    }
+
+    /// Look on Hosts: every saved host, a few at a time.
+    pub fn look_on_hosts(&self) -> Result<()> {
+        self.vault.ensure_unlocked()?;
+        self.hosts.sweep_all();
+        Ok(())
+    }
+
+    /// Stops Look on Hosts.
+    pub fn cancel_look_on_hosts(&self) {
+        self.hosts.cancel_sweep();
+    }
+
     /// Starts the stopped container a profile follows, when the user asks
     /// (Start and Reopen): Elti never starts one by itself.
     pub async fn start_container(&self, profile: Id) -> Result<()> {
@@ -315,11 +439,14 @@ impl Core {
         let spec = view
             .engine
             .as_deref()
-            .and_then(|engine| self.containers.engine(engine));
+            .and_then(|engine| self.engine(engine));
         let current = view.container.as_ref().and_then(|c| c.current.as_ref());
         match (spec, current) {
             // Started since, by someone else: nothing to do.
             (Some(_), Some(current)) if current.running() => Ok(()),
+            (Some(spec), Some(current)) if spec.host.is_some() => {
+                self.hosts.start(&spec, &current.id).await
+            }
             (Some(spec), Some(current)) => self.containers.start(&spec, &current.id).await,
             _ => Err(Error::coded(
                 "containerGone",
@@ -328,6 +455,28 @@ impl Core {
             )),
         }
     }
+}
+
+/// Who a shell in a container runs as: root (`0`) when the profile says so,
+/// else its user (empty: the image's).
+fn container_user(container: &environments::ContainerView) -> &str {
+    if container.root {
+        "0"
+    } else {
+        container.user.as_str()
+    }
+}
+
+/// The line a terminal shows first when a container had only sh.
+fn no_bash_note(name: &str) -> terminal::TerminalEvent {
+    terminal::TerminalEvent::Note(
+        Error::coded(
+            "noBash",
+            format!("bash is not in {name}, so Elti opened sh"),
+            [("name", name.to_owned())],
+        )
+        .describe(),
+    )
 }
 
 /// Features that depend on the platform the core was built for.
@@ -340,7 +489,8 @@ pub struct Capabilities {
     /// A shell on this device: not on iOS, which has none to run; on
     /// Android, the system's `/system/bin/sh`.
     pub local_terminal: bool,
-    /// Environments to list: shells here (not on iOS, which has none).
+    /// Environments to list: shells here (none on iOS), and containers on
+    /// the saved hosts, which every platform has.
     pub environments: bool,
     /// Keys from a running SSH agent are tried when connecting.
     pub ssh_agent: bool,
@@ -363,7 +513,7 @@ pub const fn capabilities() -> Capabilities {
         os: std::env::consts::OS,
         mobile,
         local_terminal: !cfg!(target_os = "ios"),
-        environments: !cfg!(target_os = "ios"),
+        environments: true,
         ssh_agent: cfg!(unix) && !mobile,
         ssh_config_import: !mobile,
         cli: !mobile,

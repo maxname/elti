@@ -175,6 +175,12 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
     core.containers.on_change(move || {
         let _ = events.emit("environments-changed", ());
     });
+    // The same for a host: looked at, its containers changed, Look on Hosts
+    // got further.
+    let events = app.clone();
+    core.hosts.on_change(move || {
+        let _ = events.emit("environments-changed", ());
+    });
     Ok(Arc::new(core))
 }
 
@@ -298,6 +304,9 @@ pub fn run() {
             commands::profile_delete,
             commands::profile_set_default,
             commands::container_start,
+            commands::container_look_host,
+            commands::container_look_hosts,
+            commands::container_look_cancel,
             commands::docker_desktop_open,
             commands::tray_update,
             commands::vault_location,

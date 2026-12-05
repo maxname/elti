@@ -2,7 +2,7 @@
 // about profiles in common: their groups, in which order, under what names,
 // and what is open with them.
 
-import type { Container, ContainerEngine, EnvironmentGroup, EnvironmentList, EnvironmentProfile, Id } from "./api";
+import type { Container, ContainerEngine, EnvironmentGroup, EnvironmentList, EnvironmentProfile, HostContainers, Id } from "./api";
 import { t } from "./i18n";
 import { type KeyLike, isShortcut, shortcutText } from "./shortcuts";
 import type { TerminalPane } from "./store";
@@ -18,6 +18,14 @@ export interface ProfileGroup {
   profiles: EnvironmentProfile[];
   /** The engine of a group of containers. */
   engine?: ContainerEngine;
+  /** The saved host of a group of containers on a host: its engine's, or the host alone while it has none to show (not looked at yet, being looked at, nothing installed, out of reach). */
+  host?: HostContainers;
+}
+
+/** The saved host an engine id names (`ssh:<host>:docker`), or `null` for an engine of this computer. */
+export function hostOfEngine(engine: string | null | undefined): Id | null {
+  const match = /^ssh:([^:]+):(docker|podman)$/.exec(engine ?? "");
+  return match ? match[1] : null;
 }
 
 /** The name of the group of shells of this device: "This Mac", "Windows", "This computer", "This phone". */
@@ -33,21 +41,36 @@ export function groupLabel(group: EnvironmentGroup, os: string | undefined, labe
 }
 
 /**
- * The containers' groups, one for each engine in the order the core found
- * them: those with profiles, and those with something to say (an engine that
- * did not answer has no containers to show, but its note).
+ * The containers' groups: one for each engine of this computer in the order
+ * the core found them, then the saved hosts in theirs, each with a group for
+ * each of its engines, or one of its own while it has none to show. Those of
+ * this computer are listed when they have profiles or something to say (an
+ * engine that did not answer has no containers, but its note); a host always,
+ * as its group says how it stands.
  */
-export function engineGroups(profiles: readonly EnvironmentProfile[], engines: readonly ContainerEngine[]): ProfileGroup[] {
-  const out: ProfileGroup[] = engines.map((engine) => ({
+export function engineGroups(
+  profiles: readonly EnvironmentProfile[],
+  engines: readonly ContainerEngine[],
+  hosts: readonly HostContainers[] = [],
+): ProfileGroup[] {
+  const groupOf = (engine: ContainerEngine): ProfileGroup => ({
     key: `container:${engine.id}`,
     group: "container",
     label: engine.name,
     profiles: profiles.filter((p) => p.group === "container" && p.engine === engine.id),
     engine,
-  }));
-  // A profile of an engine no longer found: in a group of its own name.
+    host: engine.host ? hosts.find((h) => h.host === engine.host) : undefined,
+  });
+  const out: ProfileGroup[] = engines.filter((e) => !e.host || !hosts.some((h) => h.host === e.host)).map(groupOf);
+  for (const host of hosts) {
+    const own = engines.filter((e) => e.host === host.host);
+    if (own.length > 0) out.push(...own.map(groupOf));
+    else out.push({ key: `host:${host.host}`, group: "container", label: host.label, profiles: [], host });
+  }
+  // A profile of an engine no longer found: with its host, or in a group of its own name.
   for (const profile of profiles.filter((p) => p.group === "container" && !engines.some((e) => e.id === p.engine))) {
-    const key = `container:${profile.engine ?? ""}`;
+    const host = hostOfEngine(profile.engine);
+    const key = host && out.some((g) => g.key === `host:${host}`) ? `host:${host}` : `container:${profile.engine ?? ""}`;
     let entry = out.find((g) => g.key === key);
     if (!entry) {
       entry = { key, group: "container", label: profile.groupLabel ?? profile.engine ?? "", profiles: [] };
@@ -55,11 +78,21 @@ export function engineGroups(profiles: readonly EnvironmentProfile[], engines: r
     }
     entry.profiles.push(profile);
   }
-  return out.filter((g) => g.profiles.length > 0 || g.engine?.problem);
+  return out.filter((g) => g.profiles.length > 0 || g.engine?.problem || g.host);
 }
 
-/** Where an engine is, as its group says it: "context desktop-linux", "/var/run/docker.sock", "rootless, …". */
+/** What an engine is, without where: "Docker Desktop", "colima"; on a host (whose name its group has), "Docker" or "Podman". */
+export function engineProduct(engine: ContainerEngine): string {
+  if (!engine.host) return engine.name;
+  return engine.kind === "podman" ? "Podman" : "Docker";
+}
+
+/** Where an engine is, as its group says it: "context desktop-linux", "/var/run/docker.sock", "rootless, …"; on a host, "Docker 27.3, over SSH". */
 export function engineWhere(engine: ContainerEngine): string {
+  if (engine.host) {
+    const product = engineProduct(engine);
+    return t("containers.where.overSsh", { engine: engine.version ? `${product} ${shortVersion(engine.version)}` : product });
+  }
   if (engine.machine) return t("containers.where.machine");
   if (engine.context && engine.context !== "default") return t("containers.where.context", { name: engine.context });
   if (engine.socket) return engine.rootless ? t("containers.where.rootless", { socket: engine.socket }) : engine.socket;

@@ -9,7 +9,7 @@ import { Sidebar, WindowChrome } from "../components/chrome";
 import { type AppInfo, type EnvironmentList, type ProfileInput, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { type EnvironmentFilter, useStore } from "../lib/store";
-import { dockerList, engine } from "../test/environments";
+import { SAVED_HOSTS, dockerList, engine, hostsList } from "../test/environments";
 import { EnvironmentsView } from "./EnvironmentsView";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
@@ -166,6 +166,101 @@ describe("All Containers", () => {
   });
 });
 
+describe("containers on saved hosts", () => {
+  beforeEach(() => {
+    list = hostsList();
+    useStore.setState({ vault: { ...useStore.getState().vault, hosts: SAVED_HOSTS.map((h) => ({ ...h, address: `${h.label}.lan`, port: 22, username: "deploy" })) as never } });
+    vi.spyOn(api, "containerLookHost").mockResolvedValue(undefined);
+    vi.spyOn(api, "containerLookHosts").mockResolvedValue(undefined);
+    vi.spyOn(api, "containerLookCancel").mockResolvedValue(undefined);
+  });
+
+  it("groups each host's containers under the host, with its engine over SSH", async () => {
+    show();
+    await settle();
+    const text = rows();
+    const staging = text.findIndex((r) => r.startsWith("staging-api"));
+    expect(text[staging]).toMatch(/^staging-api2Docker 27\.3, over SSH/);
+    expect(text[staging + 1]).toMatch(/^apighcr\.io\/acme\/api:1\.42bash8080Running/);
+    expect(text[staging + 2]).toMatch(/^nginxnginx:1\.27/);
+  });
+
+  it("says why a host's engine could not be asked, and asks that host again", async () => {
+    show();
+    await settle();
+    expect(screen.getByText("sudo -n on db-primary asks deploy for a password.")).toBeInTheDocument();
+    const note = screen.getByText("sudo -n on db-primary asks deploy for a password.").closest("[role=row]") as HTMLElement;
+    fireEvent.click(within(note).getByRole("button", { name: "Try Again" }));
+    expect(api.containerLookHost).toHaveBeenCalledWith("h-db");
+  });
+
+  it("offers to look on a host not looked at yet, and again on one with nothing installed", async () => {
+    show();
+    await settle();
+    expect(screen.getByText("Not looked yet.")).toBeInTheDocument();
+    expect(screen.getByText("Elti looks for containers on a host while a session to it is open, or when you ask.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Look on nas" }));
+    expect(api.containerLookHost).toHaveBeenCalledWith("h-nas");
+    expect(screen.getByText("Neither Docker nor Podman is installed on pi-hole.")).toBeInTheDocument();
+    expect(screen.getByText("Elti will not look there again until you ask.")).toBeInTheDocument();
+    const nothing = screen.getByText("Neither Docker nor Podman is installed on pi-hole.").closest("[role=row]") as HTMLElement;
+    fireEvent.click(within(nothing).getByRole("button", { name: "Look Again" }));
+    expect(api.containerLookHost).toHaveBeenCalledWith("h-pi");
+  });
+
+  it("gives the usermod line for the host's own user", async () => {
+    list.engines[2] = {
+      ...list.engines[2],
+      running: 0,
+      problem: {
+        reason: {
+          code: "hostNoAccessGroup",
+          args: { name: "Docker", host: "staging-api", user: "deploy", command: "sudo usermod -aG docker deploy" },
+          message: "deploy may not use Docker on staging-api",
+        },
+        actions: [{ kind: "copyCommand", command: "sudo usermod -aG docker deploy" }, { kind: "tryAgain" }],
+      },
+    };
+    list.profiles = list.profiles.filter((p) => !p.engine?.startsWith("ssh:h-staging"));
+    show();
+    await settle();
+    expect(screen.getByText("deploy may not use Docker on staging-api.")).toBeInTheDocument();
+    expect(screen.getByText("sudo usermod -aG docker deploy")).toBeInTheDocument();
+  });
+
+  it("looks on every host on asking, shows how far it got, and stops on Cancel", async () => {
+    show();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Look on Hosts…" }));
+    expect(api.containerLookHosts).toHaveBeenCalled();
+    list = { ...list, sweep: { done: 1, total: 4 } };
+    await act(() => useStore.getState().refreshEnvironments());
+    expect(screen.getByRole("status")).toHaveTextContent("Looking on hosts: 1 of 4");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.containerLookCancel).toHaveBeenCalled();
+  });
+
+  it("lists each host in the sidebar with its mark, and shows one host alone", async () => {
+    show("container", true);
+    await settle();
+    const sidebar = screen.getByRole("navigation");
+    for (const label of ["staging-api", "db-primary", "nas", "pi-hole"]) expect(within(sidebar).getByText(label)).toBeInTheDocument();
+    fireEvent.click(within(sidebar).getByText("staging-api"));
+    await settle();
+    expect(useStore.getState().environmentFilter).toBe("host:h-staging");
+    const text = rows("staging-api");
+    expect(text.some((r) => r.startsWith("api"))).toBe(true);
+    expect(text.some((r) => r.startsWith("pi-hole"))).toBe(false);
+  });
+
+  it("says on an iPhone that the containers on the hosts are what there is", async () => {
+    useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "ios", localTerminal: false } } });
+    show("all");
+    await settle();
+    expect(screen.getByText(/iOS lets no app start a shell on the iPhone itself/)).toBeInTheDocument();
+  });
+});
+
 describe("the inspector of a container", () => {
   it("says what the container is, how its shell starts, what the profile follows and where", async () => {
     show();
@@ -193,6 +288,21 @@ describe("the inspector of a container", () => {
 });
 
 describe("the sheet of a container profile", () => {
+  it("offers Runs when editing a profile of one's own, which can move into a container", async () => {
+    show("all");
+    await settle();
+    fireEvent.mouseDown(row("api dev"));
+    fireEvent.click(within(inspector()).getByRole("button", { name: "Edit…" }));
+    const sheet = screen.getByRole("dialog", { name: "Edit api dev" });
+    const runs = within(sheet).getByRole("radiogroup", { name: "Runs" });
+    fireEvent.click(within(runs).getByRole("radio", { name: "In a container" }));
+    expect(within(sheet).getByLabelText("Container")).toBeEnabled();
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Save/ }));
+    await settle();
+    const input = vi.mocked(api.profileSave).mock.calls.at(-1)?.[0] as ProfileInput;
+    expect(input.source).toMatchObject({ kind: "container", engine: "docker:desktop-linux" });
+  });
+
   it("changes how a found container's shell starts, which keeps following its service", async () => {
     show();
     await settle();

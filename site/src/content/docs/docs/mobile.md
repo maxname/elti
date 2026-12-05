@@ -8,9 +8,9 @@ Elti for iOS and Android is built from the same code as the desktop app: the sam
 ## What there is
 
 - **Hosts, sessions and snippets.** Add hosts, connect, run snippets. A session takes the whole screen; **Back** returns to the sections and leaves it open, and the button at the top right goes back to it.
-- **The sections** are in a bar at the bottom: **Hosts**, **Environments** (Android only), **Snippets** and **Settings**.
+- **The sections** are in a bar at the bottom: **Hosts**, **Environments**, **Snippets** and **Settings**.
 - **Keys, known hosts and port forwarding**, as on the desktop; for now they are under **Settings**. A local forward listens on the phone itself, for other apps on it.
-- **A shell on the phone, on Android only:** the system's `/system/bin/sh`, which runs as Elti, without root, inside Elti's own folder. iOS has no shell an app may run.
+- **A shell on the phone, on Android only:** the system's `/system/bin/sh`, which runs as Elti, without root, inside Elti's own folder. iOS has no shell an app may run; there, Environments lists the containers on your saved hosts, as Android does after its shell ([Containers on your hosts](/docs/environments/#containers-on-your-hosts)).
 - **The vault**, encrypted as everywhere, with its key kept by the phone (below), and locked and unlocked with Face ID, Touch ID, a fingerprint or the phone's passcode.
 
 ## What there is not

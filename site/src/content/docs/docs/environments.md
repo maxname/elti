@@ -1,9 +1,9 @@
 ---
 title: "Environments"
-description: "The shells and containers Elti finds on your computer, profiles of your own, the one new tabs open, and how a local tab starts."
+description: "The shells and containers Elti finds on your computer and your hosts, profiles of your own, the one new tabs open, and how a local tab starts."
 ---
 
-**Environments** lists every shell Elti can open on this computer, and the Docker and Podman containers on it, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
+**Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
 
 ## What Elti finds
 
@@ -74,6 +74,31 @@ An engine that cannot list its containers gets a line in its group saying why, w
 - **An engine that is not running**, such as colima or a Podman machine: the line gives the command that starts it (`colima start`, `podman machine start`). Elti notices by itself when it does.
 - **No access to `/var/run/docker.sock`:** on Linux, your user is not in the `docker` group. **Copy Command** copies `sudo usermod -aG docker $USER`; run it, then sign out and back in.
 - **An engine that does not answer in time**, or fails: **Try Again** asks it again.
+
+## Containers on your hosts
+
+Elti lists the Docker and Podman containers on your saved hosts too: in the whole list after those of this computer, in a group for each host and engine (`staging-api`, with **Docker 27.3, over SSH** beside it), and under **Containers** in the sidebar, an entry for each host.
+
+- **When:** a host is looked at while a session to it is open. Its containers show up when you connect, and while the session stays open Elti follows its engine's events, as on this computer. **Look on Hosts…** under the list looks at every saved host, four at a time, and says how far it got; **Cancel** stops it. A host not looked at yet has **Look on** *host* in its group.
+- **How:** Elti runs `docker` (or `podman`) on the host over SSH, as a command: what it lists, then `docker inspect` for the details. Nothing is installed there, and the engine's socket is not forwarded.
+- **A host with neither** Docker nor Podman says so in its group, and is not looked at again until you click **Look Again**.
+
+Opening a container on a host opens a new SSH connection to it, with a terminal, and runs `docker exec -it` there. Its profile says the same as one on this computer: shell, user and folder; sh with the yellow line when there is no bash; and when the container stops under the shell, the banner with **Start and Reopen**, which runs `docker start` on the host.
+
+### sudo
+
+Where your user on a host is not in the `docker` group but may run sudo without a password, tick **Run docker and podman with sudo -n** under **Containers** in the host's settings. Elti then runs `sudo -n docker …` there. It never types a password for sudo: where sudo asks for one, the host's group says so.
+
+### When a host does not answer
+
+- **No access to Docker:** the line names your user on the host and gives the command for it, such as `sudo usermod -aG docker deploy`. **Copy Command** copies it; run it on the host, then open a new session to it. Or turn sudo on, above.
+- **Docker is not running there:** **Copy Command** copies `sudo systemctl start docker`; run it there, then **Try Again**.
+- **sudo -n asks for a password:** allow docker for that user without a password in sudoers, or turn sudo off for the host.
+- **The host cannot be reached** or does not answer in time: why, and **Try Again**.
+
+### On iPhone, iPad and Android
+
+On iOS the containers on your saved hosts are all Environments lists: iOS lets no app start a shell on the device itself. On Android they come after the system shell. Everything above works the same on both.
 
 ## Hiding and removing
 
