@@ -600,18 +600,27 @@ mod tests {
 
     #[tokio::test]
     async fn a_taken_port_is_reported_as_in_use() {
-        // Not a port from `bind(…:0)`: once freed below, the kernel could hand
-        // that one to another test or connection before it is opened again.
-        let port = crate::test_ports::claimed_port();
-        // Held until the in-use error has been checked.
-        let taken = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
-
-        let error = listen("127.0.0.1", port).await.unwrap_err().describe();
         let expected = match Machine::THIS {
             Machine::Mac => "portInUseMac",
             Machine::Pc => "portInUseWindows",
             Machine::Computer => "portInUse",
         };
+        // A port of this run's block that nothing here is handed besides, and
+        // that is never let go of until the end: once free, a program that
+        // keeps to no scheme of test ports could take it before it is opened
+        // again (as the test once failed: "a freed port opens"). So a free
+        // port opens, and what opened it holds it while it is checked as
+        // taken. A port another program holds is passed over for the next.
+        let (port, opened) = loop {
+            let port = crate::test_ports::claimed_port();
+            match listen("127.0.0.1", port).await {
+                Ok(opened) => break (port, opened),
+                Err(e) if e.describe().code == expected => continue,
+                Err(e) => panic!("a free port does not open: {:?}", e.describe()),
+            }
+        };
+
+        let error = listen("127.0.0.1", port).await.unwrap_err().describe();
         assert_eq!(error.code, expected);
         assert!(
             error.message.starts_with(&format!(
@@ -622,11 +631,12 @@ mod tests {
             error.message
         );
 
-        drop(taken);
-        assert!(
-            listen("127.0.0.1", port).await.is_ok(),
-            "a freed port opens"
-        );
+        // The attempt left the port to what holds it: a connection reaches it.
+        let _client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), opened.accept())
+            .await
+            .expect("the holder of the port is reached")
+            .unwrap();
     }
 
     #[test]
