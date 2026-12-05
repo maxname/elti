@@ -468,7 +468,7 @@ interface State {
   toggleSidebar(): void;
   toggleInspector(): void;
   activate(tabId: string): void;
-  openTerminal(host: Host | null, initialInput?: string): void;
+  openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile): void;
   openFiles(host: Host): void;
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
@@ -653,8 +653,8 @@ export const useStore = create<State>((set, get) => ({
     }),
   activate: (activeTab) => set({ activeTab }),
 
-  openTerminal: (host, initialInput) => {
-    const profile = host ? null : profileOf(get().environments, null);
+  openTerminal: (host, initialInput, localProfile) => {
+    const profile = host ? null : (localProfile ?? profileOf(get().environments, null));
     const tab = singlePaneTab(newPane(crypto.randomUUID(), host, initialInput ?? null, profile));
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },

@@ -25,15 +25,26 @@ export function enrollmentCommand(algorithm: "ed25519-sk" | "ecdsa-sk", resident
   return ["ssh-keygen -t", algorithm, resident && "-O resident", verify && "-O verify-required"].filter(Boolean).join(" ");
 }
 
+/** The default profile may be a container on a saved SSH host. Enrol and renew
+ * only in a discovered shell on this device. */
+function useLocalShell() {
+  return useStore((s) => {
+    const shells = s.environments?.profiles.filter((p) => p.group === "local" && !p.missing && !p.hidden && p.foundKey);
+    return shells?.find((shell) => shell.firstChoice) ?? shells?.[0];
+  });
+}
+
 export function Enrollment({ close }: { close(): void }) {
   const { t } = useTranslation();
   const [algorithm, setAlgorithm] = useState<"ed25519-sk" | "ecdsa-sk">("ed25519-sk");
   const [resident, setResident] = useState(false);
   const [verify, setVerify] = useState(false);
   const command = enrollmentCommand(algorithm, resident, verify);
+  const shell = useLocalShell();
   const run = () => {
+    if (!shell) return;
     close();
-    useStore.getState().openTerminal(null, command);
+    useStore.getState().openTerminal(null, command, shell);
   };
   return (
     <Sheet label={t("modernKeys.enrol")} onClose={close} onSubmit={run}>
@@ -58,7 +69,7 @@ export function Enrollment({ close }: { close(): void }) {
         <Button keys="esc" onClick={close}>
           {t("common.cancel")}
         </Button>
-        <Button kind="primary" type="submit" keys="↵">
+        <Button kind="primary" type="submit" keys="↵" disabled={!shell}>
           {t("modernKeys.run")}
         </Button>
       </SheetFooter>
@@ -89,6 +100,7 @@ export function CertificateDetails({ item }: { item: SshKey }) {
 export function CertificateSheet({ item, close }: { item: SshKey; close(): void }) {
   const { t } = useTranslation();
   const terminal = useStore((s) => s.info?.capabilities.localTerminal);
+  const shell = useLocalShell();
   const [text, setText] = useState("");
   // A command is never taken from a vault, a certificate or a server.
   const [command, setCommand] = useState("");
@@ -129,10 +141,10 @@ export function CertificateSheet({ item, close }: { item: SshKey; close(): void 
           <FormRow label={t("modernKeys.command")} htmlFor="cert-command" top>
             <TextField mono id="cert-command" value={command} maxLength={4096} onChange={(e) => setCommand(e.target.value)} />
             <Button
-              disabled={!command.trim() || /[\u0000-\u001f\u007f]/.test(command)}
+              disabled={!shell || !command.trim() || /[\u0000-\u001f\u007f]/.test(command)}
               onClick={() => {
                 close();
-                useStore.getState().openTerminal(null, command.trim());
+                useStore.getState().openTerminal(null, command.trim(), shell);
               }}
             >
               {t("modernKeys.issuer")}
