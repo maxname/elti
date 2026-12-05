@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop",
+  "description": "Updates, which only the desktop builds have (the plugins are not built for phones): looking for and installing one, and the restart after it",
+  "platforms": ["macOS", "windows", "linux"],
+  "windows": [
+    "main",
+    "settings"
+  ],
+  "permissions": [
+    "updater:default",
+    "process:allow-restart"
+  ]
+}

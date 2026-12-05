@@ -1,18 +1,36 @@
 ---
 title: "安装与首次启动"
-description: "在 Mac 上从源代码构建 Elti，首次打开它，并导入 ~/.ssh/config 中的主机。"
+description: "下载适用于 macOS、Windows 或 Linux 的 Elti，或从源代码构建；首次打开它，并导入 ~/.ssh/config 中的主机。"
 ---
 
-Elti 目前为 0.1 版，尚无正式发布版本，因此目前需要从源代码构建。之后可在 GitHub 的 [Releases 页面](https://github.com/maxname/elti/releases)下载。
+## 下载
 
-## 准备工作
+[下载页面](/zh/download/)提供每个系统的最新版本，附校验和与系统要求；每个版本也都在 [GitHub](https://github.com/maxname/elti/releases) 上。
 
-- 一台 Mac。Elti 运行在 macOS 上。Windows 版即将推出：CI 会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。iOS 版已在计划中，但目前还没有构建和测试。
+| 系统 | 文件 | 要求 |
+| --- | --- | --- |
+| macOS | `Elti_<version>_universal.dmg`：打开后将 Elti 拖到“应用程序” | macOS 11 或更高版本，Apple 芯片或 Intel |
+| Windows | `Elti_<version>_x64-setup.exe`（或 `_arm64-setup.exe`，或 `.msi`） | Windows 10 或 11，需要 WebView2（安装程序会添加） |
+| Linux | `.AppImage`、`.deb` 或 `.rpm`，x64 | glibc 2.35 或更高版本（Ubuntu 22.04、Debian 12、Fedora 36）、WebKitGTK 4.1、Secret Service |
+
+在版本签名之前，macOS 和 Windows 会在首次启动前询问：在 Mac 上，先打开一次 Elti，然后前往 **系统设置 › 隐私与安全性 › 仍要打开**；在 Windows 上，在 SmartScreen 窗口中点击 **更多信息 › 仍要运行**。下载页面会说明当前版本是否需要这样做。
+
+安装后，Elti 会自行更新：参见[设置 › 通用 › 更新](/zh/docs/settings/#通用)。
+
+### Linux
+
+- AppImage 可在任何地方运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。
+- `.deb`（`sudo apt install ./Elti_*_amd64.deb`）和 `.rpm`（`sudo dnf install ./Elti-*.x86_64.rpm`）还会把 `elti` 命令放到 `/usr/bin`。
+- Elti 将保管库的密钥保存在 Secret Service 中，GNOME（GNOME Keyring）和 KDE（KWallet）都提供它。在没有它的桌面环境中，请安装 `gnome-keyring`；没有它时，Elti 会提示没有 Secret Service 响应，并且不会打开保管库。
+- Linux 上暂时没有托盘图标：关闭主窗口会退出 Elti，其会话和隧道也随之停止。
+
+## 从源代码构建
+
+需要：
+
 - Rust 1.94 或更高版本。
 - 带 pnpm 的 Node.js。
-- Xcode 命令行工具（`xcode-select --install`）。
-
-## 构建
+- 在 Mac 上需要 Xcode 命令行工具（`xcode-select --install`）。在 Linux 上需要 WebKitGTK 以及 Tauri 构建所依赖的其他库；在 Debian 和 Ubuntu 上：`sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev`。在 Windows 上需要 Visual Studio C++ 生成工具。
 
 ```bash
 git clone https://github.com/maxname/elti.git
@@ -21,7 +39,7 @@ pnpm install
 pnpm tauri build    # Elti.app 和磁盘映像
 ```
 
-Tauri 会把 `Elti.app` 和磁盘映像放在 `target/release/bundle/` 下。构建过程会先生成 `elti` 命令，并将其放入应用中。
+Tauri 会把 `Elti.app` 和磁盘映像（在 Linux 上是 AppImage、`.deb` 和 `.rpm`；在 Windows 上是安装程序）放在 `target/release/bundle/` 下。构建过程会先生成 `elti` 命令，并将其放入应用中。
 
 如果要开发 Elti 本身，请改用实时重载运行：
 
@@ -35,7 +53,7 @@ pnpm tauri dev
 
 ## 首次启动
 
-首次启动时，Elti 会创建保管库——一个存放主机、密钥和机密的加密文件，并将其密钥保存在 macOS 钥匙串中。参见[保管库](/zh/docs/vault/)。
+首次启动时，Elti 会创建保管库——一个存放主机、密钥和机密的加密文件，并将其密钥保存在 macOS 钥匙串中（在 Windows 上是凭据管理器，在 Linux 上是 Secret Service）。参见[保管库](/zh/docs/vault/)。
 
 主机列表一开始是空的。如果 Elti 在 `~/.ssh/config` 中找到了主机，会告诉你数量并提供导入；否则请用 **新建主机** 添加主机。
 

@@ -266,7 +266,8 @@
     "engineNoAccessGroup": "无权访问 {{path}}：你的用户不在 docker 组中",
     "engineNoAccess": "无权访问 {{path}}",
     "engineNotAnswering": "{{name}} 没有及时响应",
-    "engineFailed": "{{name}} 未能列出容器：{{reason}}"
+    "engineFailed": "{{name}} 未能列出容器：{{reason}}",
+    "keyStoreMissing": "没有 Secret Service 响应：Elti 将保管库的密钥保存在 GNOME Keyring 或 KWallet 中。请确认其中之一已安装并正在运行，然后重试（{{detail}}）"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -951,7 +952,23 @@
       "newLocalTerminal": "新建本地终端",
       "closing": "关闭",
       "askBeforeClosingTab": "关闭有会话正在运行的标签页前询问",
-      "askBeforeQuitting": "有会话打开时退出前询问"
+      "askBeforeQuitting": "有会话打开时退出前询问",
+      "closingQuitsNote": "关闭主窗口会退出 Elti，已打开的会话和隧道也随之停止。要在窗口关闭时让它们继续运行，需要一个能把窗口重新打开的系统托盘图标，Linux 上目前还没有。",
+      "updates": "更新",
+      "checkUpdates": "自动检查更新",
+      "checkNow": "立即检查",
+      "installRestart": "安装并重新启动",
+      "checking": "正在查找新版本…",
+      "newest": "版本 {{version}} 是最新版本。",
+      "notChecked": "版本 {{version}}。尚未检查更新。",
+      "available": "版本 {{version}} 已发布；当前为 {{current}}。",
+      "checkedAt": "{{when}} 已检查。",
+      "downloading": "正在下载版本 {{version}}…",
+      "downloadingPercent": "正在下载版本 {{version}}… {{percent}}%",
+      "installing": "正在安装版本 {{version}}，之后 Elti 将重新启动…",
+      "checkFailed": "无法检查更新：{{reason}}",
+      "updateNotice": "Elti {{version}} 已发布。",
+      "updateShow": "在设置中显示"
     },
     "terminal": {
       "font": "字体",
@@ -1031,7 +1048,8 @@
       "keyKept": {
         "keychain": "文件的密钥保存在钥匙串中。",
         "credentialManager": "文件的密钥保存在 Windows 凭据管理器中。",
-        "keyFile": "这是开发版本：文件的密钥保存在旁边的 master.key 中。"
+        "keyFile": "这是开发版本：文件的密钥保存在旁边的 master.key 中。",
+        "secretService": "文件的密钥保存在 Secret Service（GNOME Keyring 或 KWallet）中。"
       },
       "now": "现在",
       "lockNow": "立即锁定",

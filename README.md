@@ -4,9 +4,11 @@
 
 # Elti
 
-An SSH client for macOS: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
+An SSH client for macOS, Windows and Linux: saved hosts, terminal tabs, files over SFTP and port forwarding, with everything secret kept in an encrypted vault. The core is written in Rust and knows nothing about the UI; the window is Tauri 2 with React and xterm.js.
 
-Elti is at version 0.1 and there are no downloads yet, so for now it is built from source. It runs on macOS. Windows is planned: CI builds and tests it there, but it has not been tried by hand yet. iOS is planned and the core is written with it in mind, but it is not built or tested today.
+**Download:** [elti.sh/download](https://elti.sh/download) has the latest release for each system (also on [GitHub Releases](https://github.com/maxname/elti/releases)): a universal `.dmg` for Macs with Apple silicon and Intel (macOS 11 or later), installers for Windows 10 and 11 (x64 and Arm), and an AppImage, `.deb` and `.rpm` for Linux x64 (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36). Installed, Elti looks for updates when it starts and once a day and installs one when asked (Settings › General › Updates). Elti is used and tested most on the Mac; iOS is planned, and the core is written with it in mind.
+
+On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), so one of them has to be running. Linux has no tray icon yet: closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## What it does
 
@@ -22,7 +24,7 @@ Signing in follows the order OpenSSH users expect: the key saved for the host, t
 
 ## How secrets are kept
 
-Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The 32-byte key to it is kept in the macOS Keychain, so the file on its own is of no use to anyone. Development builds use a separate vault with a key file beside it and never touch the Keychain or the vault of an installed app.
+Hosts, passwords and private keys live in one vault file sealed with XChaCha20-Poly1305. The 32-byte key to it is kept in the macOS Keychain (the Credential Manager on Windows, the Secret Service on Linux), so the file on its own is of no use to anyone. Development builds use a separate vault with a key file beside it and never touch the Keychain or the vault of an installed app.
 
 The vault can be locked: by hand (**Lock Now**, ⌃⌘L), when the Mac sleeps or its screen locks, and after a set time without use (Settings › Vault). A locked vault forgets its contents in memory until it is unlocked with Touch ID or the password of the Mac account; on other systems, with a password of the vault's own, kept as an Argon2id hash. While it is locked, a marker file `vault.locked` lies beside the vault, and `elti` refuses to work. The lock keeps the vault from the screen and from agents, not from someone who can already read your files and Keychain.
 
@@ -39,7 +41,7 @@ elti log [-n <count>]                       show what was done through elti
 elti mcp                                    serve the Model Context Protocol on stdin and stdout
 ```
 
-**Elti → Install Command-Line Tool…** links the command into `~/.local/bin`.
+**Elti → Install Command-Line Tool…** (macOS) links the command into `~/.local/bin`. On Linux the `.deb` and `.rpm` put it in `/usr/bin`.
 
 As an MCP server it offers `list_hosts`, `run_command`, `list_directory`, `read_file`, `write_file`, `list_port_forwards`, `start_port_forward` and `stop_port_forward`. A client is pointed at it like this:
 
@@ -55,7 +57,7 @@ Clients that are not started from a shell may need the full path, `~/.local/bin/
 
 ## Building
 
-You need Rust 1.94 or newer, Node.js with pnpm, and the Xcode command line tools.
+You need Rust 1.94 or newer, Node.js with pnpm, and the system's build tools: the Xcode command line tools on a Mac; on Linux WebKitGTK and the libraries Tauri builds against (Debian and Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev`); on Windows the Visual Studio C++ build tools.
 
 ```bash
 pnpm install
@@ -78,6 +80,19 @@ The Rust tests include end-to-end runs against a real OpenSSH server: each test 
 Frontend tests sit next to the code they test (`src/**/*.test.ts[x]`) and run in jsdom, not in the app's web view, so anything that calls into Rust has to be mocked.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`: typecheck, tests and build of the frontend; `cargo fmt`, `cargo clippy -D warnings` and `cargo test --workspace` on Linux; `cargo clippy` on macOS, where the menu bar and tray code compiles; and the tests and build of the site. The Docs check (`.github/workflows/docs.yml`) says on each pull request whether the site should change with it; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Releases
+
+`.github/workflows/release.yml` makes a release from a tag:
+
+```bash
+pnpm release:version 0.2.0   # package.json, tauri.conf.json, Cargo.toml and Cargo.lock
+git commit -am "Elti 0.2.0" && git tag v0.2.0 && git push origin main v0.2.0
+```
+
+The workflow checks that the tag is the version in all four files, opens a draft release, builds the universal macOS app, Windows x64 and arm64 and Linux x64 (on Ubuntu 22.04, for glibc 2.35), puts `SHA256SUMS` and the updater's `latest.json` beside the files, publishes the release and calls the site's deploy hook, so that elti.sh/download shows it. Run by hand (**Actions › Release › Run workflow**), or on a pull request that changes the release scripts, it builds the same files as workflow artifacts and publishes nothing.
+
+Repository secrets it uses, each optional: `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (updates are signed with it; the public key is in `tauri.conf.json`); `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_PRIVATE_KEY` (Developer ID signing and notarization); `WINDOWS_CERTIFICATE` and `WINDOWS_CERTIFICATE_PASSWORD`; `CF_PAGES_DEPLOY_HOOK`. Without the Apple or Windows ones the builds are unsigned, and the release notes and the download page say how to open them.
 
 ## Layout
 

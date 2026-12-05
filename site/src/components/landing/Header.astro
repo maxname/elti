@@ -4,6 +4,7 @@ import icon from "../../assets/icon.webp";
 import Icon from "../Icon.astro";
 import LangSwitch from "../LangSwitch.astro";
 import { REPO, copy, docHref, pathsOf, prefix, type Lang } from "../../i18n/landing";
+import { downloadHref } from "../../i18n/download";
 
 interface Props {
   lang: Lang;
@@ -23,6 +24,7 @@ const home = `${prefix(lang)}/`;
     </a>
     <nav class="top-nav" aria-label={c.nav.menu}>
       <a class="hide-narrow" href={`${home}#features`}>{c.nav.features}</a>
+      <a href={downloadHref(lang)}>{c.nav.download}</a>
       <a href={docHref(lang)}>{c.nav.docs}</a>
       <a href={REPO} class="top-github" aria-label={c.nav.github}><Icon name="github" size={18} /><span class="hide-narrow">{c.nav.github}</span></a>
     </nav>

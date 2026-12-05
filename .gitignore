@@ -9,3 +9,6 @@
 
 # Python bytecode (src-tauri/icon-src/*.py)
 __pycache__/
+
+# What release.yml adds to tauri.conf.json for one build
+tauri.release.json
