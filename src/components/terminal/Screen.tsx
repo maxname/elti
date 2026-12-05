@@ -12,7 +12,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { Channel, type ConnectEvent, type CoreError, type Id, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
-import { locale, t } from "../../lib/i18n";
+import { i18n, locale, t } from "../../lib/i18n";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { isShortcut } from "../../lib/shortcuts";
 import { type TerminalPane, useStore } from "../../lib/store";
@@ -76,7 +76,7 @@ function notice(text: string): string {
 }
 
 /** A time of day to the second, "23:14:02". */
-function clock(time: number): string {
+export function clock(time: number): string {
   return new Date(time).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
@@ -527,9 +527,25 @@ export function Screen({
         }
         return;
       }
+      if (typeof message === "object" && "type" in message && message.type === "note") {
+        // Elti's own line before the shell's first: bash was not there, so sh.
+        const key = `terminal.notes.${message.note.code}`;
+        term.write(`${notice(i18n.exists(key) ? t(key as "terminal.notes.noBash") : errorText(message.note))}\r\n`);
+        return;
+      }
       if (typeof message === "object" && "type" in message && message.type === "closed") {
         over = true;
         const now = Date.now();
+        // The container went from under the shell: the screen says when, the banner what now.
+        if (message.error?.code === "containerStopped") {
+          const at = Number(message.error.args.at) || now;
+          const code = message.error.args.code;
+          term.write(
+            `
+${notice(code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) }))}
+`,
+          );
+        }
         if (message.withoutStatus) {
           // Over without a word on how the shell ended, on a connection that held: nothing was lost, so nothing
           // is tried again by itself; the banner offers to open it again.

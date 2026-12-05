@@ -18,7 +18,7 @@ async fn ending(
                     without_status,
                     signal,
                 }) => return (exit_code, error.map(|e| e.code), without_status, signal),
-                Some(TerminalEvent::Output(_)) => {}
+                Some(TerminalEvent::Output(_) | TerminalEvent::Note(_)) => {}
                 None => panic!("terminal vanished without a Closed event"),
             }
         }

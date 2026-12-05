@@ -169,6 +169,12 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
     core.vault.watch_known_hosts(move || {
         let _ = events.emit("known-hosts-changed", ());
     });
+    // A container started, stopped or removed, an engine that came up: the
+    // Environments list asks again.
+    let events = app.clone();
+    core.containers.on_change(move || {
+        let _ = events.emit("environments-changed", ());
+    });
     Ok(Arc::new(core))
 }
 
@@ -284,6 +290,8 @@ pub fn run() {
             commands::profile_hide,
             commands::profile_delete,
             commands::profile_set_default,
+            commands::container_start,
+            commands::docker_desktop_open,
             commands::tray_update,
             commands::vault_location,
             commands::vault_snapshot,

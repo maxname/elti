@@ -465,6 +465,8 @@ mod tests {
             first_choice: false,
             wsl: None,
             last_opened_at: None,
+            engine: None,
+            container: None,
         }
     }
 

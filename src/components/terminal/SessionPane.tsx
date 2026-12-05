@@ -2,7 +2,7 @@
 // session has to say. In a split tab it has a header of its own, and a
 // connection that drops or ends here says so here, not in the other panes.
 
-import { Radio, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Box, Radio, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,16 +11,16 @@ import { hostColor } from "../../lib/colors";
 import { type Connecting, NOT_STARTED, applyConnectEvent, positionText } from "../../lib/connectProgress";
 import { offeredActions } from "../../lib/errors";
 import { formatSeconds, hostTarget } from "../../lib/format";
-import { punctuation } from "../../lib/i18n";
+import { punctuation, t } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
 import { onThisMachine, useOs } from "../../lib/platform";
-import { type TerminalPane, allPanes, mutate, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
+import { type TerminalPane, allPanes, mutate, notifyError, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
 import { terminalColours, terminalGround } from "../../lib/terminalLook";
 import { useTheme } from "../../lib/theme";
 import { HostEditor } from "../../views/HostEditor";
 import { ConnectProgress } from "../ConnectProgress";
 import { Button, Confirm, HostMark, ToolButton, cx } from "../ui";
-import { type FindResults, Screen, type ScreenControl } from "./Screen";
+import { type FindResults, Screen, type ScreenControl, clock } from "./Screen";
 import { type Heard, NOTHING_HEARD, sessionState } from "./session";
 
 /** What a pane tells its tab for the title and status bars. */
@@ -84,6 +84,7 @@ export function SessionPane({
   const focusPane = useStore((s) => s.focusPane);
   const reconnect = useStore((s) => s.reconnect);
   const os = useOs();
+  const profile = useStore((s) => (pane.hostId ? undefined : s.environments?.profiles.find((p) => p.id === pane.profileId)));
   const scheme = useTheme((s) => s.scheme);
   const ground = terminalGround(terminalColours(useStore((s) => s.settings.terminal.colours), scheme), scheme);
   const delays = reconnectDelays(useStore((s) => s.settings));
@@ -130,6 +131,20 @@ export function SessionPane({
       ? offeredActions(current.error, { editHost: host ? () => setEditing(true) : undefined, showInKnownHosts })
       : [];
 
+  // A container that stopped under the shell, or was not running: Elti does not start it by itself.
+  const box = ended && pane.status === "failed" ? containerEnd(current.error) : null;
+  const [starting, setStarting] = useState(false);
+  const startAndReopen = () => {
+    if (!pane.profileId) return;
+    setStarting(true);
+    api
+      .containerStart(pane.profileId)
+      .then(() => reconnect(pane.id))
+      .catch((error) => notifyError(error))
+      .finally(() => setStarting(false));
+  };
+  const inContainer = profile?.group === "container" ? profile : null;
+
   // The tab hears what it shows in its bars.
   useEffect(() => onReport({ size, heard, position }), [size, heard, position]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -160,11 +175,20 @@ export function SessionPane({
     >
       {split && (
         <div className={cx("pane-head flex h-6 flex-none items-center gap-2 pr-2 pl-2.5 text-[12px]", focused && "pane-head-focused")}>
-          {pane.color ? <HostMark color={pane.color} size={9} /> : <SquareTerminal size={12} className="flex-none text-ink3" />}
+          {pane.color ? (
+            <HostMark color={pane.color} size={9} />
+          ) : inContainer ? (
+            <Box size={12} className="flex-none text-ink3" />
+          ) : (
+            <SquareTerminal size={12} className="flex-none text-ink3" />
+          )}
           <span className={cx("max-w-[40%] truncate font-semibold", focused ? "text-ink" : "text-ink2")}>{title}</span>
           <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3">
-            {pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") })}
+            {inContainer
+              ? [inContainer.program, inContainer.container?.current?.image, inContainer.groupLabel].filter(Boolean).join(" · ")
+              : pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") })}
           </span>
+          {inContainer?.container?.root && <span className="flex-none text-[11px] text-ink3">{t("terminal.container.asRoot")}</span>}
           {receiving && (
             <button
               type="button"
@@ -221,7 +245,33 @@ export function SessionPane({
         </div>
       )}
 
-      {ended && (
+      {box && (
+        <div role="status" className="banner">
+          <TriangleAlert size={16} className="text-warn" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] leading-[18px]">
+              <strong className="font-semibold">{box.title}</strong>
+              {box.why && <> {box.why}</>}
+            </p>
+            <p className="text-[11px] leading-[15px] text-ink2">{box.note}</p>
+          </div>
+          {box.start && (
+            <Button size="sm" disabled={starting || !pane.profileId} onClick={startAndReopen}>
+              {t("terminal.container.startAndReopen")}
+            </Button>
+          )}
+          {box.reopen && (
+            <Button size="sm" onClick={() => reconnect(pane.id)}>
+              {t("terminal.container.reopen")}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => closePane(pane.id)}>
+            {split ? t("terminal.split.closePaneButton") : t("terminal.ended.closeTab")}
+          </Button>
+        </div>
+      )}
+
+      {ended && !box && (
         <div role="status" className="banner">
           <TriangleAlert size={16} className={pane.status === "failed" ? "text-bad" : "text-warn"} />
           <div className="min-w-0 flex-1">
@@ -332,4 +382,38 @@ export function SessionPane({
       )}
     </section>
   );
+}
+
+/** What the banner says of a container that went from under its shell, and whether Start and Reopen helps. */
+function containerEnd(error: CoreError | null): { title: string; why: string | null; note: string; start: boolean; reopen?: boolean } | null {
+  if (!error) return null;
+  const name = error.args.name ?? "";
+  if (error.code === "containerStopped") {
+    const at = Number(error.args.at);
+    const why = error.args.why;
+    return {
+      title: t("terminal.container.stoppedTitle", { name, time: clock(Number.isFinite(at) && at > 0 ? at : Date.now()) }),
+      why: why && error.args.code ? t(`terminal.container.why.${why}` as "terminal.container.why.failed", { code: error.args.code }) : null,
+      note: t("terminal.container.stoppedNote"),
+      start: true,
+    };
+  }
+  if (error.code === "containerNotRunning") {
+    return { title: t("terminal.container.notRunningTitle", { name }), why: null, note: t("terminal.container.notRunningNote"), start: true };
+  }
+  if (error.code === "containerEngineLost") {
+    // Docker Desktop or colima went away: the container may be there still, once it is back.
+    const engine = error.args.engine ?? "";
+    return {
+      title: t("terminal.container.engineLostTitle", { name, engine }),
+      why: null,
+      note: t("terminal.container.engineLostNote", { engine }),
+      start: false,
+      reopen: true,
+    };
+  }
+  if (error.code === "containerRemoved" || error.code === "containerGone") {
+    return { title: t("terminal.container.removedTitle", { name }), why: null, note: t("terminal.container.removedNote"), start: false };
+  }
+  return null;
 }

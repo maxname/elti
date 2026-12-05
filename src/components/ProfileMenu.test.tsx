@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppInfo } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { HOME, type TerminalTab, useStore } from "../lib/store";
-import { macList, profile } from "../test/environments";
+import { dockerList, macList, profile } from "../test/environments";
 import { TabStrip } from "./chrome";
 
 function infoFor(os: AppInfo["capabilities"]["os"]): AppInfo {
@@ -42,6 +42,16 @@ describe("the + menu", () => {
     const menu = openMenu();
     expect(within(menu).getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["This Mac", "Custom"]);
     expect(items(menu)).toEqual(["zsh⌘T", "bash", "fish", "api dev~/code/api", "Show Environments⇧⌘E"]);
+  });
+
+  it("lists the running containers together after the shells, each with its engine", () => {
+    useStore.setState({ environments: dockerList() });
+    const menu = openMenu();
+    expect(within(menu).getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["This Mac", "Custom", "Containers"]);
+    expect(items(menu)).toContain("api-devDocker Desktop");
+    expect(items(menu)).toContain("postgres-16Docker Desktop");
+    // A stopped one cannot open a shell.
+    expect(items(menu).some((text) => text?.startsWith("migrate"))).toBe(false);
   });
 
   it("leaves out the hidden ones, those not offered and those not found", () => {

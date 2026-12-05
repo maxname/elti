@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 
 import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
-import { commandLine, homeShort, newTabKeys, offered, openCounts, showEnvironmentsKeys } from "../lib/environments";
+import { commandLine, containerShell, homeShort, newTabKeys, offered, openCounts, showEnvironmentsKeys } from "../lib/environments";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
@@ -197,7 +197,12 @@ function PalettePanel() {
             id: `environment:${profile.id}`,
             group: "environments",
             title: profile.name,
-            detail: profile.cwd ? t("palette.commandIn", { command: line, folder: homeShort(profile.cwd, info.home) }) : line,
+            detail:
+              profile.group === "container"
+                ? t("palette.inContainer", { shell: containerShell(profile).shell, image: profile.container?.current?.image ?? "", engine: profile.groupLabel ?? "" })
+                : profile.cwd
+                  ? t("palette.commandIn", { command: line, folder: homeShort(profile.cwd, info.home) })
+                  : line,
             mono: true,
             mark: <ProfileMark group={profile.group} size={14} />,
             state:

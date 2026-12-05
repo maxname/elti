@@ -181,7 +181,7 @@ describe("Environments", () => {
   });
 
   it("offers New Profile when there is nothing at all", async () => {
-    list = { profiles: [], defaultProfile: null, checkedAt: Date.now(), loginMissing: null };
+    list = { profiles: [], defaultProfile: null, checkedAt: Date.now(), loginMissing: null, engines: [], lookingForContainers: false, containersCheckedAt: null };
     show();
     await settle();
     expect(screen.getByText("No shells here")).toBeInTheDocument();
@@ -227,6 +227,9 @@ describe("Environments", () => {
       defaultProfile: "w-pwsh",
       checkedAt: Date.now(),
       loginMissing: null,
+      engines: [],
+      lookingForContainers: false,
+      containersCheckedAt: null,
     };
     show("windows");
     await settle();

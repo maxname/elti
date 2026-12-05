@@ -193,12 +193,20 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # crates/sshterm-core/tests/live_docker.rs runs containers of these
+      # images on the runner's Docker; pulled here so a slow registry shows
+      # up as this step, not as a test timing out.
+      - name: Pull the images of the live Docker tests
+        run: docker pull --quiet alpine:3.20 && docker pull --quiet bash:5.2-alpine3.20
+
       - run: cargo test --workspace
         env:
           # Fail, rather than skip, the live sshd tests if sshd is missing,
-          # and the password tests if their account is.
+          # the password tests if their account is, and the Docker tests if
+          # Docker is.
           ELTI_REQUIRE_SSHD: "1"
           ELTI_REQUIRE_PASSWORD_SSHD: "1"
+          ELTI_REQUIRE_DOCKER: "1"
 
   macos:
     name: Rust (macOS)

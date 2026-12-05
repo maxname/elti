@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   SquareTerminal,
   Tag as TagIcon,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -392,8 +393,17 @@ export function tabLabel(tab: Tab): string {
 }
 
 function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
+  // A single local pane in a container has the container's cube.
+  const box = useStore(
+    (s) =>
+      tab.kind === "terminal" &&
+      tab.panes.length === 1 &&
+      tab.panes[0].hostId === null &&
+      s.environments?.profiles.find((p) => p.id === tab.panes[0].profileId)?.group === "container",
+  );
   if (tab.kind === "run") return <Braces size={13} className={active ? "text-ink2" : "text-ink3"} />;
   const color = tabColor(tab);
+  if (!color && box) return <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />;
   if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
   // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.
   const ended = tab.kind === "terminal" && tab.panes.every((pane) => pane.status === "closed" || pane.status === "failed");
@@ -478,6 +488,8 @@ function SideItem({
   label,
   count,
   lamp,
+  warn,
+  warnTone = "warn",
   active,
   onClick,
 }: {
@@ -486,6 +498,10 @@ function SideItem({
   count: number;
   /** Says what is running, when something is. */
   lamp?: string | false;
+  /** Says what is wrong, when something is: an engine that does not answer. */
+  warn?: string | false;
+  /** Red for what the user has to fix (no access), yellow for a wait. */
+  warnTone?: "warn" | "bad";
   active: boolean;
   onClick(): void;
 }) {
@@ -493,6 +509,11 @@ function SideItem({
     <button type="button" aria-current={active ? "page" : undefined} className="side-item" onClick={onClick}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {warn && (
+        <span role="img" aria-label={warn} title={warn} className={cx("flex", warnTone === "bad" ? "text-bad" : "text-warn")}>
+          <TriangleAlert size={12} />
+        </span>
+      )}
       {lamp && (
         <span role="img" aria-label={lamp} title={lamp} className="flex">
           <Lamp tone="good" />
@@ -599,6 +620,33 @@ export function Sidebar() {
               count={source.profiles.length}
               active={environmentFilter === source.group}
               onClick={() => setEnvironmentFilter(source.group)}
+            />
+          ))}
+        </>
+      )}
+      {section === "environments" && (environments?.engines.length ?? 0) > 0 && (
+        <>
+          <SideHeader>{t("containers.heading")}</SideHeader>
+          <SideItem
+            icon={<ProfileMark group="container" size={15} className="" />}
+            label={t("containers.all")}
+            count={environments?.profiles.filter((p) => p.group === "container" && !p.hidden).length ?? 0}
+            active={environmentFilter === "container"}
+            onClick={() => setEnvironmentFilter("container")}
+          />
+          {environments?.engines.map((engine) => (
+            <SideItem
+              key={engine.id}
+              icon={<ProfileMark group="container" size={15} className={engine.problem ? "text-ink3" : ""} />}
+              label={engine.name}
+              count={environments.profiles.filter((p) => p.group === "container" && p.engine === engine.id && !p.hidden).length}
+              warn={
+                engine.problem !== null &&
+                t(`containers.short.${engine.problem.reason.code}` as "containers.short.engineFailed", { ...engine.problem.reason.args, name: engine.name })
+              }
+              warnTone={engine.problem?.reason.code.startsWith("engineNoAccess") || engine.problem?.reason.code === "engineFailed" ? "bad" : "warn"}
+              active={environmentFilter === `engine:${engine.id}`}
+              onClick={() => setEnvironmentFilter(`engine:${engine.id}`)}
             />
           ))}
         </>

@@ -66,6 +66,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   closing: ["terminal", "settings"],
   environments: ["environments"],
   phone: ["mobile"],
+  containers: ["environments"],
 };
 
 /** Which page describes a Tauri command, by the start of its name. */
@@ -85,6 +86,8 @@ const COMMAND_PAGES: [prefix: string, pages: Page[]][] = [
   ["terminal_", ["terminal", "environments"]],
   ["environments_", ["environments"]],
   ["profile_", ["environments"]],
+  ["container_", ["environments"]],
+  ["docker_", ["environments"]],
   ["local_", ["files"]],
   ["sftp_", ["files"]],
   ["connect_", ["hosts"]],

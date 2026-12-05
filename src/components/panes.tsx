@@ -244,7 +244,8 @@ export function GroupRow({
   children,
 }: {
   name: string;
-  count: number;
+  /** Left out where there is nothing to count: an engine that did not answer. */
+  count?: number;
   open: boolean;
   onToggle(): void;
   /** A small icon before the name. */
@@ -298,7 +299,7 @@ export function GroupRow({
         </span>
         {mark}
         <span className="truncate">{name}</span>
-        <span className="tnum font-normal text-ink3">{count}</span>
+        {count !== undefined && <span className="tnum font-normal text-ink3">{count}</span>}
       </button>
       <span className="flex-1" />
       {note && <span className="truncate font-normal text-ink3 group-focus-within/gr:hidden group-hover/gr:hidden">{note}</span>}

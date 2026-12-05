@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, type ForwardStatus, type Host, type PortForward, type Snippet, type Vault, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
-import { macList } from "../test/environments";
+import { dockerList, macList } from "../test/environments";
 import { HOME, useStore } from "../lib/store";
 import { WindowChrome } from "./chrome";
 import { Palette, fuzzy } from "./Palette";
@@ -481,6 +481,15 @@ describe("environments in the palette", () => {
     expect(rows()).not.toContain("bash");
     expect(rows()).not.toContain("fish");
     expect(rows()).toContain("zsh");
+  });
+
+  it("offers the running containers, with their shell, image and engine", () => {
+    useStore.setState({ environments: dockerList() });
+    renderPalette("postgres");
+    expect(selected()).toHaveTextContent("postgres-16");
+    expect(selected()).toHaveTextContent("sh in postgres:16-alpine · Docker Desktop");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "migrate" } });
+    expect(rows()).not.toContain("migrate");
   });
 
   it("goes to Environments", () => {

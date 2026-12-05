@@ -88,7 +88,9 @@
     "timeout": "连接 {{target}} 超时",
     "cancelled": "已取消",
     "unsupported": {
-      "aLocalTerminal": "此平台不支持本地终端"
+      "aLocalTerminal": "此平台不支持本地终端",
+      "containers": "此设备无法打开容器",
+      "dockerDesktop": "此设备无法打开 Docker Desktop"
     },
     "ssh": {
       "disconnected": "服务器关闭了连接",
@@ -170,7 +172,9 @@
       "keyName": "必须填写密钥名称",
       "snippetName": "必须填写代码片段名称",
       "profileName": "必须填写配置文件名称",
-      "command": "必须填写命令"
+      "command": "必须填写命令",
+      "container": "请选择一个容器",
+      "shellCommand": "需要填写要运行的 shell"
     },
     "cannotReadFile": "无法读取 {{path}}：{{reason}}",
     "cannotWriteFile": "无法写入 {{path}}：{{reason}}",
@@ -245,7 +249,24 @@
     "environmentGone": "{{program}} 已不存在：请重新查找 shell",
     "cannotStart": "无法启动 {{name}}：{{reason}}",
     "exitedAtOnce": "{{name}} 刚启动就结束了，退出代码为 {{code}}",
-    "noEnvironment": "没有可以打开的本地 shell"
+    "noEnvironment": "没有可以打开的本地 shell",
+    "containerNotRunning": "{{name}} 没有在运行",
+    "containerStopped": "容器 {{name}} 已停止",
+    "containerRemoved": "容器 {{name}} 已被删除",
+    "containerEngineLost": "{{engine}} 停止了响应，{{name}} 中的 shell 随之结束",
+    "containerCliMissing": "未安装 {{program}}：Elti 要用它在 {{engine}} 的容器中打开 shell",
+    "containerStartFailed": "{{name}} 未能启动：{{reason}}",
+    "containerStartTimeout": "{{name}} 未能及时启动",
+    "containerGone": "{{name}} 已没有对应的容器",
+    "noBash": "{{name}} 中没有 bash，所以 Elti 打开了 sh",
+    "dockerDesktopNotOpened": "无法打开 Docker Desktop：{{reason}}",
+    "dockerDesktopNotRunning": "{{name}} 没有在运行",
+    "engineNotRunning": "{{name}} 没有在运行",
+    "engineNotRunningStart": "{{name}} 没有在运行：用 {{start}} 启动它",
+    "engineNoAccessGroup": "无权访问 {{path}}：你的用户不在 docker 组中",
+    "engineNoAccess": "无权访问 {{path}}",
+    "engineNotAnswering": "{{name}} 没有及时响应",
+    "engineFailed": "{{name}} 未能列出容器：{{reason}}"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -285,7 +306,9 @@
     "GB": "{{value}} GB",
     "TB": "{{value}} TB",
     "seconds": "{{count}} 秒",
-    "minutes": "{{count}} 分钟"
+    "minutes": "{{count}} 分钟",
+    "hours": "{{count}} 小时",
+    "days": "{{count}} 天"
   },
   "when": {
     "justNow": "刚刚",
@@ -668,7 +691,8 @@
     "resultCount_other": "{{count}} 个结果",
     "goEnvironments": "前往环境",
     "splitRight": "向右分屏",
-    "commandIn": "{{folder}} 中的 {{command}}"
+    "commandIn": "{{folder}} 中的 {{command}}",
+    "inContainer": "{{image}} 中的 {{shell}} · {{engine}}"
   },
   "cli": {
     "alreadyInstalled": "elti 命令已安装",
@@ -1453,7 +1477,9 @@
       "endedBySignal": "Shell 被信号 {{signal}} 终止，没有退出代码。连接并未中断。",
       "noExitCode": "服务器关闭了会话，但未给出退出代码。连接并未中断。",
       "reconnected": "已于 {{time}} 重新连接。",
-      "restarted": "已于 {{time}} 重启。"
+      "restarted": "已于 {{time}} 重启。",
+      "containerStopped": "容器于 {{time}} 停止（退出代码 {{code}}）。",
+      "containerStoppedNoCode": "容器于 {{time}} 停止。"
     },
     "noReply": "{{after}}无响应",
     "latency": "服务器的响应时间",
@@ -1486,7 +1512,32 @@
     "onMac": "这台 Mac",
     "onComputer": "这台电脑",
     "onPc": "此电脑",
-    "onPhone": "这部手机"
+    "onPhone": "这部手机",
+    "notes": {
+      "noBash": "这个容器中没有 bash，所以 Elti 打开了 sh。"
+    },
+    "container": {
+      "stoppedTitle": "容器 {{name}} 已于 {{time}} 停止。",
+      "why": {
+        "oom": "退出代码为 {{code}}：内存不足。",
+        "killed": "退出代码为 {{code}}：内存不足或被强行终止。",
+        "terminated": "退出代码为 {{code}}：它被要求停止。",
+        "done": "退出代码为 0：它完成了工作。",
+        "failed": "退出代码为 {{code}}。"
+      },
+      "stoppedNote": "里面的 shell 随之停止。Elti 不会自行启动容器。",
+      "notRunningTitle": "{{name}} 没有在运行。",
+      "notRunningNote": "Elti 不会自行启动容器。",
+      "removedTitle": "容器 {{name}} 已被删除。",
+      "removedNote": "里面的 shell 也随之消失。",
+      "startAndReopen": "启动并重新打开",
+      "exited": "已退出（{{code}}）",
+      "asRoot": "以 root 身份",
+      "inContainer": "{{image}} 中的 {{shell}}",
+      "engineLostTitle": "{{engine}} 停止了响应，{{name}} 中的 shell 随之结束。",
+      "engineLostNote": "{{engine}} 重新运行后，点按“重新打开”即可再次打开 shell。",
+      "reopen": "重新打开"
+    }
   },
   "connect": {
     "title": "正在连接 {{host}}",
@@ -1781,7 +1832,8 @@
       "wsl": "WSL",
       "visualStudio": "Visual Studio",
       "unixTools": "Git、MSYS2、Cygwin",
-      "custom": "自定义"
+      "custom": "自定义",
+      "container": "容器"
     },
     "foundFrom": "来自 {{sources}}",
     "tabsOpen_other": "{{count}} 个标签页已打开",
@@ -1902,5 +1954,155 @@
     "settings": "设置",
     "back": "返回",
     "sessions_other": "{{count}} 个会话"
+  },
+  "containers": {
+    "title": "所有容器",
+    "heading": "容器",
+    "all": "所有容器",
+    "refresh": "重新查看",
+    "columns": {
+      "name": "名称",
+      "image": "镜像",
+      "shell": "Shell",
+      "ports": "端口",
+      "status": "状态"
+    },
+    "status": {
+      "running": "运行中，{{span}}",
+      "runningNow": "运行中",
+      "exited": "已退出（{{code}}），{{span}}前",
+      "exitedNow": "已退出（{{code}}）",
+      "restarting": "正在重启（{{count}}）",
+      "paused": "已暂停",
+      "created": "已创建",
+      "dead": "已失效",
+      "removing": "正在删除",
+      "gone": "不存在",
+      "unknown": "–"
+    },
+    "noBash": "没有 bash",
+    "where": {
+      "context": "上下文 {{name}}",
+      "rootless": "rootless，{{socket}}",
+      "machine": "Podman 虚拟机"
+    },
+    "engines": {
+      "dockerDesktopNotRunning": {
+        "title": "{{name}} 没有在运行。",
+        "text": "它一启动，容器就会显示在这里。"
+      },
+      "engineNotRunning": {
+        "title": "{{name}} 没有在运行。",
+        "text": "它启动后，Elti 会自行发现并列出其中的容器。"
+      },
+      "engineNotRunningStart": {
+        "title": "{{name}} 没有在运行。",
+        "text": "用 {{start}} 启动它。Elti 会自行发现并列出其中的容器。"
+      },
+      "engineNoAccessGroup": {
+        "title": "无权访问 {{path}}。",
+        "text": "你的用户不在 docker 组中。请将其加入，然后注销并重新登录："
+      },
+      "engineNoAccess": {
+        "title": "无权访问 {{path}}。",
+        "text": "你的用户无法使用 {{name}} 的套接字。"
+      },
+      "engineNotAnswering": {
+        "title": "{{name}} 没有响应。",
+        "text": "Elti 请求了容器列表，但没有及时收到回复。"
+      },
+      "engineFailed": {
+        "title": "{{name}} 未能列出容器。",
+        "text": "它说：{{reason}}"
+      }
+    },
+    "short": {
+      "dockerDesktopNotRunning": "{{name}} 没有在运行",
+      "engineNotRunning": "{{name}} 没有在运行",
+      "engineNotRunningStart": "{{name}} 没有在运行",
+      "engineNoAccessGroup": "无权访问 {{name}}",
+      "engineNoAccess": "无权访问 {{name}}",
+      "engineNotAnswering": "{{name}} 没有响应",
+      "engineFailed": "{{name}} 没有响应"
+    },
+    "looking": "正在查找容器…",
+    "lookingText": "Docker 启动时响应较慢。它一响应，容器就会显示在这里。",
+    "openDockerDesktop": "打开 Docker Desktop",
+    "copyCommand": "拷贝命令",
+    "copied": "已拷贝",
+    "hideStopped": "隐藏已停止的",
+    "showStopped": "显示已停止的",
+    "count_other": "{{count}} 个容器",
+    "none": "没有容器",
+    "running_other": "{{count}} 个运行中",
+    "stopped_other": "{{count}} 个已停止",
+    "updatesByItself": "自动更新",
+    "empty": {
+      "title": "这里没有容器",
+      "text": "这台电脑上既没有 Docker，也没有 Podman。",
+      "textMac": "这台 Mac 上既没有 Docker，也没有 Podman。",
+      "textWindows": "这台电脑上既没有 Docker，也没有 Podman。",
+      "install": "安装 Docker Desktop、OrbStack、colima 或 Podman 后，其中的容器会自动显示在这里。"
+    },
+    "notFound": "未找到 Docker 和 Podman",
+    "details": {
+      "container": "容器",
+      "id": "ID",
+      "started": "启动于",
+      "stopped": "停止于",
+      "ports": "端口",
+      "compose": "Compose",
+      "image": "镜像",
+      "shell": "Shell",
+      "program": "程序",
+      "user": "用户",
+      "startsIn": "起始位置",
+      "programBash": "bash，容器中有",
+      "programSh": "sh：容器中没有 bash",
+      "programBashThenSh": "有 bash 时用 bash，否则用 sh",
+      "programChosenSh": "sh",
+      "fromImage": "{{value}}，来自镜像",
+      "asImage": "按镜像的设置",
+      "root": "root",
+      "profile": "配置文件",
+      "follows": "跟随",
+      "followsService": "compose 服务 {{service}}",
+      "followsName": "容器名称 {{name}}",
+      "rebuiltService": "重新构建的容器会保留配置文件：你设置的名称、用户和文件夹跟随服务，而不是 ID。",
+      "rebuiltName": "以相同名称重新创建的容器会保留配置文件：你设置的名称、用户和文件夹跟随名称，而不是 ID。",
+      "where": "位置",
+      "engine": "引擎",
+      "context": "上下文",
+      "socket": "套接字",
+      "gone": "这个配置文件现在没有对应的容器：可能已被删除，或尚未创建。",
+      "engineDown": "{{name}} 没有响应，因此无法知道容器是否还在。"
+    },
+    "sheet": {
+      "runs": "运行",
+      "aCommand": "命令",
+      "inContainer": "在容器中",
+      "where": "位置",
+      "container": "容器",
+      "composeService": "Compose 服务 {{project}} › {{service}}",
+      "containerName": "容器 {{name}}",
+      "followsService": "跟随服务，因此重新构建的容器会以同样方式打开。当前为 {{name}}。",
+      "followsName": "跟随名称：以相同名称重新创建的容器会以同样方式打开。",
+      "shell": "Shell",
+      "bashThenSh": "bash，否则 sh",
+      "sh": "sh",
+      "other": "其他…",
+      "shellHint": "如果容器中没有 bash，Elti 会打开 sh，并在第一行说明。",
+      "otherHint": "在容器中按原样运行，参数像 shell 那样拆分。",
+      "user": "用户",
+      "fromImage": "来自镜像（{{value}}）",
+      "fromImagePlain": "来自镜像",
+      "asRoot": "以 root 身份",
+      "startsIn": "起始位置",
+      "hideProfile": "隐藏配置文件",
+      "noEngine": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
+      "noEngineMac": "Elti 在这台 Mac 上没有找到 Docker 或 Podman。",
+      "noEngineWindows": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
+      "noContainer": "这个引擎没有容器。"
+    }
   }
 }

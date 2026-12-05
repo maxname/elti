@@ -92,7 +92,9 @@
     "timeout": "connection to {{target}} timed out",
     "cancelled": "cancelled",
     "unsupported": {
-      "aLocalTerminal": "a local terminal is not available on this platform"
+      "aLocalTerminal": "a local terminal is not available on this platform",
+      "containers": "containers cannot be opened on this device",
+      "dockerDesktop": "Docker Desktop cannot be opened on this device"
     },
     "ssh": {
       "disconnected": "the server closed the connection",
@@ -174,7 +176,9 @@
       "keyName": "key name is required",
       "snippetName": "snippet name is required",
       "profileName": "profile name is required",
-      "command": "command is required"
+      "command": "command is required",
+      "container": "choose a container",
+      "shellCommand": "the shell to run is required"
     },
     "cannotReadFile": "cannot read {{path}}: {{reason}}",
     "cannotWriteFile": "cannot write {{path}}: {{reason}}",
@@ -249,7 +253,24 @@
     "environmentGone": "{{program}} is not there any more: look for shells again",
     "cannotStart": "{{name}} could not be started: {{reason}}",
     "exitedAtOnce": "{{name}} ended as soon as it started, with code {{code}}",
-    "noEnvironment": "there is no local shell to open"
+    "noEnvironment": "there is no local shell to open",
+    "containerNotRunning": "{{name}} is not running",
+    "containerStopped": "the container {{name}} stopped",
+    "containerRemoved": "the container {{name}} was removed",
+    "containerEngineLost": "{{engine}} stopped answering, and the shell in {{name}} ended with it",
+    "containerCliMissing": "{{program}} is not installed: Elti opens a shell in a container of {{engine}} with it",
+    "containerStartFailed": "{{name}} did not start: {{reason}}",
+    "containerStartTimeout": "{{name}} did not start in time",
+    "containerGone": "there is no container for {{name}} any more",
+    "noBash": "bash is not in {{name}}, so Elti opened sh",
+    "dockerDesktopNotOpened": "Docker Desktop could not be opened: {{reason}}",
+    "dockerDesktopNotRunning": "{{name}} is not running",
+    "engineNotRunning": "{{name}} is not running",
+    "engineNotRunningStart": "{{name}} is not running: start it with {{start}}",
+    "engineNoAccessGroup": "no access to {{path}}: add yourself to the docker group",
+    "engineNoAccess": "no access to {{path}}",
+    "engineNotAnswering": "{{name}} did not answer in time",
+    "engineFailed": "{{name}} did not list its containers: {{reason}}"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -289,7 +310,9 @@
     "GB": "{{value}} GB",
     "TB": "{{value}} TB",
     "seconds": "{{count}} s",
-    "minutes": "{{count}} min"
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "days": "{{count}} d"
   },
   "when": {
     "justNow": "Just now",
@@ -692,7 +715,8 @@
     "resultCount_other": "{{count}} results",
     "goEnvironments": "Go to Environments",
     "splitRight": "Split Right",
-    "commandIn": "{{command}} in {{folder}}"
+    "commandIn": "{{command}} in {{folder}}",
+    "inContainer": "{{shell}} in {{image}} · {{engine}}"
   },
   "cli": {
     "alreadyInstalled": "The elti command is already installed",
@@ -1541,7 +1565,9 @@
       "endedBySignal": "The shell was ended by signal {{signal}}, without an exit code. The connection was not lost.",
       "noExitCode": "The server closed the session without an exit code. The connection was not lost.",
       "reconnected": "Reconnected at {{time}}.",
-      "restarted": "Restarted at {{time}}."
+      "restarted": "Restarted at {{time}}.",
+      "containerStopped": "The container stopped at {{time}} (exit code {{code}}).",
+      "containerStoppedNoCode": "The container stopped at {{time}}."
     },
     "noReply": "No reply for {{after}}",
     "latency": "How long the server takes to answer",
@@ -1577,7 +1603,32 @@
     "onMac": "this Mac",
     "onComputer": "this computer",
     "onPc": "this PC",
-    "onPhone": "this phone"
+    "onPhone": "this phone",
+    "notes": {
+      "noBash": "bash is not in this container, so Elti opened sh."
+    },
+    "container": {
+      "stoppedTitle": "The container {{name}} stopped at {{time}}.",
+      "why": {
+        "oom": "Its exit code is {{code}}: it ran out of memory.",
+        "killed": "Its exit code is {{code}}: it ran out of memory or was killed.",
+        "terminated": "Its exit code is {{code}}: it was asked to stop.",
+        "done": "Its exit code is 0: it finished its work.",
+        "failed": "Its exit code is {{code}}."
+      },
+      "stoppedNote": "The shell inside stopped with it. Elti does not start containers by itself.",
+      "notRunningTitle": "{{name}} is not running.",
+      "notRunningNote": "Elti does not start containers by itself.",
+      "removedTitle": "The container {{name}} was removed.",
+      "removedNote": "The shell inside went with it.",
+      "startAndReopen": "Start and Reopen",
+      "exited": "Exited ({{code}})",
+      "asRoot": "as root",
+      "inContainer": "{{shell}} in {{image}}",
+      "engineLostTitle": "{{engine}} stopped answering, and the shell in {{name}} ended with it.",
+      "engineLostNote": "Once {{engine}} is running again, Reopen opens the shell anew.",
+      "reopen": "Reopen"
+    }
   },
   "connect": {
     "title": "Connecting to {{host}}",
@@ -1893,7 +1944,8 @@
       "wsl": "WSL",
       "visualStudio": "Visual Studio",
       "unixTools": "Git, MSYS2, Cygwin",
-      "custom": "Custom"
+      "custom": "Custom",
+      "container": "Containers"
     },
     "foundFrom": "from {{sources}}",
     "tabsOpen_one": "{{count}} tab open",
@@ -2023,5 +2075,158 @@
     "back": "Back",
     "sessions_one": "{{count}} session",
     "sessions_other": "{{count}} sessions"
+  },
+  "containers": {
+    "title": "All Containers",
+    "heading": "Containers",
+    "all": "All Containers",
+    "refresh": "Look Again",
+    "columns": {
+      "name": "Name",
+      "image": "Image",
+      "shell": "Shell",
+      "ports": "Ports",
+      "status": "Status"
+    },
+    "status": {
+      "running": "Running, {{span}}",
+      "runningNow": "Running",
+      "exited": "Exited ({{code}}) {{span}} ago",
+      "exitedNow": "Exited ({{code}})",
+      "restarting": "Restarting ({{count}})",
+      "paused": "Paused",
+      "created": "Created",
+      "dead": "Dead",
+      "removing": "Being removed",
+      "gone": "Not there",
+      "unknown": "–"
+    },
+    "noBash": "no bash",
+    "where": {
+      "context": "context {{name}}",
+      "rootless": "rootless, {{socket}}",
+      "machine": "Podman machine"
+    },
+    "engines": {
+      "dockerDesktopNotRunning": {
+        "title": "{{name}} is not running.",
+        "text": "Its containers show up here as soon as it starts."
+      },
+      "engineNotRunning": {
+        "title": "{{name}} is not running.",
+        "text": "Elti notices by itself when it starts and lists its containers."
+      },
+      "engineNotRunningStart": {
+        "title": "{{name}} is not running.",
+        "text": "Start it with {{start}}. Elti notices by itself and lists its containers."
+      },
+      "engineNoAccessGroup": {
+        "title": "No access to {{path}}.",
+        "text": "Your user is not in the docker group. Add it, then sign out and back in:"
+      },
+      "engineNoAccess": {
+        "title": "No access to {{path}}.",
+        "text": "Your user may not use the socket of {{name}}."
+      },
+      "engineNotAnswering": {
+        "title": "{{name}} does not answer.",
+        "text": "Elti asked for its containers and heard nothing back in time."
+      },
+      "engineFailed": {
+        "title": "{{name}} did not list its containers.",
+        "text": "It said: {{reason}}"
+      }
+    },
+    "short": {
+      "dockerDesktopNotRunning": "{{name}} is not running",
+      "engineNotRunning": "{{name}} is not running",
+      "engineNotRunningStart": "{{name}} is not running",
+      "engineNoAccessGroup": "No access to {{name}}",
+      "engineNoAccess": "No access to {{name}}",
+      "engineNotAnswering": "{{name}} does not answer",
+      "engineFailed": "{{name}} did not answer"
+    },
+    "looking": "Looking for containers…",
+    "lookingText": "Docker answers slowly while it starts. Containers show up here as soon as it answers.",
+    "openDockerDesktop": "Open Docker Desktop",
+    "copyCommand": "Copy Command",
+    "copied": "Copied",
+    "hideStopped": "Hide Stopped",
+    "showStopped": "Show Stopped",
+    "count_one": "{{count}} container",
+    "count_other": "{{count}} containers",
+    "none": "No containers",
+    "running_one": "{{count}} running",
+    "running_other": "{{count}} running",
+    "stopped_one": "{{count}} stopped",
+    "stopped_other": "{{count}} stopped",
+    "updatesByItself": "Updates by itself",
+    "empty": {
+      "title": "No containers here",
+      "text": "Neither Docker nor Podman is on this computer.",
+      "textMac": "Neither Docker nor Podman is on this Mac.",
+      "textWindows": "Neither Docker nor Podman is on this PC.",
+      "install": "Install Docker Desktop, OrbStack, colima or Podman, and their containers show up here by themselves."
+    },
+    "notFound": "Docker and Podman not found",
+    "details": {
+      "container": "Container",
+      "id": "ID",
+      "started": "Started",
+      "stopped": "Stopped",
+      "ports": "Ports",
+      "compose": "Compose",
+      "image": "Image",
+      "shell": "Shell",
+      "program": "Program",
+      "user": "User",
+      "startsIn": "Starts in",
+      "programBash": "bash, found in the container",
+      "programSh": "sh: the container has no bash",
+      "programBashThenSh": "bash if the container has it, else sh",
+      "programChosenSh": "sh",
+      "fromImage": "{{value}}, from the image",
+      "asImage": "As the image says",
+      "root": "root",
+      "profile": "Profile",
+      "follows": "Follows",
+      "followsService": "compose service {{service}}",
+      "followsName": "container name {{name}}",
+      "rebuiltService": "A rebuilt container keeps its profile: the name, user and folder you set stay with the service, not with the ID.",
+      "rebuiltName": "A container made anew with the same name keeps its profile: the name, user and folder you set stay with the name, not with the ID.",
+      "where": "Where",
+      "engine": "Engine",
+      "context": "Context",
+      "socket": "Socket",
+      "gone": "There is no container for this profile now: removed since, or not made yet.",
+      "engineDown": "{{name}} is not answering, so whether the container is there is not known."
+    },
+    "sheet": {
+      "runs": "Runs",
+      "aCommand": "A command",
+      "inContainer": "In a container",
+      "where": "Where",
+      "container": "Container",
+      "composeService": "Compose service {{project}} › {{service}}",
+      "containerName": "Container {{name}}",
+      "followsService": "Follows the service, so a rebuilt container opens the same way. Now it is {{name}}.",
+      "followsName": "Follows the name: a container made anew with the same name opens the same way.",
+      "shell": "Shell",
+      "bashThenSh": "bash, then sh",
+      "sh": "sh",
+      "other": "Other…",
+      "shellHint": "If the container has no bash, Elti opens sh and says so in the first line.",
+      "otherHint": "Run in the container as it is, split as a shell would.",
+      "user": "User",
+      "fromImage": "From the image ({{value}})",
+      "fromImagePlain": "From the image",
+      "asRoot": "As root",
+      "startsIn": "Starts in",
+      "hideProfile": "Hide Profile",
+      "noEngine": "Elti found no Docker or Podman on this computer.",
+      "noEngineMac": "Elti found no Docker or Podman on this Mac.",
+      "noEngineWindows": "Elti found no Docker or Podman on this PC.",
+      "noContainer": "This engine has no containers."
+    }
   }
 }
