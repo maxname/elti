@@ -445,6 +445,7 @@ mod tests {
                     agent_socket: None,
                     containers_sudo: None,
                     monitor_off: None,
+                    transport: None,
                 })
                 .unwrap();
         }

@@ -353,6 +353,8 @@ export interface HostSample {
   disk: { mount: string; percent: number } | null;
 }
 
+export type SerialConfig = {kind:"serial";baud:number;dataBits:number;stopBits:number;parity:"none"|"even"|"odd";flow:"none"|"hardware"|"software"};
+export type HostTransport = {kind:"ssh"}|{kind:"telnet"}|SerialConfig;
 export interface Host {
   id: Id;
   label: string;
@@ -372,6 +374,7 @@ export interface Host {
   agentSocket?: string | null;
   containersSudo?: boolean;
   monitorOff?: boolean;
+  transport?: HostTransport;
   lastConnectedAt: number | null;
   updatedAt: number;
 }
@@ -545,6 +548,7 @@ export interface HostInput {
   agentSocket?: string | null;
   containersSudo?: boolean;
   monitorOff?: boolean;
+  transport?: HostTransport;
 }
 
 export interface ForwardInput {
@@ -988,6 +992,8 @@ export const api = {
 
   vault: () => invoke<Vault>("vault_snapshot"),
   hostMonitor: (id: Id) => invoke<HostSample | null>("host_monitor", { id }),
+  serialPorts: () => invoke<string[]>("serial_ports"),
+  terminalBreak: (id:Id) => invoke<void>("terminal_break",{id}),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),

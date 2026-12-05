@@ -347,6 +347,7 @@ mockIPC(
           { line: 5, host: "", port: 22, hashed: true, algorithm: "ssh-ed25519", fingerprint: "SHA256:Re8Ty1Ui4Op7As0Df3Gh6Jk9Lz2Xc5Vb8Nm1Qw4Er7T", state: "hashed" },
           { line: 6, host: "*.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "", state: "pattern" },
         ];
+      case "serial_ports": return ["/dev/cu.usbserial-110"];
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
       case "cast_active": return true;
       case "terminal_open_ssh": {
@@ -531,6 +532,18 @@ async function main() {
       store.openTerminal(HOSTS[1]);
       await vaultScene("hosts", "web-01");
       break;
+    case "serialEditor": {
+      await vaultScene("hosts");
+      store.requestVaultSheet("newHost");
+      await until(() => !!document.querySelector("#host-protocol"));
+      const protocol = document.querySelector<HTMLSelectElement>("#host-protocol")!;
+      protocol.value = "serial";
+      protocol.dispatchEvent(new Event("change", {bubbles:true}));
+      await wait(100);
+      type(document.querySelector<HTMLInputElement>("#host-label")!, "Console");
+      type(document.querySelector<HTMLInputElement>("#host-address")!, "/dev/cu.usbserial-110");
+      break;
+    }
     case "hostEditor":
       await vaultScene("hosts", "db-primary");
       press(t("common.editEllipsis"));

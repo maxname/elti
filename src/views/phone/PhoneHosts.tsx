@@ -63,7 +63,7 @@ export function PhoneHosts() {
     return out;
   }, [tabs]);
 
-  const samples = useHostMonitor(groups.flatMap(group => group.hosts.filter(host => !host.monitorOff && liveness.get(host.id) === "connected").map(host => host.id)));
+  const samples = useHostMonitor(groups.flatMap(group => group.hosts.filter(host => (!host.transport || host.transport.kind==="ssh") && !host.monitorOff && liveness.get(host.id) === "connected").map(host => host.id)));
 
   /** A tap on a host: back to its session when one is open, otherwise a new one. */
   const connect = (host: Host) => {

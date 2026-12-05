@@ -125,7 +125,9 @@ export function formatDateTimeCompact(timestamp: number): string {
 }
 
 /** `user@address`, with the port only when it is not 22. */
-export function hostTarget(host: { username: string; address: string; port: number }): string {
+export function hostTarget(host: { username: string; address: string; port: number; transport?: {kind:string} }): string {
+  if (host.transport?.kind === "serial") return host.address;
+  if (host.transport?.kind === "telnet") return `${host.address.includes(":") && !host.address.startsWith("[") ? `[${host.address}]` : host.address}:${host.port}`;
   const port = host.port === 22 ? "" : `:${host.port}`;
   return `${host.username}@${host.address}${port}`;
 }
