@@ -52,6 +52,40 @@ jobs:
 
       - run: pnpm build
 
+  # Rulesets do not count job checks from workflow_dispatch. Publish the
+  # actual job results as commit statuses for the automated screenshot PR.
+  screenshot-statuses:
+    name: Screenshot PR statuses
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/site/screenshots' }}
+    needs: [frontend, rust, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FRONTEND: ${{ needs.frontend.result }}
+      RUST_LINUX: ${{ needs.rust.result }}
+      RUST_MACOS: ${{ needs.macos.result }}
+      WINDOWS: ${{ needs.windows.result }}
+    steps:
+      - run: |
+          report() {
+            local context="$1" state=failure
+            if [ "$2" = success ]; then
+              state=success
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+              -f context="$context" -f state="$state" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              --jq '.context + ": " + .state'
+          }
+
+          report Frontend "$FRONTEND"
+          report 'Rust (Linux)' "$RUST_LINUX"
+          report 'Rust (macOS)' "$RUST_MACOS"
+          report Windows "$WINDOWS"
+
   # Every screen in every language, at the window's default size, in
   # Chromium: fails when a label, button, column heading or date is wider than
   # its box (docs/ui-rules.md §11, "Подписи на всех языках").
