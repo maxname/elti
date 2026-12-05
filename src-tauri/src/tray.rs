@@ -277,7 +277,8 @@ mod taskbar {
     }
 
     /// Watches the taskbar's colour: Windows writes it under Personalize when
-    /// the mode changes, and the menu is built again, the glyph with it.
+    /// the mode changes, and the menu is built again, the glyph with it. The
+    /// thread waits for as long as Elti runs; it ends with the process.
     pub fn watch(app: &AppHandle) {
         let app = app.clone();
         let started = std::thread::Builder::new()
@@ -293,6 +294,9 @@ mod taskbar {
                     log::info!("the taskbar's colour cannot be watched");
                     return;
                 }
+                // Other values live under the key too (the apps' mode, the
+                // accent colour): only a taskbar turned light or dark counts.
+                let mut was = light();
                 // SAFETY: an open key; no event, so each call waits for the next change.
                 while unsafe {
                     RegNotifyChangeKeyValue(
@@ -304,7 +308,11 @@ mod taskbar {
                     )
                 } == 0
                 {
-                    super::refresh(&app);
+                    let now = light();
+                    if now != was {
+                        was = now;
+                        super::refresh(&app);
+                    }
                 }
                 // SAFETY: the key opened above, closed once.
                 unsafe { RegCloseKey(key) };
