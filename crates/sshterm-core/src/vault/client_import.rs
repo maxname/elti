@@ -157,6 +157,7 @@ impl Vault {
                 agent_access: false,
                 forward_agent: false,
                 containers_sudo: false,
+                shell_integration: true,
                 last_connected_at: None,
                 updated_at: now,
             });
