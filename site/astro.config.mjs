@@ -60,6 +60,7 @@ export default defineConfig({
           items: [
             { slug: "docs" },
             { slug: "docs/install" },
+            { slug: "docs/compare" },
             { slug: "docs/mobile" },
           ],
         },
