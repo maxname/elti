@@ -513,7 +513,7 @@ const zh: Copy = {
   },
   build: {
     title: "开源。目前需要从源代码构建。",
-    text: "Elti 目前为 0.1 版，还没有可下载的版本。Windows 和 iOS 版已在计划中，内核在编写时就考虑了它们，但目前只在 macOS 上构建和测试。",
+    text: "Elti 目前为 0.1 版，还没有可下载的版本。它运行在 macOS 上。Windows 版即将推出：CI 会在 Windows 上构建并测试 Elti，但还没有人在那里亲手试用过。iOS 版已在计划中，内核在编写时就考虑了它。",
     needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及 Xcode 命令行工具。",
     docs: "安装指南",
   },

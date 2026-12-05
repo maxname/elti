@@ -1,12 +1,14 @@
 // The machine in front of the user is "this PC" on Windows, as Windows calls
 // itself, where elsewhere the words say "this computer" (src/lib/platform.ts,
 // `onThisMachine`). Every such text has its Windows twin beside it, in each
-// language; in Russian Windows says «этот компьютер», so the twin is the same.
+// language; in Russian Windows says «этот компьютер», so the twin is the same,
+// and in Chinese 此电脑 as a name, 这台电脑 in a sentence (docs/i18n-glossary.md).
 
 import { describe, expect, it } from "vitest";
 
 import en from "./en.json";
 import ru from "./ru.json";
+import zh from "./zh-Hans.json";
 
 /** The interface's code, where the texts are picked by key, and the core's, which picks the codes of errors. */
 const SOURCES = Object.values(
@@ -54,6 +56,9 @@ function asOnAPc(text: string): string {
 describe("a text naming this computer", () => {
   const english = texts(en);
   const russian = texts(ru);
+  const chinese = texts(zh);
+  /** Chinese keeps only the `_other` form of a plural. */
+  const inChinese = (key: string) => chinese.get(key) ?? chinese.get(key.replace(/_(?:one|few|many)$/, "_other"));
   const named = [...english].filter(([path, text]) => COMPUTER.test(text) && !PER_SYSTEM.has(path));
 
   it("is found: the check below has something to check", () => {
@@ -65,6 +70,7 @@ describe("a text naming this computer", () => {
     expect(twin, `no Windows words beside ${path}`).toBeDefined();
     expect(english.get(twin!)).toBe(asOnAPc(english.get(path)!));
     expect(russian.get(twin!)).toBe(russian.get(path));
+    expect([inChinese(path), "此电脑"]).toContain(inChinese(twin!));
   });
 
   it.each(named.map(([path]) => path))("%s has its Windows twin picked somewhere", (path) => {
