@@ -1,9 +1,11 @@
 //! What the native menus say, in a given language: the titles of the macOS
-//! menu bar, and the lines of the menu bar item's menu. Kept apart from the
-//! code that builds the system menus (`menu.rs`, `tray.rs`, macOS only), so
-//! that it is tested on every platform.
+//! menu bar, and the lines of the menu of the menu bar item (on Windows, of
+//! the icon in the system tray). Kept apart from the code that builds the
+//! system menus (`menu.rs`, `tray.rs`, macOS and Windows only), so that it
+//! is tested on every platform.
 
-// Off macOS only the tests use the menu bar item's part.
+// Off macOS only the tests use the menu bar's part, and off macOS and
+// Windows the tray's too.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use serde::Deserialize;

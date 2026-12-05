@@ -4,16 +4,22 @@
 //!
 //! Items the frontend acts on are forwarded as a `menu` event carrying the
 //! item's id. Other platforms have no menu bar; there the frontend binds the
-//! same actions to keys itself.
+//! same actions to keys itself. On Windows only the handler is installed,
+//! for the menu of the icon in the system tray (tray.rs).
 
+#[cfg(target_os = "macos")]
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter};
 
+#[cfg(target_os = "macos")]
 use crate::menu_text::app_menu;
-use crate::{cli_install, i18n, settings_window};
+use crate::settings_window;
+#[cfg(target_os = "macos")]
+use crate::{cli_install, i18n};
 
 /// Puts the menu bar up in the language the shell speaks now; called again
 /// when the language changes. The handler is set up once, in `install`.
+#[cfg(target_os = "macos")]
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let text = app_menu(i18n::current());
     let new_terminal = MenuItemBuilder::with_id("new-local-terminal", &text.new_local_terminal)
@@ -88,6 +94,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
     build(app)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
@@ -99,6 +106,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             crate::quit::request(app, crate::quit::Path::Menu);
             return;
         }
+        // Lock Vault is in the menu bar, a Mac's.
+        #[cfg(target_os = "macos")]
         if id == "lock-vault" {
             crate::lock::lock_now(app);
             return;

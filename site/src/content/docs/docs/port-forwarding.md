@@ -42,6 +42,8 @@ In **Settings › General**:
 - **Show the tunnels in the menu bar**: turned off, the icon leaves the menu bar.
 - **Keep the tunnels running after the window is closed** is on by default: closing the window then only hides it, and tunnels and open sessions go on until you quit Elti.
 
+On Windows the icon sits in the system tray, in white or black to suit the taskbar. A right click opens the same menu, a left click brings Elti back, and the number of tunnels running is in its tooltip. The settings are **Show the tunnels in the system tray** and **Keep the tunnels running after the window is closed**; the second needs the first, since only the icon can bring a hidden window back. Opening Elti again while it runs brings its window back too.
+
 Locking the vault leaves running tunnels alone unless **Keep open sessions and tunnels running** is turned off in Settings › Vault.
 
 ## For agents

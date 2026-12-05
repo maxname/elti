@@ -14,14 +14,17 @@ mod login_item;
 mod mac_auth;
 #[cfg(target_os = "macos")]
 mod mac_quit;
-#[cfg(target_os = "macos")]
+// The menus' handler everywhere there is a tray; the menu bar only on a Mac.
+#[cfg(any(target_os = "macos", windows))]
 mod menu;
 mod menu_text;
 mod prompts;
 mod quit;
 mod settings_window;
-#[cfg(target_os = "macos")]
+// The menu bar item on a Mac, the icon in the system tray on Windows.
+#[cfg(any(target_os = "macos", windows))]
 mod tray;
+mod tray_glyph;
 mod window_chrome;
 
 use std::path::{Path, PathBuf};
@@ -52,8 +55,8 @@ fn storage(app_data: &Path) -> (PathBuf, Box<dyn KeyStore>) {
     keystore::desktop_storage(app_data, cfg!(debug_assertions))
 }
 
-/// Brings the main window back: from the Dock, the menu bar, or for a
-/// question the core asks while it is hidden.
+/// Brings the main window back: from the Dock, the menu bar, the system
+/// tray, Elti opened again, or for a question the core asks while it is hidden.
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(window_chrome::MAIN) {
         let _ = window.unminimize();
@@ -88,10 +91,11 @@ pub(crate) fn apply_language(app: &AppHandle, setting: Language) {
                 log::error!("the menu bar could not be rebuilt: {e}");
             }
         });
-        tray::refresh(app);
     }
+    #[cfg(any(target_os = "macos", windows))]
+    tray::refresh(app);
     // The Settings window names itself, from the page, in the new language.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = app;
 }
 
@@ -128,7 +132,7 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
         interaction: prompts,
         on_forward_status: Arc::new(move |id, status| {
             let _ = events.emit("forward-status", json!({ "id": id, "status": status }));
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             tray::refresh(&events);
         }),
     })
@@ -144,7 +148,16 @@ fn start_core(app: &AppHandle, prompts: Arc<UiPrompts>) -> Result<Arc<Core>, Des
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Elti opened again on Windows, while it runs with its window hidden in
+    // the system tray: the window comes back, and no second Elti starts on
+    // the same vault and ports. A Mac opens an app once by itself. First, so
+    // that a second copy goes before anything else starts.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        show_main(app)
+    }));
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
@@ -185,7 +198,7 @@ pub fn run() {
                     apply_appearance(&handle, appearance);
                 }
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             menu::install(&handle)?;
             app.manage(AppState {
                 core,
@@ -193,7 +206,7 @@ pub fn run() {
                 home: app.path().home_dir().unwrap_or_default(),
                 lock: lock::Keeper::default(),
             });
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             tray::install(&handle)?;
             // The ways to quit that do not come through a menu of ours: the
             // Dock and the system ending the session on a Mac, and on every

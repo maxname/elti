@@ -94,6 +94,52 @@ describe("Settings › General", () => {
     expect(screen.queryByRole("checkbox", { name: "Open Elti when I log in" })).toBeNull();
   });
 
+  it("offers the system tray on Windows, and keeps the window running only while its icon is there", async () => {
+    useStore.setState({ info: infoFor("windows") });
+    const { container } = render(<GeneralPane />);
+    await settle();
+    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "System tray", "Closing"]);
+    const tray = screen.getByRole("checkbox", { name: "Show the tunnels in the system tray" });
+    const keep = screen.getByRole("checkbox", { name: "Keep the tunnels running after the window is closed" });
+    expect(tray).toBeChecked();
+    expect(keep).toBeChecked();
+    expect(keep).toBeEnabled();
+    expect(screen.getByText(/the icon in the system tray brings it back/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/menu bar|Dock/);
+
+    // Without the icon nothing would bring a hidden window back: closing it quits.
+    fireEvent.click(tray);
+    await settle();
+    expect(saved().general.menuBar).toBe(false);
+    expect(keep).not.toBeChecked();
+    expect(keep).toBeDisabled();
+    expect(screen.getByText(/Needs the icon in the system tray/)).toBeInTheDocument();
+    // What was chosen is kept for when the icon comes back.
+    expect(saved().general.keepRunning).toBe(true);
+    fireEvent.click(tray);
+    await settle();
+    expect(keep).toBeChecked();
+    expect(keep).toBeEnabled();
+  });
+
+  it("names the menu bar and the Dock on a Mac, and has neither row on Linux", async () => {
+    const { container, unmount } = render(<GeneralPane />);
+    await settle();
+    expect(screen.getByRole("checkbox", { name: "Show the tunnels in the menu bar" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show the tunnels in the menu bar" }));
+    await settle();
+    // The Dock brings the window back on a Mac, menu bar item or not.
+    expect(screen.getByRole("checkbox", { name: "Keep the tunnels running after the window is closed" })).toBeEnabled();
+    expect(container.textContent).toMatch(/the Dock or the menu bar brings it back/);
+    unmount();
+
+    useStore.setState({ info: infoFor("linux"), settings: DEFAULT_SETTINGS });
+    const linux = render(<GeneralPane />);
+    await settle();
+    expect(labels(linux.container)).not.toContain("Menu bar");
+    expect(screen.queryByRole("checkbox", { name: /Keep the tunnels running/ })).toBeNull();
+  });
+
   it("speaks Russian", async () => {
     applyLanguageSetting("ru");
     useStore.setState({ info: infoFor("windows") });
@@ -101,6 +147,7 @@ describe("Settings › General", () => {
     await settle();
     expect(screen.getByRole("checkbox", { name: "Открывать Elti при входе в систему" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Открыть вкладки прошлого раза" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Показывать туннели в области уведомлений" })).toBeInTheDocument();
   });
 });
 

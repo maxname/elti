@@ -17,7 +17,7 @@ import { type ForwardStatus, type Id, type Question, type Settings, type VaultLo
 import { errorText } from "./lib/errors";
 import { loadTabs, restoreTabs, saveTabs, snapshotTabs } from "./lib/lastTabs";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
-import { currentOs, showOs, useOs } from "./lib/platform";
+import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
 import { HOME, type Section, notifyError, useStore } from "./lib/store";
 import { EnvironmentsView } from "./views/EnvironmentsView";
@@ -225,9 +225,9 @@ export function App() {
     };
   }, []);
 
-  // The menu bar item (macOS) lists the open sessions and reads the vault
-  // itself: it hears when either changes.
-  const menuBar = info?.capabilities.os === "macos" && !info.vaultError;
+  // The menu bar item (macOS) or the icon in the system tray (Windows) lists
+  // the open sessions and reads the vault itself: it hears when either changes.
+  const menuBar = !!info && hasTray(info.capabilities.os) && !info.vaultError;
   useEffect(() => {
     if (!menuBar) return;
     let timer = 0;
