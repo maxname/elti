@@ -64,7 +64,7 @@ Opening a container runs `docker exec -it` (`podman exec -it` for Podman) in a l
 
 A container's profile follows its compose service (`acme-api › api`), or its name when it is not part of a compose project, never its ID. A rebuilt container, or one made anew with the same name, keeps its profile: the name, user and folder you set stay with it. **New Profile › In a container** makes a second profile for the same container, with another shell or user.
 
-Elti never starts or stops a container by itself. When the container stops under an open shell, the tab says when and why (its exit code: out of memory, killed, asked to stop, done) and offers **Start and Reopen** or **Close Tab**. A stopped container cannot be opened until it is started.
+Elti never starts or stops a container by itself. When the container stops under an open shell, the tab says when and why (its exit code: out of memory, killed, asked to stop, done) and offers **Start and Reopen** or **Close Tab**. A stopped container cannot be opened until it is started. When the engine itself stops answering (Docker Desktop quit, say), the tab says that rather than calling the container removed; **Reopen** opens it again once the engine is back.
 
 ### When an engine does not answer
 

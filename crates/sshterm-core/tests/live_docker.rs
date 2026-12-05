@@ -191,7 +191,9 @@ async fn expect_output(
                     }
                 }
                 TerminalEvent::Note(note) => notes.push(note.code),
-                TerminalEvent::Closed { exit_code, error } => {
+                TerminalEvent::Closed {
+                    exit_code, error, ..
+                } => {
                     panic!("closed ({exit_code:?}, {error:?}) before {needle:?}; saw {seen:?}")
                 }
             }
@@ -209,7 +211,9 @@ async fn closed(
     timeout(WAIT, async {
         loop {
             match events.recv().await {
-                Some(TerminalEvent::Closed { exit_code, error }) => return (exit_code, error),
+                Some(TerminalEvent::Closed {
+                    exit_code, error, ..
+                }) => return (exit_code, error),
                 Some(_) => {}
                 None => panic!("the terminal went without a Closed event"),
             }
