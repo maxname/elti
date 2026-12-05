@@ -175,11 +175,13 @@ pub(super) fn from_place(
         if is_default && place.docker_cli.is_none() && !present {
             continue;
         }
-        // Docker Desktop's own context is the default one, reached by name.
+        // Docker Desktop's own context is the default one, reached by name:
+        // a default socket that is not there, or a named pipe (which cannot
+        // be resolved to tell whose it is), is Docker Desktop's.
         if is_default
             && cfg!(any(target_os = "macos", windows))
             && contexts.iter().any(|c| is_desktop_context(&c.name))
-            && !present
+            && (!present || socket.is_none())
         {
             continue;
         }
@@ -548,6 +550,23 @@ mod tests {
         assert!(found[0].desktop);
         assert_eq!(found[1].start_with.as_deref(), Some("colima start"));
         assert_eq!(found[1].cli_args(), ["--context", "colima"]);
+
+        // Docker Desktop on Windows: its context and the default pipe are one engine.
+        let mut place = Place {
+            docker_cli: Some("docker".into()),
+            ..Place::default()
+        };
+        place.contexts = vec![Context {
+            name: "desktop-linux".into(),
+            host: "npipe:////./pipe/dockerDesktopLinuxEngine".into(),
+            tls: false,
+        }];
+        place.docker_host = Some("npipe:////./pipe/docker_engine".into());
+        let found = from_place(&place, &same, &|_| true);
+        let ids: Vec<_> = found.iter().map(|e| e.id.as_str()).collect();
+        if cfg!(any(target_os = "macos", windows)) {
+            assert_eq!(ids, ["docker:desktop-linux"]);
+        }
     }
 
     #[test]
