@@ -191,9 +191,9 @@ $script:Step = "PowerShell"
 function Find-PowerShellItem {
   Find-Named $window ($Type::MenuItem) { param($name) $name -like "*PowerShell*" -and $name -notlike "*Developer*" }
 }
-# The menu is drawn again while the shells on this PC are still being found,
-# and an item pressed just then may be gone: each try finds the + and the item
-# afresh. The first tries press through UI Automation, the later ones click.
+# Each try finds the + and the item afresh. The first presses the item
+# through UI Automation, as Narrator and Voice Access do; when that opens
+# nothing, it is reported, and the next tries click it.
 $shell = $null
 for ($try = 1; $try -le 4 -and -not $shell; $try++) {
   Assert-Running
@@ -208,18 +208,53 @@ for ($try = 1; $try -le 4 -and -not $shell; $try++) {
     if (-not $item) { Say "try ${try}: the menu closed by itself"; continue }
   }
   Say "try ${try}: the menu offers $($item.Current.Name)"
-  Press $item "PowerShell in the menu" -Click:($try -gt 2)
+  Press $item "PowerShell in the menu" -Click:($try -gt 1)
   $deadline = (Get-Date).AddSeconds(10)
   do {
     $shell = Get-Shell | Select-Object -First 1
     if (-not $shell) { Start-Sleep -Milliseconds 500 }
   } while (-not $shell -and (Get-Date) -lt $deadline)
-  if (-not $shell) { Save-Screen "try-$try" }
+  if (-not $shell) {
+    Save-Screen "try-$try"
+    if ($try -eq 1) {
+      Write-Output "::warning title=Windows smoke test::Pressed through UI Automation (Invoke, as Narrator and Voice Access press), PowerShell in the menu of the + opened nothing; a click is tried next. See try-1.png in the smoke-windows-x64 artifact."
+    }
+  }
 }
 if (-not $shell) { Fail "no PowerShell started under Elti after 4 tries" }
 Say "PowerShell is running in Elti: $($shell.Name) ($($shell.ProcessId))"
-Start-Sleep -Seconds 3
-if (-not (Get-Process -Id $shell.ProcessId -ErrorAction SilentlyContinue)) { Fail "PowerShell exited right after starting" }
+
+# The shell takes typing and answers: a command typed into the terminal
+# leaves a file. Keys go to the window in front, so the terminal is clicked
+# first; PowerShell reads what was typed before its prompt came up too.
+$script:Step = "typing"
+$proof = Join-Path $env:TEMP "elti-smoke-$($shell.ProcessId).txt"
+Remove-Item $proof -ErrorAction SilentlyContinue
+$typed = $false
+for ($try = 1; $try -le 2 -and -not $typed; $try++) {
+  Assert-Running
+  if (-not (Get-Process -Id $shell.ProcessId -ErrorAction SilentlyContinue)) { Fail "PowerShell exited" }
+  $box = $window.Current.BoundingRectangle
+  [Smoke.Native]::SetForegroundWindow($handle) | Out-Null
+  [Smoke.Native]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height * 0.6)) | Out-Null
+  [Smoke.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+  [Smoke.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+  # SendKeys reads + ^ % ~ ( ) { } [ ] as keys of its own (the short name of
+  # %TEMP% has a ~): each goes in braces to be typed as itself.
+  $command = "Set-Content -Path '$proof' -Value ok" -replace '([+^%~(){}\[\]])', '{$1}'
+  [System.Windows.Forms.SendKeys]::SendWait("$command{ENTER}")
+  Say "typed a command into the terminal (try $try)"
+  $deadline = (Get-Date).AddSeconds(30)
+  do {
+    $typed = Test-Path $proof
+    if (-not $typed) { Start-Sleep -Milliseconds 500 }
+  } while (-not $typed -and (Get-Date) -lt $deadline)
+}
+if (-not $typed) { Fail "a command typed into the terminal did nothing within 30 s, twice" }
+Remove-Item $proof -ErrorAction SilentlyContinue
+Say "PowerShell ran a command typed into the terminal"
+Start-Sleep -Seconds 1
 Save-Screen "2-powershell"
 
 # ---- quit ---------------------------------------------------------------------
