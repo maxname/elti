@@ -862,6 +862,7 @@ mod tests {
             forward_agent: false,
             agent_socket: None,
             containers_sudo: false,
+            monitor_off: false,
             last_connected_at: None,
             updated_at: 0,
         }

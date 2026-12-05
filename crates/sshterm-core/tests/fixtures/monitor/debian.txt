@@ -1,0 +1,13 @@
+Linux
+0.06 0.18 0.22 1/146 693
+86401.59 504292.75
+MemTotal:        8000000 kB
+MemFree:          100000 kB
+MemAvailable:    2400000 kB
+Buffers:          112000 kB
+Cached:          2192000 kB
+ELTI_DISKS
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/vda1        10000000   2000000   8000000      20% /
+/dev/vdb1         1000000    950000     50000      95% /srv/media library
+tmpfs                  10        10         0     100% /run

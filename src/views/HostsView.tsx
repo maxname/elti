@@ -35,6 +35,8 @@ import { clauses, sentence, sentences, t } from "../lib/i18n";
 import { type Os, onThisMachine } from "../lib/platform";
 import { type SortKeys, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, mutate, useStore } from "../lib/store";
+import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
+import type { HostSample } from "../lib/api";
 import { HostEditor } from "./HostEditor";
 import { ClientImportSheet } from "./ClientImportSheet";
 import { ImportConfigSheet } from "./ImportConfigSheet";
@@ -130,6 +132,7 @@ export function HostsView() {
   // Without groups there is nothing to fold: the hosts are just a list.
   const grouped = vault.groups.length > 0;
   const visible = sections.flatMap((section) => (grouped && collapsed.has(section.key) ? [] : section.hosts));
+  const samples = useHostMonitor(visible.filter(h => connected.has(h.id) && !h.monitorOff).map(h => h.id));
   const ids = visible.map((host) => host.id);
   const host = vault.hosts.find((h) => h.id === selected) ?? null;
 
@@ -262,6 +265,7 @@ export function HostsView() {
                         alt={index++ % 2 === 1}
                         selected={h.id === selected}
                         connected={connected.has(h.id)}
+                        sample={connected.has(h.id) && !h.monitorOff ? samples[h.id] : null}
                         jump={vault.hosts.find((other) => other.id === h.jumpHostId)}
                         onSelect={() => setSelected(h.id)}
                         onConnect={() => openTerminal(h)}
@@ -289,6 +293,7 @@ export function HostsView() {
             {host ? (
               <HostDetails
                 host={host}
+                sample={samples[host.id]}
                 connected={connected.has(host.id)}
                 onConnect={() => openTerminal(host)}
                 onFiles={() => openFiles(host)}
@@ -479,6 +484,7 @@ function footerText(total: number, shown: number, groups: number, selected: bool
 }
 
 function HostRow({
+  sample,
   host,
   alt,
   selected,
@@ -488,6 +494,7 @@ function HostRow({
   onConnect,
 }: {
   host: Host;
+  sample: HostSample | null | undefined;
   alt: boolean;
   selected: boolean;
   connected: boolean;
@@ -497,7 +504,7 @@ function HostRow({
 }) {
   const { t } = useTranslation();
   return (
-    <Row id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
+    <Row height={sample ? 48 : undefined} className={sample ? "relative !pb-4" : undefined} id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
       <Cell column={COLUMNS.name} row>
         <HostMark color={hostColor(host)} />
         <span data-clip className="truncate font-medium">{host.label}</span>
@@ -530,11 +537,13 @@ function HostRow({
           {host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : t("common.never")}
         </Cell>
       )}
+      {sample && <div role="cell" className="absolute inset-x-0 bottom-0.5"><MonitorLine sample={sample} /></div>}
     </Row>
   );
 }
 
 function HostDetails({
+  sample,
   host,
   connected,
   onConnect,
@@ -542,6 +551,7 @@ function HostDetails({
   onEdit,
 }: {
   host: Host;
+  sample: HostSample | null | undefined;
   connected: boolean;
   onConnect(): void;
   onFiles(): void;
@@ -657,6 +667,7 @@ function HostDetails({
         </InspectorSection>
       )}
 
+      {connected && !host.monitorOff && <MonitorDetails sample={sample} />}
       <InspectorSection title={t("hosts.details.activity")}>
         <Fact label={t("hosts.details.lastSession")} faint={!connected && !host.lastConnectedAt}>
           {connected ? t("hosts.details.openNow") : host.lastConnectedAt ? formatWhen(host.lastConnectedAt) : t("common.never")}

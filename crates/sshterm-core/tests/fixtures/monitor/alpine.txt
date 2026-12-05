@@ -1,0 +1,10 @@
+Linux
+1.28 1.46 1.41 3/523 718
+117.35 28.10
+MemTotal:           1000 kB
+MemFree:             200 kB
+Buffers:             100 kB
+Cached:              300 kB
+ELTI_DISKS
+Filesystem           1024-blocks    Used Available Capacity Mounted on
+overlay                     2048    1024      1024      50% /

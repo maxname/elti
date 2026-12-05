@@ -250,6 +250,7 @@ impl Env {
                 forward_agent: None,
                 agent_socket: None,
                 containers_sudo: None,
+                monitor_off: None,
             })
             .unwrap()
             .id;
@@ -717,6 +718,7 @@ async fn connects_through_a_jump_host() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -787,6 +789,7 @@ fn host_behind(env: &Env, label: &str, address: &str, port: u16) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id
@@ -937,6 +940,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -980,6 +984,7 @@ async fn reports_the_step_a_connection_stopped_at() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -1028,6 +1033,7 @@ fn local_host(env: &Env, label: &str, port: u16) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id
@@ -1223,6 +1229,7 @@ async fn refusals_carry_codes_the_app_has_words_for() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -2041,6 +2048,7 @@ async fn sftp_transfers_resume_after_the_connection_drops() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -2611,6 +2619,7 @@ async fn a_tunnel_that_loses_its_connection_fails_and_starts_again() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id;
@@ -3140,6 +3149,7 @@ async fn a_new_rsa_key_with_a_passphrase_is_installed_and_signs_in() {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap();
     let client = SshClient::connect(&env.core.ssh(), with_new_key.id)
@@ -3290,6 +3300,7 @@ fn host_signing_in_with(env: &Env, label: &str, key: Id) -> Id {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         })
         .unwrap()
         .id
@@ -3802,6 +3813,7 @@ fn forwarding(core: &Core, host: Id, on: bool) -> HostInput {
         forward_agent: Some(on),
         agent_socket: None,
         containers_sudo: None,
+        monitor_off: None,
     }
 }
 
@@ -4411,4 +4423,41 @@ async fn signs_in_with_an_openssh_user_certificate_and_in_a_custom_agent() {
         .disconnect()
         .await;
     agent.kill().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn monitoring_polls_only_an_existing_enabled_shell() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    assert!(env.core.monitor_host(env.host).await.is_none());
+    assert_eq!(env.prompts(), 0);
+    let (sink, mut events) = collector();
+    let id = env
+        .core
+        .terminals
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink)
+        .await
+        .unwrap();
+    let sample = env
+        .core
+        .monitor_host(env.host)
+        .await
+        .expect("live shell sample");
+    assert!(
+        sample.load.is_some()
+            && sample.memory_percent.is_some()
+            && sample.uptime_seconds.is_some()
+            && sample.disk.is_some()
+    );
+    let mut edit = forwarding(&env.core, env.host, false);
+    edit.monitor_off = Some(true);
+    env.core.vault.save_host(edit).unwrap();
+    assert!(env.core.monitor_host(env.host).await.is_none());
+    env.core.terminals.close(id);
+    let _ = expect_closed(&mut events).await;
+    let mut edit = forwarding(&env.core, env.host, false);
+    edit.monitor_off = Some(false);
+    env.core.vault.save_host(edit).unwrap();
+    assert!(env.core.monitor_host(env.host).await.is_none());
 }

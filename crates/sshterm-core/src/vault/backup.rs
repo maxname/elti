@@ -363,6 +363,7 @@ mod tests {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         }
     }
 
@@ -792,6 +793,7 @@ mod tests {
                 forward_agent: None,
                 agent_socket: None,
                 containers_sudo: None,
+                monitor_off: None,
             })
             .unwrap();
         vault

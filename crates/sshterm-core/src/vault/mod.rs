@@ -515,6 +515,9 @@ impl Vault {
                 forward_agent: input
                     .forward_agent
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.forward_agent)),
+                monitor_off: input
+                    .monitor_off
+                    .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.monitor_off)),
                 containers_sudo: input
                     .containers_sudo
                     .unwrap_or_else(|| existing.as_ref().is_some_and(|h| h.containers_sudo)),
@@ -1422,6 +1425,7 @@ mod tests {
             forward_agent: None,
             agent_socket: None,
             containers_sudo: None,
+            monitor_off: None,
         }
     }
 
