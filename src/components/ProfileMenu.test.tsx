@@ -2,13 +2,14 @@
 // (Alt) for a split, and the way to Environments.
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppInfo } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { HOME, type TerminalTab, useStore } from "../lib/store";
 import { dockerList, macList, profile } from "../test/environments";
 import { TabStrip } from "./chrome";
+import { BLUR_GRACE_MS } from "./ProfileMenu";
 
 function infoFor(os: AppInfo["capabilities"]["os"]): AppInfo {
   return {
@@ -27,7 +28,11 @@ beforeEach(() => {
   useStore.setState({ info: infoFor("macos"), environments: macList() });
 });
 
-afterEach(() => applyLanguageSetting("system"));
+afterEach(() => {
+  applyLanguageSetting("system");
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function openMenu() {
   render(<TabStrip />);
@@ -104,6 +109,42 @@ describe("the + menu", () => {
     menu = screen.getByRole("menu");
     act(() => {
       document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens a profile pressed by an assistive tool, which blurs the window for a moment before its click", () => {
+    // UI Automation's Invoke (Narrator, Voice Access) moves the focus to the
+    // item first; in WebView2 the window can lose it for a moment, and the
+    // click follows. The menu has to be there for it.
+    const menu = openMenu();
+    const fish = within(menu).getByRole("menuitem", { name: /^fish/ });
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+    });
+    fireEvent.click(fish);
+    expect((useStore.getState().tabs[0] as TerminalTab).panes[0].profileId).toBe("p-fish");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes when Elti goes to the back, and stays when the window was away only for a moment", () => {
+    vi.useFakeTimers();
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    openMenu();
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+      vi.advanceTimersByTime(BLUR_GRACE_MS);
+    });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    focused.mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+      vi.advanceTimersByTime(BLUR_GRACE_MS - 1);
+    });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
     expect(screen.queryByRole("menu")).toBeNull();
   });

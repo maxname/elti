@@ -24,6 +24,9 @@ export function ProfileMark({ group, size = 14, className }: { group: Environmen
 
 type Entry = { kind: "profile"; profile: EnvironmentProfile } | { kind: "environments" };
 
+/** How long the window may be away before the menu takes it as Elti going to the back. */
+export const BLUR_GRACE_MS = 250;
+
 export function ProfileMenu({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose(): void }) {
   const list = useStore((s) => s.environments);
   const info = useStore((s) => s.info);
@@ -52,22 +55,35 @@ export function ProfileMenu({ anchor, onClose }: { anchor: RefObject<HTMLElement
     menu.current?.focus();
   }, [anchor]);
 
-  // A click anywhere else closes it; ⌥ held shows where a profile will open.
+  // A click anywhere else closes it, and so does Elti going to the back; ⌥
+  // held shows where a profile will open.
   useEffect(() => {
     const away = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menu.current?.contains(target) && !anchor.current?.contains(target)) onClose();
     };
     const modifier = (event: KeyboardEvent) => setAlt(event.altKey);
+    // Not at once: an assistive tool pressing an item (UI Automation's Invoke,
+    // as Narrator and Voice Access press) moves the focus to it first, which in
+    // WebView2 can blur the window for a moment, and the click comes after.
+    // Closed on that blur, the menu was gone before the click reached it.
+    let leaving: ReturnType<typeof setTimeout> | undefined;
+    const blur = () => {
+      clearTimeout(leaving);
+      leaving = setTimeout(() => {
+        if (!document.hasFocus()) onClose();
+      }, BLUR_GRACE_MS);
+    };
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", modifier, true);
     window.addEventListener("keyup", modifier, true);
-    window.addEventListener("blur", onClose);
+    window.addEventListener("blur", blur);
     return () => {
+      clearTimeout(leaving);
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("keydown", modifier, true);
       window.removeEventListener("keyup", modifier, true);
-      window.removeEventListener("blur", onClose);
+      window.removeEventListener("blur", blur);
     };
   }, [anchor, onClose]);
 

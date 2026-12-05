@@ -8,7 +8,9 @@
 # Run by release.yml after the x64 build (Windows PowerShell 5.1: it has UI
 # Automation in .NET Framework). The window is read through UI Automation:
 # WebView2 gives the page's buttons and menus to it under their accessible
-# names, the English ones (the settings below ask for English). On a failure
+# names, the English ones (the settings below ask for English). Buttons and
+# menu items are pressed through UI Automation's Invoke, the way Narrator and
+# Voice Access press them, so a menu they cannot use fails too. On a failure
 # a picture of the screen is left in -Shots.
 #
 # Before the first start the settings ask for English, no update check (no
@@ -105,25 +107,26 @@ function Find-Named($root, $controlType, [scriptblock]$match) {
   return $null
 }
 
-# Presses an element: its Invoke pattern, or a click in its middle. An
-# element that goes as it is pressed (a menu item closes its menu) has done
-# its work: what it did is checked next.
-function Press($element, [string]$what, [switch]$Click) {
+# Presses an element through UI Automation, as Narrator and Voice Access
+# press: Invoke, or Expand for a button that opens a menu (the +, with
+# aria-haspopup; Chromium runs the same click for both). One that cannot be
+# pressed either way fails. An element that goes as it is pressed (a menu
+# item closes its menu) has done its work: what it did is checked next.
+function Press($element, [string]$what) {
   $pattern = $null
-  if (-not $Click -and $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    try {
+  try {
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
       $pattern.Invoke()
-    } catch [System.Windows.Automation.ElementNotAvailableException] {
-      Say "$what went away as it was pressed"
+      Say "pressed $what (Invoke)"
+    } elseif ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+      $pattern.Expand()
+      Say "pressed $what (Expand)"
+    } else {
+      Fail "$what cannot be pressed through UI Automation (neither Invoke nor Expand)"
     }
-  } else {
-    $box = $element.Current.BoundingRectangle
-    [Smoke.Native]::SetForegroundWindow($script:Elti.MainWindowHandle) | Out-Null
-    [Smoke.Native]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) | Out-Null
-    [Smoke.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # left down
-    [Smoke.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # left up
+  } catch [System.Windows.Automation.ElementNotAvailableException] {
+    Say "pressed $what, which went away as it was pressed"
   }
-  Say "pressed $what$(if ($Click) { ' (a click)' })"
 }
 
 function Get-Shell {
@@ -191,11 +194,12 @@ $script:Step = "PowerShell"
 function Find-PowerShellItem {
   Find-Named $window ($Type::MenuItem) { param($name) $name -like "*PowerShell*" -and $name -notlike "*Developer*" }
 }
-# Each try finds the + and the item afresh. The first presses the item
-# through UI Automation, as Narrator and Voice Access do; when that opens
-# nothing, it is reported, and the next tries click it.
+# The item is pressed through UI Automation's Invoke, as Narrator and Voice
+# Access press, never clicked: a menu they cannot use fails the release. The
+# menu is drawn again while the shells on this PC are being found, so each
+# try finds the + and the item afresh.
 $shell = $null
-for ($try = 1; $try -le 4 -and -not $shell; $try++) {
+for ($try = 1; $try -le 3 -and -not $shell; $try++) {
   Assert-Running
   $item = Find-PowerShellItem
   if (-not $item) {
@@ -208,20 +212,15 @@ for ($try = 1; $try -le 4 -and -not $shell; $try++) {
     if (-not $item) { Say "try ${try}: the menu closed by itself"; continue }
   }
   Say "try ${try}: the menu offers $($item.Current.Name)"
-  Press $item "PowerShell in the menu" -Click:($try -gt 1)
+  Press $item "PowerShell in the menu"
   $deadline = (Get-Date).AddSeconds(10)
   do {
     $shell = Get-Shell | Select-Object -First 1
     if (-not $shell) { Start-Sleep -Milliseconds 500 }
   } while (-not $shell -and (Get-Date) -lt $deadline)
-  if (-not $shell) {
-    Save-Screen "try-$try"
-    if ($try -eq 1) {
-      Write-Output "::warning title=Windows smoke test::Pressed through UI Automation (Invoke, as Narrator and Voice Access press), PowerShell in the menu of the + opened nothing; a click is tried next. See try-1.png in the smoke-windows-x64 artifact."
-    }
-  }
+  if (-not $shell) { Save-Screen "try-$try" }
 }
-if (-not $shell) { Fail "no PowerShell started under Elti after 4 tries" }
+if (-not $shell) { Fail "PowerShell in the menu of the +, pressed through UI Automation (as Narrator and Voice Access press), opened nothing, 3 times" }
 Say "PowerShell is running in Elti: $($shell.Name) ($($shell.ProcessId))"
 
 # The shell takes typing and answers: a command typed into the terminal
