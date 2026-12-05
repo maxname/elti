@@ -15,7 +15,6 @@
 // --shots saves a picture of every screen in every language (PR screenshots).
 // Chromium: $CHROME, else the one shoot.mjs finds.
 
-import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +22,7 @@ import { parseArgs } from "node:util";
 
 import { launch } from "./cdp.mjs";
 import { findChrome } from "./chrome.mjs";
+import { startVite } from "./serve.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -111,13 +111,7 @@ function within(what, promise, ms = 60_000) {
 
 const chrome = findChrome();
 console.log(`Chromium: ${chrome}`);
-const port = 4900 + Math.floor(Math.random() * 300);
-const vite = spawn(join(root, "node_modules", ".bin", "vite"), ["--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => vite.kill());
-await within("starting Vite", new Promise((resolve, reject) => {
-  vite.stdout.on("data", (chunk) => String(chunk).includes("Local:") && resolve());
-  vite.on("exit", (code) => reject(new Error(`vite exited with ${code}`)));
-}));
+const { port, stop } = await startVite(root, { from: 4900 });
 console.log(`Vite on port ${port}`);
 
 const browser = await within("starting Chromium", launch(chrome));
@@ -156,7 +150,7 @@ try {
   }
 } finally {
   await browser.close();
-  vite.kill();
+  stop();
 }
 
 if (failures) {
