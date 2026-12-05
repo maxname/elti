@@ -263,7 +263,7 @@ export function EnvironmentsView() {
             empty={
               empty && boxes ? (
                 <EmptyState title={t("containers.empty.title")}>
-                  {mac ? t("containers.empty.textMac") : t("containers.empty.text")} {t("containers.empty.install")}
+                  {onThisMachine(os ?? "", { mac: t("containers.empty.textMac"), windows: t("containers.empty.textWindows"), other: t("containers.empty.text") })} {t("containers.empty.install")}
                 </EmptyState>
               ) : empty ? (
                 <EmptyState
@@ -1172,7 +1172,7 @@ export function ProfileSheet({
                   </option>
                 ))}
               </Popup>
-              {engines.length === 0 && <Hint>{t("containers.sheet.noEngine")}</Hint>}
+              {engines.length === 0 && <Hint>{onThisMachine(os ?? "", { mac: t("containers.sheet.noEngineMac"), windows: t("containers.sheet.noEngineWindows"), other: t("containers.sheet.noEngine") })}</Hint>}
             </FormRow>
             <FormRow label={t("containers.sheet.container")} htmlFor="profile-container">
               <Popup id="profile-container" className="min-w-0 flex-1" value={target} disabled={!!profile} onChange={(event) => setTarget(event.target.value)}>

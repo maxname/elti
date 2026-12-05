@@ -2413,6 +2413,7 @@
       "title": "Контейнеров нет",
       "text": "На этом компьютере нет ни Docker, ни Podman.",
       "textMac": "На этом Mac нет ни Docker, ни Podman.",
+      "textWindows": "На этом компьютере нет ни Docker, ни Podman.",
       "install": "Установите Docker Desktop, OrbStack, colima или Podman — их контейнеры появятся здесь сами."
     },
     "notFound": "Docker и Podman не найдены",
@@ -2471,6 +2472,8 @@
       "startsIn": "Начинает в",
       "hideProfile": "Скрыть профиль",
       "noEngine": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
+      "noEngineMac": "Elti не нашёл на этом Mac ни Docker, ни Podman.",
+      "noEngineWindows": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
       "noContainer": "У этого движка нет контейнеров."
     }
   }

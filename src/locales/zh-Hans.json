@@ -2041,6 +2041,7 @@
       "title": "这里没有容器",
       "text": "这台电脑上既没有 Docker，也没有 Podman。",
       "textMac": "这台 Mac 上既没有 Docker，也没有 Podman。",
+      "textWindows": "这台电脑上既没有 Docker，也没有 Podman。",
       "install": "安装 Docker Desktop、OrbStack、colima 或 Podman 后，其中的容器会自动显示在这里。"
     },
     "notFound": "未找到 Docker 和 Podman",
@@ -2099,6 +2100,8 @@
       "startsIn": "起始位置",
       "hideProfile": "隐藏配置文件",
       "noEngine": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
+      "noEngineMac": "Elti 在这台 Mac 上没有找到 Docker 或 Podman。",
+      "noEngineWindows": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
       "noContainer": "这个引擎没有容器。"
     }
   }

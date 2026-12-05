@@ -2165,6 +2165,7 @@
       "title": "No containers here",
       "text": "Neither Docker nor Podman is on this computer.",
       "textMac": "Neither Docker nor Podman is on this Mac.",
+      "textWindows": "Neither Docker nor Podman is on this PC.",
       "install": "Install Docker Desktop, OrbStack, colima or Podman, and their containers show up here by themselves."
     },
     "notFound": "Docker and Podman not found",
@@ -2223,6 +2224,8 @@
       "startsIn": "Starts in",
       "hideProfile": "Hide Profile",
       "noEngine": "Elti found no Docker or Podman on this computer.",
+      "noEngineMac": "Elti found no Docker or Podman on this Mac.",
+      "noEngineWindows": "Elti found no Docker or Podman on this PC.",
       "noContainer": "This engine has no containers."
     }
   }
