@@ -553,8 +553,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_taken_port_is_reported_as_in_use() {
-        let taken = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = taken.local_addr().unwrap().port();
+        // Not a port from `bind(…:0)`: once freed below, the kernel could hand
+        // that one to another test or connection before it is opened again.
+        let port = crate::test_ports::claimed_port();
+        // Held until the in-use error has been checked.
+        let taken = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
 
         let error = listen("127.0.0.1", port).await.unwrap_err().describe();
         let expected = if cfg!(target_os = "macos") {
