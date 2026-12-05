@@ -38,6 +38,7 @@ unicode-normalization = "0.1"
 # Streams and joins of futures (containers: engines asked at once).
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 csv = "1"
+serde_yaml = "0.9"
 plist = "1"
 roxmltree = "0.21"
 sha2 = "0.11"

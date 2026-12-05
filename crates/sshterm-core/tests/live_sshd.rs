@@ -3029,6 +3029,12 @@ async fn runs_single_commands_without_a_terminal() {
     assert_eq!(String::from_utf8_lossy(&out), "to-out\n");
     assert_eq!(String::from_utf8_lossy(&err), "to-err\n");
 
+    let failed = exec::run_checked(&client, "echo output; sleep 20", Some(WAIT), |_, _| {
+        Err(Error::invalid("recording failed"))
+    })
+    .await;
+    assert!(failed.unwrap_err().to_string().contains("recording failed"));
+
     // There is no input: something that reads it ends at once.
     let status = exec::run(&client, "cat", Some(WAIT), |_, _| {})
         .await

@@ -63,6 +63,27 @@
       "both": "{{sessions}} and {{tunnels}}"
     }
   },
+  "timedAccess": {
+    "shared": "Temporary access",
+    "back": "Back",
+    "open": "Temporary Agent Access…",
+    "title": "Temporary Agent Access",
+    "loading": "Checking access…",
+    "minutes": "Access in minutes (1–1,440)",
+    "record": "Require recording",
+    "recordHint": "Commands save their output to this folder. File operations and port forwarding are unavailable with this grant.",
+    "folder": "Choose Recording Folder…",
+    "grant": "Grant Temporary Access",
+    "revoke": "Revoke Access",
+    "ends": "Access ends {{time}}",
+    "required": "Command output recording required",
+    "audit": "Recent access changes",
+    "event": {
+      "granted": "Granted · {{time}}",
+      "revoked": "Revoked · {{time}}",
+      "expired": "Expired · {{time}}"
+    }
+  },
   "assistant": {
     "title": "Terminal Assistant",
     "settings": "Assistant Settings…",
@@ -148,6 +169,8 @@
     "requiresTeam": "Requires Team"
   },
   "errors": {
+    "agentAccessDuration": "choose a duration from one minute to one day",
+    "agentAccessSsh": "choose a saved SSH host",
     "aiInput": "enter some text within the allowed limit",
     "aiResponse": "the provider returned an unsupported response",
     "aiProvider": "the provider could not complete the request",
@@ -291,6 +314,8 @@
     "requiresSsh": "This operation requires an SSH host.",
     "transportUnavailable": "This protocol is unavailable on this device.",
     "themeFile": "Choose a supported theme file up to 512 KiB.",
+    "discoveryInvalid": "Invalid source configuration or inventory. Check the file, address and host fields.",
+    "discoveryUnavailable": "Cannot read this source. Check its access, CLI installation and connection.",
     "castInvalid": "Choose a valid asciinema v2 .cast file of up to 8 MiB.",
     "agentSocketPath": "Enter an absolute path to the agent socket.",
     "keyCertificate": "Paste an OpenSSH user certificate issued for this key.",
@@ -1144,6 +1169,33 @@
     "shellIntegrationOn": "Shell integration"
   },
   "clientImport": {
+    "discovery": {
+      "title": "Cloud and inventory sources…",
+      "add": "New source",
+      "provider": "Provider",
+      "aws": "AWS EC2",
+      "hetzner": "Hetzner Cloud",
+      "digitalOcean": "DigitalOcean",
+      "proxmox": "Proxmox VE",
+      "ansible": "Ansible inventory",
+      "tailscale": "Tailscale",
+      "profile": "AWS profile",
+      "regions": "Regions (comma-separated)",
+      "endpoint": "HTTPS endpoint",
+      "token": "Read-only token",
+      "private": "Use private IP addresses",
+      "periodic": "Check every 15 minutes while Elti is visible",
+      "forget": "Forget source and keep hosts",
+      "refresh": "Preview changes",
+      "review": "Choose hosts to import or update. Missing hosts stay unless selected for removal.",
+      "new": "New",
+      "tracked": "Unchanged",
+      "changed": "Updated",
+      "duplicate": "Already saved",
+      "remove": "Remove missing host: {{name}}",
+      "changedNotice": "Host changes found in {{name}}.",
+      "reviewAction": "Review"
+    },
     "sources": {
       "sshConfig": "~/.ssh/config",
       "termius": "Termius",

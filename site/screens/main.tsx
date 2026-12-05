@@ -39,6 +39,7 @@ const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "an
 const NOW = Date.now();
 const MIN = 60_000;
 const DAY = 86_400_000;
+const TIMED_GRANT = { id: "demo-grant", issuedAt: NOW, expiresAt: NOW + 60 * MIN, recordingFolder: "/Users/max/Recordings" };
 
 function host(id: string, label: string, address: string, extra: Partial<Host> = {}): Host {
   return {
@@ -343,7 +344,13 @@ mockIPC(
       case "vault_location":
         if (phone) return { file: phone === "ios" ? "/var/mobile/Containers/Data/Application/Elti/Library/Application Support/vault.bin" : "/data/user/0/sh.elti.app/files/vault.bin", keyKept: phone === "ios" ? "keychain" : "androidKeystore" };
         return { file: `${LOCAL_HOME}/Library/Application Support/dev.sshterm.app/vault.bin`, keyKept: "keychain" };
+      case "agent_access_get": {
+        return { grant: TIMED_GRANT, events: [{ at: NOW, hostId: a.host, grantId: TIMED_GRANT.id, action: "granted" }] };
+      }
       case "vault_snapshot":
+        if (scene === "timed-access" || scene === "phone-timed-access") {
+          return { ...VAULT, hosts: HOSTS.map((host) => host.id === "db" ? { ...host, agentGrant: TIMED_GRANT } : host) };
+        }
         return scene === "snippetParameters" || scene === "snippetRecipe"
           ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
           : VAULT;
@@ -379,6 +386,8 @@ mockIPC(
           { line: 6, host: "*.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "", state: "pattern" },
         ];
       case "serial_ports": return ["/dev/cu.usbserial-110"];
+      case "sources": return [{id:"source-1",name:"Northwind",provider:"aws",location:"eu-west-1",username:"deploy",profile:"default",privateIp:true,periodic:true}];
+      case "source_preview": return {nonce:"preview",preview:{rows:[{host:{key:"i-2",name:"web-03",address:"10.0.4.23",username:"deploy",port:22,group:"Production",tags:["role=web"]},status:"new"}],vanished:[["old-1","web-old"]]}};
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
       case "cast_active": return true;
       case "terminal_open_ssh": {
@@ -606,6 +615,22 @@ async function main() {
       await vaultScene("hosts", "db-primary");
       press(t("common.editEllipsis"));
       break;
+    case "timed-access":
+    case "phone-timed-access": {
+      if (phone) {
+        press(t("phone.hostList.settings", { host: "db-primary" }));
+      } else {
+        await vaultScene("hosts", "db-primary");
+        press(t("common.editEllipsis"));
+      }
+      const action = () => [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === t("timedAccess.open"));
+      await until(() => !!action());
+      action()?.click();
+      await until(() => !!document.querySelector('[role="dialog"] ul[aria-label]'));
+      const events = document.querySelector('[role="dialog"] ul[aria-label]');
+      events?.scrollIntoView({ block: "end" });
+      break;
+    }
     case "newHost":
       await vaultScene("hosts");
       store.requestVaultSheet("newHost");
@@ -780,6 +805,14 @@ async function main() {
     case "knownHosts":
       await vaultScene("knownHosts", "staging.northwind.dev");
       break;
+    case "discovery": {
+      await vaultScene("hosts");
+      store.requestVaultSheet("discovery");
+      await until(() => !!document.querySelector('#discover-source option[value="source-1"]'));
+      const select=document.querySelector<HTMLSelectElement>("#discover-source")!;
+      select.value="source-1";select.dispatchEvent(new Event("change",{bubbles:true}));
+      await wait(100);press(t("clientImport.discovery.refresh"));await wait(150);break;
+    }
     case "clientImport": {
       await vaultScene("hosts");
       press(t("clientImport.title"));

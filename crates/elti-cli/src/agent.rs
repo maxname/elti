@@ -12,18 +12,21 @@
 //!   goes into the journal.
 
 use std::collections::{HashMap, HashSet};
+use std::future::{Future, pending};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Serialize;
 use sshterm_core::exec::{self, ExecStatus, Stream};
 use sshterm_core::files::FileEntry;
 use sshterm_core::forward::ForwardStatus;
-use sshterm_core::model::{ForwardKind, HostView, Id, PortForward, VaultSnapshot};
+use sshterm_core::model::{ForwardKind, HostView, Id, PortForward, VaultSnapshot, now_ms};
+use sshterm_core::recording::Writer;
 use sshterm_core::sftp::{FileContent, RemoteFiles};
 use sshterm_core::ssh::{SshClient, SshContext};
+use sshterm_core::terminal::TerminalSize;
 use sshterm_core::{Core, Error};
-use tokio::time::timeout;
+use tokio::time::{sleep, sleep_until, timeout};
 
 use crate::journal::Journal;
 use crate::store::explain;
@@ -52,6 +55,8 @@ pub struct SharedHost {
     pub tags: Vec<String>,
     /// Label of the jump host the connection runs through.
     pub through: Option<String>,
+    pub expires_at: Option<i64>,
+    pub recording_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -146,6 +151,8 @@ pub struct Agent {
     core: Core,
     pool: Pool,
     journal: Journal,
+    forward_grants: Mutex<HashMap<Id, Id>>,
+    forward_start: tokio::sync::Mutex<()>,
 }
 
 impl Agent {
@@ -154,6 +161,8 @@ impl Agent {
             core,
             pool: Pool::default(),
             journal,
+            forward_grants: Mutex::default(),
+            forward_start: tokio::sync::Mutex::default(),
         }
     }
 
@@ -193,9 +202,11 @@ impl Agent {
         let mut hosts: Vec<SharedHost> = vault
             .hosts
             .iter()
-            .filter(|host| host.agent_access)
+            .filter(|host| shared_now(host))
             .map(|host| SharedHost {
                 id: host.id,
+                expires_at: host.agent_grant.as_ref().map(|grant| grant.expires_at),
+                recording_required: recording_required(host),
                 label: host.label.clone(),
                 username: host.username.clone(),
                 address: host.address.clone(),
@@ -228,7 +239,7 @@ impl Agent {
             .hosts
             .into_iter()
             .filter(|host| Some(host.id) == id || host.label.to_lowercase() == folded)
-            .partition(|host| host.agent_access);
+            .partition(shared_now);
 
         match shared.as_slice() {
             [host] => Ok(host.clone()),
@@ -266,6 +277,45 @@ impl Agent {
             .map_err(|e| Stop::failed(explain(&e, &host.label)))
     }
 
+    async fn wait_for_grant_end(&self, host: &HostView) {
+        let Some(grant) = &host.agent_grant else {
+            return pending().await;
+        };
+        let remaining = grant.expires_at.saturating_sub(now_ms()).max(0) as u64;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(remaining);
+        loop {
+            let still_allowed = self.snapshot().is_ok_and(|vault| {
+                shared(&vault, host.id)
+                    .and_then(|current| current.agent_grant.as_ref())
+                    .is_some_and(|current| current.id == grant.id)
+            });
+            if !still_allowed {
+                break;
+            }
+            tokio::select! {
+                _ = sleep_until(deadline) => break,
+                _ = sleep(Duration::from_secs(1)) => {},
+            }
+        }
+    }
+
+    async fn while_shared<T>(
+        &self,
+        host: &HostView,
+        operation: impl Future<Output = Result<T, Stop>>,
+    ) -> Result<T, Stop> {
+        tokio::select! {
+            biased;
+            _ = self.wait_for_grant_end(host) => {
+                if let Some(client) = self.pool.forget_grant(host) {
+                    client.disconnect().await;
+                }
+                Err(Stop::refused("Temporary access to this host ended."))
+            },
+            result = operation => result,
+        }
+    }
+
     // ---- commands ---------------------------------------------------------
 
     /// Runs a command on a shared host. Output goes to `sink` as it arrives.
@@ -282,15 +332,33 @@ impl Agent {
             if command.trim().is_empty() {
                 return Err(Stop::refused("There is no command to run."));
             }
-            let client = self.client(&host).await?;
-            let status = exec::run(&client, command, limit, sink)
+            self.while_shared(&host, async {
+                let folder = host
+                    .agent_grant
+                    .as_ref()
+                    .and_then(|grant| grant.recording_folder.as_deref());
+                let mut recording = folder
+                    .map(|folder| Writer::new(folder, TerminalSize { cols: 80, rows: 24 }, false))
+                    .transpose()
+                    .map_err(|error| Stop::failed(explain(&error, &host.label)))?;
+                let client = self.client(&host).await?;
+                let mut sink = sink;
+                let status = exec::run_checked(&client, command, limit, move |stream, bytes| {
+                    if let Some(writer) = &mut recording {
+                        writer.output(bytes)?;
+                    }
+                    sink(stream, bytes);
+                    Ok(())
+                })
                 .await
-                .map_err(|e| Stop::failed(explain(&e, &host.label)))?;
-            Ok(Ran {
-                host: host.label,
-                status,
-                took: started.elapsed(),
+                .map_err(|error| Stop::failed(explain(&error, &host.label)))?;
+                Ok(Ran {
+                    host: host.label.clone(),
+                    status,
+                    took: started.elapsed(),
+                })
             })
+            .await
         }
         .await;
         self.finish("run_command", name, command, started, result, Ran::outcome)
@@ -302,17 +370,21 @@ impl Agent {
         let started = Instant::now();
         let result = async {
             let host = self.shared_host(name)?;
-            let client = self.client(&host).await?;
-            let failed = |e: Error| Stop::failed(explain(&e, &host.label));
-            let files = RemoteFiles::open(&client).await.map_err(failed)?;
-            let path = resolve(&files, path).await;
-            let entries = files.list(&path).await;
-            files.close().await;
-            Ok(Listing {
-                entries: entries.map_err(failed)?,
-                host: host.label.clone(),
-                path,
+            unrecorded_allowed(&host)?;
+            self.while_shared(&host, async {
+                let client = self.client(&host).await?;
+                let failed = |e: Error| Stop::failed(explain(&e, &host.label));
+                let files = RemoteFiles::open(&client).await.map_err(failed)?;
+                let path = resolve(&files, path).await;
+                let entries = files.list(&path).await;
+                files.close().await;
+                Ok(Listing {
+                    entries: entries.map_err(failed)?,
+                    host: host.label.clone(),
+                    path,
+                })
             })
+            .await
         }
         .await;
         self.finish("list_directory", name, path, started, result, |listing| {
@@ -330,17 +402,21 @@ impl Agent {
         let started = Instant::now();
         let result = async {
             let host = self.shared_host(name)?;
-            let client = self.client(&host).await?;
-            let failed = |e: Error| Stop::failed(explain(&e, &host.label));
-            let files = RemoteFiles::open(&client).await.map_err(failed)?;
-            let path = resolve(&files, path).await;
-            let content = files.read(&path, max_bytes).await;
-            files.close().await;
-            Ok(ReadFile {
-                content: content.map_err(failed)?,
-                host: host.label.clone(),
-                path,
+            unrecorded_allowed(&host)?;
+            self.while_shared(&host, async {
+                let client = self.client(&host).await?;
+                let failed = |e: Error| Stop::failed(explain(&e, &host.label));
+                let files = RemoteFiles::open(&client).await.map_err(failed)?;
+                let path = resolve(&files, path).await;
+                let content = files.read(&path, max_bytes).await;
+                files.close().await;
+                Ok(ReadFile {
+                    content: content.map_err(failed)?,
+                    host: host.label.clone(),
+                    path,
+                })
             })
+            .await
         }
         .await;
         self.finish("read_file", name, path, started, result, |read| {
@@ -362,18 +438,22 @@ impl Agent {
         let started = Instant::now();
         let result = async {
             let host = self.shared_host(name)?;
-            let client = self.client(&host).await?;
-            let failed = |e: Error| Stop::failed(explain(&e, &host.label));
-            let files = RemoteFiles::open(&client).await.map_err(failed)?;
-            let path = resolve(&files, path).await;
-            let written = files.write(&path, bytes).await;
-            files.close().await;
-            written.map_err(failed)?;
-            Ok(WrittenFile {
-                host: host.label.clone(),
-                path,
-                bytes: bytes.len(),
+            unrecorded_allowed(&host)?;
+            self.while_shared(&host, async {
+                let client = self.client(&host).await?;
+                let failed = |e: Error| Stop::failed(explain(&e, &host.label));
+                let files = RemoteFiles::open(&client).await.map_err(failed)?;
+                let path = resolve(&files, path).await;
+                let written = files.write(&path, bytes).await;
+                files.close().await;
+                written.map_err(failed)?;
+                Ok(WrittenFile {
+                    host: host.label.clone(),
+                    path,
+                    bytes: bytes.len(),
+                })
             })
+            .await
         }
         .await;
         self.finish("write_file", name, path, started, result, |written| {
@@ -428,17 +508,74 @@ impl Agent {
     }
 
     /// Starts a rule. It runs inside this process and ends with it.
-    pub async fn start_forward(&self, name: &str) -> Result<ForwardRow, String> {
+    pub async fn start_forward(self: &Arc<Self>, name: &str) -> Result<ForwardRow, String> {
         let started = Instant::now();
         let mut host_label = String::new();
         let result = async {
+            let _starting = self.forward_start.lock().await;
             let (rule, host) = self.shared_forward(name)?;
             host_label = host.label.clone();
-            self.core
-                .forwards
-                .start(&self.core.ssh(), rule.id)
-                .await
-                .map_err(|e| Stop::failed(explain(&e, &host.label)))?;
+            unrecorded_allowed(&host)?;
+            let grant = host.agent_grant.as_ref().map(|grant| grant.id);
+            let previous = {
+                let mut grants = self
+                    .forward_grants
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let previous = grants.get(&rule.id).copied();
+                if previous != grant {
+                    self.core.forwards.stop(rule.id);
+                    if let Some(grant) = grant {
+                        grants.insert(rule.id, grant);
+                    } else {
+                        grants.remove(&rule.id);
+                    }
+                }
+                previous
+            };
+            let started = self
+                .while_shared(&host, async {
+                    self.core
+                        .forwards
+                        .start(&self.core.ssh(), rule.id)
+                        .await
+                        .map_err(|error| Stop::failed(explain(&error, &host.label)))
+                })
+                .await;
+            if started.is_err() && grant.is_some() {
+                self.forward_grants
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&rule.id);
+                self.core.forwards.stop(rule.id);
+            }
+            started?;
+            if let Some(grant) = grant
+                && previous != Some(grant)
+            {
+                let agent = self.clone();
+                let host = host.clone();
+                let rule_id = rule.id;
+                let rule_label = rule.label.clone();
+                tokio::spawn(async move {
+                    agent.wait_for_grant_end(&host).await;
+                    let mut grants = agent
+                        .forward_grants
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if grants.get(&rule_id) == Some(&grant) {
+                        agent.core.forwards.stop(rule_id);
+                        grants.remove(&rule_id);
+                        agent.journal.record(
+                            "stop_port_forward",
+                            &host.label,
+                            &rule_label,
+                            "stopped: temporary access ended",
+                            Duration::ZERO,
+                        );
+                    }
+                });
+            }
             Ok(row(&rule, &host, &self.core.forwards.statuses()))
         }
         .await;
@@ -484,7 +621,7 @@ impl Agent {
         let allowed: HashSet<Id> = vault
             .hosts
             .iter()
-            .filter(|host| host.agent_access)
+            .filter(|host| shared_now(host))
             .map(|host| host.id)
             .collect();
         self.pool.sweep(&allowed).await;
@@ -519,11 +656,37 @@ impl Agent {
     }
 }
 
+fn shared_now(host: &HostView) -> bool {
+    host.agent_grant
+        .as_ref()
+        .map_or(host.agent_access, |grant| grant.valid_at(now_ms()))
+}
+
+pub fn expiry_label(epoch_ms: i64) -> String {
+    humantime::format_rfc3339_seconds(UNIX_EPOCH + Duration::from_millis(epoch_ms.max(0) as u64))
+        .to_string()
+}
+
+fn recording_required(host: &HostView) -> bool {
+    host.agent_grant
+        .as_ref()
+        .is_some_and(|grant| grant.recording_folder.is_some())
+}
+
+fn unrecorded_allowed(host: &HostView) -> Result<(), Stop> {
+    if recording_required(host) {
+        return Err(Stop::refused(
+            "This grant requires recording. Only shell commands with recorded output can use it.",
+        ));
+    }
+    Ok(())
+}
+
 fn shared(vault: &VaultSnapshot, host_id: Id) -> Option<&HostView> {
     vault
         .hosts
         .iter()
-        .find(|host| host.id == host_id && host.agent_access)
+        .find(|host| host.id == host_id && shared_now(host))
 }
 
 fn row(rule: &PortForward, host: &HostView, statuses: &HashMap<Id, ForwardStatus>) -> ForwardRow {
@@ -589,6 +752,7 @@ struct Pooled {
     /// `updated_at` of the host record the connection was made from: an edit
     /// in the app (another address, another key) makes it stale.
     made_from: i64,
+    grant: Option<Id>,
     last_used: Instant,
 }
 
@@ -605,10 +769,13 @@ impl Pool {
     }
 
     async fn get(&self, ctx: &SshContext, host: &HostView) -> Result<Arc<SshClient>, Error> {
+        let grant = host.agent_grant.as_ref().map(|grant| grant.id);
         let kept = {
             let mut clients = self.lock();
             let usable = clients.get(&host.id).is_some_and(|pooled| {
-                pooled.made_from == host.updated_at && !pooled.client.is_closed()
+                pooled.made_from == host.updated_at
+                    && pooled.grant == grant
+                    && !pooled.client.is_closed()
             });
             if usable {
                 clients.get_mut(&host.id).map(|pooled| {
@@ -634,6 +801,7 @@ impl Pool {
             Pooled {
                 client: client.clone(),
                 made_from: host.updated_at,
+                grant,
                 last_used: Instant::now(),
             },
         );
@@ -644,6 +812,18 @@ impl Pool {
     /// until they are done.
     fn forget(&self, host_id: Id) {
         self.lock().remove(&host_id);
+    }
+
+    fn forget_grant(&self, host: &HostView) -> Option<Arc<SshClient>> {
+        let grant = host.agent_grant.as_ref().map(|grant| grant.id);
+        let mut clients = self.lock();
+        if clients
+            .get(&host.id)
+            .is_some_and(|client| client.grant == grant)
+        {
+            return clients.remove(&host.id).map(|client| client.client);
+        }
+        None
     }
 
     /// Closes connections that were lost or sat idle, and cuts those to

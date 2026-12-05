@@ -88,3 +88,28 @@ In **Edit Host → Protocol**, choose SSH, Telnet or (on macOS, Windows and Linu
 **Telnet is unencrypted.** Passwords and output travel as plain text. Set the address and TCP port (default 23); type any login credentials in the terminal. Both protocols support terminal splits, snippets and output recording. Files, jump hosts and SSH authentication require an SSH host.
 
 ![Serial device and line settings](../../../assets/screens/en/serialEditor.webp)
+
+## Discover hosts
+
+Choose **Import → Cloud and inventory sources…**. Name the source, choose the SSH login user, then preview. Elti matches saved SSH endpoints by address and port. New hosts show their source in the inspector. A refresh can update a tracked host's name, address, login, group and tags; deselect any change you do not want. Missing hosts are kept unless you explicitly select them for removal. Forgetting a source keeps its hosts.
+
+| Source | Read-only access and setup |
+| --- | --- |
+| AWS EC2 | Install the AWS CLI and configure a profile in `~/.aws`. Allow only `ec2:DescribeInstances`. Enter regions separated by commas and choose public or private addresses. `Name` labels the host; `Group` or the region names its group. SSM is not used. |
+| Hetzner Cloud | A **Read** project API token. Server labels become tags. |
+| DigitalOcean | A token with `droplet:read` for the desired droplets. |
+| Proxmox VE | Use a trusted HTTPS origin and `USER@REALM!TOKENID=SECRET`. Give the user and privilege-separated token audit access (`VM.Audit`) on the desired guests and read-only guest-agent access (`VM.GuestAgent.Audit` on versions supporting it). QEMU guests need the guest agent running; LXC addresses come from the container interfaces endpoint. Do not grant guest command execution. |
+| Ansible | Select a static INI or YAML inventory. Group membership and `ansible_host`, `ansible_user`, `ansible_port` are read. Dynamic inventory scripts and templates are not executed. |
+| Tailscale | Sign in with the local `tailscale` CLI. Elti reads `tailscale status --json` and uses MagicDNS names. |
+
+API tokens stay in the encrypted vault. The optional 15-minute check runs while Elti is visible and unlocked and offers changes for review. A failed fetch never removes hosts.
+
+![Review a discovery source before adding or removing hosts](../../../assets/screens/en/discovery.webp)
+
+## Temporary agent access
+
+![The saved host shows the end of temporary agent access, its recording requirement and the last grant in the audit trail.](../../../assets/screens/en/timed-access.webp)
+
+Open **Edit Host → Agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
+
+To require an asciinema recording of command output, select **Require recording** and choose a folder on this device before granting access. File operations and port forwarding are unavailable with a recording requirement. See [CLI and MCP](/docs/cli/) for the scope of local access. Temporary access for colleagues needs Teams and is currently unavailable.

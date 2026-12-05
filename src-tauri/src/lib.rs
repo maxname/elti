@@ -11,6 +11,7 @@ mod ai;
 mod background;
 mod cli_install;
 mod commands;
+mod discovery;
 mod file_tools;
 mod i18n;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -358,8 +359,18 @@ pub fn run() {
             commands::vault_location,
             commands::vault_snapshot,
             commands::host_save,
+            discovery::sources,
+            discovery::source_save,
+            discovery::source_forget,
+            discovery::source_periodic,
+            discovery::source_preview,
+            discovery::source_apply,
+            discovery::aws_profiles,
             commands::host_monitor,
             commands::host_delete,
+            commands::agent_access_get,
+            commands::agent_access_grant,
+            commands::agent_access_revoke,
             commands::group_save,
             commands::group_delete,
             commands::key_import,

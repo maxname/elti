@@ -146,6 +146,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   aiRate: [],
   aiInterrupted: [],
   aiCopy: [],
+  agentAccessDuration: [],
+  agentAccessSsh: [],
   localTerminal: ["tryAgain"],
   // Environments: a program or folder that went, a shell that failed at once.
   cannotStart: ["tryAgain"],
@@ -223,6 +225,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   requiresSsh: ["editHost"],
   transportUnavailable: ["editHost"],
   themeFile: [],
+  discoveryInvalid: [],
+  discoveryUnavailable: ["tryAgain"],
   castInvalid: [],
   agentSocketPath: ["editHost"],
   keyCertificate: [],

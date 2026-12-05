@@ -444,6 +444,7 @@ export interface Host {
   color: string | null;
   /** Whether the `elti` command line and its MCP server may use this host. */
   agentAccess: boolean;
+  agentGrant?: AgentGrant | null;
   /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
   forwardAgent?: boolean;
   agentSocket?: string | null;
@@ -455,6 +456,18 @@ export interface Host {
   persistentSession?: PersistentSession;
   lastConnectedAt: number | null;
   updatedAt: number;
+}
+
+export interface AgentGrant {
+  id: Id;
+  issuedAt: number;
+  expiresAt: number;
+  recordingFolder: string | null;
+}
+
+export interface TimedAgentAccess {
+  grant: AgentGrant | null;
+  events: { at: number; hostId: Id; grantId: Id; action: "granted" | "revoked" | "expired" }[];
 }
 
 export interface SshKey {
@@ -598,6 +611,7 @@ export interface KnownHost {
 }
 
 export interface Vault {
+  discoveryLabels?: Record<Id,string>;
   groups: Group[];
   hosts: Host[];
   keys: SshKey[];
@@ -1084,8 +1098,19 @@ export const api = {
   hostMonitor: (id: Id) => invoke<HostSample | null>("host_monitor", { id }),
   serialPorts: () => invoke<string[]>("serial_ports"),
   terminalBreak: (id:Id) => invoke<void>("terminal_break",{id}),
+  discoverySources: () => invoke<import("./discovery").Source[]>("sources"),
+  sourceSave: (source:import("./discovery").Source & {token:string}) => invoke<void>("source_save", {source}),
+  sourceForget: (id:Id) => invoke<void>("source_forget",{id}),
+  sourcePeriodic: (id:Id,on:boolean) => invoke<void>("source_periodic",{id,on}),
+  sourcePreview: (id:Id) => invoke<import("./discovery").Batch>("source_preview",{id}),
+  sourceApply: (id:Id,nonce:Id,selected:string[],remove:string[]) => invoke<void>("source_apply",{id,nonce,selected,remove}),
+  awsProfiles: () => invoke<string[]>("aws_profiles"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),
   hostDelete: (id: Id) => invoke<void>("host_delete", { id }),
+  agentAccessGet: (host: Id) => invoke<TimedAgentAccess>("agent_access_get", { host }),
+  agentAccessGrant: (host: Id, minutes: number, recordingFolder: string | null) =>
+    invoke<TimedAgentAccess>("agent_access_grant", { host, minutes, recordingFolder }),
+  agentAccessRevoke: (host: Id) => invoke<TimedAgentAccess>("agent_access_revoke", { host }),
   groupSave: (input: { id?: Id; name: string }) => invoke<Group>("group_save", { input }),
   groupDelete: (id: Id) => invoke<void>("group_delete", { id }),
   /** With `savePassphrase` false the passphrase is checked and not kept: Elti asks for it at sign-in. */

@@ -27,6 +27,7 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
+import { useClock } from "../components/terminal/SessionPane";
 import { type ClientImportReport, type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
@@ -39,6 +40,7 @@ import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
 import type { HostSample } from "../lib/api";
 import { kindLabel } from "../lib/persistent";
 import { HostEditor } from "./HostEditor";
+import { DiscoverySheet } from "./DiscoverySheet";
 import { ClientImportSheet } from "./ClientImportSheet";
 import { HostSessions } from "./HostSessions";
 import { ImportConfigSheet } from "./ImportConfigSheet";
@@ -85,7 +87,7 @@ export function HostsView() {
   const [deleting, setDeleting] = useState<Host | null>(null);
   const [renaming, setRenaming] = useState<Group | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
-  const [importing, setImporting] = useState<"source" | "config" | false>(false);
+  const [importing, setImporting] = useState<"source" | "config" | "discovery" | false>(false);
 
   const connected = useMemo(
     () => new Set(allPanes(tabs).flatMap((pane) => (pane.status === "open" ? [pane.hostId] : []))),
@@ -148,7 +150,7 @@ export function HostsView() {
   useEffect(() => {
     if (!vaultRequest) return;
     if (vaultRequest === "newHost") setEditing("new");
-    else setImporting("config");
+    else setImporting(vaultRequest === "discovery" ? "discovery" : "config");
     useStore.getState().requestVaultSheet(null);
   }, [vaultRequest]);
 
@@ -332,7 +334,8 @@ export function HostsView() {
         />
       </StatusRow>
 
-      {importing === "source" && <ClientImportSheet onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
+      {importing === "source" && <ClientImportSheet onDiscovery={()=>setImporting("discovery")} onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
+      {importing === "discovery" && <DiscoverySheet close={()=>setImporting(false)}/>}
       {importing === "config" && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
       {editing && (
         <HostEditor
@@ -563,6 +566,10 @@ function HostDetails({
   const statuses = useStore((s) => s.forwardStatus);
   const setSection = useStore((s) => s.setSection);
   const { t } = useTranslation();
+  const grant = host.agentGrant;
+  const now = useClock(Boolean(grant && grant.expiresAt > Date.now()));
+  const temporary = Boolean(grant && grant.issuedAt <= now && now < grant.expiresAt);
+  const shared = grant ? temporary : host.agentAccess;
 
   const ssh=!host.transport || host.transport.kind==="ssh";
   const jump = vault.hosts.find((other) => other.id === host.jumpHostId);
@@ -631,6 +638,7 @@ function HostDetails({
       </InspectorSection>}
 
       <InspectorSection title={t("hosts.details.organisation")}>
+        {vault.discoveryLabels?.[host.id] && <Fact label={t("clientImport.source")}>{vault.discoveryLabels[host.id]}</Fact>}
         <Fact label={t("hosts.details.group")} faint={!group}>
           {group?.name ?? t("common.none")}
         </Fact>
@@ -645,8 +653,8 @@ function HostDetails({
             </span>
           )}
         </Fact>
-        <Fact label={t("hosts.details.agents")} faint={!host.agentAccess}>
-          {host.agentAccess ? t("hosts.details.shared") : t("hosts.details.notShared")}
+        <Fact label={t("hosts.details.agents")} faint={!shared}>
+          {temporary ? t("timedAccess.shared") : t(shared ? "hosts.details.shared" : "hosts.details.notShared")}
         </Fact>
       </InspectorSection>
 

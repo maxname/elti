@@ -30,6 +30,7 @@ import { mutate, useStore } from "../lib/store";
 
 import {SerialFields,DEFAULT_SERIAL} from "./SerialFields";
 import type { HostTransport } from "../lib/api";
+import { TimedAccess } from "./TimedAccess";
 
 const NEW_GROUP = "__new__";
 
@@ -75,6 +76,7 @@ export function HostEditor({
   const [tagDraft, setTagDraft] = useState("");
   const [color, setColor] = useState<string | null>(colorKey(host?.color));
   const [agentAccess, setAgentAccess] = useState(host?.agentAccess ?? false);
+  const [timedAccess, setTimedAccess] = useState(false);
   const [agentSocket, setAgentSocket] = useState(host?.agentSocket ?? "");
   const [knownSockets, setKnownSockets] = useState<string[]>([]);
   const [forwardAgent, setForwardAgent] = useState(host?.forwardAgent ?? false);
@@ -175,6 +177,10 @@ export function HostEditor({
     : host
       ? hostColor({ id: host.id, color: null })
       : "var(--color-ink3)";
+
+  if (timedAccess && host) {
+    return <TimedAccess host={host} onGrant={() => setAgentAccess(false)} onClose={() => setTimedAccess(false)} />;
+  }
 
   return (
     <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={save}>
@@ -345,10 +351,14 @@ export function HostEditor({
 
         <SheetRule />
 
-        {kind === "ssh" && <><FormRow label={t("hostEditor.agents")} top>
-          <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
-          <Hint>{t("hostEditor.agentsHint")}</Hint>
-        </FormRow>
+        {kind === "ssh" && <>
+        <div className="shrink-0">
+          <FormRow label={t("hostEditor.agents")} top>
+            <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
+            <Hint>{t("hostEditor.agentsHint")}</Hint>
+            {host && <Button size="sm" onClick={() => setTimedAccess(true)}>{t("timedAccess.open")}</Button>}
+          </FormRow>
+        </div>
         {agent && <FormRow label={t("hostEditor.agentSocket")} htmlFor="host-agent-socket">
           <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
             placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
