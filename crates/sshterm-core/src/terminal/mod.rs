@@ -101,8 +101,9 @@ pub struct TerminalManager {
     /// which may end any moment and is not the user's session to the host.
     connections: Mutex<HashMap<TerminalId, Connection>>,
     on_connected: Mutex<Option<OnConnected>>,
-    /// Hosts whose login shell Elti has no hooks for, or that gave no clear
-    /// answer when asked: not asked again while the app runs.
+    /// Hosts whose session ran something else in place of Elti's launcher
+    /// (a command of the server's own): plain shells there while the app
+    /// runs.
     plain_shell: Mutex<std::collections::HashSet<Id>>,
 }
 
@@ -171,23 +172,35 @@ impl TerminalManager {
         hosts
     }
 
-    /// The login shell on `host`, if it is one Elti has hooks for; a host
-    /// that said otherwise once is not asked again.
-    async fn shell_of(&self, host: Id, client: &SshClient) -> Option<integration::Shell> {
-        if lock(&self.plain_shell).contains(&host) {
-            return None;
-        }
-        let shell = remote::probe(client).await;
-        if shell.is_none() {
-            lock(&self.plain_shell).insert(host);
-        }
-        shell
+    /// Whether sessions to `host` open the plain shell, without the hooks.
+    fn plain_on(&self, host: Id) -> bool {
+        lock(&self.plain_shell).contains(&host)
     }
 
-    fn connected(&self, id: TerminalId, host: Id, client: Arc<SshClient>, shell: bool) {
+    fn mark_plain(&self, host: Id) {
+        lock(&self.plain_shell).insert(host);
+    }
+
+    /// `announce`: tell [`Self::on_connected`] now; else the session does
+    /// when it is known to run Elti's command ([`Self::announce`]).
+    fn connected(
+        &self,
+        id: TerminalId,
+        host: Id,
+        client: Arc<SshClient>,
+        shell: bool,
+        announce: bool,
+    ) {
         lock(&self.connections).insert(id, (host, client, shell));
+        if shell && announce {
+            self.announce(host);
+        }
+    }
+
+    /// A shell session to `host` is open.
+    fn announce(&self, host: Id) {
         let notify = lock(&self.on_connected).clone();
-        if let Some(notify) = notify.filter(|_| shell) {
+        if let Some(notify) = notify {
             notify(host);
         }
     }

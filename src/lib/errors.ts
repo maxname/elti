@@ -126,6 +126,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   containerStartFailed: ["tryAgain"],
   containerStartTimeout: ["tryAgain"],
   noBash: [],
+  shellIntegrationDidNotStart: [],
   dockerDesktopNotOpened: ["tryAgain"],
   dockerDesktopNotRunning: [],
   engineNotRunning: [],

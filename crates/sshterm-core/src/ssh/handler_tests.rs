@@ -20,6 +20,7 @@ fn handler(client: &Client) -> ClientHandler {
         forwards: RemoteForwards::default(),
         new_host_key: NewHostKey::Ask,
         agent: AgentGate::default(),
+        server: Default::default(),
     }
 }
 

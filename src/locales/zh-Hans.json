@@ -253,6 +253,7 @@
     "containerStartTimeout": "{{name}} 未能及时启动",
     "containerGone": "{{name}} 已没有对应的容器",
     "noBash": "{{name}} 中没有 bash，所以 Elti 打开了 sh",
+    "shellIntegrationDidNotStart": "Shell 集成未能在 {{target}} 上启动：请重新连接以打开普通 shell",
     "dockerDesktopNotOpened": "无法打开 Docker Desktop：{{reason}}",
     "dockerDesktopNotRunning": "{{name}} 没有在运行",
     "engineNotRunning": "{{name}} 没有在运行",
@@ -1564,7 +1565,8 @@
     "onPc": "此电脑",
     "onPhone": "这部手机",
     "notes": {
-      "noBash": "这个容器中没有 bash，所以 Elti 打开了 sh。"
+      "noBash": "这个容器中没有 bash，所以 Elti 打开了 sh。",
+      "shellIntegrationDidNotStart": "Shell 集成未能在此主机上启动。请重新连接以打开普通 shell。"
     },
     "container": {
       "stoppedTitle": "容器 {{name}} 已于 {{time}} 停止。",

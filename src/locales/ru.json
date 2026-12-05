@@ -263,6 +263,7 @@
     "containerStartTimeout": "{{name}} не запустился вовремя",
     "containerGone": "контейнера для {{name}} больше нет",
     "noBash": "в {{name}} нет bash, поэтому Elti открыл sh",
+    "shellIntegrationDidNotStart": "Интеграция оболочки не запустилась на {{target}}: подключитесь снова, чтобы открыть обычную оболочку",
     "dockerDesktopNotOpened": "Docker Desktop не открылся: {{reason}}",
     "dockerDesktopNotRunning": "{{name}} не запущен",
     "engineNotRunning": "{{name}} не запущен",
@@ -1834,7 +1835,8 @@
     "onPc": "этот компьютер",
     "onPhone": "этот телефон",
     "notes": {
-      "noBash": "В этом контейнере нет bash, поэтому Elti открыл sh."
+      "noBash": "В этом контейнере нет bash, поэтому Elti открыл sh.",
+      "shellIntegrationDidNotStart": "Интеграция оболочки не запустилась на этом хосте. Подключитесь снова, чтобы открыть обычную оболочку."
     },
     "container": {
       "stoppedTitle": "Контейнер {{name}} остановился в {{time}}.",

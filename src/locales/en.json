@@ -257,6 +257,7 @@
     "containerStartTimeout": "{{name}} did not start in time",
     "containerGone": "there is no container for {{name}} any more",
     "noBash": "bash is not in {{name}}, so Elti opened sh",
+    "shellIntegrationDidNotStart": "Shell integration did not start on {{target}}: reconnect for the plain shell",
     "dockerDesktopNotOpened": "Docker Desktop could not be opened: {{reason}}",
     "dockerDesktopNotRunning": "{{name}} is not running",
     "engineNotRunning": "{{name}} is not running",
@@ -1654,7 +1655,8 @@
     "onPc": "this PC",
     "onPhone": "this phone",
     "notes": {
-      "noBash": "bash is not in this container, so Elti opened sh."
+      "noBash": "bash is not in this container, so Elti opened sh.",
+      "shellIntegrationDidNotStart": "Shell integration did not start on this host. Reconnect to open the plain shell."
     },
     "container": {
       "stoppedTitle": "The container {{name}} stopped at {{time}}.",

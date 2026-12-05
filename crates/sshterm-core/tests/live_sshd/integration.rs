@@ -196,6 +196,89 @@ async fn without_the_setting_or_for_a_host_that_turned_it_off_the_shell_is_plain
     env.core.terminals.close(id);
 }
 
+/// A server that runs a command of its own for every session
+/// (`ForceCommand`), one that notes each run in a file: `then` is what it
+/// does after that.
+async fn forced(env: &mut Env, then: &str) -> PathBuf {
+    let runs = env.dir.join("runs");
+    let script = env.dir.join("forced.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho run >> '{}'\necho forced-ran\n{then}\n",
+            runs.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    env.restart_with(&format!("ForceCommand {}\n", script.display()))
+        .await;
+    runs
+}
+
+fn runs(file: &Path) -> usize {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .count()
+}
+
+/// With shell integration on, a server's forced command runs once for a
+/// session, as for the plain shell: Elti runs nothing else there, neither
+/// to learn the shell nor to look at the host's containers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_command_runs_once_for_a_session() {
+    let Some(mut env) = Env::start().await else {
+        return;
+    };
+    // A wrapper that hands the session to a shell of its choosing.
+    let file = forced(&mut env, "exec /bin/sh -i").await;
+    let (sink, mut events) = collector();
+    let id = env
+        .core
+        .terminals
+        .open_ssh(&env.core.ssh(), env.host, SIZE, sink, true)
+        .await
+        .unwrap();
+    let seen = output_until(&mut events, |seen| seen.contains("forced-ran")).await;
+    assert!(seen.contains("forced-ran"), "{seen:?}");
+    env.core
+        .terminals
+        .write(id, b"echo still-$((40+2))\n".to_vec())
+        .unwrap();
+    let seen = output_until(&mut events, |seen| seen.contains("still-42")).await;
+    assert!(seen.contains("still-42"), "{seen:?}");
+    // Long enough for anything Elti does when a session opens.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(runs(&file), 1, "the forced command ran more than once");
+    env.core.terminals.write(id, b"exit\n".to_vec()).unwrap();
+    expect_closed(&mut events).await;
+    assert_eq!(runs(&file), 1);
+}
+
+/// A forced command that does its work and ends: run once, and the next
+/// session to the host is the plain one, which runs it once again (one
+/// run for each session).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_command_that_ends_runs_once_and_the_host_goes_plain() {
+    let Some(mut env) = Env::start().await else {
+        return;
+    };
+    let file = forced(&mut env, "exit 0").await;
+    for session in 1..=2 {
+        let (sink, mut events) = collector();
+        env.core
+            .terminals
+            .open_ssh(&env.core.ssh(), env.host, SIZE, sink, true)
+            .await
+            .unwrap();
+        let seen = output_until(&mut events, |_| false).await;
+        assert!(seen.contains("forced-ran"), "{seen:?}");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(runs(&file), session, "session {session}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_local_terminal_names_the_program_in_its_foreground() {
     let (core, data_dir) = local_core();

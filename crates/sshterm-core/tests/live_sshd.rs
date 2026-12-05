@@ -274,6 +274,15 @@ impl Env {
         self.interaction.host_key_prompts.load(Ordering::SeqCst)
     }
 
+    /// Starts the server again with `extra` lines of configuration.
+    async fn restart_with(&mut self, extra: &str) {
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        self.sshd = spawn_sshd_with(&self.dir, self.port, &self.authorized_key, extra)
+            .await
+            .unwrap_or_else(|log| panic!("sshd did not start again:\n{log}"));
+    }
+
     /// Replaces the server with one that has a different host key.
     async fn swap_host_key(&mut self) {
         let _ = self.sshd.kill();

@@ -5,35 +5,26 @@
 //! `SetUserVar=gitBranch`), as iTerm2, WezTerm and VS Code have their
 //! shells do. The tab's name is made of these.
 //!
-//! Nothing on the host is changed. The session runs a short command in
-//! place of the bare login shell: it writes the hooks to a private
+//! Nothing on the host is changed, and nothing runs there but the session
+//! itself: in place of the bare login shell the session runs one command,
+//! the [`launcher`]. sshd hands it to the login shell, which hands it on to
+//! `/bin/sh`; that looks at `$SHELL`, writes the hooks to a private
 //! temporary folder (`mktemp -d`), shows the message of the day the way a
 //! login would, and replaces itself with the login shell started with them
-//! (bash `--rcfile`, zsh `ZDOTDIR`, fish `--init-command`). The shell reads
-//! the user's own startup files as a login shell does, then the hooks, and
-//! removes the folder once it has read it.
+//! (bash `--rcfile`, zsh `ZDOTDIR`, fish `--init-command`). Any other shell
+//! is started as it is. The shell reads the user's own startup files as a
+//! login shell does, then the hooks, and removes the folder.
 //!
-//! First a probe (`echo "elti-shell:$SHELL"`, on a channel of its own) asks
-//! which shell the user has. Any other shell, a server that runs something
-//! else (Windows' `cmd`, a network device, a forced command), no answer in
-//! time, or the setting turned off, and the session opens the login shell
-//! as before: the tab then makes do with the window title (OSC 0/2).
+//! A server that runs a command of its own in place of the session's
+//! (`ForceCommand`, `command=` on the key) runs it once, as it would have
+//! for the plain shell: the launcher never runs there. Servers that may not
+//! have a Unix shell behind them (Windows, network devices) get the plain
+//! shell: Elti asks only OpenSSH and Dropbear on Unix ([`server_runs_it`]).
 
-use std::time::Duration;
-
-/// A shell Elti brings its hooks to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shell {
-    Bash,
-    Zsh,
-    Fish,
-}
-
-/// Asks the server which login shell the user has.
-pub const PROBE: &str = "echo \"elti-shell:$SHELL\"";
-
-/// How long the probe may take before the session opens without hooks.
-pub const PROBE_WITHIN: Duration = Duration::from_secs(3);
+/// What the launcher prints first, before anything else: the session runs
+/// Elti's command, not one the server put in its place. Invisible: an OSC
+/// the terminal does nothing with.
+pub const STARTED: &[u8] = b"\x1b]1337;SetUserVar=eltiIntegration=MQ==\x07";
 
 const BASH_RC: &str = include_str!("integration/bash.sh");
 const ZSH_HOOKS: &str = include_str!("integration/zsh.zsh");
@@ -42,23 +33,23 @@ const FISH_HOOKS: &str = include_str!("integration/fish.fish");
 /// The heredocs' end: a line no script here has.
 const END: &str = "__ELTI_END_OF_FILE__";
 
-/// The shell a probe's answer names, if Elti has hooks for it.
-pub fn shell_of(answer: &str) -> Option<Shell> {
-    let path = answer
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("elti-shell:"))?
-        .trim();
-    let name = path.rsplit('/').next().unwrap_or(path);
-    match name.trim_start_matches('-') {
-        "bash" => Some(Shell::Bash),
-        "zsh" => Some(Shell::Zsh),
-        "fish" => Some(Shell::Fish),
-        _ => None,
-    }
+/// Whether the server's identification (`SSH-2.0-OpenSSH_9.6p1 Ubuntu-…`)
+/// says it is one with a Unix shell behind it, where the launcher can run:
+/// OpenSSH (not its Windows port) and Dropbear. Anything else gets the plain
+/// shell, as before.
+pub fn server_runs_it(identification: &str) -> bool {
+    let software = identification
+        .trim()
+        .split_once('-')
+        .and_then(|(_, rest)| rest.split_once('-'))
+        .map_or("", |(_, software)| software);
+    let software = software.to_ascii_lowercase();
+    (software.starts_with("openssh") && !software.contains("windows"))
+        || software.starts_with("dropbear")
 }
 
 /// The message of the day as a login shows it, which a session that runs
-/// a command skips (sh syntax, for bash and zsh).
+/// a command skips.
 const MOTD: &str = r#"if [ ! -e "$HOME/.hushlogin" ]; then
   for __elti_motd in /run/motd.dynamic /etc/motd; do
     if [ -r "$__elti_motd" ]; then cat "$__elti_motd"; fi
@@ -67,66 +58,70 @@ const MOTD: &str = r#"if [ ! -e "$HOME/.hushlogin" ]; then
 fi
 "#;
 
-/// A private folder for the hooks (sh syntax), or the plain login shell
-/// started by `fallback` where none can be made.
-fn temp_folder(fallback: &str) -> String {
-    format!(
-        "__elti_dir=$(umask 077; mktemp -d \"${{TMPDIR:-/tmp}}/elti.XXXXXX\" 2>/dev/null) || exec {fallback}\n"
-    )
+/// The login shells known to take `-l`, started that way when Elti has no
+/// hooks for them.
+const TAKE_L: &str =
+    "bash|zsh|fish|ksh|ksh93|mksh|oksh|pdksh|dash|ash|sh|yash|tcsh|csh|nu|xonsh|pwsh";
+
+/// A file in the private folder, or the plain login shell.
+fn write_file(name: &str, text: &str) -> String {
+    format!("  cat >\"$__elti_dir/{name}\" <<'{END}' || __elti_plain\n{text}\n{END}\n")
 }
 
-/// A file in the private folder (sh syntax), or the plain login shell.
-fn write_file(name: &str, text: &str, fallback: &str) -> String {
-    format!("cat >\"$__elti_dir/{name}\" <<'{END}' || exec {fallback}\n{text}\n{END}\n")
+/// What `/bin/sh` runs: the login shell (`$SHELL`) with Elti's hooks where
+/// it is bash, zsh or fish, else as it is.
+fn script() -> String {
+    let mut out = String::from("# Elti: shell integration for this session only.\n");
+    out += "printf '\\033]1337;SetUserVar=eltiIntegration=MQ==\\007'\n";
+    out += "__elti_shell=${SHELL:-/bin/sh}\n";
+    out += "__elti_name=${__elti_shell##*/}\n";
+    out += MOTD;
+    out += &format!(
+        "__elti_plain() {{\n  case $__elti_name in\n    {TAKE_L}) exec \"$__elti_shell\" -l ;;\n  esac\n  exec \"$__elti_shell\"\n}}\n"
+    );
+    let folder = "  __elti_dir=$(umask 077; mktemp -d \"${TMPDIR:-/tmp}/elti.XXXXXX\" 2>/dev/null) || __elti_plain\n";
+    out += "case $__elti_name in\nbash)\n";
+    out += folder;
+    out += &write_file("bashrc", BASH_RC);
+    out +=
+        "  ELTI_DIR=$__elti_dir exec \"$__elti_shell\" --rcfile \"$__elti_dir/bashrc\" -i\n  ;;\n";
+    out += "zsh)\n";
+    out += folder;
+    for (name, text) in zsh_files() {
+        out += &write_file(name, &text);
+    }
+    // The user's own ZDOTDIR, if one was set, is put back once the hooks'
+    // files have been read.
+    out += "  if [ -n \"${ZDOTDIR+x}\" ]; then export ELTI_USER_ZDOTDIR=\"$ZDOTDIR\"; fi\n";
+    out += "  ZDOTDIR=$__elti_dir exec \"$__elti_shell\" -l\n  ;;\n";
+    out += "fish)\n";
+    out += &format!("  __elti_hooks=$(cat <<'{END}'\n{FISH_HOOKS}\n{END}\n)\n");
+    out += "  exec \"$__elti_shell\" -l --init-command \"$__elti_hooks\"\n  ;;\nesac\n";
+    out += "__elti_plain\n";
+    out
 }
 
-/// The command the session runs in place of the login shell, in the
-/// language of `shell` (sshd hands it to the login shell with `-c`).
-pub fn bootstrap(shell: Shell) -> String {
-    match shell {
-        Shell::Bash => {
-            let fallback = "\"$BASH\" -l";
-            let mut out = String::from("# Elti: shell integration for this session only.\n");
-            out += &temp_folder(fallback);
-            out += &write_file("bashrc", BASH_RC, fallback);
-            out += MOTD;
-            out += "ELTI_DIR=$__elti_dir exec \"$BASH\" --rcfile \"$__elti_dir/bashrc\" -i\n";
-            out
-        }
-        Shell::Zsh => {
-            let fallback = "\"$SHELL\" -l";
-            let mut out = String::from("# Elti: shell integration for this session only.\n");
-            out += &temp_folder(fallback);
-            for (name, text) in zsh_files() {
-                out += &write_file(name, &text, fallback);
-            }
-            out += MOTD;
-            // The user's own ZDOTDIR, if one was set, is put back once the
-            // hooks' files have been read.
-            out += "if [ -n \"${ZDOTDIR+x}\" ]; then export ELTI_USER_ZDOTDIR=\"$ZDOTDIR\"; fi\n";
-            out += "ZDOTDIR=$__elti_dir exec \"$SHELL\" -l\n";
-            out
-        }
-        Shell::Fish => {
-            let mut out = String::from("# Elti: shell integration for this session only.\n");
-            out += "if not test -e ~/.hushlogin\n";
-            out += "    for f in /run/motd.dynamic /etc/motd\n";
-            out += "        test -r $f; and cat $f\n";
-            out += "    end\n";
-            out += "end\n";
-            out += "set -l __elti_fish (status fish-path 2>/dev/null; or command -s fish)\n";
-            out += &format!(
-                "exec $__elti_fish[1] -l --init-command {}\n",
-                fish_quoted(FISH_HOOKS)
-            );
-            out
+/// The command the session runs in place of the login shell: one line that
+/// every login shell sshd may hand it to (sh, bash, zsh, fish, ksh, csh)
+/// reads alike, giving [`script`] to `/bin/sh`. The script goes through
+/// `printf %b` with what any of them would read otherwise written as octal:
+/// the line has two single quotes, no line break, no `!` and no backslash
+/// that fish's or csh's single quotes would take.
+pub fn launcher() -> String {
+    let mut text = String::new();
+    for c in script().chars() {
+        match c {
+            '\\' => text += "\\0134",
+            '$' => text += "\\0044",
+            '`' => text += "\\0140",
+            '"' => text += "\\0042",
+            '\'' => text += "\\0047",
+            '!' => text += "\\0041",
+            '\n' => text += "\\n",
+            c => text.push(c),
         }
     }
-}
-
-/// `text` as one fish word in single quotes.
-fn fish_quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+    format!("exec /bin/sh -c 'eval \"$(printf %b \"{text}\")\"'")
 }
 
 /// The startup files zsh reads from the hooks' folder (`ZDOTDIR`). Each
@@ -174,21 +169,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_probe_names_the_shell() {
-        assert_eq!(shell_of("elti-shell:/bin/bash\n"), Some(Shell::Bash));
-        assert_eq!(
-            shell_of("Welcome!\nelti-shell:/usr/bin/zsh\n"),
-            Some(Shell::Zsh)
-        );
-        assert_eq!(
-            shell_of("elti-shell:/opt/homebrew/bin/fish"),
-            Some(Shell::Fish)
-        );
-        assert_eq!(shell_of("elti-shell:/bin/tcsh"), None);
-        // PowerShell: no $SHELL; cmd: the line as it was written.
-        assert_eq!(shell_of("elti-shell:\r\n"), None);
-        assert_eq!(shell_of("\"elti-shell:$SHELL\"\r\n"), None);
-        assert_eq!(shell_of(""), None);
+    fn only_unix_servers_are_asked() {
+        assert!(server_runs_it("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5"));
+        assert!(server_runs_it("SSH-2.0-OpenSSH_9.8\r\n"));
+        assert!(server_runs_it("SSH-2.0-dropbear_2022.83"));
+        assert!(!server_runs_it("SSH-2.0-OpenSSH_for_Windows_9.5"));
+        assert!(!server_runs_it("SSH-2.0-Cisco-1.25"));
+        assert!(!server_runs_it("SSH-2.0-ROSSSH"));
+        assert!(!server_runs_it("SSH-2.0-russh_0.65.4"));
+        assert!(!server_runs_it(""));
     }
 
     #[test]
@@ -198,17 +187,30 @@ mod tests {
         }
     }
 
+    /// What sh, bash, zsh, fish, ksh and csh would each read differently
+    /// is not in the line: it is one single-quoted word for all of them.
     #[test]
-    fn fish_gets_its_hooks_as_one_word() {
-        assert_eq!(fish_quoted(r"a'b\c"), r"'a\'b\\c'");
-        let fish = bootstrap(Shell::Fish);
-        assert!(fish.contains("--init-command '"));
-        assert!(fish.contains("fish_preexec"));
+    fn the_launcher_is_one_line_every_shell_reads_alike() {
+        let line = launcher();
+        assert!(line.starts_with("exec /bin/sh -c '"), "{line}");
+        assert!(line.ends_with('\''));
+        assert_eq!(line.matches('\'').count(), 2);
+        for wrong in ["\n", "!", "\\\\", "\\'"] {
+            assert!(!line.contains(wrong), "{wrong:?} in the launcher");
+        }
+        // Each backslash starts an octal escape or \n, which fish's and
+        // csh's single quotes keep as they are.
+        for (at, _) in line.match_indices('\\') {
+            let next = line[at + 1..].chars().next().unwrap();
+            assert!(next == '0' || next == 'n', "\\{next} at {at}");
+        }
+        // Well within what a server takes for one command (Linux: 128 KiB).
+        assert!(line.len() < 64 * 1024, "{}", line.len());
     }
 
-    /// The bash bootstrap, run by a real bash as sshd would run it: the
-    /// shell it starts says where it is and which branch, and leaves no
-    /// file behind.
+    /// The launcher, run by a real bash as sshd would run it for a user
+    /// whose login shell is bash: the shell it starts says where it is and
+    /// which branch, and leaves no file behind.
     #[cfg(unix)]
     #[test]
     fn bash_starts_with_the_hooks_and_cleans_up() {
@@ -227,8 +229,9 @@ mod tests {
         // bash -i without a terminal: the prompt hooks run all the same.
         let mut child = Command::new("/bin/bash")
             .arg("-c")
-            .arg(bootstrap(Shell::Bash))
+            .arg(launcher())
             .env_clear()
+            .env("SHELL", "/bin/bash")
             .env("HOME", &home)
             .env("TMPDIR", &tmp)
             .env("PATH", "/usr/bin:/bin")
@@ -278,5 +281,39 @@ mod tests {
             "the hooks' folder is gone"
         );
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// A login shell Elti has no hooks for is started as it is, after the
+    /// mark that the launcher ran.
+    #[cfg(unix)]
+    #[test]
+    fn another_shell_starts_as_it_is() {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(launcher())
+            .env_clear()
+            .env("SHELL", "/bin/sh")
+            .env("HOME", std::env::temp_dir())
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let stdin = child.stdin.as_mut().unwrap();
+            writeln!(stdin, "echo plain-$((40+2))").unwrap();
+            writeln!(stdin, "exit").unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.starts_with(std::str::from_utf8(STARTED).unwrap()),
+            "{stdout:?}"
+        );
+        assert!(stdout.contains("plain-42"), "{stdout:?}");
+        assert!(!stdout.contains("133;"), "{stdout:?}");
     }
 }
