@@ -249,8 +249,9 @@ pub async fn settings_open(app: AppHandle) -> Cmd<()> {
 #[serde(rename_all = "camelCase")]
 pub struct VaultLocation {
     file: String,
-    /// Where the key that opens the file is: "keychain", "credentialManager",
-    /// "secretService" (Linux) or "keyFile" (development builds, beside the vault).
+    /// Where the key that opens the file is: "keychain" (macOS, iOS),
+    /// "credentialManager", "secretService" (Linux), "androidKeystore", or
+    /// "keyFile" (development builds, beside the vault).
     key_kept: &'static str,
 }
 
@@ -260,6 +261,8 @@ pub fn vault_location(state: State<'_, AppState>) -> Cmd<VaultLocation> {
         "keyFile"
     } else if cfg!(windows) {
         "credentialManager"
+    } else if cfg!(target_os = "android") {
+        "androidKeystore"
     } else if cfg!(target_os = "linux") {
         "secretService"
     } else {

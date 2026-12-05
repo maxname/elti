@@ -1,0 +1,149 @@
+// Elti on the emulator, opening a host (CI: the "Android (emulator)" job,
+// after scripts/android-smoke.sh). The debug APK's web view can be debugged
+// (wry turns it on in debug builds), so this drives the real interface over
+// the DevTools protocol, as a finger would through the same buttons:
+//
+//   1. a host is saved for the test sshd on the runner (10.0.2.2 is the
+//      runner from inside the emulator), and the Hosts page comes up;
+//   2. a tap on its row connects, Trust and Connect takes its host key, and
+//      the session's bar says Connected;
+//   3. `touch /tmp/elti-e2e` is typed and run, and the file shows up on the
+//      server (checked by the job, docker exec);
+//   4. `sleep 60` is run and stopped with ctrl from the key row and c from
+//      the keyboard (Ctrl+C), which the next command proves by running.
+//
+// Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png).
+//
+//   node scripts/android-e2e.mjs <pid of sh.elti.app>
+// Env: SSHD_PORT (2222), SSHD_USER, SSHD_PASSWORD, OUT (android-e2e).
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const pid = process.argv[2];
+if (!pid) throw new Error("usage: android-e2e.mjs <pid>");
+const port = Number(process.env.SSHD_PORT ?? 2222);
+const user = process.env.SSHD_USER ?? "elti";
+const password = process.env.SSHD_PASSWORD ?? "";
+const out = process.env.OUT ?? "android-e2e";
+mkdirSync(out, { recursive: true });
+
+const adb = (...args) => execFileSync("adb", args, { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const shot = (name) => writeFileSync(join(out, name), adb("exec-out", "screencap", "-p"));
+
+// ---- the web view's DevTools ----------------------------------------------
+
+adb("forward", "tcp:9222", `localabstract:webview_devtools_remote_${pid}`);
+let target;
+for (let i = 0; i < 30 && !target; i++) {
+  try {
+    const pages = await (await fetch("http://127.0.0.1:9222/json")).json();
+    target = pages.find((p) => p.type === "page" && p.webSocketDebuggerUrl);
+  } catch {
+    // Not listening yet.
+  }
+  if (!target) await sleep(1000);
+}
+if (!target) throw new Error("the web view has no DevTools page: is this a debug build?");
+
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => {
+  socket.onopen = resolve;
+  socket.onerror = () => reject(new Error("could not reach the web view's DevTools"));
+});
+let next = 0;
+const waiting = new Map();
+socket.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  const reply = waiting.get(message.id);
+  if (!reply) return;
+  waiting.delete(message.id);
+  if (message.error) reply.reject(new Error(message.error.message));
+  else reply.resolve(message.result);
+};
+const call = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const id = ++next;
+    waiting.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+
+/** Runs `source` in the page and gives back what it returns (awaited). */
+async function page(source) {
+  const result = await call("Runtime.evaluate", { expression: `(async () => { ${source} })()`, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error(`in the page: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+  return result.result.value;
+}
+
+/** Waits until `check` (page source returning a value) is truthy. */
+async function until(what, check, seconds = 60) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const value = await page(check).catch(() => null);
+    if (value) return value;
+    if (Date.now() > end) {
+      shot("android-failed.png");
+      const text = await page("return document.body.innerText.slice(0, 2000)").catch(() => "");
+      throw new Error(`${what}: not in ${seconds} s. On the screen:\n${text}`);
+    }
+    await sleep(500);
+  }
+}
+
+const tap = (selector) => page(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error("no ${selector.replace(/"/g, "'")}"); el.click(); return true;`);
+const buttonWith = (text) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+
+/** Types into the session as the keyboard would: the text, then Return. */
+async function typeLine(text) {
+  await page(`document.querySelector("[data-session] .xterm-helper-textarea").focus(); return true;`);
+  if (text) await call("Input.insertText", { text });
+  await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+}
+
+// ---- the test --------------------------------------------------------------
+
+const label = "e2e-sshd";
+await until("the phone shell", `return !!document.querySelector('[data-shell="phone"] [role="tablist"]')`, 90);
+
+console.log("saving the host");
+await page(`
+  await window.__TAURI_INTERNALS__.invoke("host_save", { input: {
+    label: ${JSON.stringify(label)}, address: "10.0.2.2", port: ${port}, username: ${JSON.stringify(user)},
+    password: { action: "set", value: ${JSON.stringify(password)} },
+    keyId: null, groupId: null, jumpHostId: null, tags: [], color: "teal", agentAccess: false,
+  } });
+  location.reload();
+  return true;
+`).catch(() => undefined); // the reload drops the answer
+const row = `button[aria-label="Connect to ${label}"]`;
+await until("the host on the Hosts page", `return !!document.querySelector(${JSON.stringify(row)})`);
+shot("android-hosts.png");
+
+console.log("connecting");
+await tap(row);
+await until("the host key question", `return !!${buttonWith("Trust and Connect")}`);
+await page(`${buttonWith("Trust and Connect")}.click(); return true;`);
+await until("Connected in the session's bar", `return document.querySelector("[data-session] [role=status]")?.textContent.startsWith("Connected")`, 60);
+await until("the shell's prompt", `return /[$#] ?$/m.test(document.querySelector("[data-session] .xterm-rows")?.innerText.trim() ?? "")`, 30);
+
+console.log("running a command");
+// The output, not the command line: $((1+1)) is 2 only once the shell ran it.
+await typeLine("touch /tmp/elti-e2e && echo made-$((1+1))");
+await until("the command's output", `return (document.querySelector("[data-session] .xterm-rows")?.innerText ?? "").includes("made-2")`, 20);
+
+console.log("Ctrl+C from the key row");
+await typeLine("sleep 60");
+await sleep(800);
+await tap('[role="toolbar"] button[aria-label="ctrl"]');
+await page(`document.querySelector("[data-session] .xterm-helper-textarea").focus(); return true;`);
+await call("Input.insertText", { text: "c" });
+await sleep(500);
+await typeLine("echo after-$((40+2))");
+await until("a command after Ctrl+C", `return (document.querySelector("[data-session] .xterm-rows")?.innerText ?? "").includes("after-42")`, 15);
+shot("android-terminal.png");
+
+socket.close();
+console.log("Elti opened the host, ran commands in it, and Ctrl+C from the key row stopped one.");

@@ -1058,7 +1058,8 @@
         "keychain": "文件的密钥保存在钥匙串中。",
         "credentialManager": "文件的密钥保存在 Windows 凭据管理器中。",
         "keyFile": "这是开发版本：文件的密钥保存在旁边的 master.key 中。",
-        "secretService": "文件的密钥保存在 Secret Service（GNOME Keyring 或 KWallet）中。"
+        "secretService": "文件的密钥保存在 Secret Service（GNOME Keyring 或 KWallet）中。",
+        "androidKeystore": "文件的密钥保存在 Android Keystore 中。"
       },
       "now": "现在",
       "lockNow": "立即锁定",
@@ -1116,7 +1117,8 @@
         "textMac": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台 Mac 上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
         "text": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台电脑上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
         "textWindows": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这台电脑上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。",
-        "confirm": "抹掉保管库"
+        "confirm": "抹掉保管库",
+        "textPhone": "所有主机、密钥、代码片段、端口转发规则和已知主机密钥都将从这部手机上移除。服务器不受影响，已打开的会话保持连接。如需保留副本，请先导出保管库。"
       },
       "passwordSheet": {
         "setTitle": "设置解锁密码",
@@ -1131,7 +1133,14 @@
       },
       "unlockSheet": {
         "title": "解锁保管库"
-      }
+      },
+      "onSleepPhone": "Elti 离开屏幕时",
+      "withFaceId": "使用面容 ID",
+      "withFingerprint": "使用指纹",
+      "otherwisePhone": "否则使用手机密码。",
+      "noFaceId": "这台 iPhone 尚未设置面容 ID：保管库会要求输入它的密码。",
+      "noFingerprint": "这部手机尚未设置指纹：保管库会要求解除屏幕锁定。",
+      "eraseNotePhone": "从这部手机上移除所有主机、密钥和代码片段。服务器不受影响。"
     }
   },
   "knownHosts": {
@@ -1678,7 +1687,10 @@
       "opened": "{{when}} 打开 Elti 后一直未锁定",
       "touchId": "{{when}} 使用触控 ID 解锁",
       "accountPassword": "{{when}} 使用 Mac 密码解锁",
-      "vaultPassword": "{{when}} 使用保管库密码解锁"
+      "vaultPassword": "{{when}} 使用保管库密码解锁",
+      "faceId": "{{when}} 使用面容 ID 解锁",
+      "fingerprint": "{{when}} 使用指纹解锁",
+      "passcode": "{{when}} 使用手机密码解锁"
     },
     "minutes_other": "{{count}} 分钟",
     "hours_other": "{{count}} 小时",
@@ -1694,7 +1706,8 @@
       "unlockTouchId": "使用触控 ID 解锁",
       "unlockSystem": "解锁…",
       "unlock": "解锁",
-      "password": "保管库密码"
+      "password": "保管库密码",
+      "sleepPhone": "{{when}} Elti 离开屏幕时锁定。"
     },
     "backup": {
       "counts": {
@@ -1980,7 +1993,48 @@
     "snippets": "代码片段",
     "settings": "设置",
     "back": "返回",
-    "sessions_other": "{{count}} 个会话"
+    "sessions_other": "{{count}} 个会话",
+    "search": "搜索",
+    "backTo": "返回{{page}}",
+    "hostList": {
+      "empty": "添加一台服务器，轻点即可连接。",
+      "connect": "连接到 {{host}}",
+      "settings": "{{host}} 的设置"
+    },
+    "snippetList": {
+      "run": "运行 {{name}}"
+    },
+    "environmentList": {
+      "search": "搜索环境",
+      "open": "打开 {{name}}",
+      "delete": "删除配置",
+      "androidNote": "没有 root，shell 以 Elti 的身份在 Elti 自己的文件夹中运行。有 ls、cat、ping 和 top；没有 su、apt 和 sudo。"
+    },
+    "terminal": {
+      "answersIn": "{{state}}，{{ms}} 毫秒"
+    },
+    "keys": {
+      "label": "键盘上没有的按键",
+      "held": "{{key}}",
+      "locked": "{{key}}，已锁定",
+      "left": "左",
+      "down": "下",
+      "up": "上",
+      "right": "右"
+    },
+    "settingsList": {
+      "app": "Elti",
+      "vault": "保管库"
+    },
+    "sessionList": {
+      "title": "打开的会话",
+      "close": "关闭 {{name}}"
+    },
+    "lock": {
+      "unlockFaceId": "使用面容 ID 解锁",
+      "unlockFingerprint": "使用指纹解锁",
+      "unlockPasscode": "使用密码解锁"
+    }
   },
   "containers": {
     "title": "所有容器",

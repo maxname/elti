@@ -49,5 +49,44 @@ export type PhoneSection = "hosts" | "environments" | "snippets" | "settings";
  * shells to open (not on iOS).
  */
 export function phoneSections(capabilities: Pick<Capabilities, "environments"> | null | undefined): PhoneSection[] {
+  // iOS has no shell to start, and containers are not here yet: a section of nothing but that would mislead.
   return capabilities?.environments ? ["hosts", "environments", "snippets", "settings"] : ["hosts", "snippets", "settings"];
+}
+
+/** More than this much of the layout hidden at the bottom: the keyboard is up. */
+const KEYBOARD_MIN = 120;
+
+/** Whether a screen `visible` tall out of a layout `layout` tall has the keyboard over it. */
+export function keyboardUp(layout: number, visible: number): boolean {
+  return layout - visible > KEYBOARD_MIN;
+}
+
+/**
+ * Keeps the phone shell to the part of the screen the keyboard leaves
+ * (`--phone-height`), so that the key row and the cursor stay above it: iOS
+ * lays the keyboard over the page rather than making the page shorter.
+ * Says whether the keyboard is up.
+ */
+export function usePhoneViewport(on: boolean): boolean {
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const viewport = typeof window === "undefined" ? null : window.visualViewport;
+    if (!on || !viewport) return;
+    const root = document.documentElement;
+    const update = () => {
+      root.style.setProperty("--phone-height", `${Math.round(viewport.height)}px`);
+      setKeyboard(keyboardUp(window.innerHeight, viewport.height));
+      // iOS scrolls the page to bring a field into view; the page is the screen.
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+      root.style.removeProperty("--phone-height");
+    };
+  }, [on]);
+  return keyboard;
 }

@@ -103,7 +103,7 @@ const BOX_COLUMNS = {
 } satisfies Record<string, Column>;
 
 /** Saves a change about a profile and lists them again; a refusal goes to `onError` or the status bar. */
-async function change<T>(run: () => Promise<T>, onError?: (message: string) => void): Promise<T | undefined> {
+export async function change<T>(run: () => Promise<T>, onError?: (message: string) => void): Promise<T | undefined> {
   try {
     const result = await run();
     await useStore.getState().refreshEnvironments();
@@ -985,7 +985,7 @@ function ContainerDetails({
   );
 }
 
-function ProfileDetails({
+export function ProfileDetails({
   profile,
   list,
   home,

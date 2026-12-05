@@ -339,7 +339,8 @@ jobs:
           retention-days: 14
 
   # The APK on an emulator: Elti starts, stays up, opens its vault and seals
-  # the vault's master key with the Android Keystore.
+  # the vault's master key with the Android Keystore; then opens a host on a
+  # test sshd on the runner and runs commands in it (scripts/android-e2e.mjs).
   android-smoke:
     name: Android (emulator)
     needs: android
@@ -358,7 +359,29 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # android-e2e.mjs speaks to the web view with Node's own WebSocket.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # A throwaway sshd with a password, which the emulator reaches at
+      # 10.0.2.2:2222. The password is a test one, for this container only.
+      - name: Start a test sshd
+        run: |
+          docker run -d --name sshd -p 2222:22 alpine:3.21 sh -c \
+            'apk add --no-cache openssh >/dev/null && ssh-keygen -A && adduser -D elti && echo "elti:elti-e2e-only" | chpasswd && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes'
+          for _ in $(seq 1 60); do
+            docker logs sshd 2>&1 | grep -q "Server listening" && break
+            sleep 1
+          done
+          docker logs sshd
+
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SSHD_PORT: 2222
+          SSHD_USER: elti
+          SSHD_PASSWORD: elti-e2e-only
+          OUT: android-e2e
         with:
           api-level: 35
           arch: x86_64
@@ -366,6 +389,19 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/android-smoke.sh app-universal-debug.apk
+
+      - name: The screens, as the emulator showed them
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-e2e-screens
+          path: android-e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: The sshd's log
+        if: failure()
+        run: docker logs sshd || true
 
   # The iOS build for the simulator on a Mac: the core and the app checked
   # for devices, and the app built as Xcode builds it (src-tauri/gen/apple).

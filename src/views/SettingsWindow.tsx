@@ -26,7 +26,7 @@ import {
 import { errorText } from "../lib/errors";
 import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation, t as translate } from "../lib/i18n";
-import { currentOs, drawsWindowButtons, hasTray, onThisMachine } from "../lib/platform";
+import { currentOs, drawsWindowButtons, hasTray, isPhone, onThisMachine } from "../lib/platform";
 import { applyLock, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, lockMoment, unlock, useLock, watchUse } from "../lib/lock";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
@@ -208,8 +208,8 @@ export function SettingsWindow() {
 function Row({ label, htmlFor, children }: { label?: string; htmlFor?: string; children: ReactNode }) {
   const Label = htmlFor ? "label" : "span";
   return (
-    <div className="flex items-start gap-3">
-      <Label htmlFor={htmlFor} className="flex-[0_0_196px] text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
+    <div className="form-row flex items-start gap-3">
+      <Label htmlFor={htmlFor} className="form-label flex-[0_0_196px] text-right text-[13px] leading-6 whitespace-nowrap text-ink2">
         {label}
       </Label>
       <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -889,7 +889,7 @@ export function VaultPane() {
   const { t } = useTranslation();
   const mac = os === "macos";
   /** The words for this machine: "this Mac", "this PC", "this computer". */
-  const here = (texts: { mac: string; windows: string; other: string }) => onThisMachine(os ?? "", texts);
+  const here = (texts: { mac: string; windows: string; other: string; phone?: string }) => onThisMachine(os ?? "", texts);
   const v = settings.vault;
   const locked = lock?.locked ?? false;
   const system = lock?.unlockWith === "system";
@@ -936,7 +936,7 @@ export function VaultPane() {
         {lock && (
           <>
             <Lamp tone={locked ? "warn" : "good"} hollow={locked} />
-            <Words>{lockLine(lock)}</Words>
+            <Words>{lockLine(lock, Date.now(), os)}</Words>
             <div className="min-w-0 flex-[1_1_0]" />
             <Button keys={locked ? undefined : shortcutText("lockVault", mac)} disabled={busy || (!locked && !lock.canLock)} onClick={lockOrUnlock}>
               {locked ? t("settings.vault.unlock") : t("settings.vault.lockNow")}
@@ -947,7 +947,7 @@ export function VaultPane() {
       <Rule />
       <Row label={t("settings.vault.lockTheVault")}>
         <Checkbox
-          label={here({ mac: t("settings.vault.onSleepMac"), windows: t("settings.vault.onSleepWindows"), other: t("settings.vault.onSleep") })}
+          label={here({ mac: t("settings.vault.onSleepMac"), windows: t("settings.vault.onSleepWindows"), other: t("settings.vault.onSleep"), phone: t("settings.vault.onSleepPhone") })}
           checked={v.lockOnSleep}
           onChange={(lockOnSleep) => change({ lockOnSleep })}
         />
@@ -973,14 +973,18 @@ export function VaultPane() {
         <>
           <Row label={t("settings.vault.unlockIt")}>
             <Checkbox
-              label={t("settings.vault.withTouchId")}
+              label={t(os === "ios" ? "settings.vault.withFaceId" : os === "android" ? "settings.vault.withFingerprint" : "settings.vault.withTouchId")}
               checked={v.touchId && !!lock?.touchId}
               disabled={!lock?.touchId}
               onChange={(touchId) => change({ touchId })}
             />
           </Row>
           <Row>
-            <Words quiet>{lock?.touchId ? t("settings.vault.otherwiseMac") : t("settings.vault.noTouchId")}</Words>
+            <Words quiet>
+              {lock?.touchId
+                ? here({ mac: t("settings.vault.otherwiseMac"), windows: t("settings.vault.otherwiseMac"), other: t("settings.vault.otherwiseMac"), phone: t("settings.vault.otherwisePhone") })
+                : t(os === "ios" ? "settings.vault.noFaceId" : os === "android" ? "settings.vault.noFingerprint" : "settings.vault.noTouchId")}
+            </Words>
           </Row>
         </>
       ) : (
@@ -1010,9 +1014,12 @@ export function VaultPane() {
             <span className="selectable min-w-0 font-mono text-[12px] break-all" title={location.file}>
               {tildePath(location.file, home)}
             </span>
-            <Button size="sm" onClick={() => void run(() => revealItemInDir(location.file))}>
-              {mac ? t("settings.vault.showInFinder") : t("settings.vault.showInExplorer")}
-            </Button>
+            {/* A phone has no file manager to show it in. */}
+            {!isPhone(os) && (
+              <Button size="sm" onClick={() => void run(() => revealItemInDir(location.file))}>
+                {mac ? t("settings.vault.showInFinder") : t("settings.vault.showInExplorer")}
+              </Button>
+            )}
             <Note>
               {locked
                 ? t("settings.vault.lockedContents")
@@ -1046,7 +1053,7 @@ export function VaultPane() {
         <Button kind="danger" disabled={locked} onClick={() => setSheet({ kind: "erase" })}>
           {t("settings.vault.erase")}
         </Button>
-        <Note>{here({ mac: t("settings.vault.eraseNoteMac"), windows: t("settings.vault.eraseNoteWindows"), other: t("settings.vault.eraseNote") })}</Note>
+        <Note>{here({ mac: t("settings.vault.eraseNoteMac"), windows: t("settings.vault.eraseNoteWindows"), other: t("settings.vault.eraseNote"), phone: t("settings.vault.eraseNotePhone") })}</Note>
       </Row>
       {failure && (
         <Row>
@@ -1092,7 +1099,7 @@ export function VaultPane() {
             })
           }
         >
-          {here({ mac: t("settings.vault.eraseSheet.textMac"), windows: t("settings.vault.eraseSheet.textWindows"), other: t("settings.vault.eraseSheet.text") })}{" "}
+          {here({ mac: t("settings.vault.eraseSheet.textMac"), windows: t("settings.vault.eraseSheet.textWindows"), other: t("settings.vault.eraseSheet.text"), phone: t("settings.vault.eraseSheet.textPhone") })}{" "}
           {t("common.cannotBeUndone")}
         </Confirm>
       )}

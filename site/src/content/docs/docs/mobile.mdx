@@ -1,0 +1,66 @@
+---
+title: "iPhone, iPad and Android"
+description: "What Elti does on a phone today, what it does not, how it keeps sessions in the background, and how to build it."
+---
+
+import PhoneShots from "../../../components/PhoneShots.astro";
+
+Elti for iOS and Android is built from the same code as the desktop app: the same vault, the same SSH, the same hosts, keys and snippets. It is at an early stage: there is no App Store or Google Play release yet.
+
+<PhoneShots
+  lang="en"
+  shots={[
+    { name: "phone-hosts", alt: "Hosts on an iPhone: a large title with +, the search, the groups Production, Staging and Home with their counts; web-01 is connected, and its session waits above the bar." },
+    { name: "phone-terminal", alt: "A session to staging-api: Back to Hosts, the host's name and Connected, the snippets button, and over the keyboard esc, tab, ctrl, alt and the arrows." },
+    { name: "phone-environments", alt: "Environments on Android: the phone's own sh with a note on what it can do without root, and a profile of one's own." },
+    { name: "phone-vault", alt: "Settings › Vault on an iPhone: unlocked with Face ID, locked when Elti leaves the screen or after 15 minutes." },
+  ]}
+/>
+
+## The screens
+
+- **Hosts** has a large title with **+** for a new host, a search field, and the hosts in their groups, each with its count. A row is 44 points tall, with the host's colour, name and user@address, and **Connected** while a session to it is open. A tap connects, or goes back to the session already open; the chevron opens the host's settings.
+- **A session** takes the whole screen: **‹ Hosts** at the top left, the host's name with how it is connected (and how quickly the server answers, once Elti has heard from it), and **{ }** for the snippets: a tap types one in and runs it, **Paste** types it without Return. The screen is sized to what the keyboard and the phone's notch and home indicator leave.
+- **The key row** over the keyboard has what a phone's keyboard lacks: **esc**, **tab**, **ctrl**, **alt** and the four arrows. **ctrl** and **alt** stick: tapped once they hold for the next key, from the row or the keyboard (ctrl, then c, is Ctrl+C); tapped twice they stay on, filled, until tapped again. The arrows go out the way the program asked for them (vim and less ask for the application form). A tap on the row never takes the keyboard down.
+- **A dropped connection** says so over the screen with **Reconnect Now** and **Close**, and comes back by itself, as on the desktop. A session that could not connect has **Try Again**.
+- **Sessions left open** wait above the bar at the bottom: one tap goes back to the last one, and with more than one a list opens, to pick one or close it.
+- **Every sheet is a page** on a phone: the host's settings, a new key, a snippet, a port forwarding rule, the vault's password take the whole screen, with their labels above their fields.
+
+## What there is
+
+- **Hosts, sessions and snippets**, as above.
+- **The sections** are in a bar at the bottom: **Hosts**, **Environments** (Android only: iOS has no shell to start, so it has no such section), **Snippets** and **Settings**.
+- **Keys, known hosts and port forwarding**, as on the desktop, each a page under **Settings**, with General, Terminal, Connections and Vault. A local forward listens on the phone itself, for other apps on it.
+- **A shell on the phone, on Android only:** the system's `/system/bin/sh`, which runs as Elti, without root, inside Elti's own folder: `ls`, `cat`, `ping` and `top` are there; `su`, `apt` and `sudo` are not. Profiles of your own (another program, other arguments) go under it with **+**. iOS has no shell an app may run.
+- **The vault**, encrypted as everywhere, with its key kept by the phone (below), and locked and unlocked with Face ID, Touch ID, a fingerprint or the phone's passcode.
+
+## What there is not
+
+- **The `elti` command line and its MCP server.** A phone has no terminal of its own to run them in, so they are not built for it.
+- **Import from `~/.ssh/config` and `known_hosts`.** A phone has neither file. To bring hosts over, export the vault on the desktop and import it on the phone (**Settings › Vault**).
+- **An SSH agent.** Keys come from the vault only.
+- **The menu bar item, the system tray, and a separate Settings window.** Settings is a section.
+- **Containers.** Environments on a computer lists the Docker and Podman containers on it; a phone runs no engine, and containers on your hosts are still to come.
+
+## Leaving Elti
+
+**On Android** Elti keeps sessions and tunnels open while it is out of sight. As long as any are open, a notification says so (*Elti is keeping connections open*, with how many), and Android lets them be. Elti asks once, when the first one opens, whether it may show notifications; without them the connections are kept all the same. The notification goes when the last session closes and the last tunnel stops.
+
+**On iOS** an app is suspended soon after it leaves the screen, and nothing keeps an SSH connection open for it meanwhile. Elti does not pretend otherwise: a session may be gone when you come back, and tunnels do not answer while Elti is away. When Elti is on the screen again, every session whose connection was dropped reconnects at once, as after any lost connection, and says so in its terminal.
+
+## The vault on a phone
+
+- **iOS:** the vault's key is in the Keychain, readable only while the phone is unlocked and never copied to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
+- **Android:** the vault's key is sealed with a key that the Android Keystore makes and never hands out, in the phone's secure hardware where it has one.
+- On both, the vault is kept out of iCloud, Google and computer backups: restored on another phone it could not be opened without this phone's key. To move it, export it (**Settings › Vault**) and import the file on the other device.
+
+**Locking.** In **Settings › Vault**, **Lock the vault: When Elti leaves the screen** means for the home screen, another app, or the screen turning off. **After … without use** and **Lock Now** work as on the desktop, and **Keep open sessions and tunnels running** decides whether locking closes them. **Unlock it: With Face ID** (on Android, **With a fingerprint**) offers the face or finger first, with the phone's passcode a tap away in the same prompt; an iPhone with Touch ID asks for its finger under the same setting. The lock screen says which: **Unlock with Face ID**, **Unlock with Fingerprint**, or **Unlock with Passcode**. Turned off, or with no face or finger set up, Elti asks for the passcode alone (on Android, the screen lock's PIN, pattern or password).
+
+## Building it
+
+You need what the desktop build needs (Rust, Node.js with pnpm), and:
+
+- **Android:** the Android SDK and NDK, and Java 17. Then `pnpm tauri android build --apk` makes an APK, and `pnpm tauri android dev` runs Elti on a connected phone or an emulator.
+- **iOS:** a Mac with Xcode. `pnpm tauri ios dev` runs Elti in the simulator; a phone needs your Apple Developer team, set in Xcode.
+
+Every pull request builds both: a debug APK, which starts on an emulator, and a build for the iOS simulator.

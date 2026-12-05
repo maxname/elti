@@ -32,6 +32,7 @@ import { ForwardsView } from "./views/ForwardsView";
 import { HostsView } from "./views/HostsView";
 import { KeysView } from "./views/KeysView";
 import { KnownHostsView } from "./views/KnownHostsView";
+import { PhoneLock } from "./views/phone/PhoneLock";
 import { PhoneShell } from "./views/phone/PhoneShell";
 import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
 import { SnippetRunView } from "./views/SnippetRunView";
@@ -364,7 +365,7 @@ export function App() {
       <PhoneShell
         ready={!!info}
         locked={locked}
-        lockScreen={<LockScreen />}
+        lockScreen={<PhoneLock />}
         failure={failure && <VaultFailure error={failure} onTryAgain={startError ? () => window.location.reload() : undefined} />}
       >
         {overlays}

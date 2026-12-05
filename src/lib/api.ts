@@ -328,7 +328,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface VaultLocation {
   file: string;
-  keyKept: "keychain" | "credentialManager" | "secretService" | "keyFile";
+  keyKept: "keychain" | "credentialManager" | "secretService" | "androidKeystore" | "keyFile";
 }
 
 export interface Group {

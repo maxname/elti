@@ -52,6 +52,7 @@ import { clauses, locale, t } from "../lib/i18n";
 import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { actionLabel, errorText, remedies } from "../lib/errors";
 import { mutate, notifyError, useStore } from "../lib/store";
+import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
@@ -142,6 +143,7 @@ export function ForwardsView() {
   const setSection = useStore((s) => s.setSection);
   const { t } = useTranslation();
   const drops = useDrops(statuses);
+  const phone = usePhonePage();
 
   const [selected, setSelected] = useState<Id | null>(null);
   // A rule to edit, a new one, or a new one made from a copy of another.
@@ -189,6 +191,112 @@ export function ForwardsView() {
       {t("forwards.newRule")}
     </Button>
   );
+
+  const sheets = (
+    <>
+      {editing && (
+        <RuleSheet
+          forward={editing === "new" || "copyOf" in editing ? null : editing}
+          template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
+          os={os}
+          onSaved={(saved) => setSelected(saved.id)}
+          onDelete={setDeleting}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={t("forwards.delete.title", { name: deleting.label })}
+          confirm={t("forwards.delete.confirm")}
+          onConfirm={() => mutate(() => api.forwardDelete(deleting.id))}
+          onClose={() => setDeleting(null)}
+        >
+          {t("forwards.delete.text")}
+        </Confirm>
+      )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <PhoneListPage
+          page={phone}
+          title={t("forwards.title")}
+          action={noHosts ? undefined : { label: t("forwards.addLabel"), onClick: () => setEditing("new") }}
+          search={total > 0 ? t("forwards.search") : undefined}
+          detail={
+            current && {
+              title: current.forward.label,
+              onBack: () => setSelected(null),
+              content: (
+                <RuleDetails
+                  forward={current.forward}
+                  host={current.host}
+                  status={statusOf(current.forward.id)}
+                  dropped={drops.has(current.forward.id)}
+                  os={os}
+                  onTurn={(on) => void turn(current.forward, on)}
+                  onEdit={() => setEditing(current.forward)}
+                  onDuplicate={() => setEditing({ copyOf: current.forward })}
+                />
+              ),
+            }
+          }
+        >
+          {total === 0 ? (
+            <PhoneEmpty
+              title={t("forwards.empty.title")}
+              action={
+                noHosts ? undefined : (
+                  <Button kind="primary" size="lg" onClick={() => setEditing("new")}>
+                    {t("forwards.newRule")}
+                  </Button>
+                )
+              }
+            >
+              {noHosts ? t("forwards.empty.noHosts") : t("forwards.empty.text")}
+            </PhoneEmpty>
+          ) : rules.length === 0 ? (
+            <PhoneEmpty title={t("forwards.noMatch", { query: query.trim() })} />
+          ) : (
+            rules.map(({ forward, host }) => {
+              const status = statusOf(forward.id);
+              const state = STATE[status.state];
+              return (
+                <PhoneRow
+                  key={forward.id}
+                  title={forward.label}
+                  detail={
+                    status.state === "failed" ? (
+                      <span className="text-bad">{errorText(status.error)}</span>
+                    ) : forward.kind === "dynamic" ? (
+                      `${bindOf(forward)} · ${t("forwards.anyAddress")}`
+                    ) : (
+                      `${bindOf(forward)} → ${destinationOf(forward)}`
+                    )
+                  }
+                  trail={
+                    <>
+                      <span className={cx("sr-only", state.ink)}>{t(`forwards.state.${status.state}`)}</span>
+                      <Switch
+                        label={isOn(status) ? t("forwards.switchStop", { label: forward.label }) : t("forwards.switchStart", { label: forward.label })}
+                        on={isOn(status)}
+                        disabled={!host}
+                        onChange={(on) => void turn(forward, on)}
+                      />
+                    </>
+                  }
+                  more={{ label: t("forwards.theRule", { name: forward.label }), onClick: () => setSelected(forward.id) }}
+                />
+              );
+            })
+          )}
+        </PhoneListPage>
+        {sheets}
+      </>
+    );
+  }
 
   return (
     <>
@@ -367,26 +475,7 @@ export function ForwardsView() {
         />
       </StatusRow>
 
-      {editing && (
-        <RuleSheet
-          forward={editing === "new" || "copyOf" in editing ? null : editing}
-          template={editing !== "new" && "copyOf" in editing ? editing.copyOf : null}
-          os={os}
-          onSaved={(saved) => setSelected(saved.id)}
-          onDelete={setDeleting}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {deleting && (
-        <Confirm
-          title={t("forwards.delete.title", { name: deleting.label })}
-          confirm={t("forwards.delete.confirm")}
-          onConfirm={() => mutate(() => api.forwardDelete(deleting.id))}
-          onClose={() => setDeleting(null)}
-        >
-          {t("forwards.delete.text")}
-        </Confirm>
-      )}
+      {sheets}
     </>
   );
 }

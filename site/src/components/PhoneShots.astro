@@ -1,0 +1,28 @@
+---
+// Screenshots of the phone app, side by side at a phone's size (site/screens,
+// the phone-* scenes). Each links to the full size.
+import { Picture } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  lang: "en" | "ru" | "zh";
+  shots: { name: string; alt: string }[];
+}
+const { lang, shots } = Astro.props;
+const all = import.meta.glob<{ default: ImageMetadata }>("../assets/screens/*/*.webp", { eager: true });
+const pictures = shots.map((shot) => {
+  const image = all[`../assets/screens/${lang}/${shot.name}.webp`]?.default ?? all[`../assets/screens/en/${shot.name}.webp`]?.default;
+  if (!image) throw new Error(`No screenshot ${lang}/${shot.name}`);
+  return { ...shot, image };
+});
+---
+
+<div class="phone-shots not-content">
+  {
+    pictures.map(({ image, alt }) => (
+      <a href={image.src}>
+        <Picture src={image} alt={alt} formats={["webp"]} fallbackFormat="webp" widths={[390, 780].filter((w) => w <= image.width)} sizes="(min-width: 50rem) 240px, 45vw" loading="lazy" decoding="async" />
+      </a>
+    ))
+  }
+</div>

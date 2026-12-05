@@ -56,10 +56,17 @@ export function hasTray(os: Os): boolean {
 
 /**
  * One of three texts for the machine in front of the user: "this Mac" on a
- * Mac, "this PC" on Windows, "this computer" elsewhere.
+ * Mac, "this PC" on Windows, "this computer" elsewhere; "this phone" on
+ * iOS and Android where a text for it is given.
  */
-export function onThisMachine<T>(os: Os, texts: { mac: T; windows: T; other: T }): T {
+export function onThisMachine<T>(os: Os, texts: { mac: T; windows: T; other: T; phone?: T }): T {
+  if (texts.phone !== undefined && isPhone(os)) return texts.phone;
   if (os === "macos") return texts.mac;
   if (os === "windows") return texts.windows;
   return texts.other;
+}
+
+/** Whether `os` is a phone's: iOS or Android. */
+export function isPhone(os: Os | undefined): boolean {
+  return os === "ios" || os === "android";
 }
