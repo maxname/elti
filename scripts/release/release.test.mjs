@@ -6,7 +6,7 @@ import { parse } from "yaml";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
-import { ACCOUNT_COMMANDS, accountIn } from "./no-account.mjs";
+import { ACCOUNT_COMMANDS, CHECKOUT_HOSTS, accountIn } from "./no-account.mjs";
 import { changes } from "./notes.mjs";
 import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
 
@@ -208,6 +208,24 @@ describe("a release build has no account", () => {
     expect(accountIn("x=`account_email`;y='account_logout'")).toEqual(["account_email", "account_logout"]);
     // A release build: other commands, and "account" in the words of other errors.
     expect(accountIn('T("settings_get");const m="The account to sign in as.";const k="accountUnavailable";')).toEqual([]);
+  });
+
+  it("is told by a payment provider's checkout or portal in the bundle", () => {
+    // #105: lava.top's checkout and its My purchases page; Paddle's checkout and portal.
+    expect(accountIn('location.assign("https://app.lava.top/ru/my-purchases")')).toEqual(["lava.top"]);
+    expect(accountIn('const u="https://customer-portal.paddle.com/session/x",s="https://cdn.paddle.com/paddle/v2/paddle.js";')).toEqual(["paddle.com"]);
+    expect(accountIn('const h="lava.top";')).toEqual(["lava.top"]);
+    // Words that only look like them: Mesa's lavapipe (src/lib/renderer.ts), other hosts.
+    expect(accountIn('const r=/llvmpipe|lavapipe/i,a="x.lava.topper",b="notpaddle.com";')).toEqual([]);
+  });
+
+  it("knows every payment provider of the server", () => {
+    // A new provider in server/src/payment-providers.ts needs its host in CHECKOUT_HOSTS.
+    const hosts = { lava: "lava.top", paddle: "paddle.com" };
+    const providers = read("server/src/payment-providers.ts");
+    const imported = [...providers.matchAll(/from ['"]\.\/providers\/(\w+)['"]/g)].map((m) => m[1]);
+    expect(imported.length).toBeGreaterThan(0);
+    expect(imported.map((name) => hosts[name]).sort()).toEqual([...CHECKOUT_HOSTS].sort());
   });
 
   it("knows every command of the account the interface calls", () => {

@@ -1,5 +1,5 @@
 // Checks that a built interface (dist/) has no account in it: no Settings ›
-// Account, no sign-in, no customer portal. Those are built only with
+// Account, no sign-in, no customer portal, no checkout (lava.top, Paddle). Those are built only with
 // ELTI_ACCOUNT=1 (src/lib/features.ts) until the paid service is live, and a
 // build without it leaves the pane and its commands out of the bundle
 // altogether. CI runs this after `pnpm build`, and release.yml after each
@@ -23,9 +23,18 @@ export const ACCOUNT_COMMANDS = [
   "account_portal",
 ];
 
-/** The account commands that a script's text calls. */
+/**
+ * The payment providers (server/src/providers): their checkout and their
+ * customer portal open from the account only, through the server and
+ * `account_portal`, so a build without the account names neither.
+ */
+export const CHECKOUT_HOSTS = ["lava.top", "paddle.com"];
+
+/** The account commands that a script's text calls, and the payment providers it names. */
 export function accountIn(text) {
-  return ACCOUNT_COMMANDS.filter((command) => text.includes(`"${command}"`) || text.includes(`'${command}'`) || text.includes(`\`${command}\``));
+  const commands = ACCOUNT_COMMANDS.filter((command) => text.includes(`"${command}"`) || text.includes(`'${command}'`) || text.includes(`\`${command}\``));
+  const hosts = CHECKOUT_HOSTS.filter((host) => new RegExp(`(^|[^\\w.-]|[\\w-]\\.)${host.replace(".", "\\.")}($|[^\\w.-])`).test(text));
+  return [...commands, ...hosts];
 }
 
 function scripts(dir) {
