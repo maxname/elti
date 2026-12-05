@@ -40,6 +40,9 @@ $Type = [System.Windows.Automation.ControlType]
 $script:Elti = $null
 $script:Step = "start"
 
+# Anything unexpected fails like the rest: the step, a picture, Elti stopped.
+trap { Fail "unexpected: $_" }
+
 function Say([string]$text) { Write-Output "smoke: $text" }
 
 function Save-Screen([string]$name) {
@@ -102,11 +105,17 @@ function Find-Named($root, $controlType, [scriptblock]$match) {
   return $null
 }
 
-# Presses an element: its Invoke pattern, or a click in its middle.
+# Presses an element: its Invoke pattern, or a click in its middle. An
+# element that goes as it is pressed (a menu item closes its menu) has done
+# its work: what it did is checked next.
 function Press($element, [string]$what) {
   $pattern = $null
   if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    $pattern.Invoke()
+    try {
+      $pattern.Invoke()
+    } catch [System.Windows.Automation.ElementNotAvailableException] {
+      Say "$what went away as it was pressed"
+    }
   } else {
     $box = $element.Current.BoundingRectangle
     [Smoke.Native]::SetForegroundWindow($script:Elti.MainWindowHandle) | Out-Null
