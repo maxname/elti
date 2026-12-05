@@ -188,7 +188,7 @@ export function SessionPane({
               ? [inContainer.program, inContainer.container?.current?.image, inContainer.groupLabel].filter(Boolean).join(" · ")
               : pane.target || onThisMachine(os, { mac: t("terminal.shellOnMac"), windows: t("terminal.shellOnPc"), other: t("terminal.shellOnComputer") })}
           </span>
-          {inContainer?.container?.root && <span className="flex-none text-[11px] text-warn">{t("terminal.container.asRoot")}</span>}
+          {inContainer?.container?.root && <span className="flex-none text-[11px] text-ink3">{t("terminal.container.asRoot")}</span>}
           {receiving && (
             <button
               type="button"

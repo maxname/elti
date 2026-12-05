@@ -699,6 +699,12 @@ function BoxRow({
   );
 }
 
+/** "Docker Desktop 4.37.1", "colima 27.4.0", "Podman 5.2": the engine's name and version, once each. */
+function engineVersion(engine: ContainerEngine): string {
+  if (!engine.version) return engine.name;
+  return engine.version.startsWith(engine.name) ? engine.version : `${engine.name} ${engine.version}`;
+}
+
 /** The inspector of a container: the container now there, its shell, what the profile follows, and where. */
 function ContainerDetails({
   profile,
@@ -768,12 +774,14 @@ function ContainerDetails({
       <InspectorSection title={t("containers.details.container")}>
         {current ? (
           <>
-            <Fact label={t("containers.columns.status")}>
-              <span className={cx("inline-flex items-center gap-1.5", status.tone === "bad" && "text-bad")}>
-                <Lamp tone={status.tone} />
-                {status.text}
-              </span>
-            </Fact>
+            {!running && (
+              <Fact label={t("containers.columns.status")}>
+                <span className={cx("inline-flex items-center gap-1.5", status.tone === "bad" && "text-bad")}>
+                  <Lamp tone={status.tone} />
+                  {status.text}
+                </span>
+              </Fact>
+            )}
             <Fact label={t("containers.details.id")} mono>
               {current.id.slice(0, 12)}
             </Fact>
@@ -835,7 +843,7 @@ function ContainerDetails({
 
       {engine && (
         <InspectorSection title={t("containers.details.where")}>
-          <Fact label={t("containers.details.engine")}>{engine.version ? `${engine.name} · ${engine.version}` : engine.name}</Fact>
+          <Fact label={t("containers.details.engine")}>{engineVersion(engine)}</Fact>
           {engine.context ? (
             <Fact label={t("containers.details.context")} mono>
               {engine.context}

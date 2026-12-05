@@ -179,7 +179,7 @@ describe("the inspector of a container", () => {
     expect(details.getByText("/app, from the image")).toBeInTheDocument();
     expect(details.getByText("compose service api")).toBeInTheDocument();
     expect(details.getByText(/A rebuilt container keeps its profile/)).toBeInTheDocument();
-    expect(details.getByText("Docker Desktop · Docker Desktop 4.37.1")).toBeInTheDocument();
+    expect(details.getByText("Docker Desktop 4.37.1")).toBeInTheDocument();
     expect(details.getByRole("button", { name: /^Open(?! in)/ })).toBeEnabled();
   });
 

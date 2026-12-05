@@ -12,7 +12,7 @@ import { StatusBar, StatusItem, usePaneSlide, usePaneToggle } from "../component
 import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } from "../components/terminal/layout";
 import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
 import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
-import { type Heard, NOTHING_HEARD, sessionState, tabLamp } from "../components/terminal/session";
+import { type Heard, NOTHING_HEARD, STATE, sessionState, tabLamp } from "../components/terminal/session";
 import { PaneDividers } from "../components/terminal/PaneDividers";
 import { SplitSheet } from "../components/terminal/SplitSheet";
 import { pasteAction, typingTargets } from "../components/terminal/typing";
@@ -304,6 +304,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   // A local pane: the profile it runs, and the folder its shell says it is in (OSC 7).
   const profile = remote ? null : profileOf(environments, paneProfile(focused, environments));
   const cwd = !remote && focused.cwd ? homeShort(focused.cwd, home) : null;
+  // A shell whose container stopped under it has ended, not failed to connect.
+  const boxEnded = profile?.group === "container" && focused.status === "failed" && profile.container?.current?.state !== "running";
+  const lamp = boxEnded ? STATE.closed : state.lamp;
 
   return (
     <>
@@ -497,10 +500,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       ) : (
         <StatusBar
           left={[
-            <StatusItem className={state.lamp.tone === "warn" ? "text-warn" : state.lamp.tone === "bad" ? "text-bad" : undefined}>
+            <StatusItem className={lamp.tone === "warn" ? "text-warn" : lamp.tone === "bad" ? "text-bad" : undefined}>
               {/* A connection that went away by itself pulses the lamp once; closing, or a first connection that fails, does not. */}
-              <Lamp tone={state.lamp.tone} hollow={state.lamp.hollow} pulse={pulse} />
-              <span>{t(`terminal.state.${remote ? state.lamp.word : focused.status === "open" ? "running" : state.lamp.word}`)}</span>
+              <Lamp tone={lamp.tone} hollow={lamp.hollow} pulse={pulse} />
+              <span>{t(`terminal.state.${remote ? lamp.word : focused.status === "open" ? "running" : lamp.word}`)}</span>
             </StatusItem>,
             ...(remote && host
               ? [
@@ -549,6 +552,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               : [
                   remote && (
                     <Liveness heard={report.heard} open={focused.status === "open"} lost={waiting || retrying} lostAt={focused.lostAt} now={now} />
+                  ),
+                  // A container that went from under its shell: how it ended.
+                  profile?.group === "container" && focused.status !== "open" && profile.container?.current && profile.container.current.state !== "running" && (
+                    <StatusItem>{t("terminal.container.exited", { code: profile.container.current.exitCode ?? 0 })}</StatusItem>
                   ),
                   report.size && (
                     <StatusItem className="font-mono">

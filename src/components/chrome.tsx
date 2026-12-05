@@ -393,8 +393,17 @@ export function tabLabel(tab: Tab): string {
 }
 
 function TabMark({ tab, active }: { tab: Tab; active: boolean }) {
+  // A single local pane in a container has the container's cube.
+  const box = useStore(
+    (s) =>
+      tab.kind === "terminal" &&
+      tab.panes.length === 1 &&
+      tab.panes[0].hostId === null &&
+      s.environments?.profiles.find((p) => p.id === tab.panes[0].profileId)?.group === "container",
+  );
   if (tab.kind === "run") return <Braces size={13} className={active ? "text-ink2" : "text-ink3"} />;
   const color = tabColor(tab);
+  if (!color && box) return <ProfileMark group="container" size={13} className={active ? "text-ink2" : "text-ink3"} />;
   if (!color) return <SquareTerminal size={13} className={active ? "text-ink2" : "text-ink3"} />;
   // A session that has ended keeps its colour but loses its fill; a split tab, once every pane has ended.
   const ended = tab.kind === "terminal" && tab.panes.every((pane) => pane.status === "closed" || pane.status === "failed");
@@ -480,6 +489,7 @@ function SideItem({
   count,
   lamp,
   warn,
+  warnTone = "warn",
   active,
   onClick,
 }: {
@@ -490,6 +500,8 @@ function SideItem({
   lamp?: string | false;
   /** Says what is wrong, when something is: an engine that does not answer. */
   warn?: string | false;
+  /** Red for what the user has to fix (no access), yellow for a wait. */
+  warnTone?: "warn" | "bad";
   active: boolean;
   onClick(): void;
 }) {
@@ -498,7 +510,7 @@ function SideItem({
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {warn && (
-        <span role="img" aria-label={warn} title={warn} className="flex text-warn">
+        <span role="img" aria-label={warn} title={warn} className={cx("flex", warnTone === "bad" ? "text-bad" : "text-warn")}>
           <TriangleAlert size={12} />
         </span>
       )}
@@ -632,6 +644,7 @@ export function Sidebar() {
                 engine.problem !== null &&
                 t(`containers.short.${engine.problem.reason.code}` as "containers.short.engineFailed", { ...engine.problem.reason.args, name: engine.name })
               }
+              warnTone={engine.problem?.reason.code.startsWith("engineNoAccess") || engine.problem?.reason.code === "engineFailed" ? "bad" : "warn"}
               active={environmentFilter === `engine:${engine.id}`}
               onClick={() => setEnvironmentFilter(`engine:${engine.id}`)}
             />
