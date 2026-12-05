@@ -83,11 +83,21 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `mai
 
 ## Releases
 
-`.github/workflows/release.yml` makes a release from a tag:
+`.github/workflows/release.yml` makes a release from a tag. Prepare the version bump on a branch and open a pull request to `main`.
 
 ```bash
+git switch -c release/v0.2.0 origin/main
 pnpm release:version 0.2.0   # package.json, tauri.conf.json, Cargo.toml and Cargo.lock
-git commit -am "Elti 0.2.0" && git tag v0.2.0 && git push origin main v0.2.0
+git commit -am "Elti 0.2.0"
+git push -u origin release/v0.2.0
+```
+
+After the pull request merges, replace `MERGED_COMMIT_SHA` with the commit shown on the merged pull request and push the tag.
+
+```bash
+git fetch origin main
+git tag v0.2.0 MERGED_COMMIT_SHA
+git push origin refs/tags/v0.2.0
 ```
 
 The workflow checks that the tag is the version in all four files, opens a draft release, builds the universal macOS app, Windows x64 and arm64, Linux x64 (on Ubuntu 22.04, for glibc 2.35) and a signed Android APK, puts `SHA256SUMS` and the updater's `latest.json` beside the files, publishes the release and calls the site's deploy hook, so that elti.sh/download shows it. Run by hand (**Actions › Release › Run workflow**), or on a pull request that changes the release scripts, it builds the same files as workflow artifacts and publishes nothing.

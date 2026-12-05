@@ -6,11 +6,8 @@ name: Screenshots
 # their pixels (0.5 % by default; anti-aliasing alone stays below it).
 # Weekly, and by hand from the Actions tab.
 #
-# Opening a pull request with the workflow's own token needs "Allow GitHub
-# Actions to create and approve pull requests" (Settings › Actions › General),
-# and such a pull request starts no CI. A token in the SCREENSHOTS_TOKEN
-# secret (contents and pull requests: write) is used instead when it is set,
-# and its pull requests do run CI.
+# Publishing needs SCREENSHOTS_TOKEN so the pull request runs CI automatically.
+# See CONTRIBUTING.md for setup.
 
 on:
   workflow_dispatch:
@@ -22,8 +19,7 @@ on:
     - cron: "17 5 * * 1"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: screenshots
@@ -40,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          token: ${{ secrets.SCREENSHOTS_TOKEN || github.token }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
 
@@ -65,8 +61,13 @@ jobs:
 
       - name: Open or update the pull request
         env:
-          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning title=Screenshots::Set SCREENSHOTS_TOKEN as described in CONTRIBUTING.md to publish screenshot changes and run PR checks."
+            echo "Publishing skipped because SCREENSHOTS_TOKEN is missing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if git diff --quiet -- site/src/assets/screens; then
             echo "No picture changed noticeably." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -78,7 +79,7 @@ jobs:
               "The pictures of the app on elti.sh, shot again from the current frontend (`pnpm --dir site screenshots`).",
               `Replaced where more than ${(threshold * 100).toFixed(2)} % of the pixels changed:`,
               "", "| Picture | Pixels changed |", "| --- | --- |", ...rows, "",
-              "Look at them in *Files changed* (rich diff) before merging. If it was opened with the workflow’s own token, no CI ran: close and reopen it to run the checks.",
+              "Look at them in *Files changed* (rich diff) before merging.",
               "", "🤖 Opened by the Screenshots workflow.",
             ].join("\n"));
           ' "$RUNNER_TEMP/shots.json" > "$RUNNER_TEMP/body.md"
@@ -88,7 +89,7 @@ jobs:
           git add site/src/assets/screens
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Site: screenshots of the current app"
-          git push --force origin "$BRANCH"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --force origin "$BRANCH"
 
           number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:$BRANCH&state=open" --jq '.[0].number // empty')
           if [ -n "$number" ]; then
@@ -96,8 +97,5 @@ jobs:
             echo "Updated #$number."
           else
             gh api "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f head="$BRANCH" \
-              -f title="Site: screenshots of the current app" -F body=@"$RUNNER_TEMP/body.md" --jq '"Opened #\(.number)."' || {
-              echo "::error title=Screenshots::The pictures are on the branch $BRANCH, but no pull request could be opened: allow GitHub Actions to create pull requests, or set SCREENSHOTS_TOKEN."
-              exit 1
-            }
+              -f title="Site: screenshots of the current app" -F body=@"$RUNNER_TEMP/body.md" --jq '"Opened #\(.number)."'
           fi

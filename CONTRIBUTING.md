@@ -66,6 +66,14 @@ pnpm --dir site screenshots files keys   # some
 
 A picture is replaced only when more than 0.5 % of its pixels changed (`--threshold`), so that another machine's anti-aliasing does not churn the files; `--force` replaces them all. The **Screenshots** workflow does the same every Monday and on demand (Actions › Screenshots › Run workflow) and opens a pull request when pictures changed. Changing what a scene shows, or adding one, is done in `site/screens/main.tsx` and `site/screens/shoot.mjs`.
 
+The workflow uses `SCREENSHOTS_TOKEN` to push `site/screenshots` and open or update its pull request so the required CI checks start automatically. A maintainer can set it up in GitHub:
+
+1. In **Settings › Developer settings › Personal access tokens › Fine-grained tokens**, [generate a fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token). Select `maxname` as the resource owner and grant access only to `elti`.
+2. Set repository permissions **Contents** and **Pull requests** to **Read and write**.
+3. In the repository's **Settings › Secrets and variables › Actions**, save the token as the repository secret `SCREENSHOTS_TOKEN`. Replace it before it expires.
+
+With the secret missing, the workflow still captures screenshots and warns that it skipped publishing.
+
 ### Labels that fit
 
 The same scenes, and more (sheets, questions, every Settings pane), are measured in every language at the window's default size: a label, button, column heading or date wider than its box fails the **Labels fit** job in CI.
