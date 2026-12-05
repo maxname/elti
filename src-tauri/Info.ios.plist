@@ -14,7 +14,7 @@
 <plist version="1.0">
 <dict>
   <key>NSFaceIDUsageDescription</key>
-  <string>Elti uses Face ID to unlock your vault of hosts, keys and passwords.</string>
+  <string>Elti uses Face ID to unlock your vault and approve signatures with your SSH keys.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Elti connects to the SSH servers on your local network that you add.</string>
 </dict>

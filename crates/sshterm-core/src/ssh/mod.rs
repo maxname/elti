@@ -16,7 +16,7 @@ use russh::{Channel, Disconnect, client};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-pub use agent_forward::{agent_running, forward_agent_at};
+pub use agent_forward::{agent_running, forward_agent_at, known_agent_sockets};
 pub use auth::SignedIn;
 pub use handler::{AgentGate, ClientHandler, RemoteForwards};
 pub use progress::{Progress, ProgressEvent, StepKind};
@@ -177,7 +177,8 @@ impl SshClient {
         for (hop, host) in chain.into_iter().enumerate() {
             let target = format!("{}@{}:{}", host.username, host.address, host.port);
             let forwards = RemoteForwards::default();
-            let agent = AgentGate::default();
+            let mut agent = AgentGate::default();
+            agent.1.clone_from(&host.agent_socket);
             // The questions of this hop pass through the progress on their
             // way to the user: they say how far the connection got.
             let hop_ctx = match &progress {
@@ -316,7 +317,7 @@ impl SshClient {
                 progress.log(code, []);
             }
         };
-        if !agent_running() {
+        if !agent_forward::running_at(self.agent.1.as_deref()) {
             log("agentNotRunning");
             return Ok(AgentForwarded::NoAgent);
         }

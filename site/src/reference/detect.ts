@@ -51,6 +51,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   hosts: ["hosts"],
   colors: ["hosts"],
   hostEditor: ["hosts", "cli"],
+  modernKeys: ["keys"],
   importConfig: ["hosts", "install"],
   clientImport: ["hosts", "import-termius", "import-putty", "import-mobaxterm", "import-securecrt", "import-royal-tsx", "import-iterm2"],
   importKnownHosts: ["keys"],

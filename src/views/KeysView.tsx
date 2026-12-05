@@ -52,6 +52,7 @@ import { actionLabel } from "../lib/errors";
 import { sentences } from "../lib/i18n";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
+import { CertificateDetails, CertificateSheet, Enrollment } from "./ModernKeys";
 import { installOnHosts, installSummary } from "./newKey";
 import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
 
@@ -78,6 +79,7 @@ export function KeysView() {
   const [selected, setSelected] = useState<Id | null>(null);
   const [generating, setGenerating] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [certifying, setCertifying] = useState<SshKey | null>(null);
   const [renaming, setRenaming] = useState<SshKey | null>(null);
   const [removing, setRemoving] = useState<SshKey | null>(null);
   const [installing, setInstalling] = useState<SshKey | null>(null);
@@ -190,6 +192,7 @@ export function KeysView() {
 
   const sheets = (
     <>
+      {certifying && <CertificateSheet item={certifying} close={() => setCertifying(null)} />}
       {generating && (
         <NewKeySheet
           hosts={vault.hosts}
@@ -254,7 +257,8 @@ export function KeysView() {
                   onCopy={() => void copy(current)}
                   onInstall={() => setInstalling(current)}
                   onRename={() => setRenaming(current)}
-                  onExport={() => void exportKey(current)}
+                  onCertificate={() => setCertifying(current)}
+                onExport={() => void exportKey(current)}
                   onDelete={() => setRemoving(current)}
                 />
               ),
@@ -377,7 +381,7 @@ export function KeysView() {
                     </Cell>
                   ) : (
                     <Cell column={COLUMNS.keptIn} className="r2">
-                      {t("keys.keptInVault")}
+                      {t(key.enclave ? "modernKeys.enclave" : "keys.keptInVault")}
                     </Cell>
                   )}
                   <Cell column={COLUMNS.used} className="r3">
@@ -419,6 +423,7 @@ export function KeysView() {
                 onCopy={() => void copy(current)}
                 onInstall={() => setInstalling(current)}
                 onRename={() => setRenaming(current)}
+                onCertificate={() => setCertifying(current)}
                 onExport={() => void exportKey(current)}
                 onDelete={() => setRemoving(current)}
               />
@@ -453,6 +458,7 @@ function KeyDetails({
   onCopy,
   onInstall,
   onRename,
+  onCertificate,
   onExport,
   onDelete,
 }: {
@@ -464,6 +470,7 @@ function KeyDetails({
   onCopy(): void;
   onInstall(): void;
   onRename(): void;
+  onCertificate(): void;
   onExport(): void;
   onDelete(): void;
 }) {
@@ -491,6 +498,7 @@ function KeyDetails({
       </InspectorSection>
 
       <InspectorSection title={t("common.details")}>
+        <CertificateDetails item={keyItem} />
         <Fact label={t("keys.fingerprint")} mono>
           {keyItem.fingerprint}
         </Fact>
@@ -502,7 +510,7 @@ function KeyDetails({
             {tildePath(keyItem.file, home)}
           </Fact>
         ) : (
-          <Fact label={t("keys.keptIn")}>{t("keys.encryptedVault")}</Fact>
+          <Fact label={t("keys.keptIn")}>{t(keyItem.enclave ? "modernKeys.enclave" : "keys.encryptedVault")}</Fact>
         )}
       </InspectorSection>
 
@@ -521,7 +529,8 @@ function KeyDetails({
         <Button size="sm" onClick={onRename}>
           {t("common.renameEllipsis")}
         </Button>
-        <Button size="sm" onClick={onExport}>
+        <Button size="sm" onClick={onCertificate}>{t("modernKeys.certificate")}</Button>
+        <Button size="sm" disabled={keyItem.enclave} onClick={onExport}>
           {t("keys.exportEllipsis")}
         </Button>
         {/* At the right end, on the second line too when the buttons wrap (Russian). */}
@@ -580,6 +589,8 @@ export function NewKeySheet({
   const { t } = useTranslation();
   const sorted = useMemo(() => [...hosts].sort((a, b) => a.label.localeCompare(b.label)), [hosts]);
   const [name, setName] = useState("");
+  const caps = useStore(s => s.info?.capabilities);
+  const [enrol, setEnrol] = useState(false);
   const [kind, setKind] = useState<KeyKind>("ed25519");
   const [passphrase, setPassphrase] = useState("");
   const [savePassphrase, setSavePassphrase] = useState(true);
@@ -610,7 +621,7 @@ export function NewKeySheet({
     setBusy(true);
     setRefusal(null);
     const made = await mutate(
-      () => api.keyGenerate(name.trim(), { kind, passphrase: passphrase || null, savePassphrase }),
+      () => api.keyGenerate(name.trim(), { kind, passphrase: kind === "secureEnclave" ? null : passphrase || null, savePassphrase }),
       setRefusal,
     );
     setBusy(false);
@@ -619,6 +630,7 @@ export function NewKeySheet({
     onCreated(made, installOn);
   };
 
+  if (enrol) return <Enrollment close={onClose} />;
   return (
     <Sheet label={t("keys.newKey")} refusal={refusal} onClose={close} onSubmit={() => void submit()}>
       <SheetTitle mark={<KeyRound size={15} className="text-ink2" style={{ strokeWidth: 1.9 }} />}>{t("keys.newKey")}</SheetTitle>
@@ -642,11 +654,13 @@ export function NewKeySheet({
             options={[
               { value: "ed25519", label: t("keys.new.ed25519") },
               { value: "rsa4096", label: t("keys.new.rsa4096") },
+              ...((caps?.os === "macos" || caps?.os === "ios") ? [{ value: "secureEnclave" as const, label: t("modernKeys.enclave") }] : []),
             ]}
           />
-          <Hint>{kind === "rsa4096" ? t("keys.new.rsaHint") : t("keys.new.ed25519Hint")}</Hint>
+          <Hint>{kind === "secureEnclave" ? t("modernKeys.enclaveHint") : kind === "rsa4096" ? t("keys.new.rsaHint") : t("keys.new.ed25519Hint")}</Hint>
         </FormRow>
-        <FormRow label={t("keys.passphrase")} htmlFor="new-key-passphrase">
+        {caps?.localTerminal && caps.sshAgent && <Button onClick={() => setEnrol(true)}>{t("modernKeys.enrol")}</Button>}
+        {kind !== "secureEnclave" && <><FormRow label={t("keys.passphrase")} htmlFor="new-key-passphrase">
           <TextField
             id="new-key-passphrase"
             type="password"
@@ -661,6 +675,7 @@ export function NewKeySheet({
           {passphrase !== "" && !savePassphrase && <Hint>{t("keys.new.unsavedHint")}</Hint>}
         </div>
 
+        </>}
         {sorted.length > 0 && (
           <>
             <SheetRule />
