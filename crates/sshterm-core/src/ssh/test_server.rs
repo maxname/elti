@@ -835,6 +835,7 @@ impl Client {
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                agent_socket: None,
                 containers_sudo: None,
                 shell_integration: None,
             })

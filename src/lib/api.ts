@@ -382,6 +382,7 @@ export interface Host {
   agentAccess: boolean;
   /** Whether a terminal on this host forwards the SSH agent of this computer (where the settings allow it). */
   forwardAgent?: boolean;
+  agentSocket?: string | null;
   containersSudo?: boolean;
   /** Whether a terminal on this host starts the shell with Elti's hooks (where the settings allow it); on unless turned off. */
   shellIntegration?: boolean;
@@ -390,6 +391,8 @@ export interface Host {
 }
 
 export interface SshKey {
+  enclave?: boolean;
+  certificate?: { validAfter: number; validBefore: number | null; principals: string[] } | null;
   id: Id;
   name: string;
   publicKey: string;
@@ -408,7 +411,7 @@ export interface SshKey {
 }
 
 /** The kinds of key Elti makes. */
-export type KeyKind = "ed25519" | "rsa4096";
+export type KeyKind = "ed25519" | "rsa4096" | "secureEnclave";
 
 export interface KeyGenerateOptions {
   kind?: KeyKind;
@@ -504,6 +507,7 @@ export interface HostInput {
   agentAccess: boolean;
   /** Left out, the host keeps what it had. */
   forwardAgent?: boolean;
+  agentSocket?: string | null;
   containersSudo?: boolean;
   shellIntegration?: boolean;
 }
@@ -710,7 +714,7 @@ export interface AuthPrompt {
   host: string;
   user: string;
   /** A password (again, after a wrong one), the server's own questions, or the passphrase of the host's key (again, after a wrong one). */
-  kind: "password" | "passwordAgain" | "server" | "serverAgain" | "passphrase" | "passphraseAgain";
+  kind: "touch" | "password" | "passwordAgain" | "server" | "serverAgain" | "passphrase" | "passphraseAgain";
   /** For a password: tries left, this one included. */
   triesLeft: number | null;
   /** For the server's questions: the key it accepted before asking, if it did. */
@@ -967,6 +971,9 @@ export const api = {
   /** Ed25519 by default; with a passphrase the key is encrypted, and the vault keeps the passphrase unless told not to. */
   keyGenerate: (name: string, options: KeyGenerateOptions = {}) =>
     invoke<SshKey>("key_generate", { name, ...options }),
+  readCertificate: (path: string) => invoke<string>("read_certificate", { path }),
+  knownAgentSockets: () => invoke<string[]>("known_agent_sockets"),
+  keyCertificate: (id: Id, certificate: string | null) => invoke<SshKey>("key_certificate", { id, certificate }),
   keyRename: (id: Id, name: string) => invoke<SshKey>("key_rename", { id, name }),
   keyDelete: (id: Id) => invoke<void>("key_delete", { id }),
   /** Signs in to the host and adds the public key to its `authorized_keys`. */

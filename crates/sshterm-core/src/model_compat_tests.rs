@@ -138,7 +138,7 @@ fn written_again_a_first_release_vault_keeps_every_field_it_had() {
 
     let before: Value = serde_json::from_str(FIRST_RELEASE).unwrap();
     let after = plain(&dir, &keystore);
-    // Marked as this version's (2 since environment profiles), which reads
+    // Marked as this version's, which reads
     // what the first one wrote.
     assert!(after["version"].as_u64().unwrap() >= 1);
     for list in [

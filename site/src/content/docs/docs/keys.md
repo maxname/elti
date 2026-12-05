@@ -68,3 +68,10 @@ Each saved key shows when it was trusted, when it was last checked and how many 
 ### Import from ~/.ssh/known_hosts
 
 **Import from ~/.ssh/known_hosts** reads the file and lists its keys; the ones you tick are copied into Known Hosts, and the file is not changed. Entries that cannot be imported say why: known already, another key in the vault, two keys in the file, revoked, a pattern rather than a host, a certificate authority, or hashed with no host in the vault to match.
+
+## Security keys, certificates and SSH agents
+
+- **FIDO2 / YubiKey:** choose **New Key → Set up a security key…** on macOS or Linux. Choose sk-ed25519 or sk-ecdsa, optionally store the credential on the authenticator or require user verification. Elti opens a local terminal running OpenSSH `ssh-keygen`, which needs FIDO support. Follow the prompts, then run `ssh-add` with the new key handle’s path in that terminal. Install its `.pub` file on the server. When Elti asks you to touch your key, insert and touch it, or cancel the connection.
+- **Secure Enclave:** choose this type on a Mac or iPhone with enrolled biometrics. The ECDSA P-256 private key stays on that device. A vault backup does not move it. Use Touch ID or Face ID to approve a signature.
+- **OpenSSH CA:** select a key, open **SSH certificate…** and paste the matching user certificate. Its validity dates and principals appear in Details, with a warning during its final week. To renew, enter the command your administrator supplied for `step ssh`, `tsh login` or `vault write` and choose **Run in terminal**. Paste or choose the new certificate and save. Certificates loaded by an external tool into your SSH agent are used directly on the next connection.
+- **1Password, Bitwarden, Secretive:** enable SSH-agent support in the provider and in Settings → Connections. In Edit Host, choose an existing **Agent socket** suggestion or enter its absolute path. Leave the field empty for the session agent. This choice also selects which agent is forwarded if you separately enable forwarding.

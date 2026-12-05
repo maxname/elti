@@ -64,6 +64,8 @@ pub struct PromptField {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AuthPromptKind {
+    /// Waiting for a FIDO authenticator; the only UI action is cancel.
+    Touch,
     /// The account's password.
     Password,
     /// The password again, after the last one was not accepted.

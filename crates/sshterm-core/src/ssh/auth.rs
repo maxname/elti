@@ -69,10 +69,59 @@ pub(super) async fn authenticate(
     if allows(&methods, MethodKind::PublicKey)
         && let Some(key) = host.key_id.and_then(|id| ctx.vault.key(id))
     {
-        let private = unlock_key(&key, &ctx.vault, &who, &*ctx.interaction).await?;
-        let hash = handle.best_supported_rsa_hash().await?.flatten();
-        let signer = PrivateKeyWithHashAlg::new(private, hash);
-        match handle.authenticate_publickey(user, signer).await? {
+        let cert = key
+            .certificate
+            .as_deref()
+            .map(russh::keys::Certificate::from_openssh)
+            .transpose()
+            .map_err(|_| Error::coded("keyCertificate", "invalid OpenSSH certificate", []))?;
+        let result = if let Some(tag) = key.enclave_tag {
+            #[cfg(target_vendor = "apple")]
+            {
+                let mut signer = crate::enclave::Signer(tag);
+                match cert {
+                    Some(cert) => {
+                        handle
+                            .authenticate_certificate_with(user, cert, None, &mut signer)
+                            .await?
+                    }
+                    None => {
+                        let public = russh::keys::PublicKey::from_openssh(&key.public_key)
+                            .map_err(|_| {
+                                Error::coded("enclaveUnavailable", "invalid enclave public key", [])
+                            })?;
+                        handle
+                            .authenticate_publickey_with(user, public, None, &mut signer)
+                            .await?
+                    }
+                }
+            }
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                let _ = tag;
+                return Err(Error::coded(
+                    "enclaveUnavailable",
+                    "requires the original Apple device",
+                    [],
+                ));
+            }
+        } else {
+            let private = unlock_key(&key, &ctx.vault, &who, &*ctx.interaction).await?;
+            match cert {
+                Some(cert) => {
+                    handle
+                        .authenticate_openssh_cert(user, private, cert)
+                        .await?
+                }
+                None => {
+                    let hash = handle.best_supported_rsa_hash().await?.flatten();
+                    handle
+                        .authenticate_publickey(user, PrivateKeyWithHashAlg::new(private, hash))
+                        .await?
+                }
+            }
+        };
+        match result {
             AuthResult::Success => return Ok(SignedIn::Key { name: key.name }),
             AuthResult::Failure {
                 remaining_methods,
@@ -105,7 +154,15 @@ pub(super) async fn authenticate(
 
     #[cfg(unix)]
     if accepted.is_none() && ctx.settings.use_agent && allows(&methods, MethodKind::PublicKey) {
-        match agent(handle, user).await {
+        match agent(
+            handle,
+            &who,
+            &*ctx.interaction,
+            host.agent_socket.as_deref(),
+        )
+        .await
+        {
+            Some(AgentResult::Cancelled) => return Err(Error::Cancelled),
             Some(AgentResult::Success) => return Ok(SignedIn::Agent),
             Some(AgentResult::Partial { name, remaining }) => {
                 accepted = Some(name);
@@ -558,6 +615,7 @@ async fn keyboard_interactive(
 
 #[cfg(unix)]
 enum AgentResult {
+    Cancelled,
     Success,
     /// The server took the key and wants something more.
     Partial {
@@ -572,21 +630,36 @@ enum AgentResult {
 /// Tries the keys held by the SSH agent, if one is running. `None` means there
 /// was nothing to try.
 #[cfg(unix)]
-async fn agent(handle: &mut Handle<ClientHandler>, user: &str) -> Option<AgentResult> {
+async fn agent(
+    handle: &mut Handle<ClientHandler>,
+    who: &Who,
+    interaction: &dyn Interaction,
+    socket: Option<&str>,
+) -> Option<AgentResult> {
     use russh::keys::HashAlg;
     use russh::keys::agent::AgentIdentity;
 
-    let mut agent = connect_agent().await?;
-    let identities = agent.request_identities().await.ok()?;
+    let client = match socket {
+        Some(path) => russh::keys::agent::client::AgentClient::connect_uds(path)
+            .await
+            .ok()?,
+        None => connect_agent().await?,
+    };
+    let mut agent = TouchSigner {
+        client,
+        who,
+        interaction,
+        cancelled: false,
+    };
+    let user = who.user.as_str();
+    let identities = agent.client.request_identities().await.ok()?;
 
     let mut last = None;
-    let keys = identities
-        .into_iter()
-        .filter_map(|identity| match identity {
-            AgentIdentity::PublicKey { key, comment } => Some((key, comment)),
-            AgentIdentity::Certificate { .. } => None,
-        });
-    for (key, comment) in keys.take(MAX_AGENT_KEYS) {
+    let mut identities = identities;
+    // OpenSSH agents list the underlying key before its certificate.
+    identities.sort_by_key(|id| !matches!(id, AgentIdentity::Certificate { .. }));
+    for identity in identities.into_iter().take(MAX_AGENT_KEYS) {
+        let key = identity.public_key();
         let hash = if key.algorithm().is_rsa() {
             handle
                 .best_supported_rsa_hash()
@@ -597,14 +670,23 @@ async fn agent(handle: &mut Handle<ClientHandler>, user: &str) -> Option<AgentRe
         } else {
             None
         };
-        let name = match comment.trim() {
+        let name = match identity.comment().trim() {
             "" => key.fingerprint(HashAlg::Sha256).to_string(),
             comment => comment.to_owned(),
         };
-        match handle
-            .authenticate_publickey_with(user, key, hash, &mut agent)
-            .await
-        {
+        let result = match identity {
+            AgentIdentity::Certificate { certificate, .. } => {
+                handle
+                    .authenticate_certificate_with(user, certificate, hash, &mut agent)
+                    .await
+            }
+            AgentIdentity::PublicKey { key, .. } => {
+                handle
+                    .authenticate_publickey_with(user, key, hash, &mut agent)
+                    .await
+            }
+        };
+        match result {
             Ok(AuthResult::Success) => return Some(AgentResult::Success),
             Ok(AuthResult::Failure {
                 remaining_methods,
@@ -622,10 +704,48 @@ async fn agent(handle: &mut Handle<ClientHandler>, user: &str) -> Option<AgentRe
                     remaining: remaining_methods,
                 })
             }
+            Err(_) if agent.cancelled => return Some(AgentResult::Cancelled),
             Err(e) => log::debug!("ssh-agent could not sign: {e}"),
         }
     }
     last
+}
+
+/// Only show the touch request once the server actually wants a signature.
+#[cfg(unix)]
+struct TouchSigner<'a> {
+    client: russh::keys::agent::client::AgentClient<tokio::net::UnixStream>,
+    who: &'a Who,
+    interaction: &'a dyn Interaction,
+    cancelled: bool,
+}
+
+#[cfg(unix)]
+impl russh::Signer for TouchSigner<'_> {
+    type Error = russh::AgentAuthError;
+    async fn auth_sign(
+        &mut self,
+        key: &russh::keys::agent::AgentIdentity,
+        hash: Option<russh::keys::HashAlg>,
+        data: Vec<u8>,
+    ) -> std::result::Result<Vec<u8>, Self::Error> {
+        let sign = self.client.sign_request(key, hash, data);
+        if !matches!(
+            key.public_key().algorithm(),
+            russh::keys::Algorithm::SkEd25519 | russh::keys::Algorithm::SkEcdsaSha2NistP256
+        ) {
+            return Ok(sign.await?);
+        }
+        let mut asking = Asking::new(self.interaction);
+        let prompt = self.who.prompt(asking.id, AuthPromptKind::Touch);
+        tokio::select! {
+            result = sign => Ok(result?),
+            _ = asking.ask(prompt) => {
+                self.cancelled = true;
+                Err(russh::keys::Error::AgentFailure.into())
+            }
+        }
+    }
 }
 
 /// The SSH agent of this session (`SSH_AUTH_SOCK`), if one runs.

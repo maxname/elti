@@ -156,6 +156,7 @@ impl Vault {
                 color: None,
                 agent_access: false,
                 forward_agent: false,
+                agent_socket: None,
                 containers_sudo: false,
                 shell_integration: true,
                 last_connected_at: None,
@@ -315,6 +316,8 @@ fn prepare_key(
     let public_key = public.to_openssh().map_err(|_| unreadable())?;
     let now = now_ms();
     Ok(SshKey {
+        certificate: None,
+        enclave_tag: None,
         id: Id::new_v4(),
         name,
         private_key: pem,

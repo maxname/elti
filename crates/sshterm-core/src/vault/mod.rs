@@ -41,7 +41,8 @@ pub(crate) use unlocked::{Outcome as UnlockOutcome, Unlocking, wait as wait_for_
 pub(crate) const VAULT_FILE: &str = "vault.bin";
 /// 2: environment profiles. An Elti from before would drop them on its
 /// next save, so it is told that the vault is newer instead.
-const VAULT_VERSION: u32 = 2;
+// 3: an older client must not silently drop certificate, device key or agent bindings.
+const VAULT_VERSION: u32 = 3;
 
 pub struct Vault {
     file: PathBuf,
@@ -335,10 +336,18 @@ impl Vault {
     /// Removes every host, key, snippet, rule and known host key. The master
     /// key, the unlock password and the file stay: the vault is empty, not gone.
     pub fn erase(&self) -> Result<()> {
+        #[cfg(target_vendor = "apple")]
+        let mut device_keys = Vec::new();
         self.mutate(|data| {
+            #[cfg(target_vendor = "apple")]
+            device_keys.extend(data.keys.iter().filter_map(|key| key.enclave_tag));
             *data = forget(std::mem::take(data));
             Ok(())
         })?;
+        #[cfg(target_vendor = "apple")]
+        for tag in device_keys {
+            crate::enclave::delete(tag);
+        }
         self.unlocked.forget_all();
         Ok(())
     }
@@ -471,7 +480,26 @@ impl Vault {
                 SecretChange::Set(value) if value.is_empty() => None,
                 SecretChange::Set(value) => Some(value),
             };
+            let agent_socket = match input.agent_socket.as_deref().map(str::trim) {
+                None => existing.as_ref().and_then(|host| host.agent_socket.clone()),
+                Some("") => None,
+                Some(path)
+                    if path.starts_with('/')
+                        && path.len() <= 4096
+                        && !path.chars().any(char::is_control) =>
+                {
+                    Some(path.to_owned())
+                }
+                Some(_) => {
+                    return Err(Error::coded(
+                        "agentSocketPath",
+                        "expected an absolute socket path",
+                        [],
+                    ));
+                }
+            };
             let host = Host {
+                agent_socket,
                 id,
                 label,
                 address,
@@ -612,6 +640,7 @@ impl Vault {
         self.store_key(
             input.name,
             KeyMaterial {
+                enclave_tag: None,
                 pem,
                 file,
                 passphrase,
@@ -681,6 +710,34 @@ impl Vault {
         let name = required(&input.name, "key name", "required.keyName")?;
         let passphrase = input.passphrase.filter(|p| !p.is_empty());
         let algorithm = match input.kind {
+            KeyKind::SecureEnclave => {
+                #[cfg(target_vendor = "apple")]
+                {
+                    let id = Id::new_v4();
+                    let public = crate::enclave::create(id)?;
+                    let result = self.store_key(
+                        name,
+                        KeyMaterial {
+                            enclave_tag: Some(id),
+                            pem: String::new(),
+                            file: None,
+                            passphrase: None,
+                            encrypted: false,
+                        },
+                        &public,
+                    );
+                    if result.is_err() {
+                        crate::enclave::delete(id);
+                    }
+                    return result;
+                }
+                #[cfg(not(target_vendor = "apple"))]
+                return Err(Error::coded(
+                    "enclaveUnavailable",
+                    "Secure Enclave requires an Apple device",
+                    [],
+                ));
+            }
             KeyKind::Ed25519 => Algorithm::Ed25519,
             KeyKind::Rsa4096 => Algorithm::Rsa { hash: None },
         };
@@ -707,6 +764,7 @@ impl Vault {
         self.store_key(
             name,
             KeyMaterial {
+                enclave_tag: None,
                 pem,
                 file: None,
                 passphrase: saved,
@@ -740,6 +798,8 @@ impl Vault {
             let key = SshKey {
                 id: Id::new_v4(),
                 name,
+                certificate: None,
+                enclave_tag: material.enclave_tag,
                 private_key: material.pem,
                 passphrase: material.passphrase,
                 public_key,
@@ -753,6 +813,39 @@ impl Vault {
             let view = KeyView::from(&key);
             data.keys.push(key);
             Ok(view)
+        })
+    }
+
+    /// Replace the certificate only after checking it belongs to this key.
+    pub fn certify_key(&self, id: Id, text: Option<String>) -> Result<KeyView> {
+        self.mutate(|data| {
+            let key = data
+                .keys
+                .iter_mut()
+                .find(|key| key.id == id)
+                .ok_or(Error::NotFound("key"))?;
+            if let Some(text) = &text {
+                let invalid = || {
+                    Error::coded(
+                        "keyCertificate",
+                        "expected a matching OpenSSH user certificate",
+                        [],
+                    )
+                };
+                if text.len() > 256 * 1024 {
+                    return Err(invalid());
+                }
+                let cert =
+                    russh::keys::Certificate::from_openssh(text.trim()).map_err(|_| invalid())?;
+                cert.verify_signature().map_err(|_| invalid())?;
+                let public = PublicKey::from_openssh(&key.public_key).map_err(|_| invalid())?;
+                if !cert.cert_type().is_user() || cert.public_key() != public.key_data() {
+                    return Err(invalid());
+                }
+            }
+            key.certificate = text.map(|text| text.trim().to_string());
+            key.updated_at = now_ms();
+            Ok(KeyView::from(&*key))
         })
     }
 
@@ -772,6 +865,8 @@ impl Vault {
 
     /// Deletes a key; hosts that used it fall back to their other credentials.
     pub fn delete_key(&self, id: Id) -> Result<()> {
+        #[cfg(target_vendor = "apple")]
+        let tag = self.key(id).and_then(|key| key.enclave_tag);
         self.mutate(|data| {
             remove(&mut data.keys, |k| k.id == id, "key")?;
             let now = now_ms();
@@ -782,6 +877,10 @@ impl Vault {
             data.tombstones.insert(id, now);
             Ok(())
         })?;
+        #[cfg(target_vendor = "apple")]
+        if let Some(tag) = tag {
+            crate::enclave::delete(tag);
+        }
         self.unlocked.forget(id);
         Ok(())
     }
@@ -1117,6 +1216,7 @@ impl Vault {
 /// which it needs to be unlocked.
 /// A private key as the vault is to keep it.
 struct KeyMaterial {
+    enclave_tag: Option<Id>,
     /// The key itself, as it was given; empty when it stays in `file`.
     pem: String,
     file: Option<String>,
@@ -1129,6 +1229,13 @@ struct KeyMaterial {
 impl SshKey {
     /// The private key as text: kept in the vault, or read from its file now.
     pub fn private_text(&self) -> Result<String> {
+        if self.enclave_tag.is_some() {
+            return Err(Error::coded(
+                "enclaveNonExportable",
+                "Secure Enclave keys cannot be exported",
+                [],
+            ));
+        }
         let Some(file) = &self.file else {
             return Ok(self.private_key.clone());
         };
@@ -1316,9 +1423,33 @@ mod tests {
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
         }
+    }
+
+    #[test]
+    fn agent_selection_survives_other_editors_and_can_be_cleared() {
+        let dir = temp_dir();
+        let vault = Vault::open(&dir, &MemoryKeyStore::default()).unwrap();
+        let mut input = host_input("host");
+        input.agent_socket = Some("relative.sock".into());
+        assert_eq!(
+            vault.save_host(input.clone()).unwrap_err().describe().code,
+            "agentSocketPath"
+        );
+        input.agent_socket = Some("/tmp/provider.sock".into());
+        let saved = vault.save_host(input.clone()).unwrap();
+        input.id = Some(saved.id);
+        input.agent_socket = None;
+        assert_eq!(
+            vault.save_host(input.clone()).unwrap().agent_socket,
+            saved.agent_socket
+        );
+        input.agent_socket = Some(String::new());
+        assert!(vault.save_host(input).unwrap().agent_socket.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

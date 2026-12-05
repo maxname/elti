@@ -338,6 +338,7 @@ pub fn import_chosen(
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
             shell_integration: None,
         })?;
@@ -368,6 +369,7 @@ pub fn import_chosen(
                     color: host.color,
                     agent_access: host.agent_access,
                     forward_agent: None,
+                    agent_socket: None,
                     containers_sudo: None,
                     shell_integration: None,
                 })?;
@@ -586,6 +588,7 @@ Host *
                 color: None,
                 agent_access: false,
                 forward_agent: None,
+                agent_socket: None,
                 containers_sudo: None,
                 shell_integration: None,
             })

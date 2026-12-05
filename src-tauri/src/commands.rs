@@ -1243,3 +1243,53 @@ pub fn client_import_apply(
     )
     .map_err(message)
 }
+
+#[tauri::command(async)]
+pub fn known_agent_sockets() -> Vec<String> {
+    sshterm_core::ssh::known_agent_sockets()
+}
+
+#[tauri::command(async)]
+pub fn key_certificate(
+    state: State<'_, AppState>,
+    id: Id,
+    certificate: Option<String>,
+) -> Cmd<KeyView> {
+    core(&state)?
+        .vault
+        .certify_key(id, certificate)
+        .map_err(message)
+}
+
+/// Read a user-picked certificate, not private key material, into the sheet for review.
+#[tauri::command(async)]
+pub fn read_certificate(path: String) -> Cmd<String> {
+    use std::io::Read;
+    let path = PathBuf::from(path);
+    let invalid = || {
+        message(Error::coded(
+            "keyCertificate",
+            "expected an OpenSSH user certificate",
+            [],
+        ))
+    };
+    let cannot = |error| file_error("cannotReadFile", "read", &path, error);
+    if !path.metadata().map_err(cannot)?.is_file() {
+        return Err(invalid());
+    }
+    let mut text = String::new();
+    std::fs::File::open(&path)
+        .map_err(cannot)?
+        .take(262145)
+        .read_to_string(&mut text)
+        .map_err(cannot)?;
+    if text.len() > 262144
+        || !text
+            .split_whitespace()
+            .next()
+            .is_some_and(|algorithm| algorithm.ends_with("-cert-v01@openssh.com"))
+    {
+        return Err(invalid());
+    }
+    Ok(text)
+}

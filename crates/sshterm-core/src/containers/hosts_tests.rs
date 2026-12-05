@@ -111,6 +111,7 @@ fn saved_host(sudo: bool) -> Host {
         color: None,
         agent_access: false,
         forward_agent: false,
+        agent_socket: None,
         containers_sudo: sudo,
         shell_integration: true,
         last_connected_at: None,
@@ -417,6 +418,7 @@ exec "$@"
                     color: None,
                     agent_access: false,
                     forward_agent: None,
+                    agent_socket: None,
                     containers_sudo: Some(on),
                     shell_integration: None,
                 })

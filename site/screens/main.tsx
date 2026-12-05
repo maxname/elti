@@ -79,7 +79,7 @@ const VAULT: Vault = {
   ],
   hosts: HOSTS,
   keys: [
-    { id: "k-work", name: "work-2026", publicKey: `${KEY_ED} work-2026`, algorithm: "ssh-ed25519", fingerprint: "SHA256:7Yb3h0cQ2r9wVt6KpXnE4sLm1aZ8fUjD5gHkR0iCq2M", hasPassphrase: true, updatedAt: 0, addedAt: NOW - 120 * DAY, encrypted: true, bits: null, file: null },
+    { id: "k-work", name: "work-2026", certificate: { validAfter: (NOW - 30 * DAY) / 1000, validBefore: (NOW + 90 * DAY) / 1000, principals: ["deploy"] }, publicKey: `${KEY_ED} work-2026`, algorithm: "ssh-ed25519", fingerprint: "SHA256:7Yb3h0cQ2r9wVt6KpXnE4sLm1aZ8fUjD5gHkR0iCq2M", hasPassphrase: true, updatedAt: 0, addedAt: NOW - 120 * DAY, encrypted: true, bits: null, file: null },
     { id: "k-home", name: "home-lab", publicKey: `${KEY_ED} home-lab`, algorithm: "ssh-ed25519", fingerprint: "SHA256:Qm4pX1vN8tB2cR7kL0sW9yE5hJ3dF6gA1zU8oI2nT4c", hasPassphrase: false, updatedAt: 0, addedAt: NOW - 300 * DAY, encrypted: false, bits: null, file: null },
     { id: "k-legacy", name: "legacy-rsa", publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC9 legacy-rsa", algorithm: "ssh-rsa", fingerprint: "SHA256:Lk2Jd8sQ0wPz5vR3mN7tB1yX4cH6gF9eA2uK0oI8lT3", hasPassphrase: false, updatedAt: 0, addedAt: NOW - 700 * DAY, encrypted: false, bits: 4096, file: "~/.ssh/id_rsa" },
   ],

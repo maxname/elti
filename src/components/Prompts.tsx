@@ -304,6 +304,15 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const cancel = () => (waiting ? onWalkAway() : onAnswer(null));
   const setValue = (index: number, value: string) => setValues(values.map((v, i) => (i === index ? value : v)));
 
+  if (prompt.kind === "touch") {
+    const title = t("modernKeys.touch");
+    return <Sheet label={title} width={480} onClose={cancel}>
+      <SheetQuestion icon={<Key size={30} />} title={title}>
+        <Para>{t("modernKeys.touchDetail", { host: prompt.target })}</Para>
+      </SheetQuestion>
+      <SheetFooter><Button size="lg" keys="esc" onClick={cancel}>{t("common.cancel")}</Button></SheetFooter>
+    </Sheet>;
+  }
   if (passphrase) {
     const name = prompt.keyName ?? "";
     const title = t("prompts.passphrase.title", { key: name });

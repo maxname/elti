@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn a_vault_of_version_1_opens_without_profiles_and_is_saved_as_version_2() {
+    fn a_vault_of_version_1_opens_without_profiles_and_is_saved_as_current_version() {
         let dir = std::env::temp_dir().join(format!("sshterm-profiles-{}", Id::new_v4()));
         let keystore = MemoryKeyStore::default();
         let vault = Vault::open(&dir, &keystore).unwrap();
@@ -575,7 +575,7 @@ mod tests {
             .set_default_profile(Some(found_id("shell:/bin/zsh")))
             .unwrap();
         let data = super::super::read_data(vault.file(), &vault.key).unwrap();
-        assert_eq!(data.version, 2);
+        assert_eq!(data.version, super::super::VAULT_VERSION);
         assert_eq!(data.default_profile, Some(found_id("shell:/bin/zsh")));
         let _ = std::fs::remove_dir_all(dir);
     }

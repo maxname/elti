@@ -173,6 +173,7 @@ async fn without_the_setting_or_for_a_host_that_turned_it_off_the_shell_is_plain
             color: None,
             agent_access: false,
             forward_agent: None,
+            agent_socket: None,
             containers_sudo: None,
             shell_integration: Some(false),
         })
