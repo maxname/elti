@@ -138,12 +138,15 @@ pub struct Session {
 /// The short menu of the icon in the Windows system tray, opened by a right
 /// click: the way back to the window and out of Elti when the panel (a left
 /// click) is not what is wanted.
+/// (No such menu on a Mac: the panel has it all.)
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrayMenu {
     pub open: String,
     pub quit: String,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn tray_menu(language: Language) -> TrayMenu {
     TrayMenu {
         open: text(language, "native.tray.open", &[]),
