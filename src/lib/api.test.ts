@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CoreError, api, asCoreError, errorMessage, isCancelled } from "./api";
 import { applyLanguageSetting, i18n } from "./i18n";
 
-const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs", "/src-tauri/src/file_tools.rs", "/src-tauri/src/discovery.rs"], {
+const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands.rs", "/src-tauri/src/file_tools.rs", "/src-tauri/src/discovery.rs", "/src-tauri/src/phone_files.rs"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -30,7 +30,7 @@ const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands
 function registered(): Set<string> {
   const lib = RUST["/src-tauri/src/lib.rs"];
   const list = lib.slice(lib.indexOf("generate_handler!["), lib.indexOf("]", lib.indexOf("generate_handler![")));
-  return new Set([...list.matchAll(/(?:commands|file_tools|discovery)::(\w+)/g)].map((m) => m[1]));
+  return new Set([...list.matchAll(/(?:commands|file_tools|discovery|phone_files)::(\w+)/g)].map((m) => m[1]));
 }
 
 /** Parameters Tauri fills in itself rather than taking from the call. */
@@ -50,7 +50,7 @@ interface Param {
 
 /** Each command's parameters that come from the call, by name. */
 function parameters(): Map<string, Command> {
-  const source = [RUST["/src-tauri/src/commands.rs"], RUST["/src-tauri/src/file_tools.rs"], RUST["/src-tauri/src/discovery.rs"]].join("\n");
+  const source = Object.entries(RUST).filter(([path]) => !path.endsWith("/lib.rs")).map(([, contents]) => contents).join("\n");
   const found = new Map<string, Command>();
   const commands = /#\[tauri::command([^\]]*)\]\s*(?:#\[[^\]]*\]\s*)*pub (?:async )?fn (\w+)(?:<[^>]*>)?\(([\s\S]*?)\)\s*(?:->|\{|where)/g;
   for (const match of source.matchAll(commands)) {

@@ -43,6 +43,17 @@ fn native() -> Result<&'static PluginHandle<Wry>, String> {
         .ok_or_else(|| "Elti's Android plugin is not loaded".to_owned())
 }
 
+pub fn document_name(uri: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct DocumentName {
+        name: String,
+    }
+    let response: DocumentName = native()?
+        .run_mobile_plugin("documentName", serde_json::json!({"uri": uri}))
+        .map_err(|error| error.to_string())?;
+    Ok(response.name)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Bytes {
     data: String,

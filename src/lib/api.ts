@@ -1216,6 +1216,10 @@ export const api = {
   gitHead: (path: string) => invoke<GitHead | null>("git_head", { path }),
 
   localList: (path: string) => invoke<FileEntry[]>("local_list", { path }),
+  phoneFilesRoot: () => invoke<string>("phone_files_root"),
+  phoneFilesImport: (tab: Id) => invoke<FileEntry[]>("phone_files_import", { tab }),
+  phoneFilesExport: (path: string) => invoke<void>("phone_files_export", { path }),
+  phoneFilesCleanup: (tab: Id) => invoke<void>("phone_files_cleanup", { tab }),
   /**
    * For each of `names`, what in the local folder `path` it would land on: the same name, or
    * one its file system takes as the same ("Readme" for "README" on APFS or NTFS, NFC for NFD).

@@ -49,6 +49,12 @@ tauri-plugin-process = "2"
 # Tauri's own plugin (src/mobile).
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-biometric = "2"
+tauri-plugin-fs = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"
+libloading = "0.9"
+tauri-plugin-single-instance = "2"
 
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -60,6 +66,7 @@ webpki-root-certs = "1"
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "block2", "UIDocumentPickerViewController", "UIResponder", "UIViewController"] }
 objc2-foundation = { version = "0.3", features = ["block2", "NSNotification", "NSString", "NSOperation", "NSURL", "NSValue", "NSError", "NSObject"] }
 objc2-local-authentication = { version = "0.3", features = ["block2", "objc2-security", "LAContext", "LAError"] }
 objc2-security = { version = "0.3", features = ["SecAccessControl", "SecBase", "SecItem"] }

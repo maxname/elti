@@ -14,6 +14,7 @@ The current mobile interface and remote containers described here were added aft
   shots={[
     { name: "phone-hosts", alt: "Hosts on an iPhone: a large title with +, the search, the groups Production, Staging and Home with their counts; web-01 is connected, and its session waits above the bar." },
     { name: "phone-terminal", alt: "A session to staging-api: Back to Hosts, the host's name and Connected, the snippets button, and over the keyboard esc, tab, ctrl, alt and the arrows." },
+    { name: "phone-files", alt: "A host’s files over SFTP, with folders and buttons to upload or download." },
     { name: "phone-environments-ios", alt: "Environments on an iPhone: a note that iOS lets no app start a shell, then the containers on staging-api (Docker) and db-primary (Podman) with their shells, images and whether they run, and Look for Containers on nas." },
     { name: "phone-environments", alt: "Environments on Android: the phone's own sh with a note on what it can do without root, then the containers on the saved hosts." },
     { name: "phone-vault", alt: "Settings › Vault on an iPhone: unlocked with Face ID, locked when Elti leaves the screen or after 15 minutes." },
@@ -24,6 +25,8 @@ The current mobile interface and remote containers described here were added aft
 
 - **Hosts** has a large title with **+** for a new host, a search field, and the hosts in their groups, each with its count. A row is 44 points tall, with the host's colour, name and user@address, and **Connected** while a session to it is open. A tap connects, or goes back to the session already open; the chevron opens the host's settings.
 - **A session** takes the whole screen: **‹ Hosts** at the top left, the host's name with how it is connected (and how quickly the server answers, once Elti has heard from it), and **{ }** for the snippets: a tap types one in and runs it, **Paste** types it without Return. The screen is sized to what the keyboard and the phone's notch and home indicator leave.
+- Tap **+** in a host session to open another shell on that host. Tap its terminal tab or swipe left or right across the session header to switch. Each shell stays connected while another is shown.
+- Tap the **Files** folder icon in a host session to browse it over SFTP. **Upload** on the host page opens the phone’s file picker. **Download** saves selected files and folders under **On Phone**, where **Save to Files** can copy a file to another location. Transfers use the same conflict choices and retry from partial files. **Back to Session** leaves transfers running.
 - **The key row** over the keyboard has what a phone's keyboard lacks: **esc**, **tab**, **ctrl**, **alt** and the four arrows. **ctrl** and **alt** stick: tapped once they hold for the next key, from the row or the keyboard (ctrl, then c, is Ctrl+C); tapped twice they stay on, filled, until tapped again. The arrows go out the way the program asked for them (vim and less ask for the application form). A tap on the row never takes the keyboard down.
 - **A dropped connection** says so over the screen with **Reconnect Now** and **Close**, and comes back by itself, as on the desktop. A session that could not connect has **Try Again**.
 - **Environments** lists the containers on your saved hosts: a group for each host's engine, with each container's shell, image and whether it is running. A tap opens a shell in it, the chevron its details; a host Elti has not looked on yet has **Look for Containers**. On Android the phone's own `sh` comes first; on an iPhone a note says why there is none.
@@ -40,8 +43,6 @@ The current mobile interface and remote containers described here were added aft
 
 ## What there is not
 
-- **SFTP controls.** Use the desktop Files tab for the two-pane browser and transfers. The mobile touch interface has no direct Files action.
-- **Split panes.** Mobile shows one terminal session at a time. Use the session list to switch between open sessions.
 - **The `elti` command line and its MCP server.** They ship with the desktop builds.
 - **Import from `~/.ssh/config` and `known_hosts`.** A phone has neither file. To bring hosts over, export the vault on the desktop and import it on the phone (**Settings › Vault**).
 - **An SSH agent.** Keys come from the vault only.

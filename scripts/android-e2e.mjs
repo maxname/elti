@@ -138,7 +138,7 @@ const label = "e2e-sshd";
 await until("the phone shell", `return !!document.querySelector('[data-shell="phone"] [role="tablist"]')`, 90);
 
 // A container left from an earlier run would already have the files: start without them.
-execFileSync("docker", ["exec", "sshd", "rm", "-f", "/tmp/elti-e2e", "/tmp/elti-after-ctrl-c"]);
+execFileSync("docker", ["exec", "sshd", "rm", "-f", "/tmp/elti-e2e", "/tmp/elti-after-ctrl-c", "/tmp/elti-e2e-sftp-ready"]);
 
 console.log("saving the host");
 await page(`
@@ -200,5 +200,23 @@ await typeLine("touch /tmp/elti-after-ctrl-c");
 await untilOnServer("a command after Ctrl+C", "/tmp/elti-after-ctrl-c", 15);
 shot("android-terminal.png");
 
+console.log("opening the host's SFTP files from the session");
+const sample = `elti-e2e-sftp-${Date.now()}.txt`;
+await typeLine(`printf 'Elti SFTP\\n' > "$HOME/${sample}" && touch /tmp/elti-e2e-sftp-ready`);
+await untilOnServer("the SFTP test file was created", "/tmp/elti-e2e-sftp-ready", 20);
+await page(`document.activeElement?.blur(); return true;`);
+await tap('[data-session] button[aria-label="Files"]');
+await until("the SFTP home listing", `return document.querySelector('[data-phone-files]')?.innerText.includes(${JSON.stringify(sample)})`);
+shot("android-files.png");
+await page(`${buttonWith(sample)}.click(); return true;`);
+await page(`${buttonWith("Download")}.click(); return true;`);
+await until("the file downloaded to the phone", `
+  const invoke = window.__TAURI_INTERNALS__.invoke;
+  const path = await invoke("phone_files_root");
+  const files = await invoke("local_list", { path });
+  return files.some(file => file.name === ${JSON.stringify(sample)} && file.size === 10);`);
+await tap('[data-phone-files] button[aria-label="Back to Session"]');
+await until("back to the same connected terminal", `return document.querySelector('[data-session]')?.checkVisibility() && document.querySelector('[data-session] [role=status]')?.textContent.startsWith('Connected')`);
+
 socket.close();
-console.log(`Elti opened the host, ran commands in it, drew them with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, and Ctrl+C from the key row stopped one.`);
+console.log(`Elti ran commands with ${drawn.renderer === "dom" ? "the browser's text" : "WebGL"}, stopped one with Ctrl+C, and downloaded a file over SFTP from the same session.`);

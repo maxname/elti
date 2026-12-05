@@ -184,6 +184,12 @@ function serve() {
         return a.settings;
       case "local_list":
         return a.path === LOCAL ? localFiles : [];
+      case "phone_files_root":
+        return LOCAL;
+      case "phone_files_import":
+        return [localFiles.find((entry) => entry.name === "config.production.toml")!];
+      case "phone_files_cleanup":
+        return null;
       case "local_clashes":
         return foldingClashes(a.names as string[]);
       case "sftp_download":
@@ -834,6 +840,28 @@ describe("a transfer that stopped", () => {
       ...patch,
     };
   }
+
+  it("reconnects a phone's SFTP session before resuming the interrupted upload", async () => {
+    useStore.setState({ transfers: [stopped("phone-stopped")] });
+    render(<WindowChrome mac><FilesView tab={TAB} active phone /></WindowChrome>);
+    await screen.findByText("RELEASE");
+    fireEvent.click(screen.getByRole("tab", { name: /Transfers/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    await waitFor(() => expect(uploads[0]).toMatchObject({ onExisting: "keepBoth", resumeFrom: "phone-stopped" }));
+    expect(fileCalls).toContainEqual({ cmd: "sftp_close", args: { id: "s1" } });
+  });
+
+  it("uses the phone picker and the existing upload conflict decision", async () => {
+    const info = useStore.getState().info!;
+    useStore.setState({ tabs: [TAB], activeTab: TAB.id, info: { ...info, capabilities: { ...info.capabilities, os: "android", mobile: true } } });
+    render(<WindowChrome mac><FilesView tab={TAB} active phone /></WindowChrome>);
+    await screen.findByText("RELEASE");
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(uploads).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep Both" }));
+    await waitFor(() => expect(uploads[0]).toMatchObject({ localPath: `${LOCAL}/config.production.toml`, remoteDir: REMOTE, onExisting: "keepBoth" }));
+  });
 
   it("says why and what is kept, and counts as stopped", async () => {
     useStore.setState({ transfers: [stopped("t1")] });
