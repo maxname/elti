@@ -90,6 +90,8 @@ jobs:
           if [ "$REF_TYPE" = tag ]; then
             # The tag says what is being released; the files have to agree.
             node scripts/release/version.mjs --check "$REF_NAME"
+            # And what changed in it is written down (CHANGELOG.md).
+            node scripts/release/notes.mjs "$REF_NAME" > /dev/null
             version="${REF_NAME#v}"
             echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -116,8 +118,15 @@ jobs:
             echo "::error::Release $TAG is already published; a published release is never rebuilt. Tag a new version."
             exit 1
           fi
+          changes="$(node scripts/release/notes.mjs "$VERSION")"
           {
             echo "Elti $VERSION for macOS (Apple silicon and Intel), Windows, Linux and Android. Downloads and system requirements: https://elti.sh/download"
+            echo
+            echo "### What's new"
+            echo
+            echo "$changes"
+            echo
+            echo "### Downloads"
             echo
             echo "| System | File |"
             echo "| --- | --- |"
