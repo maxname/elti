@@ -50,7 +50,9 @@
       "usePassword": "Use Password…",
       "exportReason": "export the vault with its passwords and keys",
       "eraseReason": "erase the vault",
-      "usePasscode": "Enter Passcode"
+      "usePasscode": "Enter Passcode",
+      "syncApproveReason": "send the vault's passwords and keys to a new device",
+      "syncPhraseReason": "make a new recovery phrase for sync"
     },
     "background": {
       "channel": "Connections in the background",
@@ -229,7 +231,8 @@
       "knownHost": "known host not found",
       "sftpSession": "SFTP session not found",
       "terminalSession": "terminal session not found",
-      "profile": "profile not found"
+      "profile": "profile not found",
+      "device": "device not found"
     },
     "vault": "the vault failed: {{detail}}",
     "readOnly": "the vault is open read-only here: make this change in Elti",
@@ -458,7 +461,34 @@
     "persistentThroughJump": "{{tool}} cannot reach {{host}} through a jump host: it connects directly",
     "persistentResolve": "the address of {{host}} could not be found",
     "persistentClientFailed": "{{tool}} ended as soon as it started, with code {{code}}",
-    "persistentNotHere": "{{tool}} does not run on this device: open the host in Elti on a computer, or choose tmux or screen for it"
+    "persistentNotHere": "{{tool}} does not run on this device: open the host in Elti on a computer, or choose tmux or screen for it",
+    "syncUnreadable": "an object in the sync storage could not be decrypted: it is damaged, or it was not made with this sync's key",
+    "syncBadDeviceKey": "a device's key in the sync is not usable",
+    "syncPhraseLength": "a recovery phrase has 24 words; words typed: {{count}}",
+    "syncPhraseWord": "word {{number}}, “{{word}}”, is not a word of recovery phrases. Check its spelling",
+    "syncPhraseChecksum": "the recovery phrase does not add up: a word is wrong, or two are swapped",
+    "syncCodeInvalid": "the code has 20 letters and digits, as the new device shows it",
+    "syncManifestUnreadable": "the sync storage has a manifest.json that Elti cannot read",
+    "syncFolderMissing": "there is no folder at {{path}}. If it is on a cloud drive, check that the drive is running",
+    "syncFolderFailed": "{{path}}: {{reason}}",
+    "syncServerNotYet": "sync through Elti's server is not available yet",
+    "syncKeyMissing": "this device's sync key is missing from the system's key store. Turn sync off and add this device again",
+    "syncLocalMissing": "what this device knew of the sync is gone. Turn sync off and add this device again",
+    "syncNameRequired": "give this device a name",
+    "syncAlreadyOn": "sync is on already: turn it off first",
+    "syncStorageInUse": "this folder has a sync in it already: join it instead",
+    "syncWrongPhrase": "this recovery phrase is not the one of the sync in this folder",
+    "syncCodeExpired": "the code was not used in time. Start again for a new one",
+    "syncAnswerUnreadable": "the other device's answer could not be read. Start again for a new code",
+    "syncRequestMissing": "no device with this code is waiting in the sync folder. Check the code, and that the new device chose the same folder",
+    "syncCodeWrong": "the code does not match the new device's request. Check it and type it again",
+    "syncOff": "sync is off on this device",
+    "syncOtherWorkspace": "the folder holds another sync now. Turn sync off and set it up again",
+    "syncBusy": "the other devices kept writing first. Sync tries again shortly",
+    "syncRemoveSelf": "to take this device out of the sync, turn sync off on it",
+    "syncRemoved": "this device was removed from the sync on another device",
+    "syncStorageEmpty": "there is no sync in this folder. Turn it on first on the device that has the data",
+    "syncNewer": "the sync was set up by a newer Elti. Update Elti on this device"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1317,7 +1347,8 @@
       "general": "General",
       "terminal": "Terminal",
       "connections": "Connections",
-      "vault": "Vault"
+      "vault": "Vault",
+      "sync": "Sync"
     },
     "sections": "Settings sections",
     "notRead": "The settings could not be read: {{reason}}",
@@ -1552,6 +1583,239 @@
       "withFace": "With Face Unlock",
       "noBiometryIphone": "This iPhone has no Face ID or Touch ID set up: the vault asks for its passcode.",
       "noBiometryAndroid": "This phone has no fingerprint or face set up: the vault asks for its screen lock."
+    },
+    "sync": {
+      "status": "Sync",
+      "storage": "Storage",
+      "storageNote": "Only encrypted data goes there. Whoever can read the folder sees how many devices sync and when, not what is in the vault.",
+      "folder": "Folder",
+      "folderPlaceholder": "A folder of iCloud Drive, Dropbox, OneDrive…",
+      "folderPlaceholderPhone": "A folder the app can write to",
+      "choose": "Choose…",
+      "chooseTitle": "Choose a folder for sync",
+      "found": "Found here:",
+      "folderNote": "Elti puts an “Elti Sync” folder inside and keeps there only what it has encrypted. Every device that syncs chooses the same folder.",
+      "thisDevice": "This device",
+      "nameNote": "How the other devices list this one.",
+      "turnOn": "Turn On Sync…",
+      "turnOnNote": "If the folder has a sync in it already, this device joins it; otherwise a new one starts with this vault.",
+      "offNote": "Hosts, groups, keys, snippets, port forwarding, environments, known hosts and the terminal and connection settings can sync between your devices, encrypted on each before they leave it.",
+      "syncNow": "Sync Now",
+      "removedNote": "Another device took this one out of the sync. The vault here is as it was; nothing syncs any more.",
+      "removedReset": "Turn Off Sync",
+      "state": {
+        "off": "Off",
+        "syncing": "Syncing…",
+        "locked": "Waits for the vault to be unlocked",
+        "removed": "This device was removed from the sync",
+        "failed": "Did not sync",
+        "never": "On, not synced yet"
+      },
+      "synced": {
+        "justNow": "Synced just now",
+        "minutesAgo_one": "Synced {{count}} min ago",
+        "minutesAgo_other": "Synced {{count}} min ago",
+        "today": "Synced today at {{time}}",
+        "yesterday": "Synced yesterday at {{time}}",
+        "date": "Synced on {{date}}"
+      },
+      "devices": {
+        "label": "Devices",
+        "never": "Not synced yet",
+        "thisOne": "this device",
+        "removeShort": "Remove…",
+        "removeNamed": "Remove {{name}}…",
+        "removeTitle": "Remove {{name}} from the sync?",
+        "removeText": "It gets nothing new from now on: the sync moves to a new key that it does not have. What it synced before stays on it, so if it was lost or stolen, change the passwords and keys it held as well.",
+        "remove": "Remove"
+      },
+      "platforms": {
+        "macos": "Mac",
+        "windows": "Windows",
+        "linux": "Linux",
+        "ios": "iPhone or iPad",
+        "android": "Android"
+      },
+      "add": {
+        "button": "Add Device…",
+        "note": "On the new device, choose the same folder and Turn On Sync: it shows a code to type here.",
+        "title": "Add a Device",
+        "text": "On the new device, open Settings › Sync, choose the same folder, click Turn On Sync and choose With Another Device. Type the code it shows.",
+        "code": "Code",
+        "looking": "Looking for the device in the storage…",
+        "continue": "Continue",
+        "askTitle": "Add “{{name}}” to the sync?",
+        "askText": "A device that calls itself {{platform}} asks for the sync key. With it, the device gets every host, key and password of the vault. Say yes only if it is yours and you typed the code it shows.",
+        "confirm": "Add Device",
+        "done": "{{name}} is added. It syncs in a moment."
+      },
+      "start": {
+        "title": "Turn On Sync",
+        "text": "Sync starts in {{place}} with what this vault has: {{hosts}}, {{keys}}, {{snippets}}, with their passwords. Everything is encrypted with a key of the sync before it is written there.",
+        "phraseNext": "Next comes the recovery phrase: 24 words that bring the sync back if every device is lost.",
+        "confirm": "Turn On"
+      },
+      "phrase": {
+        "title": "Recovery Phrase",
+        "label": "Recovery phrase, 24 words",
+        "text": "Write these words down, in order, and keep them somewhere safe, away from your devices. With them, a new device joins the sync when no other device is at hand.",
+        "warning": "Elti does not keep the phrase and cannot show it again. If every device is lost and the phrase too, what was synced cannot be decrypted by anyone.",
+        "written": "I have written the phrase down",
+        "copy": "Copy",
+        "copied": "Copied"
+      },
+      "join": {
+        "title": "Join the Sync",
+        "text": "{{place}} has a sync in it already. This device joins it: its vault and the one in the sync are merged, and nothing is lost.",
+        "how": "Join",
+        "withDevice": "With Another Device",
+        "withPhrase": "With the Recovery Phrase",
+        "withDeviceHint": "A device that syncs already approves this one, with a code shown here.",
+        "withPhraseHint": "The 24 words written down when the sync was turned on.",
+        "continue": "Continue"
+      },
+      "code": {
+        "title": "Approve on Another Device",
+        "text": "On a device that syncs, open Settings › Sync, click Add Device and type this code. It is good for 10 minutes and works once.",
+        "code": "Code",
+        "qr": "The code as a QR code",
+        "expires": "Good until {{time}}",
+        "waiting": "Waiting for the other device…"
+      },
+      "phraseEntry": {
+        "label": "Recovery phrase",
+        "placeholder": "24 words, in order",
+        "count": "{{count}} of {{total}} words",
+        "join": "Join"
+      },
+      "recovery": {
+        "label": "Recovery phrase",
+        "button": "New Recovery Phrase…",
+        "note": "The 24 words that bring the sync back if every device is lost. If the old phrase is lost or someone else has seen it, make a new one.",
+        "confirmTitle": "Make a new recovery phrase?",
+        "confirmText": "The phrase written down before stops working the moment the new one is made. Have paper ready: the new phrase is shown once.",
+        "confirm": "Make New Phrase"
+      },
+      "conflicts": {
+        "label": "Conflicts",
+        "none": "None",
+        "note": "When two devices change the same thing before syncing, the later change is kept everywhere and the other is noted here.",
+        "count_one": "{{count}} change was settled",
+        "count_other": "{{count}} changes were settled",
+        "clear": "Clear",
+        "all_one": "Show all {{count}}",
+        "all_other": "Show all {{count}}",
+        "fewer": "Show fewer",
+        "record": "{{kind}} “{{name}}”",
+        "field": "{{record}}: {{field}}",
+        "unknownDevice": "a device no longer in the sync",
+        "deleted": "Deleted on {{by}}, while {{field}} was changed on {{editedBy}}. It stays deleted.",
+        "secret": "Changed on {{by}} and on {{other}}. The change on {{by}} was kept.",
+        "kept": "Kept “{{kept}}” from {{by}}; “{{lost}}” from {{other}} was set aside.",
+        "empty": "empty"
+      },
+      "kinds": {
+        "host": "Host",
+        "group": "Group",
+        "key": "Key",
+        "snippet": "Snippet",
+        "forward": "Port forwarding rule",
+        "knownHost": "Known host",
+        "profile": "Environment",
+        "settings": "Settings"
+      },
+      "fields": {
+        "host": {
+          "label": "name",
+          "address": "address",
+          "port": "port",
+          "username": "user",
+          "password": "password",
+          "keyId": "key",
+          "groupId": "group",
+          "jumpHostId": "jump host",
+          "tags": "tags",
+          "color": "colour",
+          "agentAccess": "agent access",
+          "forwardAgent": "agent forwarding",
+          "containersSudo": "sudo for containers"
+        },
+        "group": {
+          "name": "name"
+        },
+        "key": {
+          "name": "name",
+          "privateKey": "private key",
+          "passphrase": "passphrase",
+          "publicKey": "public key"
+        },
+        "snippet": {
+          "name": "name",
+          "script": "script",
+          "runsOn": "where it runs",
+          "hostIds": "hosts",
+          "askBeforeRunning": "asking before running"
+        },
+        "forward": {
+          "label": "name",
+          "hostId": "host",
+          "kind": "kind",
+          "bindAddress": "local address",
+          "bindPort": "local port",
+          "destHost": "destination",
+          "destPort": "destination port",
+          "startOnLaunch": "starting with Elti"
+        },
+        "knownHost": {
+          "fingerprint": "fingerprint",
+          "publicKey": "key",
+          "algorithm": "algorithm"
+        },
+        "profile": {
+          "name": "name",
+          "source": "variables",
+          "hidden": "hidden",
+          "inMenu": "in the menu"
+        },
+        "settings": {
+          "terminal": {
+            "font": "terminal font",
+            "fontSize": "font size",
+            "colours": "terminal colours",
+            "cursor": "cursor",
+            "cursorBlink": "cursor blink",
+            "scrollback": "scrollback",
+            "optionIsMeta": "Option as Meta",
+            "askBeforeMultilinePaste": "asking before pasting several lines",
+            "copyOnSelect": "copy on select",
+            "ligatures": "ligatures",
+            "bell": "bell"
+          },
+          "connections": {
+            "keepAlive": "keep-alive",
+            "keepAliveSeconds": "seconds between keep-alives",
+            "keepAliveMax": "unanswered keep-alives",
+            "reconnect": "reconnecting",
+            "reconnectAttempts": "reconnect attempts",
+            "connectTimeoutSeconds": "connection timeout",
+            "useAgent": "SSH agent",
+            "agentForwarding": "agent forwarding",
+            "newHostKey": "a host seen for the first time"
+          },
+          "newHost": {
+            "user": "user for a new host",
+            "port": "port for a new host",
+            "keyId": "key for a new host"
+          }
+        }
+      },
+      "turnOff": {
+        "button": "Turn Off Sync…",
+        "note": "This device stops syncing and forgets the sync key. Its vault stays as it is, and the other devices go on syncing.",
+        "title": "Turn off sync on this device?",
+        "text": "The vault here stays as it is; what changes on the other devices no longer comes here. To sync again, this device joins anew, with a code or the recovery phrase.",
+        "confirm": "Turn Off"
+      }
     }
   },
   "knownHosts": {

@@ -45,6 +45,12 @@ sha2 = "0.11"
 tempfile = "3"
 shlex = "2"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
+# Sync (sync/): sha2 (above) for the checksum of the recovery phrase (as
+# BIP-39 has it) and the key that seals what a new device is sent; X25519 for
+# adding a device, from the same curve crate russh brings; the code a new
+# device shows as a QR.
+curve25519-dalek = "5"
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"
@@ -73,6 +79,8 @@ winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]
+# Merging in any order comes to the same (sync/model.rs).
+proptest = "1"
 tokio = { workspace = true, features = ["test-util"] }
 
 # The time a test's own thread spends working, for bounds that must not move
