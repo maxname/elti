@@ -29,6 +29,8 @@ hmac = "0.13"
 sha1 = "0.11"
 # Names that a file system takes as the same when written in NFC or NFD (APFS).
 unicode-normalization = "0.1"
+# Streams and joins of futures (containers: engines asked at once).
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"
@@ -38,7 +40,6 @@ portable-pty = "0.9"
 # on its Unix socket, Windows named pipe or plain HTTP. No TLS: a context
 # that needs it, or SSH, goes through the command line instead.
 bollard = { version = "0.21", default-features = false, features = ["http", "pipe"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 # The vault's master key in the iOS Keychain, kept on this device only
 # (vault/keystore.rs).
