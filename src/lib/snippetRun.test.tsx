@@ -399,6 +399,19 @@ describe("parameters and recipes", () => {
     expect(recorded).toHaveBeenCalledWith(saved.id, [DB.id, WEB.id], { service: "{{literal}}" });
   });
 
+  it("asks before running when an older picker row was saved as a recipe", async () => {
+    const current = { ...DISK, runsOn: "chosenHosts" as const, hostIds: [WEB.id], plan: {
+      parameters: {}, steps: [{ script: "uptime", requiresSuccess: true }],
+    } };
+    useStore.setState({ vault: vaultWith([current]) });
+    const run = vi.spyOn(api, "recipeRun").mockResolvedValue();
+    const tabId = openSession(DB);
+    startSnippet(DISK, { kind: "session", tabId });
+    expect(usePendingRun.getState().pending?.snippet).toEqual(current);
+    expect(run).not.toHaveBeenCalled();
+    expect(typed).toEqual([]);
+  });
+
   it("leaves remembered parameters and the run untouched on cancel", async () => {
     const saved = way({ parameters: { service: { defaultValue: "", hint: "" } }, steps: [] });
     useStore.setState({ vault: vaultWith([saved]) });

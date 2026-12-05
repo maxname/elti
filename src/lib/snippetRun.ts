@@ -44,8 +44,10 @@ export const usePendingRun = create<{ pending: PendingRun | null }>(() => ({ pen
 
 /** Runs a snippet, asking first when it is marked so. */
 export function startSnippet(snippet: Snippet, target: RunTarget) {
-  if (!snippet.askBeforeRunning && fieldsFor(snippet).length === 0 && !hasRecipe(snippet)) {
-    execute(snippet, target);
+  const saved = savedSnippet(snippet.id);
+  if (!saved) return;
+  if (!snippet.askBeforeRunning && !saved.askBeforeRunning && fieldsFor(saved).length === 0 && !hasRecipe(saved)) {
+    execute(saved, target);
     return;
   }
   let sessionOn: string | null | undefined;
@@ -53,7 +55,7 @@ export function startSnippet(snippet: Snippet, target: RunTarget) {
     const tab = useStore.getState().tabs.find((t) => t.id === target.tabId);
     sessionOn = tab?.kind === "terminal" && focusedPane(tab).hostId ? tabTitle(tab) : null;
   }
-  usePendingRun.setState({ pending: { snippet, target, sessionOn } });
+  usePendingRun.setState({ pending: { snippet: saved, target, sessionOn } });
 }
 
 /** The snippet as it is saved now; `null` once it has been deleted. */

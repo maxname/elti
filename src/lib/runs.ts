@@ -81,9 +81,17 @@ function withHost(run: Run, host: Id, change: (row: HostRun) => Partial<HostRun>
   };
 }
 
-/** The end of `text`, at most `OUTPUT_KEPT` characters, cut only when it has grown well past that. */
-function kept(text: string): string {
-  return text.length > OUTPUT_KEPT * 1.25 ? text.slice(-OUTPUT_KEPT) : text;
+/** Trim only when the text grows well past the current buffer limit. */
+function kept(text: string, limit: number): string {
+  return text.length > limit * 1.25 ? text.slice(-limit) : text;
+}
+
+function outputLimit(run: Run): number {
+  // Unlike a single command, a recipe keeps the live output of all its
+  // steps. Share an aggregate buffer budget between them.
+  return run.recipe
+    ? Math.min(OUTPUT_KEPT, Math.floor(16 * 1024 * 1024 / (run.recipe.scripts.length * Math.max(1, run.recipe.targets.length))))
+    : OUTPUT_KEPT;
 }
 
 /** A run with one more thing the core said about it taken in. */
@@ -93,7 +101,7 @@ function withEvent(run: Run, event: RunEvent): Run {
       return withHost(run, event.host, () => ({ state: "running" }));
     case "output":
       // More output: whatever it was waiting for, it went on.
-      return withHost(run, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text), waiting: row.waiting && !event.text }));
+      return withHost(run, event.host, (row) => ({ output: kept(event.reset ? event.text : row.output + event.text, outputLimit(run)), waiting: row.waiting && !event.text }));
     case "waiting":
       return withHost(run, event.host, (row) => ({ waiting: row.state === "running" }));
     case "finished":
