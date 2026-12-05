@@ -237,6 +237,7 @@ impl Signing {
                 agent_socket: None,
                 containers_sudo: None,
                 shell_integration: None,
+                journal: None,
                 monitor_off: None,
                 transport: None,
                 persistent_session: None,

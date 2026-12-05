@@ -501,7 +501,9 @@
     "syncRemoveSelf": "要将此设备移出同步，请在它上面关闭同步",
     "syncRemoved": "此设备已在另一台设备上被移出同步",
     "syncStorageEmpty": "此文件夹中没有同步。请先在存有数据的设备上开启同步",
-    "syncNewer": "此同步由更新版本的 Elti 设置。请在此设备上更新 Elti"
+    "syncNewer": "此同步由更新版本的 Elti 设置。请在此设备上更新 Elti",
+    "journalInvalid": "请选择 Elti 的命令日志（.journal.jsonl）。",
+    "journalExportFormat": "请将日志保存为 .csv 或 .json 文件。"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -1180,7 +1182,11 @@
     "shellIntegration": "Shell",
     "shellIntegrationHint": "{{host}} 上的 bash、zsh 和 fish 会将文件夹、命令和 Git 分支告知 Elti，用于标签页名称。主机上的任何内容都不会被更改。",
     "shellIntegrationOff": "“设置 › 终端”中已为所有主机关闭 Shell 集成。",
-    "shellIntegrationOn": "Shell 集成"
+    "shellIntegrationOn": "Shell 集成",
+    "journal": "日志",
+    "journalOn": "记录命令日志",
+    "journalHint": "在 {{host}} 上运行的每条命令都会连同开始和结束时间、退出码和文件夹一起保存，放在会话录制旁或 Elti 的数据文件夹中。只保存 Shell 运行的命令，绝不保存你的输入。",
+    "journalNeedsIntegration": "日志需要 Shell 集成：请在上方及“设置 › 终端”中开启。"
   },
   "clientImport": {
     "discovery": {
@@ -2282,7 +2288,41 @@
       "engineLostNote": "{{engine}} 重新运行后，点按“重新打开”即可再次打开 shell。",
       "reopen": "重新打开"
     },
-    "gitBranch": "Git 分支"
+    "gitBranch": "Git 分支",
+    "journal": {
+      "title": "日志",
+      "show": "显示日志",
+      "hide": "隐藏日志",
+      "search": "搜索",
+      "searchLabel": "搜索日志",
+      "export": "导出为 CSV 或 JSON…",
+      "exported": "日志已导出：{{count}} 条命令",
+      "select": "选择一条命令",
+      "copy": "拷贝",
+      "copied": "已拷贝",
+      "recording": "录制",
+      "rerun": "再次运行",
+      "rerunTitle": "要在 {{target}} 上再次运行此命令吗？",
+      "rerunText": "它会像现在输入一样运行，位于 Shell 当前所在的文件夹。",
+      "rerunFolder": "上次在 {{folder}} 中运行。",
+      "rerunConfirm": "运行",
+      "command": "命令",
+      "running": "正在运行",
+      "noCode": "随会话结束，无退出码",
+      "exitCode": "退出码 {{code}}",
+      "noMatch": "没有与“{{query}}”匹配的命令",
+      "recordingGone": "录制的这一部分已不存在：只保留最新的几部分。",
+      "private": "只保存 Shell 运行的命令：不保存任何输入，关闭回显时的输入更不会保存。",
+      "empty": {
+        "waiting": "此会话中运行的命令会在开始和结束时显示在这里。",
+        "local": "日志记录在 SSH 主机上运行的命令。",
+        "notSsh": "日志只记录 SSH 主机上的命令，不记录 Telnet 或串口上的命令。",
+        "off": "此主机不记录日志。可在主机设置的“日志”中开启。",
+        "noIntegration": "日志需要 Shell 集成，而此主机已关闭它。",
+        "persistent": "设置了持久会话的主机不记录命令日志：Elti 的 Shell 钩子不会在 tmux、screen、Mosh 或 Eternal Terminal 中运行。"
+      },
+      "truncated": "这条命令过长，只保存了开头部分，无法再次运行。"
+    }
   },
   "connect": {
     "title": "正在连接 {{host}}",

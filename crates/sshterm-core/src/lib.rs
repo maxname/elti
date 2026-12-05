@@ -27,6 +27,7 @@ pub mod files;
 pub mod forward;
 pub mod git;
 pub mod interaction;
+pub mod journal;
 pub mod known_hosts_import;
 pub mod kubernetes;
 pub mod model;
@@ -92,6 +93,10 @@ pub struct Core {
     interaction: Arc<dyn Interaction>,
 }
 
+/// Where command journals are kept when their session is not recorded,
+/// beside the vault.
+pub const JOURNALS_FOLDER: &str = "journals";
+
 /// Where what was found on the hosts is kept between runs, beside the vault.
 const HOST_CONTAINERS_FILE: &str = "host-containers.json";
 
@@ -146,6 +151,8 @@ impl Core {
         let vault = Arc::new(vault);
         let settings = Arc::new(settings);
         let terminals: Arc<TerminalManager> = Arc::default();
+        // Command journals of sessions that are not being recorded.
+        terminals.set_journal_folder(config.data_dir.join(JOURNALS_FOLDER));
         let hosts = {
             let (vault, settings, interaction) =
                 (vault.clone(), settings.clone(), config.interaction.clone());

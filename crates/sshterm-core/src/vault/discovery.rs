@@ -183,6 +183,7 @@ impl Vault {
                     persistent_session: Default::default(),
                     transport: Default::default(),
                     shell_integration: true,
+                    journal: false,
                     last_connected_at: None,
                     updated_at: now,
                 });

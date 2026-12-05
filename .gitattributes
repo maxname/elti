@@ -2,3 +2,4 @@
 # when building Elti on Windows. Keep fixtures in the remote wire format too.
 crates/sshterm-core/src/monitor.sh text eol=lf
 crates/sshterm-core/tests/fixtures/monitor/*.txt text eol=lf
+crates/sshterm-core/src/terminal/integration/* text eol=lf

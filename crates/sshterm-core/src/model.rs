@@ -92,6 +92,12 @@ pub struct Host {
     /// host.
     #[serde(default = "yes")]
     pub shell_integration: bool,
+    /// Whether a terminal on the host keeps a journal of the commands run
+    /// in it (`crate::journal`): each command line as the shell's hooks say
+    /// it, with when it started and ended, its exit code and folder. Only
+    /// where the shell integration runs. Off until the user turns it on.
+    #[serde(default)]
+    pub journal: bool,
     /// Keeps the remote shell alive across network interruptions.
     #[serde(default)]
     pub persistent_session: PersistentSession,
@@ -125,6 +131,7 @@ pub struct HostView {
     pub agent_socket: Option<String>,
     pub containers_sudo: bool,
     pub shell_integration: bool,
+    pub journal: bool,
     #[serde(default)]
     pub monitor_off: bool,
     #[serde(default)]
@@ -154,6 +161,7 @@ impl From<&Host> for HostView {
             agent_socket: h.agent_socket.clone(),
             containers_sudo: h.containers_sudo,
             shell_integration: h.shell_integration,
+            journal: h.journal,
             monitor_off: h.monitor_off,
             transport: h.transport.clone(),
             persistent_session: h.persistent_session,
@@ -641,6 +649,9 @@ pub struct HostInput {
     /// `None` keeps what the host had (on for a new one).
     #[serde(default)]
     pub shell_integration: Option<bool>,
+    /// `None` keeps what the host had (off for a new one).
+    #[serde(default)]
+    pub journal: Option<bool>,
     #[serde(default)]
     pub monitor_off: Option<bool>,
     #[serde(default)]

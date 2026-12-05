@@ -5,6 +5,10 @@
 
 builtin command rm -rf -- "${ELTI_DIR:?}" 2>/dev/null
 builtin unset ELTI_DIR
+# This session's token, which the command marks carry so that Elti can tell
+# them from the same sequences in a program's output. Not passed on.
+__elti_mark=${ELTI_MARK-}
+builtin unset ELTI_MARK
 
 # What a login shell reads (bash --rcfile is not one).
 if [ -r /etc/profile ]; then . /etc/profile; fi
@@ -76,7 +80,7 @@ if [[ $- == *i* && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
   __elti_ready=
   __elti_precmd() {
     local code=$?
-    if [[ -n $__elti_running ]]; then __elti_osc "133;D;$code"; fi
+    if [[ -n $__elti_running ]]; then __elti_osc "133;D;$code;elti=$__elti_mark"; fi
     __elti_running=
     __elti_osc "7;file://${HOSTNAME-}${PWD//\%/%25}"
     __elti_branch
@@ -87,7 +91,7 @@ if [[ $- == *i* && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
   __elti_preexec() {
     __elti_running=1
     __elti_url "$1"
-    __elti_osc "133;C;cmdline_url=$__elti_out"
+    __elti_osc "133;C;elti=$__elti_mark;cmdline_url=$__elti_out"
   }
 
   if [[ -n ${bash_preexec_imported-}${__bp_imported-} ]]; then

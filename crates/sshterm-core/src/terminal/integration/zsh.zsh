@@ -45,7 +45,7 @@ if [[ -o interactive && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
   __elti_running=
   __elti_precmd() {
     local code=$?
-    if [[ -n $__elti_running ]]; then __elti_osc "133;D;$code"; fi
+    if [[ -n $__elti_running ]]; then __elti_osc "133;D;$code;elti=$__elti_mark"; fi
     __elti_running=
     __elti_osc "7;file://${HOST-}${PWD//\%/%25}"
     __elti_branch
@@ -59,7 +59,7 @@ if [[ -o interactive && -z ${ELTI_SHELL_INTEGRATION-} ]]; then
     # Only what would end the sequence or split its fields is escaped.
     s=${s//\%/%25}; s=${s//;/%3B}
     s=${s//$'\n'/%0A}; s=${s//$'\r'/%0D}; s=${s//$'\a'/%07}; s=${s//$'\e'/%1B}
-    __elti_osc "133;C;cmdline_url=$s"
+    __elti_osc "133;C;elti=$__elti_mark;cmdline_url=$s"
   }
 
   # First among the prompt's hooks, so that it sees how the command ended.
