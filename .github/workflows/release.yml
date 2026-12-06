@@ -355,6 +355,41 @@ jobs:
         shell: bash
         run: node scripts/release/no-account.mjs
 
+      # With a Developer ID: the app, and the copy of it inside the .dmg, have
+      # to pass Gatekeeper as a download would (signature, notarization, the
+      # ticket stapled), or the build is not released. The .dmg itself is
+      # checked too and its result shown.
+      - name: Check the macOS signature
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          set -u
+          app="$(find target src-tauri/target -maxdepth 6 -path '*/bundle/macos/*.app' -type d -prune -print 2>/dev/null | head -n 1)"
+          dmg="$(find target src-tauri/target -maxdepth 6 -path '*/bundle/dmg/*.dmg' -type f 2>/dev/null | head -n 1)"
+          if [ -z "$app" ] || [ -z "$dmg" ]; then echo "::error::No .app or .dmg among the build's files (app: '$app', dmg: '$dmg')"; exit 1; fi
+          check() {
+            local where="$1"
+            echo "== $where"
+            codesign --verify --deep --strict --verbose=2 "$where" || { echo "::error::codesign --verify failed for $where"; return 1; }
+            codesign -dvv "$where" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|Runtime Version)' || true
+            if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+              xcrun stapler validate "$where" || { echo "::error::No notarization ticket stapled to $where"; return 1; }
+              spctl --assess --type execute -vv "$where" || { echo "::error::Gatekeeper (spctl --assess) refuses $where"; return 1; }
+            else
+              spctl --assess --type execute -vv "$where" || true
+            fi
+          }
+          check "$app"
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null
+          status=0
+          check "$(find "$mount" -maxdepth 1 -name '*.app' | head -n 1)" || status=1
+          hdiutil detach "$mount" > /dev/null || true
+          echo "== $dmg (shown only)"
+          codesign --verify --strict --verbose=2 "$dmg" || true
+          spctl --assess --type open --context context:primary-signature -vv "$dmg" || true
+          xcrun stapler validate "$dmg" || true
+          exit $status
+
       - name: Collect the files
         shell: bash
         env:
