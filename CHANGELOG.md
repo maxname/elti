@@ -14,7 +14,7 @@ Hosts and keys
 
 Terminal
 
-- A tab says where it is: the program, the folder, the Git branch and the host, in local tabs and over SSH (with shell integration for bash, zsh and fish, which changes nothing on the server). Settings › Terminal › Tab name chooses what is shown.
+- A tab says where it is: the program, the folder, the Git branch and the host, in local tabs and over SSH (bash, zsh and fish, with nothing changed on the server). Settings › Terminal › Tab name chooses what is shown.
 - Snippets with parameters, asked for before a run, and recipes: steps run one after another on the hosts you choose, with each host's result and output kept.
 - Session recording to asciinema v2 files in a folder you choose, with a player in the app, and a command journal per host: every command the shell ran, with when, where and how it ended, searchable, copyable, run again after asking, tied to the recording and exported as CSV or JSON.
 - Terminal themes: a gallery, import and export, and a palette of its own for a host.
@@ -28,7 +28,7 @@ Files, Kubernetes, agents
 
 Sync
 
-- Sync with end-to-end encryption between your devices, through a folder of your own cloud drive, WebDAV, S3 or a compatible storage, or a Git repository (on this device or on a saved host). Records are encrypted before they leave the device. A new device joins with a code approved on one that already syncs, a recovery phrase stands in when no device is left, and deletions every device has seen are forgotten.
+- Sync with end-to-end encryption between your devices, through a folder of your own cloud drive, WebDAV, S3 or a compatible storage, or a Git repository (on this device or on a saved host). Records are encrypted before they leave the device; a new device joins with a code approved on one that already syncs, or with the recovery phrase when none is left.
 
 Phone
 
