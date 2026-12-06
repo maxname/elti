@@ -756,8 +756,8 @@ describe('team workspaces', () => {
     return '/workspaces/' + team.id;
   }
 
-  async function invite(path: string, inviter: string, recipient: number, role = 'member') {
-    const response = await request(path + '/invitations', { email: address(recipient), role }, { ...authHeader(inviter), ...idem() });
+  async function invite(path: string, inviter: string, recipient: number, role = 'member', language = 'en') {
+    const response = await request(path + '/invitations', { email: address(recipient), role }, { ...authHeader(inviter), ...idem(), 'Accept-Language': language });
     expect(response.status).toBe(202);
     return code;
   }
@@ -770,7 +770,12 @@ describe('team workspaces', () => {
     const admin = await account(1);
     const member = await account(2);
     const tree = await workspace(owner.token);
-    const adminInvite = await invite(tree, owner.token, 1, 'admin');
+    const adminInvite = await invite(tree, owner.token, 1, 'admin', 'zh-Hans');
+    const invitationMail = vi.mocked(fetch).mock.calls.findLast(([url]) => String(url) === 'https://api.resend.com/emails');
+    expect(JSON.parse(String(invitationMail?.[1]?.body))).toMatchObject({
+      subject: 'Elti 团队邀请',
+      text: expect.stringMatching(new RegExp(`邀请码有效期为七天。?.*\\n\\n${adminInvite}$`)),
+    });
     expect((await accept(member.token, adminInvite)).status).toBe(410);
     const replies = await Promise.all([accept(admin.token, adminInvite), accept(admin.token, adminInvite)]);
     expect(replies.filter((response) => response.ok)).toHaveLength(1);

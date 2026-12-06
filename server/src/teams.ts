@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { ApiError, day, decryptAddress, digest, emailSchema, encryptAddress, id, idSchema, json, now, parse, randomSecret, throttle, type App, type Ctx } from './common';
 import { sendMail } from './mail';
+import { localMessages } from './messages';
 import { requireSession, type Session } from './session';
 
 export const teams = new Hono<App>();
@@ -127,14 +128,8 @@ teams.post('/workspaces/:workspace_id/invitations', async (ctx) => {
     account.id, key, role, time + 7 * day, time + 60, account.id, workspace, time).run();
   if (!created.meta.changes) throw new ApiError(409, 'team_invite_sending');
   try {
-    const ru = /^ru\b/i.test(ctx.req.header('Accept-Language') ?? '');
-    await sendMail(ctx.env, {
-      to: email,
-      subject: ru ? 'Приглашение в команду Elti' : 'Invitation to an Elti team',
-      text: ru
-        ? `Откройте настройки Elti → Команда и введите код. Код действует семь дней и привязан к этому адресу.\n\n${token}`
-        : `Open Elti Settings → Team and enter this code. It expires in seven days and belongs to this email address.\n\n${token}`,
-    });
+    const copy = localMessages(ctx.req.header('Accept-Language'));
+    await sendMail(ctx.env, { to: email, subject: copy.invitationSubject, text: copy.invitation(token) });
   } catch (error) {
     await db.prepare("DELETE FROM team_invitations WHERE id = ? AND state = 'sending'").bind(invite).run();
     throw error;

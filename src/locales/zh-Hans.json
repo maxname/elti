@@ -508,22 +508,22 @@
     "journalExportFormat": "请将日志保存为 .csv 或 .json 文件。",
     "teamSnapshotInvalid": "无法读取共享保险库快照。",
     "teamSnapshotTooLarge": "共享保险库超过 16 MB 限制。",
-    "teamRecordUnavailable": "请选择已保存的 SSH 主机、保险库中的密钥或片段。",
+    "teamRecordUnavailable": "请选择已保存的 SSH 主机、保险库中的密钥或代码片段。",
     "teamShareDependency": "请先共享关联的密钥和跳板主机。",
     "teamInviteInvalid": "邀请已过期、已使用或发给了其他地址。",
     "teamInviteUnavailable": "此邀请不可用。请让工作区所有者检查可用席位。",
     "teamInviteSending": "正在发送邀请，请稍后重试。",
-    "teamEntitlementRequired": "此工作区需要有效的团队方案并分配席位。",
+    "teamEntitlementRequired": "访问此工作区需要有效的团队方案和已分配的席位。",
     "teamForbidden": "你无权执行此工作区操作。",
-    "teamKeyRequired": "请团队成员核对本设备的指纹并批准设备。",
+    "teamKeyRequired": "请团队成员核对本设备的指纹并批准此设备。",
     "teamRevisionChanged": "共享保险库已更改。请刷新工作区后重试。",
     "teamDeviceUnavailable": "此设备不可用或已获批准，请刷新工作区。",
     "teamFingerprintMismatch": "指纹不匹配。请与接收方核对完整指纹。",
-    "teamSsoFailed": "工作账号登录失败，请在浏览器中重试。",
-    "teamSsoUnavailable": "此工作区无法使用工作账号登录。",
+    "teamSsoFailed": "工作账户登录失败，请在浏览器中重试。",
+    "teamSsoUnavailable": "此工作区无法使用工作账户登录。",
     "teamRecordInUse": "共享主机正在使用此项目。请先移除或更新该主机。",
-    "teamWorkspaceMissing": "你的账号已无法访问此工作区。",
-    "teamReauthRequired": "请重新登录后再关联工作账号。"
+    "teamWorkspaceMissing": "你的账户已无法访问此工作区。",
+    "teamReauthRequired": "请重新登录后再关联工作账户。"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -3134,13 +3134,13 @@
     "workspaceName": "工作区名称",
     "workspaceId": "工作区 ID",
     "noWorkspaces": "暂无团队工作区",
-    "noActiveWorkspaces": "暂无有效的团队工作区。打开设置以创建或加入工作区。",
+    "noActiveWorkspaces": "暂无可用的团队工作区。请在设置中创建或加入工作区。",
     "join": "加入团队",
-    "inviteCode": "邀请代码",
+    "inviteCode": "邀请码",
     "create": "创建工作区",
-    "inactive": "此工作区需要有效的团队方案并分配席位。暂无法购买团队方案。",
-    "linkSso": "关联工作账号",
-    "signInSso": "使用工作账号登录",
+    "inactive": "访问此工作区需要有效的团队方案和已分配的席位。暂无法购买团队方案。",
+    "linkSso": "关联工作账户",
+    "signInSso": "使用工作账户登录",
     "members": "成员",
     "noSeat": "未分配席位",
     "inviteEmail": "电子邮件地址",
@@ -3165,9 +3165,9 @@
     "shareConfirm": "使用已批准设备的成员可读取此项目及其中的所有凭据。",
     "emptyVault": "尚无共享项目。",
     "modifiedBy": "由 {{name}} 修改",
-    "editorSource": "编辑者由发布此记录的设备报告。",
+    "editorSource": "修改者由发布此记录的设备提供。",
     "unknownMember": "已离开或未知成员",
-    "showSnippet": "显示片段",
+    "showSnippet": "显示代码片段",
     "removeRecord": "移除共享项目",
     "removeRecordConfirm": "从共享保险库移除“{{name}}”？",
     "audit": "审计日志",
@@ -3188,7 +3188,7 @@
     "kinds": {
       "host": "主机",
       "key": "密钥",
-      "snippet": "片段"
+      "snippet": "代码片段"
     },
     "auditEvents": {
       "workspace_created": "已创建工作区",
@@ -3198,7 +3198,7 @@
       "member_removed": "成员已移除",
       "device_approved": "设备已获批准",
       "snapshot_published": "已更新保险库",
-      "sso_linked": "已关联工作账号"
+      "sso_linked": "已关联工作账户"
     },
     "seats_other": "已使用 {{used}} / {{count}} 个席位"
   }
