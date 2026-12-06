@@ -3,8 +3,7 @@ info:
   title: Elti paid services
   version: 1.0.0-proposed
   description: |
-    Step 1 design contract. Sync, teams and AI operations are planned beyond the initial
-    account and billing sandbox. Request bodies are limited to 64 KiB except where a route
+    Paid services contract. Team checkout and temporary Team host grants remain unavailable. Request bodies are limited to 64 KiB except where a route
     specifies its own limit. Sensitive responses carry Cache-Control: no-store.
 servers:
   - url: https://api.elti.sh
@@ -242,6 +241,13 @@ paths:
                     price: { const: team_monthly }
                     workspace_id: { $ref: '#/components/schemas/Id' }
                     quantity: { type: integer, minimum: 1, maximum: 100 }
+                - type: object
+                  required: [price, workspace_id]
+                  additionalProperties: false
+                  description: Fixed lava.top seat packages. Checkout for Team always returns checkout_unavailable.
+                  properties:
+                    price: { enum: [team_5, team_10, team_25, team_50] }
+                    workspace_id: { $ref: '#/components/schemas/Id' }
       responses:
         '200':
           description: A resumable Checkout for this purchase intent.
@@ -340,7 +346,7 @@ paths:
   /v1/workspaces:
     get:
       operationId: listWorkspaces
-      summary: List personal and Team workspaces visible to this account
+      summary: List Team workspaces visible to this account
       parameters:
         - { $ref: '#/components/parameters/Cursor' }
       responses:
@@ -360,6 +366,15 @@ paths:
       summary: Create a Team workspace for the current account before purchase
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
       responses:
         '201':
           description: Team workspace pending payment.
@@ -367,9 +382,42 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Workspace' }
         default: { $ref: '#/components/responses/Error' }
+  /v1/workspaces/{workspace_id}/members:
+    parameters:
+      - { $ref: '#/components/parameters/WorkspaceId' }
+    get:
+      operationId: listTeamMembers
+      summary: List members and seat assignments of an active Team workspace
+      responses:
+        '200':
+          description: A list of members and their seat states.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [account_id, email, role, seated]
+                      properties:
+                        account_id: { $ref: '#/components/schemas/Id' }
+                        email: { $ref: '#/components/schemas/Email' }
+                        role: { enum: [owner, admin, member] }
+                        seated: { enum: [0, 1] }
+        default: { $ref: '#/components/responses/Error' }
   /v1/workspaces/{workspace_id}/invitations:
     parameters:
       - { $ref: '#/components/parameters/WorkspaceId' }
+    get:
+      operationId: listTeamInvitations
+      summary: List active invitations as an owner or admin
+      responses:
+        '200':
+          description: A list of pending invitations including id, email, role and expiry.
+        default: { $ref: '#/components/responses/Error' }
     post:
       operationId: inviteTeamMember
       summary: Send a time-limited invite to an address chosen by an owner or admin
@@ -387,6 +435,16 @@ paths:
                 role: { enum: [admin, member] }
       responses:
         '202': { description: Invitation accepted for delivery. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/workspaces/{workspace_id}/invitations/{invitation_id}:
+    parameters:
+      - { $ref: '#/components/parameters/WorkspaceId' }
+      - { name: invitation_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    delete:
+      operationId: cancelTeamInvitation
+      summary: Revoke an unused invitation
+      responses:
+        '204': { description: The invitation is cancelled. }
         default: { $ref: '#/components/responses/Error' }
   /v1/invitations/accept:
     post:
@@ -421,7 +479,7 @@ paths:
         default: { $ref: '#/components/responses/Error' }
   /v1/workspaces/{workspace_id}/host-access:
     x-required-capability: team
-    description: Reserved for active Team workspaces. Until Teams can verify membership, seats and the current entitlement, authenticated calls return team_entitlement_required.
+    description: Reserved until host-enforced temporary credentials are available. Authenticated calls return team_entitlement_required.
     parameters:
       - { $ref: '#/components/parameters/WorkspaceId' }
     get:
@@ -515,12 +573,58 @@ paths:
                         outcome: { enum: [succeeded, denied, failed] }
                   next_cursor: { type: [string, 'null'] }
         default: { $ref: '#/components/responses/Error' }
+  /v1/auth/team/attempts:
+    post:
+      operationId: startTeamOidc
+      summary: Start a browser attempt for the workspace's configured OIDC provider
+      description: Linking requires a recently verified member session. Sign-in requires a previously linked identity.
+      security: [{}, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspace_id, challenge, link]
+              properties:
+                workspace_id: { $ref: '#/components/schemas/Id' }
+                challenge: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+                link: { type: boolean }
+      responses:
+        '201': { description: Browser attempt identifier, authorization URI and a ten-minute lifetime. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/auth/team/callback:
+    get:
+      operationId: completeTeamOidc
+      summary: Consume the browser state and verify the configured OIDC identity
+      security: []
+      responses:
+        '200': { description: Generic browser completion page. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/auth/team/exchange:
+    post:
+      operationId: exchangeTeamOidc
+      summary: Use the PKCE verifier to consume a completed browser attempt
+      security: [{}, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt_id, verifier]
+              properties:
+                attempt_id: { $ref: '#/components/schemas/Id' }
+                verifier: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '202': { description: Awaiting browser completion. }
+        '204': { description: OIDC identity linked to the initiating session's account. }
+        default: { $ref: '#/components/responses/Error' }
   /v1/devices:
     post:
       operationId: registerSyncDevice
       summary: Register a client-generated public wrapping key for a device owned by the account
-      parameters:
-        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -529,8 +633,8 @@ paths:
               type: object
               required: [public_key, signing_public_key]
               properties:
-                signing_public_key: { type: string, minLength: 1, maxLength: 4096 }
-                public_key: { type: string, minLength: 1, maxLength: 4096 }
+                signing_public_key: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+                public_key: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
       responses:
         '201':
           description: Registered identity. Trusted clients still verify the key before wrapping.
@@ -549,15 +653,16 @@ paths:
       operationId: createDeviceBindingChallenge
       summary: Issue a single-use signing challenge for this session and registered device
       responses:
-        '201':
-          description: The challenge is bound to the current session family and expires in five minutes.
+        '200':
+          description: The challenge is bound to the current session family and expires in two minutes.
           content:
             application/json:
               schema:
                 type: object
-                required: [challenge]
+                required: [challenge, message]
                 properties:
                   challenge: { $ref: '#/components/schemas/Secret' }
+                  message: { type: string, description: Domain-separated UTF-8 bytes to sign. }
         default: { $ref: '#/components/responses/Error' }
     put:
       operationId: bindSessionToDevice
@@ -568,12 +673,20 @@ paths:
           application/json:
             schema:
               type: object
-              required: [challenge, signature]
+              required: [signature]
               properties:
-                challenge: { $ref: '#/components/schemas/Secret' }
                 signature: { type: string, minLength: 1, maxLength: 1024, contentEncoding: base64url }
       responses:
         '204': { description: The verified device is bound to the current session family. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/workspaces/{workspace_id}/sync/devices:
+    parameters:
+      - { $ref: '#/components/parameters/WorkspaceId' }
+    get:
+      operationId: listTeamDevices
+      summary: List wrapping and signing keys of seated members' devices for fingerprint verification
+      responses:
+        '200': { description: Device IDs, public keys, member addresses and approval states for the current epoch. }
         default: { $ref: '#/components/responses/Error' }
   /v1/workspaces/{workspace_id}/sync/key-envelopes/{device_id}:
     parameters:
@@ -581,7 +694,12 @@ paths:
       - { name: device_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     get:
       operationId: readKeyEnvelope
-      summary: Read the current epoch envelope for a device owned by the caller
+      summary: Read an envelope for the session's bound device
+      parameters:
+        - name: epoch
+          in: query
+          description: Defaults to the current epoch. A remaining device can read its prior envelope during rotation.
+          schema: { type: integer, minimum: 1 }
       responses:
         '200':
           description: Client-encrypted content key envelope.
@@ -609,12 +727,12 @@ paths:
       summary: Read the committed snapshot pointer and current workspace key epoch
       responses:
         '200':
-          description: Head metadata. Revision 0 denotes an empty workspace.
+          description: The current key epoch and a nullable committed revision.
           headers:
             ETag: { $ref: '#/components/headers/RevisionTag' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Revision' }
+              schema: { $ref: '#/components/schemas/TeamHead' }
         default: { $ref: '#/components/responses/Error' }
     put:
       operationId: publishSyncRevision
@@ -624,6 +742,10 @@ paths:
         - { name: If-Match, in: header, required: true, schema: { type: string }, description: Strong revision ETag of the base head. }
         - { name: Elti-Revision-Id, in: header, required: true, schema: { $ref: '#/components/schemas/Id' }, description: New client-generated revision ID bound into the ciphertext. }
         - { name: Elti-Key-Epoch, in: header, required: true, schema: { type: integer, minimum: 1 } }
+        - name: Elti-Key-Envelope
+          in: header
+          description: Own envelope for initial publication or key rotation. Committed alongside the head.
+          schema: { type: string, contentEncoding: base64url }
       requestBody:
         required: true
         content:
@@ -638,19 +760,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Revision' }
         '409': { $ref: '#/components/responses/Error' }
-        '412':
-          description: Stale base revision. Fetch and merge before retrying with a new revision ID and key.
-          headers:
-            ETag: { $ref: '#/components/headers/RevisionTag' }
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - { $ref: '#/components/schemas/Error' }
-                  - type: object
-                    required: [current_head]
-                    properties:
-                      current_head: { $ref: '#/components/schemas/Revision' }
         '413': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /v1/workspaces/{workspace_id}/sync/revisions/{revision_id}:
@@ -779,21 +888,38 @@ components:
         request_id: { $ref: '#/components/schemas/Id' }
     Workspace:
       type: object
-      required: [id, type, role, billing_status]
+      required: [id, type, name, role, seats, active, key_epoch]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        type: { enum: [personal, team] }
+        type: { const: team }
+        name: { type: string }
         role: { enum: [owner, admin, member] }
-        billing_status: { $ref: '#/components/schemas/BillingStatus' }
+        seats: { enum: [0, 5, 10, 25, 50] }
+        active: { type: boolean, description: Paid workspace and assigned seat for the current member. }
+        key_epoch: { type: integer, minimum: 1 }
     Revision:
       type: object
-      required: [revision_id, key_epoch]
+      required: [id, epoch, account_id, byte_count, committed_at]
       properties:
-        revision_id:
+        id: { $ref: '#/components/schemas/Id' }
+        epoch: { type: integer, minimum: 1 }
+        account_id: { $ref: '#/components/schemas/Id' }
+        byte_count: { type: integer, minimum: 1 }
+        committed_at: { type: integer, minimum: 1 }
+    TeamHead:
+      type: object
+      required: [key_epoch, revision]
+      properties:
+        key_epoch: { type: integer, minimum: 1 }
+        revision:
           oneOf:
-            - { $ref: '#/components/schemas/Id' }
-            - { const: '0' }
-        key_epoch: { type: integer, minimum: 1, description: Current workspace key epoch. }
+            - type: 'null'
+            - allOf:
+                - { $ref: '#/components/schemas/Revision' }
+                - type: object
+                  required: [readable]
+                  properties:
+                    readable: { enum: [0, 1] }
     KeyEnvelope:
       type: object
       required: [epoch, wrapped_key]

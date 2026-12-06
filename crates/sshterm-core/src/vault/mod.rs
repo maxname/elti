@@ -25,6 +25,7 @@ pub mod password;
 pub mod profiles;
 mod snippets;
 mod sync_access;
+mod team;
 mod unlocked;
 
 use std::path::{Path, PathBuf};
@@ -63,6 +64,7 @@ pub struct Vault {
     /// Keys unlocked with a passphrase typed at sign-in and kept until Elti
     /// quits; forgotten when the vault locks.
     unlocked: UnlockedKeys,
+    teams: Mutex<team::Workspaces>,
 }
 
 /// Called after the known hosts changed: a key was trusted, checked,
@@ -148,6 +150,7 @@ impl Vault {
             marker,
             known_hosts_watch: Mutex::new(None),
             unlocked: UnlockedKeys::default(),
+            teams: Mutex::default(),
         })
     }
 
@@ -195,6 +198,7 @@ impl Vault {
             marker,
             known_hosts_watch: Mutex::new(None),
             unlocked: UnlockedKeys::default(),
+            teams: Mutex::default(),
         })
     }
 
@@ -273,6 +277,7 @@ impl Vault {
         write_private(&self.marker, &serde_json::to_vec(&locked)?)?;
         *data = forget(std::mem::take(&mut *data));
         self.unlocked.forget_all();
+        self.clear_teams();
         *status = locked;
         Ok(locked)
     }
@@ -353,6 +358,7 @@ impl Vault {
             crate::enclave::delete(tag);
         }
         self.unlocked.forget_all();
+        self.clear_teams();
         Ok(())
     }
 
@@ -535,7 +541,15 @@ impl Vault {
     // ---- hosts ------------------------------------------------------------
 
     pub fn host(&self, id: Id) -> Option<Host> {
-        self.data().hosts.iter().find(|h| h.id == id).cloned()
+        let data = self.data();
+        if self.is_locked() {
+            return None;
+        }
+        data.hosts
+            .iter()
+            .find(|h| h.id == id)
+            .cloned()
+            .or_else(|| self.team_data(|data| data.hosts.iter().find(|h| h.id == id).cloned()))
     }
 
     /// The saved hosts, in the order they were saved.
@@ -749,7 +763,15 @@ impl Vault {
     // ---- keys -------------------------------------------------------------
 
     pub fn key(&self, id: Id) -> Option<SshKey> {
-        self.data().keys.iter().find(|k| k.id == id).cloned()
+        let data = self.data();
+        if self.is_locked() {
+            return None;
+        }
+        data.keys
+            .iter()
+            .find(|k| k.id == id)
+            .cloned()
+            .or_else(|| self.team_data(|data| data.keys.iter().find(|k| k.id == id).cloned()))
     }
 
     /// Imports a private key (OpenSSH, PEM/PKCS#8 or PuTTY). Importing the same

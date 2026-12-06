@@ -74,3 +74,17 @@ The folder that sync goes through, the devices that share it, the recovery phras
 In **Settings → Account**, enter an email address to receive a single-use code or sign in with Apple, Google or GitHub in your browser. To add a sign-in method to an existing account, sign in with email first and select **Link** for that provider.
 
 **Refresh account** checks the subscription again. When a verified license is cached, Elti can use it offline until its signed expiry or the end of the paid period, whichever comes first. If the device clock moved backwards, correct it and refresh online. **Manage subscription** opens your payment provider in the browser. For lava.top, sign in with the email you used in Elti and open **My purchases** to turn off renewal. You keep access through the paid period. Local SSH and SFTP sessions, the vault and exports work independently of the account.
+
+## Team
+
+**Settings › Team** is available in desktop builds made with `ELTI_ACCOUNT=1`. Sign in under **Account**, then create a workspace or enter the invitation code you received. An invitation expires after seven days and can be used once by the account with the invited email address. Accepting it assigns a seat if one is available. The owner and admins can invite or remove members and read the audit log. Only the owner can invite or remove admins. Team checkout is disabled, so a newly created workspace stays pending until an active Team plan is assigned.
+
+![Team settings for Northwind, with workspace details, members and invitation controls.](../../../assets/screens/en/settings-team.webp)
+
+In **Shared vault**, choose a saved SSH host, vault key or snippet and click **Share with team**. This publishes a copy, including any saved credentials in the selected item. To publish an edit, share the same personal item again. Share a host’s attached key and jump host first. Keys kept in a file or in the Secure Enclave stay on their original device. Shared snippets can be read under **Show snippet**. Shared hosts appear under [**Team** in Hosts](/docs/hosts/#team-hosts).
+
+Each approved device gets a copy of the workspace key encrypted for that device. Compare the full fingerprint with the recipient through a channel you already trust, then choose their device and enter that fingerprint under **Shared vault**. The first publication sets up the key on the owner's device. After removing a member, use **Rotate workspace key** on a device that can still read the vault and approve the remaining devices for the new key. Keep at least one approved device available so the existing vault can be decrypted. Removing a member blocks service access. SSH credentials they already copied and sessions already open on the server remain subject to the SSH server's own access controls.
+
+The audit log records workspace actions such as invitations, removals and snapshot publication. It omits host details, key material and terminal output. If several people publish at once, the first update wins. Refresh the workspace and review its contents before resubmitting the change.
+
+If your organisation has configured Google Workspace, Okta or Microsoft Entra ID, sign in with your Elti account first, then click **Link work sign-in** in the workspace. On a subsequent sign-in, enter the workspace ID in **Account** and click **Sign in with work account**. The workspace ID is shown in **Team**.

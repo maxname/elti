@@ -3,6 +3,12 @@ import { z } from 'zod';
 
 export interface Env {
   DB: D1Database;
+  TEAM_SNAPSHOTS?: R2Bucket;
+  TEAM_OIDC_CONNECTIONS?: string;
+  LAVA_OFFER_TEAM_5?: string;
+  LAVA_OFFER_TEAM_10?: string;
+  LAVA_OFFER_TEAM_25?: string;
+  LAVA_OFFER_TEAM_50?: string;
   API_ORIGIN: string;
   WEB_ORIGIN: string;
   AUTH_SECRET: string;

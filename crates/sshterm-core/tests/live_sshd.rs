@@ -4601,3 +4601,94 @@ async fn records_ssh_output_without_input_events() {
     assert!(!text.contains("\"i\","));
     assert!(sshterm_core::recording::read(&path).is_ok());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_team_member_connects_with_a_shared_host_and_key() {
+    use sshterm_core::team::{Device, Kind, Snapshot};
+
+    let Some(owner) = Env::start().await else {
+        return;
+    };
+    let member = Core::new(CoreConfig {
+        data_dir: owner.dir.join("member"),
+        keystore: Box::new(MemoryKeyStore::default()),
+        interaction: owner.interaction.clone(),
+        on_forward_status: Arc::new(|_, _| {}),
+    })
+    .unwrap();
+    let workspace = Id::new_v4();
+    let actor = Id::new_v4();
+    let revision = Id::new_v4();
+    let device_id = Id::new_v4();
+    let recipient = Device::from_seed(&[21; 32]);
+    let key_id = owner.core.vault.host(owner.host).unwrap().key_id.unwrap();
+    let mut snapshot = Snapshot::default();
+    assert!(
+        snapshot
+            .share(workspace, actor, &owner.core.vault, Kind::Host, owner.host)
+            .is_err()
+    );
+    snapshot
+        .share(workspace, actor, &owner.core.vault, Kind::Key, key_id)
+        .unwrap();
+    snapshot
+        .share(workspace, actor, &owner.core.vault, Kind::Host, owner.host)
+        .unwrap();
+    let content_key = [22; 32];
+    let ciphertext = snapshot.seal(workspace, revision, 1, &content_key).unwrap();
+    let envelope = Device::wrap(
+        &recipient.public_keys().0,
+        workspace,
+        1,
+        device_id,
+        &content_key,
+    )
+    .unwrap();
+    let unwrapped = recipient
+        .unwrap(workspace, 1, device_id, &envelope)
+        .unwrap();
+    let summary = Snapshot::open(workspace, revision, 1, &unwrapped, &ciphertext)
+        .unwrap()
+        .mount(&member.vault, workspace)
+        .unwrap();
+    let host = summary.hosts[0].id;
+    assert_ne!(host, owner.host);
+    assert_eq!(
+        summary
+            .entries
+            .iter()
+            .find(|entry| entry.id == host)
+            .unwrap()
+            .modified_by,
+        actor
+    );
+    assert!(member.vault.snapshot().hosts.is_empty());
+    assert!(member.vault.snapshot().keys.is_empty());
+
+    let (sink, mut events) = collector();
+    let terminal = member
+        .terminals
+        .open_ssh(&member.ssh(), host, SIZE, sink, false)
+        .await
+        .unwrap();
+    member
+        .terminals
+        .write(terminal, b"echo team-marker-$((40+2))\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "team-marker-42").await;
+    member
+        .terminals
+        .write(terminal, b"exit\n".to_vec())
+        .unwrap();
+    assert_eq!(expect_closed(&mut events).await, (Some(0), None));
+    let files = member.sftp.open(&member.ssh(), host).await.unwrap();
+    member
+        .sftp
+        .list(files.id, &owner.dir.to_string_lossy())
+        .await
+        .unwrap();
+    member.sftp.close(files.id).await;
+
+    member.vault.unmount_team(workspace);
+    assert!(member.sftp.open(&member.ssh(), host).await.is_err());
+}

@@ -1,6 +1,6 @@
 # Elti paid API
 
-The sandbox Worker implements the account and billing portion of [ADR 0001](../docs/adr/0001-paid-services.md). It uses the [v1 contract](../docs/adr/0001-paid-services.openapi.yaml). Workspace, sync and AI endpoints are reserved for later work.
+The sandbox Worker implements the account and billing portion of [ADR 0001](../docs/adr/0001-paid-services.md). It uses the [v1 contract](../docs/adr/0001-paid-services.openapi.yaml). Team workspace and snapshot endpoints are available in the sandbox implementation. Temporary Team host access remains reserved.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -50,3 +50,19 @@ For staging through Stalwart, set `MAIL_PROVIDER=smtp`, `MAIL_FROM=noreply@maxna
 The sandbox Worker ships with `AI_PROXY_ENABLED=false`. Before enabling it, apply migration `0002_ai_usage.sql`, configure `AI_ANTHROPIC_KEY` as a Worker secret, agree provider retention terms, and configure spend alerts. Enable the separate client build option `ELTI_HOSTED_AI=true` when testing a signed `ai_proxy` grant. A hosted request uses only the Anthropic Sonnet model in the versioned allowlist. Workspace access currently covers personal accounts.
 
 Reservations include pending requests and settle once. Daily limits are $0.25 per account, $0.25 per personal scope and $5 globally in UTC. The per-minute limits are 12 per account and 120 globally. Concurrent limits are two per account or scope and 20 globally. The upstream abort deadline is 90 seconds. A request with unknown usage after a cancellation or connection failure counts toward the budget at the reserved cost. A retry is a new approved request with a new key.
+
+## Team sandbox configuration
+
+Migration `0004_teams.sql` adds team workspaces, member seats, invite and audit records, device bindings, envelopes and OIDC attempts. Use a separate private R2 bucket bound as `TEAM_SNAPSHOTS`. No public bucket URL is needed.
+
+Team checkout is unavailable even when Pro checkout is enabled. The planned lava.top catalog uses separate offers for 5, 10, 25 and 50 seats with `LAVA_OFFER_TEAM_5`, `LAVA_OFFER_TEAM_10`, `LAVA_OFFER_TEAM_25` and `LAVA_OFFER_TEAM_50`. Each offer purchases one package. Sandbox fixtures set `team_workspaces.seats` and `paid_through` directly after creating the workspace. There is no public provisioning endpoint.
+
+For OIDC, set the secret `TEAM_OIDC_CONNECTIONS` to a JSON object keyed by workspace UUID. Each value has `provider` (`google`, `okta` or `entra`), `issuer`, `authorization`, `token`, `jwks`, `client_id`, `client_secret` and `tenant`. Register the exact redirect URI `https://api-staging.elti.sh/v1/auth/team/callback` for the sandbox and enable authorization code with S256 PKCE. Use the provider's metadata for the chosen tenant and pin the endpoints in the secret.
+
+- For Google Workspace use issuer `https://accounts.google.com`, authorization endpoint `https://accounts.google.com/o/oauth2/v2/auth`, token endpoint `https://oauth2.googleapis.com/token`, JWKS `https://www.googleapis.com/oauth2/v3/certs` and the domain from the verified `hd` claim as `tenant`.
+- For Okta use the organisation's issuer and endpoints on that issuer's origin and limit the OIDC application to the people entitled to sign in. The issuer identifies the configured tenant. Set token endpoint client authentication to `client_secret_basic`. [Okta client authentication](https://developer.okta.com/docs/api/openapi/okta-oauth/guides/client-auth)
+- For Entra ID use the tenant UUID and tenant-specific v2 issuer and endpoints at `login.microsoftonline.com`. [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+
+Members first link SSO from a recently verified Elti session. The team callback binds the IdP subject to the member without using email matching. Subsequent SSO exchanges require the linked account to have a current seat. A personal sign-in continues to work independently of the connection.
+
+Team snapshots reuse personal sync's record encoding and authenticated encryption in the native client. Clients explicitly publish an item to the shared vault. The server compares the head and epoch and records the authenticated publisher. The encrypted snapshot carries each record's author as supplied by the publishing client. A remaining approved device rotates the key and can approve devices for the new epoch by full fingerprint. The Worker retains the current snapshot and up to 20 recent revisions for at most 30 days, subject to scheduled cleanup. Team audit entries expire after 90 days.

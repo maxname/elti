@@ -41,7 +41,7 @@ export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys
 export type EnvironmentFilter = EnvironmentGroup | "all" | "kubernetes" | `engine:${string}` | `host:${string}`;
 
 /** What the host list is narrowed to from the source list. */
-export type HostFilter = { kind: "all" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };
+export type HostFilter = { kind: "all" } | { kind: "team" } | { kind: "group"; id: Id } | { kind: "tag"; tag: string };
 
 /** Id of the tab that shows the vault. It always exists and cannot be closed. */
 export const HOME = "home";

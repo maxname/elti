@@ -16,6 +16,7 @@ import {
   SquareTerminal,
   Tag as TagIcon,
   TriangleAlert,
+  UsersRound,
   X,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { type Host, api } from "../lib/api";
+import { ACCOUNT } from "../lib/features";
 import { hostColor } from "../lib/colors";
 import { GROUP_ORDER, groupLabel, hostOfEngine } from "../lib/environments";
 import { enumerate, t } from "../lib/i18n";
@@ -746,6 +748,13 @@ export function Sidebar() {
           })}
         </>
       )}
+      {ACCOUNT && <SideItem
+        icon={<UsersRound size={15} />}
+        label={t("team.hostSource")}
+        count={0}
+        active={section === "hosts" && filter.kind === "team"}
+        onClick={() => setHostFilter({ kind: "team" })}
+      />}
       {section !== "environments" && groups.length > 0 && (
         <>
           <SideHeader>{t("sidebar.groups")}</SideHeader>

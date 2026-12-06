@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { ApiError, id, idSchema, json, now, parse, throttle, type Ctx, type Env } from './common';
 import { requireSession } from './session';
+import { teamPrices } from './providers/lava';
 import type { Intent } from './payment-provider';
 import { providerForScope } from './payment-providers';
 
 const openStates = "('reserved', 'creating', 'ready', 'review')";
 const checkoutSchema = z.union([
   z.object({ price: z.enum(['pro_monthly', 'pro_annual']), quantity: z.literal(1).optional() }).strict(),
+  z.object({ price: z.enum(teamPrices), workspace_id: idSchema }).strict(),
   z.object({ price: z.literal('team_monthly'), workspace_id: idSchema, quantity: z.number().int().min(1).max(100) }).strict(),
 ]);
 
@@ -15,8 +17,11 @@ export async function checkout(ctx: Ctx) {
   const input = await json(ctx, checkoutSchema);
   const key = parse(idSchema, ctx.req.header('Idempotency-Key'));
   const env = ctx.env;
+  if (input.price !== 'pro_monthly' && input.price !== 'pro_annual') {
+    throw new ApiError(403, 'checkout_unavailable');
+  }
   const provider = await providerForScope(env, account.scope_id);
-  if (input.price === 'team_monthly' || !provider.checkoutEnabled(env)) {
+  if (!provider.checkoutEnabled(env)) {
     throw new ApiError(403, 'checkout_unavailable');
   }
   const price = provider.price(env, input.price);

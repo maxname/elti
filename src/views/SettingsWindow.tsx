@@ -5,7 +5,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound, UsersRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -48,11 +48,13 @@ import {
 } from "../lib/terminalLook";
 import { type AppearanceSetting, useTheme } from "../lib/theme";
 import { type LastCheck, type UpdatePhase, checkForUpdate, installUpdate, useUpdates } from "../lib/updates";
+import { ACCOUNT } from "../lib/features";
+import { TeamPane } from "./TeamPane";
 import { AccountPane } from "./AccountPane";
 import { SyncPane } from "./SyncPane";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
-type Pane = "general" | "terminal" | "connections" | "vault" | "sync" | "account";
+type Pane = "general" | "terminal" | "connections" | "vault" | "sync" | "account" | "team";
 
 const PANES: { id: Pane; icon: LucideIcon }[] = [
   { id: "general", icon: SlidersHorizontal },
@@ -61,6 +63,7 @@ const PANES: { id: Pane; icon: LucideIcon }[] = [
   { id: "vault", icon: Lock },
   { id: "sync", icon: RefreshCw },
   { id: "account", icon: UserRound },
+  ...(ACCOUNT ? [{ id: "team" as const, icon: UsersRound }] : []),
 ];
 
 const PANE_KEY = "settings-pane";
@@ -201,6 +204,7 @@ export function SettingsWindow() {
                 {pane === "vault" && <VaultPane />}
                 {pane === "sync" && <SyncPane />}
                 {pane === "account" && <AccountPane />}
+                {ACCOUNT && pane === "team" && <TeamPane />}
                 {notice?.tone === "error" && <Refusal className="flex-none !basis-auto">{notice.text}</Refusal>}
               </>
             )

@@ -22,6 +22,10 @@ database_name = "elti-sandbox"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
+[[r2_buckets]]
+binding = "TEAM_SNAPSHOTS"
+bucket_name = "elti-sandbox-team-snapshots"
+
 [triggers]
 crons = ["*/5 * * * *"]
 

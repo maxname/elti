@@ -114,3 +114,9 @@ API tokens stay in the encrypted vault. The optional 15-minute check runs while 
 Open **Edit Host → Agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
 
 To require an asciinema recording of command output, select **Require recording** and choose a folder on this device before granting access. File operations and port forwarding are unavailable with a recording requirement. See [CLI and MCP](/docs/cli/) for the scope of local access. Temporary access for colleagues needs Teams and is currently unavailable.
+
+## Team hosts
+
+In builds with `ELTI_ACCOUNT=1`, choose **Team** in the sidebar and select a workspace. Each shared host shows the editor reported by the device that published its record. Use **Connect** for SSH or **Files** for SFTP. Elti checks for changes while the Team source is open and rechecks access when you refresh. Manage shared records and approve devices under [**Settings › Team**](/docs/settings/#team).
+
+![Team source selected in Hosts, with the workspace selector, shared hosts and the names of their editors.](../../../assets/screens/en/team-hosts.webp)
