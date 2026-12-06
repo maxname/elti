@@ -1,0 +1,131 @@
+name: App Store listing
+
+# Sends the App Store listing of Elti for iPhone and iPad to App Store
+# Connect with fastlane deliver: the texts in fastlane/metadata (en-US, ru,
+# zh-Hans: name, subtitle, description, keywords, promotional text, support,
+# marketing and privacy URLs), the categories, the age rating
+# (fastlane/app_rating_config.json) and the screenshots in
+# fastlane/screenshots (pnpm --dir site appstore-screens). By hand only
+# (Actions › App Store listing › Run workflow): it changes what the App Store
+# shows, so nothing runs it on its own. It never uploads a build and never
+# submits for review (docs/app-store.md says how to).
+#
+# The version it fills in is package.json's: the version in App Store
+# Connect that is still being prepared is renamed to it if it differs.
+#
+# Secrets: APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_PRIVATE_KEY (the
+# App Store Connect API key, docs/app-store.md). Without them the run says
+# which are missing and stops, green.
+
+on:
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Replace the screenshots too
+        type: boolean
+        default: true
+      release_notes:
+        description: "Fill in What's New (en-US) from CHANGELOG.md; leave off for the first version, which has no What's New"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-store-listing
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    name: App Store listing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: API key secrets
+        id: key
+        env:
+          HAS_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          HAS_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          HAS_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY != '' }}
+        run: |
+          missing=""
+          [ "$HAS_API_KEY" = true ] || missing="$missing APPLE_API_KEY"
+          [ "$HAS_API_ISSUER" = true ] || missing="$missing APPLE_API_ISSUER"
+          [ "$HAS_API_PRIVATE_KEY" = true ] || missing="$missing APPLE_API_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            message="The listing needs the repository secrets$missing (docs/app-store.md). Nothing was sent to App Store Connect."
+            echo "::notice title=App Store listing skipped::$message"
+            { echo "### App Store listing skipped"; echo; echo "$message"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.ok == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.ok == 'true'
+        with:
+          node-version: lts/*
+
+      # The same checks as CI's: lengths, URLs, no Pro or prices, every screenshot at its size.
+      - name: Check the listing
+        id: version
+        if: steps.key.outputs.ok == 'true'
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          node scripts/release/ios-check.mjs
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASE_NOTES" = true ]; then
+            node scripts/release/appstore-connect.mjs notes "$version" > fastlane/metadata/en-US/release_notes.txt
+          fi
+
+      - uses: ruby/setup-ruby@v1
+        if: steps.key.outputs.ok == 'true'
+        with:
+          ruby-version: "3.4"
+
+      - name: fastlane
+        if: steps.key.outputs.ok == 'true'
+        run: gem install fastlane -v 2.242.0 --no-document
+
+      - name: The API key
+        if: steps.key.outputs.ok == 'true'
+        env:
+          KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          umask 077
+          node -e 'process.stdout.write(JSON.stringify({ key_id: process.env.KEY_ID, issuer_id: process.env.ISSUER, key: process.env.KEY, in_house: false, duration: 1200 }))' > "$RUNNER_TEMP/asc-key.json"
+
+      - name: Send the listing
+        if: steps.key.outputs.ok == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SCREENSHOTS: ${{ inputs.screenshots }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_TIMESTAMP: "1"
+          FASTLANE_DISABLE_COLORS: "1"
+        run: |
+          if [ "$SCREENSHOTS" = true ]; then shots="--overwrite_screenshots true"; else shots="--skip_screenshots true"; fi
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/asc-key.json" \
+            --app_identifier sh.elti.app --platform ios --app_version "$VERSION" \
+            --metadata_path fastlane/metadata --screenshots_path fastlane/screenshots $shots \
+            --app_rating_config_path fastlane/app_rating_config.json \
+            --skip_binary_upload true --submit_for_review false --automatic_release false \
+            --run_precheck_before_submit false --force true
+          {
+            echo "### The App Store listing of Elti $VERSION is in App Store Connect"
+            echo
+            echo "Texts, categories and age rating$([ "$SCREENSHOTS" = true ] && echo ', and the screenshots'). Look it over there before submitting for review (docs/app-store.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc-key.json"

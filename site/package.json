@@ -16,7 +16,8 @@
     "test": "node --test \"test/*.test.ts\"",
     "docs-check": "node scripts/docs-check.ts",
     "screenshots": "node screens/shoot.mjs",
-    "screens": "node screens/shoot.mjs"
+    "screens": "node screens/shoot.mjs",
+    "appstore-screens": "node screens/appstore.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.1",

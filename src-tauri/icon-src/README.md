@@ -17,10 +17,17 @@ rm -rf src-tauri/icons/ios src-tauri/icons/android
 cp -R /tmp/elti-icons-ios/ios /tmp/elti-icons-ios/android src-tauri/icons/
 ```
 
-The phone projects carry their own copies, which `tauri ios init` and `tauri android init` do not make (they put Tauri's icon there):
+The phone projects carry their own copies, which `tauri ios init` and `tauri android init` do not make (they put Tauri's icon there).
+
+The iOS set (`src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset`) is made from `ios.png` by a script: every iPhone and iPad size and the 1024 px App Store icon, laid on `#16141B` and saved as RGB without an alpha channel, square and uncut. App Store Connect refuses an upload whose icon has an alpha channel (ITMS-90717), even an opaque one, which `tauri icon` writes. CI runs it with `--check` (Release check › iOS listing):
 
 ```bash
-cp src-tauri/icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
+node src-tauri/icon-src/ios-appicon.mjs
+```
+
+Android:
+
+```bash
 res=src-tauri/gen/android/app/src/main/res
 rm -rf $res/mipmap-* && cp -R src-tauri/icons/android/mipmap-* $res/
 cp src-tauri/icons/android/values/ic_launcher_background.xml $res/values/

@@ -1,0 +1,234 @@
+name: TestFlight
+
+# The App Store build of Elti for iPhone and iPad, signed in the cloud with
+# the team's App Store Connect API key and uploaded to TestFlight.
+#
+#   a tag v1.2.3   the release's build, beside release.yml's GitHub release
+#   by hand        Actions › TestFlight › Run workflow, from main (or a tag):
+#                  a build of what is there now, for testers; "upload" off
+#                  builds and checks it without sending it
+#   a pull request that changes this machinery: built and checked, never
+#                  uploaded
+#
+# The build number (CFBundleVersion) is this workflow's run number, so every
+# upload has a new one, whatever its version; the version is package.json's.
+# "What to Test" is the version's section of CHANGELOG.md, or for a build
+# from main its "## Unreleased" section when there is one.
+#
+# Signing: Xcode makes the Apple Distribution certificate and the App Store
+# profile itself (-allowProvisioningUpdates with the API key, which the Tauri
+# CLI passes when APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH are
+# set). Nothing is made by hand and nothing expires in the secrets. The key
+# needs the Admin role (docs/app-store.md). Secrets:
+#   APPLE_TEAM_ID           the team the app is signed for
+#   APPLE_API_KEY           the key's ID
+#   APPLE_API_ISSUER        the issuer ID
+#   APPLE_API_PRIVATE_KEY   the .p8 file's text
+# Without all four the run says which are missing and stops, green: nothing
+# is built and nothing is sent.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload the build to TestFlight (off: build and check it only)"
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/testflight.yml
+      - scripts/release/appstore-connect.mjs
+      - scripts/release/ios-check.mjs
+
+permissions:
+  contents: read
+
+# One upload at a time; a second run waits rather than racing for a build
+# number. A pull request's runs only build, and a newer push replaces them.
+concurrency:
+  group: testflight-${{ github.event_name == 'pull_request' && github.ref || 'upload' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  testflight:
+    name: TestFlight
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Signing secrets
+        id: signing
+        env:
+          HAS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          HAS_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          HAS_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY != '' }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          missing=""
+          [ "$HAS_TEAM_ID" = true ] || missing="$missing APPLE_TEAM_ID"
+          [ "$HAS_API_KEY" = true ] || missing="$missing APPLE_API_KEY"
+          [ "$HAS_API_ISSUER" = true ] || missing="$missing APPLE_API_ISSUER"
+          [ "$HAS_API_PRIVATE_KEY" = true ] || missing="$missing APPLE_API_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            message="The App Store build needs the repository secrets$missing (Settings › Secrets and variables › Actions; docs/app-store.md says where each comes from). Nothing was built or uploaded."
+            echo "::notice title=TestFlight skipped::$message"
+            { echo "### TestFlight skipped"; echo; echo "$message"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          # A tag uploads; a run by hand uploads from main or a tag unless told not to.
+          upload=false
+          if [ "$EVENT" = push ]; then
+            upload=true
+          elif [ "$UPLOAD" = true ]; then
+            case "$REF" in
+              refs/heads/main | refs/tags/v*) upload=true ;;
+              *) echo "::notice title=Not uploaded::TestFlight gets builds from main and from release tags; $REF is built and checked only." ;;
+            esac
+          fi
+          echo "upload=$upload" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.signing.outputs.signed == 'true'
+
+      - uses: pnpm/action-setup@v6
+        if: steps.signing.outputs.signed == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.signing.outputs.signed == 'true'
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          targets: aarch64-apple-ios
+
+      # The version (a tag has to be the files' version), and what testers are told to try.
+      - name: Version and What to Test
+        id: version
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            node scripts/release/version.mjs --check "$REF_NAME"
+            version="${REF_NAME#v}"
+            node scripts/release/appstore-connect.mjs notes "$version" > "$RUNNER_TEMP/what-to-test.txt"
+          else
+            node scripts/release/version.mjs --check
+            version="$(node -p 'require("./package.json").version')"
+            node scripts/release/appstore-connect.mjs notes "$version" "$SHA" > "$RUNNER_TEMP/what-to-test.txt"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The listing, the icons and the plist keys, before an hour of building.
+          node scripts/release/ios-check.mjs
+
+      - name: The API key
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          # Where altool looks for it too.
+          mkdir -p ~/private_keys
+          printf '%s\n' "$KEY" > ~/private_keys/AuthKey_$KEY_ID.p8
+          chmod 600 ~/private_keys/AuthKey_$KEY_ID.p8
+          echo "APPLE_API_KEY_PATH=$HOME/private_keys/AuthKey_$KEY_ID.p8" >> "$GITHUB_ENV"
+
+      - name: Build for the App Store
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          pnpm tauri ios build --export-method app-store-connect \
+            --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$BUILD_NUMBER\"}}}"
+
+      # The account and its payment providers are never in the iOS app: it is
+      # built without ELTI_ACCOUNT (src/lib/features.ts), and the interface
+      # this build put in dist/ must show it (App Store rules for digital
+      # subscriptions; the owner keeps Pro off the iPhone and iPad).
+      - name: No account in the build
+        if: steps.signing.outputs.signed == 'true'
+        run: node scripts/release/no-account.mjs
+
+      - name: Check the build
+        id: build
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          ipa="$(find src-tauri/gen/apple/build -name '*.ipa' | head -n 1)"
+          [ -n "$ipa" ] || { echo "::error::No .ipa under src-tauri/gen/apple/build"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa"
+          unzip -q "$ipa" -d "$RUNNER_TEMP/ipa"
+          app="$(find "$RUNNER_TEMP/ipa/Payload" -maxdepth 1 -name '*.app' | head -n 1)"
+          node scripts/release/ios-check.mjs --app "$app" --version "$VERSION" --build "$BUILD_NUMBER"
+          codesign --verify --strict "$app"
+          codesign -d --verbose=2 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier)=' | head -n 3
+          echo "ipa=$ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to TestFlight
+        if: steps.signing.outputs.signed == 'true' && steps.signing.outputs.upload == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          IPA: ${{ steps.build.outputs.ipa }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          app_id="$(node scripts/release/appstore-connect.mjs app-id)"
+          xcrun altool --upload-package "$IPA" --type ios \
+            --apple-id "$app_id" --bundle-id sh.elti.app \
+            --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" \
+            --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+
+      - name: What to Test
+        if: steps.signing.outputs.signed == 'true' && steps.signing.outputs.upload == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          node scripts/release/appstore-connect.mjs whats-new "$VERSION" "$BUILD_NUMBER" "$RUNNER_TEMP/what-to-test.txt"
+          {
+            echo "### Elti $VERSION ($BUILD_NUMBER) is on TestFlight"
+            echo
+            echo "App Store Connect processes it for a few minutes before testers see it. What to Test:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/what-to-test.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: elti-ios-${{ steps.version.outputs.version }}-${{ github.run_number }}
+          path: ${{ steps.build.outputs.ipa }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf ~/private_keys

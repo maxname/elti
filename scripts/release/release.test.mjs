@@ -249,16 +249,22 @@ describe("a release build has no account", () => {
     expect([...called].sort()).toEqual([...ACCOUNT_COMMANDS].sort());
   });
 
-  it("is checked after every build of the app in release.yml, and after the interface's build in CI", () => {
-    const release = read(".github/workflows/release.yml");
-    const builds = ["--config tauri.release.json", "pnpm tauri android build", "pnpm tauri ios build"];
-    for (const build of builds) {
-      // The last of them: iOS builds for the simulator on a trial run, then for the App Store.
-      const after = release.slice(release.lastIndexOf(build));
+  it("is checked after every build of the app in release.yml and testflight.yml, and after the interface's builds in CI", () => {
+    const builds = [
+      [".github/workflows/release.yml", "--config tauri.release.json"],
+      [".github/workflows/release.yml", "pnpm tauri android build"],
+      // The App Store build, which goes to TestFlight and the App Store.
+      [".github/workflows/testflight.yml", "pnpm tauri ios build"],
+      // CI's simulator build.
+      [".github/workflows/ci.yml", "pnpm tauri ios build"],
+    ];
+    for (const [path, build] of builds) {
+      const workflow = read(path);
+      const after = workflow.slice(workflow.lastIndexOf(build));
       const check = after.indexOf("node scripts/release/no-account.mjs");
-      expect(check, build).toBeGreaterThan(0);
+      expect(check, `${path}: ${build}`).toBeGreaterThan(0);
       // The very next step: no other step between the build and the check.
-      expect(after.slice(0, check).match(/- name: .*/g), build).toEqual(["- name: No account in the build"]);
+      expect(after.slice(0, check).match(/- name: .*/g), `${path}: ${build}`).toEqual(["- name: No account in the build"]);
     }
     const ci = read(".github/workflows/ci.yml");
     expect(ci).toMatch(/- run: pnpm build\n(\s*#.*\n)?\s*- run: node scripts\/release\/no-account\.mjs/);
@@ -267,6 +273,8 @@ describe("a release build has no account", () => {
   it("is never built with ELTI_ACCOUNT by the workflows or the Tauri configuration", () => {
     for (const path of [
       ".github/workflows/release.yml",
+      ".github/workflows/testflight.yml",
+      ".github/workflows/app-store-metadata.yml",
       ".github/workflows/ci.yml",
       "src-tauri/tauri.conf.json",
       "src-tauri/tauri.android.conf.json",
@@ -276,40 +284,5 @@ describe("a release build has no account", () => {
       const code = read(path).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
       expect(code, path).not.toMatch(/ELTI_ACCOUNT\s*[:=]/);
     }
-  });
-});
-
-describe("the iOS build without its signing", () => {
-  const workflow = parse(readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"));
-  const steps = workflow.jobs.ios.steps;
-  const named = (name) => steps.find((step) => step.name === name);
-
-  it("checks first that every Apple secret the job reads is set", () => {
-    expect(steps[0].id).toBe("signing");
-    const read = new Set(
-      steps
-        .slice(1)
-        .flatMap((step) => Object.values(step.env ?? {}))
-        .flatMap((value) => [...String(value).matchAll(/secrets\.(APPLE_\w+)/g)].map((m) => m[1])),
-    );
-    // The hand-made certificate and profile (IOS_*) are optional; the APPLE_* ones are not.
-    const checked = Object.keys(steps[0].env).filter((name) => name.startsWith("APPLE_"));
-    expect([...read].sort()).toEqual(checked.sort());
-    expect(steps[0].run).toContain("::notice title=iOS build skipped::");
-  });
-
-  it("signs and uploads only with the secrets, and builds nothing on a release without them", () => {
-    for (const name of ["The API key", "Build for the App Store", "Upload to TestFlight"]) {
-      expect(named(name).if, name).toContain("steps.signing.outputs.signed == 'true'");
-    }
-    // The rest runs whenever there is something to build: always on a trial run, on a release only when signed.
-    for (const step of steps.slice(1)) {
-      const name = step.name ?? step.uses ?? step.run;
-      if (step.if === "always()" || String(step.if).includes("signed ==") || name === "Build for the simulator on a trial run") continue;
-      expect(String(step.if), name).toContain("steps.signing.outputs.build == 'true'");
-    }
-    // A trial run's simulator build needs no secret, so the check does not hold it back.
-    expect(named("Build for the simulator on a trial run").if).toBe("needs.prepare.outputs.publish != 'true'");
-    expect(steps.at(-1).if).toBe("always()");
   });
 });
