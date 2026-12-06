@@ -6,7 +6,7 @@ import { parse } from "yaml";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
-import { ACCOUNT_COMMANDS, CHECKOUT_HOSTS, accountIn } from "./no-account.mjs";
+import { ACCOUNT_COMMANDS, CHECKOUT_HOSTS, TEAM_COMMANDS, accountIn } from "./no-account.mjs";
 import { changes } from "./notes.mjs";
 import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
 
@@ -208,6 +208,21 @@ describe("a release build has no account", () => {
     expect(accountIn("x=`account_email`;y='account_logout'")).toEqual(["account_email", "account_logout"]);
     // A release build: other commands, and "account" in the words of other errors.
     expect(accountIn('T("settings_get");const m="The account to sign in as.";const k="accountUnavailable";')).toEqual([]);
+  });
+
+  it("is told by Team's commands in the bundle", () => {
+    // #109: Settings › Team, the Team hosts and work sign-in all go through these two.
+    expect(accountIn('const r=(o,f)=>T("team_request",{action:{operation:o,...f}}),s=(w,l)=>T("team_oauth",{workspace:w,link:l});')).toEqual(["team_request", "team_oauth"]);
+    expect(accountIn('const k="team.hostSource",c="requiresTeam";')).toEqual([]);
+  });
+
+  it("knows every command of Team, and the core registers them only with the account", () => {
+    const called = [...read("src/lib/team.ts").matchAll(/invoke<[^>]*>\("(team_\w+)"/g)].map((m) => m[1]);
+    expect([...new Set(called)].sort()).toEqual([...TEAM_COMMANDS].sort());
+    const lib = read("src-tauri/src/lib.rs");
+    for (const command of TEAM_COMMANDS) {
+      expect(lib, command).toMatch(new RegExp(`#\\[cfg\\(elti_account\\)\\]\\s*account::team::${command},`));
+    }
   });
 
   it("is told by a payment provider's checkout or portal in the bundle", () => {
