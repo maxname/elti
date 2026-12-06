@@ -102,6 +102,10 @@ export function HostEditor({
   }, []);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
   const [refusal, setRefusal] = useState<string | null>(null);
+  // What the form holds, against what it held when it opened: Escape and Back ask before dropping a change.
+  const now = JSON.stringify([label, address, kind, serial, port, username, password, forgetPassword, keyId, groupId, newGroup, jumpHostId, tags, tagDraft, color, agentAccess, agentSocket, forwardAgent, castFolder, monitorOff, containersSudo, shellIntegration, journal, persistentSession]);
+  const [opened] = useState(now);
+  const dirty = now !== opened;
   const [saving, setSaving] = useState(false);
 
   const portNumber = Number(port);
@@ -185,7 +189,7 @@ export function HostEditor({
   }
 
   return (
-    <Sheet label={title} refusal={refusal} onClose={onClose} onSubmit={save}>
+    <Sheet label={title} refusal={refusal} dirty={dirty} onClose={onClose} onSubmit={save}>
       <SheetTitle mark={<HostMark color={markColor} size={11} />}>{title}</SheetTitle>
       <SheetForm>
         <FormRow label={t("hostEditor.label")} htmlFor="host-label">

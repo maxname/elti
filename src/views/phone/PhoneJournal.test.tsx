@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScreenControl } from "../../components/terminal/Screen";
 import { type Host, type JournalEntry, api } from "../../lib/api";
+import { goBack } from "../../lib/back";
 import { i18n } from "../../lib/i18n";
 import { useJournal } from "../../lib/journal";
 import { type TerminalPane, useStore } from "../../lib/store";
@@ -78,7 +79,8 @@ function openSession(host: Host = HOST) {
     const now = useStore((state) => state.tabs[0]);
     return now?.kind === "terminal" ? <PhoneTerminal tab={now} active /> : null;
   }
-  render(<Harness />);
+  // As in the app: the sheets' #overlay after the window's content.
+  render(<Harness />, { container: document.body.insertBefore(document.createElement("div"), overlay) });
   return paneId;
 }
 
@@ -117,6 +119,20 @@ describe("the journal on a phone", () => {
     expect(document.querySelector("[data-pane-body]")).not.toBeNull();
     fireEvent.click(within(page()!).getByRole("button", { name: "Back to Session" }));
     expect(page()).toBeNull();
+  });
+
+  it("closes with the system's Back, a command's sheet first, and the session stays", () => {
+    const paneId = openSession();
+    useJournal.getState().note(paneId, entry(1, { command: "make build" }));
+    fireEvent.click(screen.getByRole("button", { name: "Journal" }));
+    fireEvent.click(within(rows()[0]).getByRole("button"));
+    expect(screen.getByRole("dialog", { name: "Command" })).toBeInTheDocument();
+    act(() => void goBack());
+    expect(page()).not.toBeNull();
+    act(() => void goBack());
+    expect(page()).toBeNull();
+    expect(document.querySelector("[data-pane-body]")).not.toBeNull();
+    expect(useStore.getState().activeTab).toBe(useStore.getState().tabs[0].id);
   });
 
   it("finds commands by what they say", () => {

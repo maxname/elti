@@ -143,6 +143,8 @@ describe("the permissions sheet", () => {
     fireEvent.change(number(), { target: { value: "000" } });
     fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
     fireEvent.keyDown(document.body, { key: "Escape" });
+    // A change typed in: Escape asks first.
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(onApply).not.toHaveBeenCalled();
   });

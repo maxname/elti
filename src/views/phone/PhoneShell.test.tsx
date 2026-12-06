@@ -5,7 +5,7 @@
 
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../App";
@@ -14,6 +14,14 @@ import { applyLanguageSetting } from "../../lib/i18n";
 import { useLock } from "../../lib/lock";
 import { HOME, type Tab, newPane, singlePaneTab, useStore } from "../../lib/store";
 
+// Android's back button, pressed by the test.
+const backButton = vi.hoisted(() => ({ press: null as null | (() => void) }));
+vi.mock("@tauri-apps/api/app", () => ({
+  onBackButtonPress: (handler: () => void) => {
+    backButton.press = handler;
+    return Promise.resolve({ unregister: () => (backButton.press = null) });
+  },
+}));
 vi.mock("./PhoneTerminal", () => ({ PhoneTerminal: ({ tab }: { tab: { id: string } }) => <p>terminal {tab.id}</p> }));
 vi.mock("../FilesView", () => ({ FilesView: ({ tab, onBack }: { tab: { id: string }; onBack?(): void }) => <><p>files {tab.id}</p><button onClick={onBack}>Back to Session</button></> }));
 vi.mock("./PhoneHosts", () => ({ PhoneHosts: () => <p>the hosts</p> }));
@@ -60,6 +68,7 @@ const LOCKED = { locked: true, since: Date.now(), how: "sleep", unlockWith: "sys
 const EMPTY: Vault = { groups: [], hosts: [], keys: [], snippets: [], forwards: [], knownHosts: [] };
 
 let answers: Record<string, unknown>;
+let asked: string[];
 
 const initial = useStore.getState();
 const width = window.innerWidth;
@@ -75,7 +84,14 @@ beforeEach(() => {
     environments_list: { profiles: [], defaultProfile: null, checkedAt: 0, loginMissing: null },
   };
   mockWindows("main");
-  mockIPC((cmd) => answers[cmd] ?? null, { shouldMockEvents: true });
+  asked = [];
+  mockIPC(
+    (cmd) => {
+      asked.push(cmd);
+      return answers[cmd] ?? null;
+    },
+    { shouldMockEvents: true },
+  );
   useStore.setState({ ...initial, info: null, vault: EMPTY, tabs: [], activeTab: HOME, section: "hosts", notice: null });
 });
 
@@ -231,6 +247,72 @@ describe("the phone shell", () => {
     expect(await screen.findByRole("button", { name: "Unlock with Fingerprint" })).toBeInTheDocument();
     act(() => useLock.setState({ lock: { ...LOCKED, touchId: false } }));
     expect(screen.getByRole("button", { name: "Unlock with Passcode" })).toBeInTheDocument();
+  });
+
+  it("goes back with Android's Back: from a page to its list, to Hosts, and from there to the background", async () => {
+    answers.app_info = info("android");
+    render(<App />);
+    await screen.findByText("the hosts");
+    await waitFor(() => expect(backButton.press).not.toBeNull());
+    const back = () => act(() => backButton.press?.());
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Vault/ }));
+    expect(screen.getByText("vault settings")).toBeInTheDocument();
+    back();
+    expect(screen.queryByText("vault settings")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    back();
+    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    expect(asked).not.toContain("phone_to_background");
+    // Out of the way, not closed: a session would stay open.
+    back();
+    await waitFor(() => expect(asked).toContain("phone_to_background"));
+  });
+
+  it("goes back from a session to the sections, the session still open", async () => {
+    answers.app_info = info("android");
+    render(<App />);
+    await screen.findByText("the hosts");
+    await waitFor(() => expect(backButton.press).not.toBeNull());
+    const tab = singlePaneTab({ ...newPane("t-web", null, null), hostId: "h-web", title: "web-01" });
+    act(() => useStore.setState({ tabs: [tab], activeTab: tab.id }));
+    act(() => backButton.press?.());
+    expect(useStore.getState().activeTab).toBe(HOME);
+    expect(useStore.getState().tabs).toHaveLength(1);
+    expect(asked).not.toContain("phone_to_background");
+  });
+
+  it("goes to the background from the lock screen", async () => {
+    answers.app_info = info("android");
+    answers.vault_lock_status = LOCKED;
+    render(<App />);
+    await screen.findByRole("button", { name: "Unlock with Fingerprint" });
+    await waitFor(() => expect(backButton.press).not.toBeNull());
+    act(() => backButton.press?.());
+    await waitFor(() => expect(asked).toContain("phone_to_background"));
+  });
+
+  it("goes back on an iPhone with a swipe in from the left edge, and nowhere from Hosts", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    const swipe = () => {
+      const at = (x: number) => ({ identifier: 1, clientX: x, clientY: 400 });
+      act(() => {
+        fireEvent(window, Object.assign(new Event("touchstart"), { touches: [at(5)], changedTouches: [at(5)] }));
+        fireEvent(window, Object.assign(new Event("touchend"), { touches: [], changedTouches: [at(150)] }));
+      });
+    };
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    swipe();
+    expect(screen.queryByText("terminal settings")).toBeNull();
+    swipe();
+    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    swipe();
+    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    expect(asked).not.toContain("phone_to_background");
+    // Android's button is left to Android.
+    expect(backButton.press).toBeNull();
   });
 
   it("is also what a desktop window as narrow as a phone gets", async () => {

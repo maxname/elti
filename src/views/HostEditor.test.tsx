@@ -193,14 +193,43 @@ describe("a new host", () => {
     expect(open()).toHaveTextContent("The key is tried first. With neither a key nor a password, the server is asked how else to sign in.");
   });
 
-  it("saves nothing on Cancel or Escape", async () => {
+  it("saves nothing on Cancel or Escape, and asks before Escape drops what was typed", async () => {
     open();
     type("Address", "10.0.4.30");
     type("User", "deploy");
     fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
+    expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(document.body, { key: "Escape" });
+    const question = screen.getByRole("dialog", { name: "Discard changes?" });
+    // Keep editing is the default: Return, or Escape again, keeps the form.
+    expect(within(question).getByRole("button", { name: /Keep editing/ })).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Address")).toHaveValue("10.0.4.30");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(saved).toEqual([]);
+  });
+
+  it("closes on Escape without asking when nothing was changed, or a change was undone", () => {
+    open();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    type("Address", "10.0.4.30");
+    type("Address", "");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+  });
+
+  it("asks before dropping a change made without a text field: the colour", () => {
+    open();
+    fireEvent.click(screen.getAllByRole("radio")[1]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("saves once while the core is still answering", async () => {
