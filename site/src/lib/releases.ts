@@ -1,15 +1,14 @@
-// The latest release of Elti, as the download page shows it. Read from the
-// GitHub API when the site is built (no token, no script in the browser):
-// release.yml calls the site's deploy hook after each release, so the page is
-// rebuilt with it. Without an answer (no release yet, the API down or out of
-// requests) the page points at GitHub.
+// The download page reads GitHub release assets at build time.
+// release.yml calls the site's deploy hook after each publication.
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import fixture from "./fixtures/release.json" with { type: "json" };
 
 export const REPO = "maxname/elti";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
+const LATEST_MANIFEST = `${RELEASES_URL}/latest/download/latest.json`;
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-\d+)?$/;
 
 export type Os = "macos" | "windows" | "linux" | "android";
 export type Arch = "universal" | "x64" | "arm64";
@@ -22,8 +21,8 @@ export interface Download {
   arch: Arch;
   kind: Kind;
   name: string;
-  /** Bytes. */
-  size: number;
+  /** Bytes, when known. */
+  size: number | null;
   url: string;
   /** Lower-case hex, when GitHub or SHA256SUMS gave it. */
   sha256: string | null;
@@ -45,7 +44,6 @@ export interface Release {
 /** The parts of GitHub's release object the page reads. */
 export interface GitHubRelease {
   tag_name: string;
-  html_url: string;
   published_at: string | null;
   draft?: boolean;
   prerelease?: boolean;
@@ -98,28 +96,33 @@ export function parseSums(text: string): Map<string, string> {
 const ORDER: Kind[] = ["dmg", "exe", "msi", "appimage", "deb", "rpm", "apk"];
 const ARCH_ORDER: Arch[] = ["universal", "x64", "arm64"];
 
+function sortDownloads(downloads: Download[]): Download[] {
+  return downloads.sort((a, b) => ARCH_ORDER.indexOf(a.arch) - ARCH_ORDER.indexOf(b.arch) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+}
+
 /** The page's view of a release; null when it has nothing to download. */
 export function parseRelease(release: GitHubRelease, sumsText: string | null = null): Release | null {
-  if (release.draft || release.prerelease) return null;
+  if (release.draft || release.prerelease || !VERSION.test(release.tag_name?.slice(1)) || !release.tag_name.startsWith("v")) return null;
+  const base = `${RELEASES_URL}/download/${release.tag_name}`;
   const sums = sumsText ? parseSums(sumsText) : new Map<string, string>();
   const downloads: Download[] = [];
   for (const asset of release.assets) {
     const what = classifyAsset(asset.name);
-    if (!what) continue;
-    const digest = asset.digest?.startsWith("sha256:") ? asset.digest.slice(7).toLowerCase() : null;
-    downloads.push({ ...what, name: asset.name, size: asset.size, url: asset.browser_download_url, sha256: digest ?? sums.get(asset.name) ?? null });
+    if (!what || asset.browser_download_url !== `${base}/${encodeURIComponent(asset.name)}`) continue;
+    const digest = asset.digest?.match(/^sha256:([a-f0-9]{64})$/i)?.[1].toLowerCase();
+    const size = Number.isSafeInteger(asset.size) && asset.size > 0 ? asset.size : null;
+    downloads.push({ ...what, name: asset.name, size, url: asset.browser_download_url, sha256: digest ?? sums.get(asset.name) ?? null });
   }
   if (downloads.length === 0) return null;
-  downloads.sort((a, b) => ARCH_ORDER.indexOf(a.arch) - ARCH_ORDER.indexOf(b.arch) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   const marker = release.body?.match(/<!--\s*unsigned:([^>]*)-->/);
   const unsigned = marker ? OSES.filter((os) => marker[1].split(/[\s,]+/).includes(os)) : [];
   return {
     version: release.tag_name.replace(/^v/, ""),
     tag: release.tag_name,
     date: release.published_at ?? "",
-    url: release.html_url,
-    downloads,
-    sums: release.assets.find((asset) => asset.name === "SHA256SUMS")?.browser_download_url ?? null,
+    url: `${RELEASES_URL}/tag/${release.tag_name}`,
+    downloads: sortDownloads(downloads),
+    sums: release.assets.some((asset) => asset.name === "SHA256SUMS") ? `${base}/SHA256SUMS` : null,
     unsigned,
   };
 }
@@ -160,7 +163,8 @@ export function detectOs(userAgent: string, platform = ""): Os | null {
 type Lang = "en" | "ru" | "zh";
 
 /** "84.2 MB": sizes as the download buttons give them (decimal megabytes). */
-export function formatSize(bytes: number, lang: Lang): string {
+export function formatSize(bytes: number | null, lang: Lang): string {
+  if (bytes === null) return "";
   const mb = bytes / 1_000_000;
   const text = mb >= 10 ? Math.round(mb).toString() : mb.toFixed(1);
   return lang === "ru" ? `${text.replace(".", ",")} МБ` : `${text} MB`;
@@ -179,90 +183,137 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 interface LoadOptions {
   fetch?: Fetch;
-  /** Where the last answer is kept between builds; null keeps nothing. */
-  cacheFile?: string | null;
-  /** How long a kept answer is used without asking again. */
-  maxAge?: number;
-  now?: () => number;
+  token?: string;
+  useFixture?: boolean;
+  backoff?: number;
   log?: (message: string) => void;
 }
 
-interface Cached {
-  at: number;
-  release: Release | null;
+interface Manifest {
+  version?: unknown;
+  pub_date?: unknown;
+  platforms?: Record<string, { url?: string }>;
 }
 
-// Beside the site's other build caches (the build runs in site/).
-const DEFAULT_CACHE = join(process.cwd(), "node_modules", ".cache", "elti-site", "latest-release.json");
-
-async function readCache(file: string | null): Promise<Cached | null> {
-  if (!file) return null;
-  try {
-    const cached = JSON.parse(await readFile(file, "utf8")) as Cached;
-    return typeof cached.at === "number" ? cached : null;
-  } catch {
-    return null;
+function manifestVersion(manifest: Manifest): string {
+  if (typeof manifest?.version !== "string" || !VERSION.test(manifest.version)) {
+    throw new Error("latest.json has no valid version");
   }
+  return manifest.version;
 }
 
-async function writeCache(file: string | null, cached: Cached) {
-  if (!file) return;
-  try {
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify(cached));
-  } catch {
-    // A cache is a convenience.
+function fromAssets(manifest: Manifest, sumsText: string): Release {
+  const version = manifestVersion(manifest);
+  const tag = `v${version}`;
+  const base = `${RELEASES_URL}/download/${tag}`;
+  const sums = parseSums(sumsText);
+  if (sums.size !== sumsText.trim().split("\n").length) {
+    throw new Error("SHA256SUMS contains an invalid or duplicate entry");
   }
+  const assetUrl = (name: string) => `${base}/${encodeURIComponent(name)}`;
+  const urls = new Set([...sums.keys()].map(assetUrl));
+  const updates = Object.values(manifest.platforms ?? {});
+  if (updates.length === 0 || updates.some((entry) => !entry?.url || !urls.has(entry.url))) {
+    throw new Error("latest.json and SHA256SUMS disagree on the updater files");
+  }
+  const downloads: Download[] = [];
+  for (const [name, sha256] of sums) {
+    // Match the bundle names in release.yml, including the RPM's different prefix.
+    if (!/^[\w.+-]+$/.test(name) || !(name.startsWith(`Elti_${version}_`) || name.startsWith(`Elti-${version}-`))) continue;
+    const what = classifyAsset(name);
+    if (what) downloads.push({ ...what, name, size: null, url: assetUrl(name), sha256 });
+  }
+  if (downloads.length === 0) throw new Error("SHA256SUMS has no installers for the version in latest.json");
+  return {
+    version,
+    tag,
+    date: typeof manifest.pub_date === "string" && Number.isFinite(Date.parse(manifest.pub_date)) ? manifest.pub_date : "",
+    url: `${RELEASES_URL}/tag/${tag}`,
+    downloads: sortDownloads(downloads),
+    sums: assetUrl("SHA256SUMS"),
+    unsigned: [],
+  };
+}
+
+async function request(get: Fetch, url: string, headers?: HeadersInit): Promise<Response> {
+  const response = await get(url, { headers, signal: AbortSignal.timeout(10_000) });
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    throw new Error(`${url} returned HTTP ${response.status}`);
+  }
+  return response;
+}
+
+async function retry<T>(read: () => Promise<T>, backoff: number): Promise<T> {
+  for (const wait of [backoff, backoff * 2]) {
+    try {
+      return await read();
+    } catch {
+      await delay(wait);
+    }
+  }
+  return read();
 }
 
 /** One answer per build, however many pages ask. */
-let pending: Promise<Release | null> | null = null;
+let pending: Promise<Release> | undefined;
 
-/**
- * The latest published release, or null when there is none to show. Never
- * throws: a build of the site does not fail because GitHub did not answer.
- */
-export function latestRelease(options: LoadOptions = {}): Promise<Release | null> {
-  if (options.fetch) return loadLatestRelease(options);
-  pending ??= loadLatestRelease(options);
-  return pending;
+export function latestRelease(): Promise<Release> {
+  return pending ??= loadLatestRelease();
 }
 
 export async function loadLatestRelease({
   fetch: get = globalThis.fetch,
-  cacheFile = DEFAULT_CACHE,
-  maxAge = 10 * 60 * 1000,
-  now = Date.now,
+  token = process.env.GITHUB_TOKEN,
+  useFixture = process.env.ELTI_RELEASE_FIXTURE === "1",
+  backoff = 250,
   log = (message) => console.warn(`[releases] ${message}`),
-}: LoadOptions = {}): Promise<Release | null> {
-  const cached = await readCache(cacheFile);
-  if (cached && now() - cached.at < maxAge) return cached.release;
-  const headers = { Accept: "application/vnd.github+json", "User-Agent": "elti.sh-site-build", "X-GitHub-Api-Version": "2022-11-28" };
+}: LoadOptions = {}): Promise<Release> {
+  if (useFixture) return fromAssets(fixture.manifest, fixture.sums.join("\n"));
+
+  const failures: string[] = [];
+  let release: Release | undefined;
   try {
-    const response = await get(API, { headers, signal: AbortSignal.timeout(15_000) });
-    // No release published yet.
-    if (response.status === 404) {
-      await writeCache(cacheFile, { at: now(), release: null });
-      return null;
-    }
-    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-    const json = (await response.json()) as GitHubRelease;
-    // Checksums GitHub does not give itself come from SHA256SUMS.
-    let sums: string | null = null;
-    const sumsAsset = json.assets.find((asset) => asset.name === "SHA256SUMS");
-    if (sumsAsset && json.assets.some((asset) => classifyAsset(asset.name) && !asset.digest)) {
-      try {
-        const answer = await get(sumsAsset.browser_download_url, { headers: { "User-Agent": headers["User-Agent"] }, signal: AbortSignal.timeout(15_000) });
-        if (answer.ok) sums = await answer.text();
-      } catch (error) {
-        log(`SHA256SUMS could not be read: ${error}`);
-      }
-    }
-    const release = parseRelease(json, sums);
-    await writeCache(cacheFile, { at: now(), release });
-    return release;
+    release = await retry(async () => {
+      const manifest: Manifest = await (await request(get, LATEST_MANIFEST)).json();
+      // Pin the checksums to the manifest's tag so a publication between requests
+      // cannot mix two releases.
+      const sums = await (await request(get, `${RELEASES_URL}/download/v${manifestVersion(manifest)}/SHA256SUMS`)).text();
+      return fromAssets(manifest, sums);
+    }, backoff);
   } catch (error) {
-    log(`the latest release could not be read (${error}); ${cached ? "using the one read before" : "linking to GitHub Releases"}`);
-    return cached?.release ?? null;
+    failures.push(`GitHub release assets: ${error}`);
   }
+
+  if (token) {
+    try {
+      const api = await retry(async () => {
+        const response = await request(get, API, {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+        });
+        const result = parseRelease(await response.json());
+        if (!result) throw new Error("no published release with installers");
+        return result;
+      }, backoff);
+      if (!release) {
+        log(`${failures.join(" | ")}. Using the authenticated GitHub API.`);
+        return api;
+      }
+      if (api.tag === release.tag) {
+        release.date = api.date || release.date;
+        release.unsigned = api.unsigned;
+        const sizes = new Map(api.downloads.map(({ name, size }) => [name, size]));
+        for (const file of release.downloads) file.size = sizes.get(file.name) ?? null;
+      }
+    } catch (error) {
+      failures.push(`authenticated GitHub API: ${error}`);
+    }
+  }
+  if (release) {
+    if (failures.length) log(failures.join(" | "));
+    return release;
+  }
+  throw new Error(`Could not load the latest Elti release after 3 attempts per source. ${failures.join(" | ")}. For an offline build, set ELTI_RELEASE_FIXTURE=1.`);
 }

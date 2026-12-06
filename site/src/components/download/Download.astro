@@ -55,6 +55,7 @@ const unsignedOses = release?.unsigned.filter((os) => os === "macos" || os === "
           <section class="dl-systems" aria-label={w.systemsLabel}>
             {OSES.map((os) => {
               const files = downloadsFor(release, os);
+              const showSize = files.some((file) => file.size !== null);
               const first = primaryDownload(release, os);
               const arm = os === "windows" ? primaryDownload(release, os, "arm64") : null;
               return (
@@ -82,7 +83,7 @@ const unsignedOses = release?.unsigned.filter((os) => os === "macos" || os === "
                             <tr>
                               <th scope="col">{w.file}</th>
                               <th scope="col">{w.forArch}</th>
-                              <th scope="col" class="num">{w.size}</th>
+                              {showSize && <th scope="col" class="num">{w.size}</th>}
                             </tr>
                           </thead>
                           <tbody>
@@ -97,7 +98,7 @@ const unsignedOses = release?.unsigned.filter((os) => os === "macos" || os === "
                                   </code>
                                 </td>
                                 <td>{os === "android" ? w.androidArch : w.arch[file.arch]}</td>
-                                <td class="num">{formatSize(file.size, lang)}</td>
+                                {showSize && <td class="num">{formatSize(file.size, lang)}</td>}
                               </tr>
                             ))}
                           </tbody>

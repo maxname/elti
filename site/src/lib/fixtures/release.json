@@ -1,0 +1,48 @@
+{
+  "manifest": {
+    "version": "0.1.1",
+    "notes": "https://github.com/maxname/elti/releases/tag/v0.1.1",
+    "pub_date": "2026-12-05T16:23:40.504Z",
+    "platforms": {
+      "darwin-aarch64-app": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_universal.app.tar.gz"
+      },
+      "darwin-x86_64-app": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_universal.app.tar.gz"
+      },
+      "linux-x86_64-appimage": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_amd64.AppImage"
+      },
+      "linux-x86_64-deb": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_amd64.deb"
+      },
+      "linux-x86_64-rpm": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti-0.1.1-1.x86_64.rpm"
+      },
+      "windows-aarch64-msi": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_arm64_en-US.msi"
+      },
+      "windows-aarch64-nsis": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_arm64-setup.exe"
+      },
+      "windows-x86_64-msi": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_x64_en-US.msi"
+      },
+      "windows-x86_64-nsis": {
+        "url": "https://github.com/maxname/elti/releases/download/v0.1.1/Elti_0.1.1_x64-setup.exe"
+      }
+    }
+  },
+  "sums": [
+    "3df8e87237a2827a0934b904b45c13f1ec9814768a1f4ea490c47fe7f171071d  Elti-0.1.1-1.x86_64.rpm",
+    "20257161cbccd2e4061069df2924a510fe40d0b0106ba7dcd25ee040c3e8a370  Elti_0.1.1_amd64.AppImage",
+    "345e7c99c4302ba3e36c60c7b8e1667a3a8236c2d242950219210834d28e6242  Elti_0.1.1_amd64.deb",
+    "04bfc1d59c5240f23362ffa236ceecbe8e74333fabc2e9c6271664e989d77417  Elti_0.1.1_android.apk",
+    "3432b8ab0e049e18295631304a13f313ff03ff629022d2343cd77d8bf7a2f33e  Elti_0.1.1_arm64-setup.exe",
+    "9f1bfc7e68dd8064f3579616c5f15345fcaf1044a79e28210f359a2615cf53c6  Elti_0.1.1_arm64_en-US.msi",
+    "e03b3ab42f3f189e4701a397a874911acf0bccb8473a5e97ab2a0e6e6ec01352  Elti_0.1.1_universal.app.tar.gz",
+    "d44a964ff7a5eebe5b1a0669dc234ba156cb4697288a07196bf50d1322b6ce4e  Elti_0.1.1_universal.dmg",
+    "813eaa16a09733d37b760d2f942335f5be6da505af3429f98f59867e698f7dc9  Elti_0.1.1_x64-setup.exe",
+    "4422cc91e888f323002970d13ad1a2b6a39d25d953396434b3358f5b03b8b1cd  Elti_0.1.1_x64_en-US.msi"
+  ]
+}

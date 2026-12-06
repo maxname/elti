@@ -156,6 +156,8 @@ jobs:
       # Also checks every internal link (starlight-links-validator). The
       # settings, keys, elti/MCP and error pages are made from the app here.
       - run: pnpm --dir site build
+        env:
+          ELTI_RELEASE_FIXTURE: "1"
 
   # Cloudflare Pages rebuilds elti.sh by itself only when site/ changes. Parts
   # of the docs are made from the app's sources (src/locales, the settings,
