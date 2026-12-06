@@ -28,7 +28,7 @@ PRIVATE BY DESIGN
 • One encrypted vault (XChaCha20-Poly1305) for hosts, passwords, keys and snippets
 • Its key stays in the iOS Keychain on this device; unlock with Face ID, Touch ID or your passcode
 • Kept out of iCloud backups; export it as a file encrypted with your own password
-• Optional sync through a folder you already have, such as iCloud Drive, end-to-end encrypted
+• Optional sync through storage you already have: an iCloud Drive folder, WebDAV, S3 or Git, end-to-end encrypted
 • No account, no ads, no analytics, no tracking
 
 The same app runs on macOS, Windows, Linux and Android. Elti is open source under the MIT licence: github.com/maxname/elti

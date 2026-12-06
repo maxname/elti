@@ -78,7 +78,7 @@ Apple counts data as collected when it leaves the device so that the developer o
 | Connection | When | Why it is not collection |
 | --- | --- | --- |
 | The SSH, SFTP and Telnet servers the user adds | when the user connects | the user's own servers, credentials sent only inside the encrypted connection |
-| The sync storage the user picks (a folder in iCloud Drive, Dropbox…) | only after the user turns sync on | end-to-end encrypted on the device with a key the storage never has; the user's own account |
+| The sync storage the user picks (a cloud drive folder, a WebDAV server, an S3 bucket, a Git repository on one of their hosts) | only after the user turns sync on | end-to-end encrypted on the device with a key the storage never has; the user's own account |
 | Anthropic, OpenAI, or a local model server (terminal assistant) | only after the user sets a provider and approves each request | the user's own API key and account; the request is shown in full before it is sent |
 
 There is no account in the iOS build (`ELTI_ACCOUNT`, [below](#no-account-and-no-purchases)), no analytics, crash reporting, advertising or third-party SDK, and no updater (`tauri-plugin-updater` is a desktop dependency only). The vault is excluded from iCloud backups. https://elti.sh/privacy/ says the same to users.
