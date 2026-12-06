@@ -79,6 +79,8 @@ A branch of a bare Git repository, on this device or on one of your saved hosts.
 - **Repository**: the path of the repository, made with `git init --bare`. On this device, the path of a folder every device can reach (a shared drive, for one); on a host, a path on the host, such as `/srv/git/elti.git` or `~/elti.git`.
 - **Branch**: `elti-sync` unless you give another. Elti makes it when it is not there. Keep the branch for Elti alone.
 
+The repository grows with every change, on the host and in the copy each device keeps, because encrypted snapshots hardly compress against each other. To make it small again, turn sync off on every device, set it up anew on a new branch or in a new repository from one of them, and join from the others; the old branch can then be deleted. Turning sync off also deletes the device's copy.
+
 ### Writing over a change
 
 Two devices may write the shared file at the same moment, for instance when both add a device. Elti then writes it only over the version it read: a Git push that is not a fast-forward is refused, and S3 and most WebDAV servers refuse a write whose `If-Match` no longer matches. The device that lost reads again and tries once more.

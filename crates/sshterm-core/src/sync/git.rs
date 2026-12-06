@@ -915,4 +915,15 @@ mod tests {
         let error = store.list("devices").await.unwrap_err().describe();
         assert_eq!(error.code, "syncGitFailed");
     }
+
+    /// A push whose answer was lost is sent again (fetched first): the
+    /// file is found changed at the tip, by our own write.
+    #[tokio::test]
+    async fn a_lost_answer_is_not_a_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = bare(dir.path());
+        let url = format!("file://{}", remote.display());
+        let store = GitStore::open(&url, None, "", &access(dir.path())).unwrap();
+        crate::sync::transport::lost_answers::a_lost_answer_is_not_a_conflict(store, true).await;
+    }
 }

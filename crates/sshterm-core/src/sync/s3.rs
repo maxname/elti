@@ -274,6 +274,8 @@ impl BlobStore for S3Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::transport::{Shared, SyncTransport};
+    use crate::sync::webdav::test_server;
 
     fn place<'a>(endpoint: &'a str, bucket: &'a str, prefix: &'a str) -> S3Place<'a> {
         S3Place {
@@ -327,5 +329,42 @@ mod tests {
             assert_eq!(error.code, "syncS3Invalid", "{endpoint} {bucket} {prefix}");
         }
         assert!(S3Store::open(&place("http://127.0.0.1:9000", "ok", "x/y"), "k", "s").is_ok());
+    }
+
+    /// The WebDAV test server, answering as a bucket does.
+    async fn bucket() -> (test_server::Dav, S3Store) {
+        let server = test_server::start(true, 0).await;
+        server.state.lock().unwrap().s3 = true;
+        let endpoint = format!("http://{}", server.addr);
+        let store = S3Store::open(&place(&endpoint, "bucket", ""), "key", "secret").unwrap();
+        (server, store)
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_is_not_a_conflict() {
+        let (_server, store) = bucket().await;
+        crate::sync::transport::lost_answers::a_lost_answer_is_not_a_conflict(store, true).await;
+    }
+
+    /// The bucket takes the PUT and closes the connection without an
+    /// answer; `object_store` sends it again and is refused (412), the
+    /// manifest being there already: ours, so written.
+    #[tokio::test]
+    async fn a_put_whose_answer_never_came_is_found_written() {
+        use crate::sync::transport::lost_answers::manifest;
+        let (server, store) = bucket().await;
+        let shared = Shared::new(store);
+        server.state.lock().unwrap().lose = Some("/manifest.json".into());
+        shared.set_manifest(&manifest(1), None).await.unwrap();
+        assert!(server.state.lock().unwrap().lose.is_none());
+        server.state.lock().unwrap().lose = Some("/manifest.json".into());
+        shared
+            .set_manifest(&manifest(2), Some(&manifest(1)))
+            .await
+            .unwrap();
+        assert!(server.state.lock().unwrap().lose.is_none());
+        assert_eq!(shared.manifest().await.unwrap(), Some(manifest(2)));
+        let puts = server.count("PUT /bucket/elti-sync/manifest.json");
+        assert_eq!(puts, 4, "each write taken, then sent again");
     }
 }

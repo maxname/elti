@@ -268,6 +268,8 @@ jobs:
       # expect "unchecked") and a real S3 (MinIO, which does), with passwords
       # made for this run. Git is tested over file:// in the unit tests and
       # over SSH by the live sshd tests.
+      # MinIO is pinned by digest (Chainguard's free images have only
+      # "latest"; Docker Hub and quay no longer get MinIO images).
       - name: Start the WebDAV and S3 servers of the live sync tests
         run: |
           webdav=$(openssl rand -hex 16)
@@ -278,7 +280,7 @@ jobs:
             serve webdav /data --addr :8080 --user elti --pass "$webdav"
           docker run -d --name elti-minio -p 127.0.0.1:19000:9000 \
             -e MINIO_ROOT_USER=elti -e MINIO_ROOT_PASSWORD="$minio" \
-            cgr.dev/chainguard/minio:latest server /data
+            cgr.dev/chainguard/minio@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589 server /data
           for _ in $(seq 60); do
             curl -sf http://127.0.0.1:19000/minio/health/live >/dev/null \
               && curl -s -o /dev/null http://127.0.0.1:18080/ && break

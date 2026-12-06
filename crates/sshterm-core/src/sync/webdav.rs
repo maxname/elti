@@ -418,6 +418,16 @@ pub(crate) mod test_server {
         pub busy: u32,
         pub next: u64,
         pub log: Vec<String>,
+        /// The next PUT to a path ending so is taken, and the connection
+        /// closed without an answer: an answer lost on the way.
+        pub lose: Option<String>,
+        /// After the answer is lost, so many requests answered 503: every
+        /// retry of the write fails though the write landed.
+        pub busy_after_lost: u32,
+        /// Answers as an S3 bucket does to the requests of `object_store`
+        /// (path-style): no folders, no password checked, an ETag for
+        /// every write.
+        pub s3: bool,
     }
 
     pub struct Dav {
@@ -495,6 +505,9 @@ pub(crate) mod test_server {
             let mut body = vec![0; length];
             reader.read_exact(&mut body).await?;
             let (status, extra, out) = answer(&state, &method, &path, &headers, body);
+            if status == 0 {
+                return Ok(());
+            }
             let reply = format!(
                 "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n{extra}\r\n",
                 out.len()
@@ -519,7 +532,7 @@ pub(crate) mod test_server {
         let mut state = state.lock().unwrap();
         state.log.push(format!("{method} {path}"));
         let auth = format!("Basic {}", data_encoding::BASE64.encode(b"elti:webdav-pw"));
-        if headers.get("authorization") != Some(&auth) {
+        if !state.s3 && headers.get("authorization") != Some(&auth) {
             return (401, String::new(), vec![]);
         }
         if state.busy > 0 {
@@ -539,7 +552,7 @@ pub(crate) mod test_server {
                 }
             }
             "PUT" => {
-                if !state.folders.contains(&parent(&path)) {
+                if !state.s3 && !state.folders.contains(&parent(&path)) {
                     return (409, String::new(), vec![]);
                 }
                 let now = state.files.get(&path).map(|(_, tag)| format!("\"{tag}\""));
@@ -555,11 +568,31 @@ pub(crate) mod test_server {
                 }
                 state.next += 1;
                 let tag = state.next;
+                let lost = state
+                    .lose
+                    .as_ref()
+                    .is_some_and(|suffix| path.ends_with(suffix.as_str()));
                 let made = state.files.insert(path, (body, tag)).is_none();
-                (if made { 201 } else { 204 }, String::new(), vec![])
+                if lost {
+                    state.lose = None;
+                    state.busy = state.busy_after_lost;
+                    return (0, String::new(), vec![]);
+                }
+                let status = if state.s3 {
+                    200
+                } else if made {
+                    201
+                } else {
+                    204
+                };
+                (status, format!("ETag: \"{tag}\"\r\n"), vec![])
             }
             "GET" => match state.files.get(&path) {
-                Some((bytes, tag)) => (200, format!("ETag: \"{tag}\"\r\n"), bytes.clone()),
+                Some((bytes, tag)) => (
+                    200,
+                    format!("ETag: \"{tag}\"\r\nLast-Modified: Sat, 05 Dec 2026 12:00:00 GMT\r\n"),
+                    bytes.clone(),
+                ),
                 None => (404, String::new(), vec![]),
             },
             "DELETE" => match state.files.remove(&path) {
@@ -602,6 +635,7 @@ pub(crate) mod test_server {
 mod tests {
     use super::test_server as server;
     use super::*;
+    use crate::sync::transport::{Shared, SyncTransport};
 
     #[test]
     fn the_folder_is_elti_sync_in_the_one_named() {
@@ -743,5 +777,63 @@ mod tests {
         assert_eq!(decode("100%"), "100%");
         assert_eq!(decode("%zz"), "%zz");
         assert_eq!(decode("%E2%9C%93"), "✓");
+    }
+
+    fn manifest_puts(dav: &server::Dav) -> usize {
+        let state = dav.state.lock().unwrap();
+        state
+            .log
+            .iter()
+            .filter(|line| line.starts_with("PUT ") && line.ends_with("/manifest.json"))
+            .count()
+    }
+
+    fn lose_next_manifest_answer(dav: &server::Dav, then_busy: u32) {
+        let mut state = dav.state.lock().unwrap();
+        state.lose = Some("/manifest.json".into());
+        state.busy_after_lost = then_busy;
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_is_not_a_conflict_whether_the_server_checks_or_not() {
+        for checks in [true, false] {
+            let dav = server::start(checks, 0).await;
+            let store = WebDavStore::open(&dav.url(), "elti", "webdav-pw").unwrap();
+            crate::sync::transport::lost_answers::a_lost_answer_is_not_a_conflict(store, checks)
+                .await;
+        }
+    }
+
+    /// The server takes the PUT and closes the connection without an
+    /// answer; the PUT is sent again and refused (412), the manifest being
+    /// there already: ours, so written.
+    #[tokio::test]
+    async fn a_put_whose_answer_never_came_is_sent_again_and_found_written() {
+        use crate::sync::transport::lost_answers::manifest;
+        let dav = server::start(true, 0).await;
+        let shared = Shared::new(WebDavStore::open(&dav.url(), "elti", "webdav-pw").unwrap());
+        lose_next_manifest_answer(&dav, 0);
+        shared.set_manifest(&manifest(1), None).await.unwrap();
+        assert!(dav.state.lock().unwrap().lose.is_none());
+
+        let before = manifest_puts(&dav);
+        lose_next_manifest_answer(&dav, 0);
+        shared
+            .set_manifest(&manifest(2), Some(&manifest(1)))
+            .await
+            .unwrap();
+        assert_eq!(manifest_puts(&dav) - before, 2, "taken, then sent again");
+        assert_eq!(shared.manifest().await.unwrap(), Some(manifest(2)));
+
+        // Every retry failing after it (503) changes nothing: the write
+        // landed, and what is there says so.
+        let before = manifest_puts(&dav);
+        lose_next_manifest_answer(&dav, BACKOFF.tries - 1);
+        shared
+            .set_manifest(&manifest(3), Some(&manifest(2)))
+            .await
+            .unwrap();
+        assert_eq!(manifest_puts(&dav) - before, BACKOFF.tries as usize);
+        assert_eq!(shared.manifest().await.unwrap(), Some(manifest(3)));
     }
 }

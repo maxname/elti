@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::s3::{S3Place, S3Store};
 use super::tests::round_trip;
+use super::transport::lost_answers::a_lost_answer_is_not_a_conflict;
 use super::transport::{BlobStore, Over, Storage, Writes, Written};
 use super::webdav::WebDavStore;
 
@@ -81,6 +82,13 @@ async fn sync_goes_through_a_real_webdav_server() {
     let store = WebDavStore::open(&format!("{base}/{}", run()), &found[1], &found[2]).unwrap();
     store_basics(&store).await;
     assert_eq!(store.writes().await.unwrap(), Some(writes));
+    // A write whose answer is lost, sent again: refused where the server
+    // checks versions, written again where it does not; ours either way.
+    a_lost_answer_is_not_a_conflict(
+        WebDavStore::open(&format!("{base}/{}", run()), &found[1], &found[2]).unwrap(),
+        writes == Writes::Checked,
+    )
+    .await;
     let wrong = WebDavStore::open(&format!("{base}/{}", run()), &found[1], "not it").unwrap();
     assert_eq!(
         wrong.list("devices").await.unwrap_err().describe().code,
@@ -119,6 +127,20 @@ async fn sync_goes_through_a_real_s3_bucket() {
     store_basics(&store).await;
     // MinIO, like Amazon S3, checks `If-Match` and `If-None-Match`.
     assert_eq!(store.writes().await.unwrap(), Some(Writes::Checked));
+    let lost = run();
+    a_lost_answer_is_not_a_conflict(
+        S3Store::open(
+            &S3Place {
+                prefix: &lost,
+                ..place
+            },
+            &found[2],
+            &found[3],
+        )
+        .unwrap(),
+        true,
+    )
+    .await;
     let wrong = S3Store::open(&place, &found[2], "not it").unwrap();
     assert_eq!(
         wrong.list("devices").await.unwrap_err().describe().code,

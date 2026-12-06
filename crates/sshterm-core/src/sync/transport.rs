@@ -408,9 +408,15 @@ impl<B: BlobStore> SyncTransport for Shared<B> {
     async fn set_manifest(&self, manifest: &Manifest, over: Option<&Manifest>) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(manifest)?;
         let now = self.store.get_versioned(MANIFEST).await?;
-        let written = match (over, now) {
+        // What the write answers is not the last word. A refusal
+        // (`Written::Changed`) can be our own write: sent again after its
+        // answer was lost on the way (a timeout, a dropped connection),
+        // and refused because it is there already. An error can follow a
+        // write that landed, every retry after it failing. What is there
+        // decides.
+        let answer: Result<Written> = match (over, now) {
             (None, Some(_)) => return Err(storage_in_use()),
-            (None, None) => self.store.put_if(MANIFEST, bytes, Over::Nothing).await?,
+            (None, None) => self.store.put_if(MANIFEST, bytes, Over::Nothing).await,
             (Some(_), None) => return Err(storage_changed()),
             (Some(old), Some((there, version))) => {
                 let there: Manifest =
@@ -422,34 +428,33 @@ impl<B: BlobStore> SyncTransport for Shared<B> {
                     Some(version) => {
                         self.store
                             .put_if(MANIFEST, bytes, Over::Version(&version))
-                            .await?
+                            .await
                     }
                     // A server that names no versions: written over what
                     // was just compared.
-                    None => {
-                        self.store.put(MANIFEST, bytes).await?;
-                        Written::Done
-                    }
+                    None => self
+                        .store
+                        .put(MANIFEST, bytes)
+                        .await
+                        .map(|()| Written::Done),
                 }
             }
         };
-        if written == Written::Changed {
-            return Err(if over.is_none() {
+        // Read back. The manifest there is ours: written, whatever the
+        // answer said. It is another: a device wrote first (a refusal), or
+        // wrote after us on a storage that does not check versions, where
+        // the last of two writers wins and the other learns it here.
+        let there = self.manifest().await;
+        match (answer, there) {
+            (_, Ok(Some(there))) if there == *manifest => Ok(()),
+            (Err(e), _) => Err(e),
+            (Ok(_), Err(e)) => Err(e),
+            (Ok(_), Ok(_)) => Err(if over.is_none() {
                 storage_in_use()
             } else {
                 storage_changed()
-            });
+            }),
         }
-        // Read back: on a storage that does not check versions, the last
-        // of two writers wins, and the other learns it here.
-        if self.manifest().await?.as_ref() != Some(manifest) {
-            return Err(if over.is_none() {
-                storage_in_use()
-            } else {
-                storage_changed()
-            });
-        }
-        Ok(())
     }
 
     async fn writes(&self) -> Result<Option<Writes>> {
@@ -824,6 +829,123 @@ impl SyncTransport for EltiServer {
     }
 }
 
+/// A write whose answer is lost on the way, for the tests of every
+/// storage: the manifest's write lands, its answer never comes, and the
+/// write is sent again, as a retry after a timeout or a dropped connection
+/// sends it; what the storage answers that second write is what the caller
+/// gets. On a storage that checks versions that is a refusal, the first
+/// write being there already.
+#[cfg(test)]
+pub(crate) mod lost_answers {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use uuid::Uuid;
+
+    use super::*;
+
+    pub struct LosesAnswers<B> {
+        inner: B,
+        /// How many of the manifest's writes are still to lose their answer.
+        pub to_lose: Arc<AtomicUsize>,
+        /// Retries the storage refused.
+        pub refused: Arc<AtomicUsize>,
+    }
+
+    impl<B> LosesAnswers<B> {
+        pub fn new(inner: B, to_lose: usize) -> Self {
+            Self {
+                inner,
+                to_lose: Arc::new(AtomicUsize::new(to_lose)),
+                refused: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl<B: BlobStore> BlobStore for LosesAnswers<B> {
+        async fn list(&self, dir: &str) -> Result<Vec<String>> {
+            self.inner.list(dir).await
+        }
+        async fn refresh(&self) -> Result<()> {
+            self.inner.refresh().await
+        }
+        async fn get_versioned(&self, path: &str) -> Result<Option<(Vec<u8>, Option<String>)>> {
+            self.inner.get_versioned(path).await
+        }
+        async fn put(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
+            self.inner.put(path, bytes).await
+        }
+        async fn put_if(&self, path: &str, bytes: Vec<u8>, over: Over<'_>) -> Result<Written> {
+            let first = self.inner.put_if(path, bytes.clone(), over).await?;
+            let lose = path == MANIFEST
+                && first == Written::Done
+                && self
+                    .to_lose
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok();
+            if !lose {
+                return Ok(first);
+            }
+            let again = self.inner.put_if(path, bytes, over).await?;
+            if again == Written::Changed {
+                self.refused.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(again)
+        }
+        async fn delete(&self, path: &str) -> Result<()> {
+            self.inner.delete(path).await
+        }
+        async fn writes(&self) -> Result<Option<Writes>> {
+            self.inner.writes().await
+        }
+    }
+
+    pub fn manifest(epoch: u32) -> Manifest {
+        Manifest {
+            format: 1,
+            workspace: Uuid::from_u128(7),
+            epoch,
+            key_id: format!("k{epoch}"),
+            check: "c".into(),
+        }
+    }
+
+    fn code(result: Result<()>) -> String {
+        result.unwrap_err().describe().code
+    }
+
+    /// On `store`, empty: making the manifest and changing it, each write's
+    /// answer lost and the write sent again, both succeed; a write over a
+    /// manifest that is not there any more is still refused. `refuses`:
+    /// whether the storage refuses the second write (it checks versions,
+    /// or compares first) rather than writing it again.
+    pub async fn a_lost_answer_is_not_a_conflict<B: BlobStore>(store: B, refuses: bool) {
+        let store = LosesAnswers::new(store, 2);
+        let refused = store.refused.clone();
+        let shared = Shared::new(store);
+        shared.set_manifest(&manifest(1), None).await.unwrap();
+        shared
+            .set_manifest(&manifest(2), Some(&manifest(1)))
+            .await
+            .unwrap();
+        assert_eq!(shared.manifest().await.unwrap(), Some(manifest(2)));
+        // The test is of what it means: the storage refused both retries
+        // (or, not checking versions, wrote them again).
+        assert_eq!(refused.load(Ordering::SeqCst), if refuses { 2 } else { 0 });
+        assert_eq!(
+            code(shared.set_manifest(&manifest(3), Some(&manifest(1))).await),
+            "syncStorageChanged"
+        );
+        assert_eq!(
+            code(shared.set_manifest(&manifest(1), None).await),
+            "syncStorageInUse"
+        );
+        assert_eq!(shared.manifest().await.unwrap(), Some(manifest(2)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1058,5 +1180,62 @@ mod tests {
                 .code,
             "syncServerNotYet"
         );
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_on_a_folder_is_not_a_conflict() {
+        let dir = scratch();
+        // A folder compares first, so it refuses the second write.
+        lost_answers::a_lost_answer_is_not_a_conflict(
+            FolderStore::open(dir.to_str().unwrap()).unwrap(),
+            true,
+        )
+        .await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+        /// Any run of manifest writes, any of them losing its answer, some
+        /// made over a manifest that is not there: each write over what is
+        /// there succeeds, each other is refused, and the manifest is the
+        /// last one that succeeded.
+        #[test]
+        fn a_lost_answer_never_turns_a_write_into_a_conflict_nor_a_conflict_into_a_write(
+            steps in proptest::collection::vec((proptest::bool::ANY, proptest::bool::ANY), 1..10)
+        ) {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let dir = scratch();
+                let store = lost_answers::LosesAnswers::new(
+                    FolderStore::open(dir.to_str().unwrap()).unwrap(),
+                    0,
+                );
+                let to_lose = store.to_lose.clone();
+                let shared = Shared::new(store);
+                let mut there: Option<Manifest> = None;
+                for (n, (lose, stale)) in steps.into_iter().enumerate() {
+                    let next = lost_answers::manifest(n as u32 + 1);
+                    to_lose.store(usize::from(lose), std::sync::atomic::Ordering::SeqCst);
+                    let over = if stale {
+                        Some(lost_answers::manifest(999))
+                    } else {
+                        there.clone()
+                    };
+                    let result = shared.set_manifest(&next, over.as_ref()).await;
+                    if stale {
+                        assert_eq!(result.unwrap_err().describe().code, "syncStorageChanged");
+                    } else {
+                        result.unwrap();
+                        there = Some(next);
+                    }
+                    assert_eq!(shared.manifest().await.unwrap(), there);
+                }
+                std::fs::remove_dir_all(dir).unwrap();
+            });
+        }
     }
 }

@@ -976,6 +976,70 @@ async fn sync_goes_through_a_webdav_server_that_does_not_and_says_so() {
     .await;
 }
 
+/// The manifest's write is taken by the server, and the connection closed
+/// without an answer; after it, `busy` answers of 503, so that every retry
+/// fails though the write landed.
+fn lose_next_manifest_answer(dav: &webdav::test_server::Dav, busy: u32) {
+    let mut state = dav.state.lock().unwrap();
+    state.lose = Some("/manifest.json".into());
+    state.busy_after_lost = busy;
+}
+
+/// Setting up and removing a device, each with the manifest's answer lost
+/// on the way: neither fails, and the key the manifest names still opens
+/// on every device left. (Taken as a conflict, the removal used to drop
+/// that key's envelopes, which stopped sync on every device.) Then busy:
+/// none (the retry is refused, 412); 4, every retry of the write failing;
+/// 9, the read after it failing as well, so that the engine reads again.
+#[tokio::test]
+async fn a_lost_answer_to_the_manifests_write_neither_fails_nor_stops_the_sync() {
+    for busy in [0, 4, 9] {
+        let dav = webdav::test_server::start(true, 0).await;
+        let storage = Storage::WebDav {
+            url: dav.url(),
+            username: "elti".into(),
+            password: Some("webdav-pw".into()),
+        };
+        let a = device("MacBook");
+        let b = device("Pixel");
+        let c = device("Old laptop");
+        a.vault.save_host(host("web-01", 22)).unwrap();
+
+        lose_next_manifest_answer(&dav, busy);
+        let words = a.engine.start(storage.clone(), "MacBook").await.unwrap();
+        assert!(
+            dav.state.lock().unwrap().lose.is_none(),
+            "the answer was lost"
+        );
+        for (d, name) in [(&b, "Pixel"), (&c, "Old laptop")] {
+            d.engine
+                .join_with_phrase(storage.clone(), name, &words.join(" "))
+                .await
+                .unwrap();
+        }
+        synced(&a).await;
+
+        lose_next_manifest_answer(&dav, busy);
+        let status = a
+            .engine
+            .remove_device(c.engine.status().device)
+            .await
+            .unwrap();
+        assert_eq!(status.phase, Phase::Idle, "{:?}", status.error);
+        assert!(
+            dav.state.lock().unwrap().lose.is_none(),
+            "the answer was lost"
+        );
+
+        // The new key opens on the devices left, from its envelopes.
+        b.vault.save_host(host("cache-01", 6379)).unwrap();
+        synced(&b).await;
+        synced(&a).await;
+        assert_eq!(labels(&a.vault), ["cache-01", "web-01"]);
+        assert_eq!(c.engine.sync_now().await.phase, Phase::Removed);
+    }
+}
+
 #[tokio::test]
 async fn a_storage_that_needs_a_password_and_has_none_says_so() {
     let dav = webdav::test_server::start(true, 0).await;

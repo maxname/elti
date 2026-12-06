@@ -654,7 +654,14 @@ impl SyncEngine {
                 )?,
             )
             .await?;
-        transport.set_manifest(&manifest, None).await?;
+        if let Err(e) = transport.set_manifest(&manifest, None).await {
+            // Written all the same, its answer lost and the read after it
+            // failed too: what is there, read once more, decides. Failing
+            // here would leave a sync in the storage whose phrase nobody saw.
+            if transport.manifest().await.ok().flatten().as_ref() != Some(&manifest) {
+                return Err(e);
+            }
+        }
         let storage = self.adopt(&storage)?;
         self.write_local(&local)?;
         self.save_setup(|s| {
@@ -1679,10 +1686,20 @@ impl SyncEngine {
         let snapshot = seal_snapshot(local, &manifest, me, &content)?;
         transport.push(me, snapshot, local.base.as_deref()).await?;
         if let Err(e) = transport.set_manifest(&manifest, Some(old)).await {
-            // Another device changed the manifest first: the new key's
-            // envelopes go, and the next sync starts from what it wrote.
-            let _ = transport.drop_envelopes(&manifest.key_id).await;
-            return Err(e);
+            // The write may have landed all the same (its answer lost, the
+            // read after it failed). The new key's envelopes go only when
+            // the storage really holds another device's manifest: dropped
+            // while the manifest names their key, they would stop sync on
+            // every device. Where that cannot be told, they stay (a few
+            // small files, harmless).
+            match transport.manifest().await {
+                Ok(Some(there)) if there == manifest => {}
+                Ok(Some(there)) if there.key_id != manifest.key_id => {
+                    let _ = transport.drop_envelopes(&manifest.key_id).await;
+                    return Err(e);
+                }
+                _ => return Err(e),
+            }
         }
         transport.drop_envelopes(&old.key_id).await?;
         Ok(())
