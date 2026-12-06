@@ -4,11 +4,13 @@
 //   node scripts/release/ios-check.mjs
 //       the sources: src-tauri/Info.ios.plist (export compliance, the
 //       permission sentences) and their translations in InfoPlist.xcstrings,
-//       the icon set, the listing in fastlane/metadata and the screenshots in
-//       fastlane/screenshots
+//       the privacy manifest (PrivacyInfo.xcprivacy, and that the Xcode
+//       project bundles it), the icon set, the listing in fastlane/metadata
+//       and the screenshots in fastlane/screenshots
 //   node scripts/release/ios-check.mjs --app <Elti.app> [--version 0.1.1] [--build 42]
 //       a built app as Xcode made it (on a Mac: plutil reads its Info.plist):
-//       the same keys, the three languages, the compiled icon, the version
+//       the same keys, the three languages, the compiled icon, the privacy
+//       manifest, the version
 //
 // Exits 1 and names every problem; pure Node apart from plutil.
 
@@ -27,6 +29,19 @@ export const BUNDLE_ID = "sh.elti.app";
 /** The sentences iOS shows before Face ID and the local network, in every language of the app. */
 export const USAGE_KEYS = ["NSFaceIDUsageDescription", "NSLocalNetworkUsageDescription"];
 export const LANGUAGES = ["en", "ru", "zh-Hans"];
+/**
+ * The "required reason" APIs the binary calls and why, as PrivacyInfo.xcprivacy
+ * declares them: stat/fstat/NSFileModificationDate (file timestamps) and
+ * mach_absolute_time (Rust's Instant). App Store Connect refuses an upload
+ * that calls one without a reason (ITMS-91053).
+ */
+export const REQUIRED_REASONS = {
+  NSPrivacyAccessedAPICategoryFileTimestamp: ["C617.1", "3B52.1"],
+  NSPrivacyAccessedAPICategorySystemBootTime: ["35F9.1"],
+};
+const APPLE = join(root, "src-tauri", "gen", "apple");
+const MANIFEST = join(APPLE, "sshterm-app_iOS", "PrivacyInfo.xcprivacy");
+const PBXPROJ = join(APPLE, "sshterm-app.xcodeproj", "project.pbxproj");
 
 // ---- plists ----
 
@@ -137,11 +152,39 @@ export function checkBuiltApp(info, { lproj = [], files = [], version, build } =
   if (!info.CFBundleIcons?.CFBundlePrimaryIcon) problems.push("CFBundleIcons has no primary icon: the AppIcon set was not compiled");
   if (!info["CFBundleIcons~ipad"]?.CFBundlePrimaryIcon) problems.push("CFBundleIcons~ipad has no primary icon: the iPad sizes of AppIcon were not compiled");
   if (!files.includes("Assets.car")) problems.push("Assets.car is missing: no compiled asset catalog, so no icon");
+  if (!files.includes("PrivacyInfo.xcprivacy")) problems.push("PrivacyInfo.xcprivacy is missing: App Store Connect refuses an app without its required-reason APIs declared (ITMS-91053)");
   if (version && info.CFBundleShortVersionString !== version) problems.push(`CFBundleShortVersionString is ${info.CFBundleShortVersionString}, not ${version}`);
   if (build && String(info.CFBundleVersion) !== String(build)) problems.push(`CFBundleVersion is ${info.CFBundleVersion}, not ${build}`);
   const families = info.UIDeviceFamily ?? [];
   if (!families.includes(1) || !families.includes(2)) problems.push(`UIDeviceFamily is ${JSON.stringify(families)}: the listing has iPhone and iPad screenshots`);
   return problems;
+}
+
+// ---- the privacy manifest ----
+
+/**
+ * The problems of a privacy manifest: no tracking and no collected data (the
+ * App Privacy answers are "Data Not Collected"), and a reason for every
+ * required-reason API in REQUIRED_REASONS.
+ */
+export function checkPrivacyManifest(manifest) {
+  const problems = [];
+  if (manifest.NSPrivacyTracking !== false) problems.push("PrivacyInfo.xcprivacy: NSPrivacyTracking is not false");
+  if ((manifest.NSPrivacyTrackingDomains ?? []).length) problems.push("PrivacyInfo.xcprivacy: NSPrivacyTrackingDomains is not empty");
+  if ((manifest.NSPrivacyCollectedDataTypes ?? []).length) problems.push("PrivacyInfo.xcprivacy: NSPrivacyCollectedDataTypes is not empty, but App Privacy says Data Not Collected");
+  const declared = new Map((manifest.NSPrivacyAccessedAPITypes ?? []).map((t) => [t.NSPrivacyAccessedAPIType, t.NSPrivacyAccessedAPITypeReasons ?? []]));
+  for (const [api, reasons] of Object.entries(REQUIRED_REASONS)) {
+    if (!declared.has(api)) problems.push(`PrivacyInfo.xcprivacy: no ${api}`);
+    else for (const reason of reasons) if (!declared.get(api).includes(reason)) problems.push(`PrivacyInfo.xcprivacy: ${api} has no reason ${reason}`);
+  }
+  return problems;
+}
+
+/** The problems of the Xcode project as far as the manifest goes: it is a resource of the app. */
+export function checkManifestInProject(pbxproj) {
+  return /\/\* PrivacyInfo\.xcprivacy in Resources \*\/,/.test(pbxproj)
+    ? []
+    : ["project.pbxproj: PrivacyInfo.xcprivacy is not in the app's Resources, so the built app has no privacy manifest"];
 }
 
 // ---- the icon set ----
@@ -274,14 +317,26 @@ export function checkScreenshots(dir = join(root, "fastlane", "screenshots")) {
 export function checkSources() {
   const plist = parsePlist(readFileSync(join(root, "src-tauri", "Info.ios.plist"), "utf8"));
   const xcstrings = JSON.parse(readFileSync(join(root, "src-tauri", "gen", "apple", "sshterm-app_iOS", "InfoPlist.xcstrings"), "utf8"));
-  return [...checkInfoSources(plist, xcstrings), ...checkIcons(), ...checkMetadata(), ...checkPrivacyPages(), ...checkScreenshots()];
+  return [
+    ...checkInfoSources(plist, xcstrings),
+    ...checkPrivacyManifest(parsePlist(readFileSync(MANIFEST, "utf8"))),
+    ...checkManifestInProject(readFileSync(PBXPROJ, "utf8")),
+    ...checkIcons(),
+    ...checkMetadata(),
+    ...checkPrivacyPages(),
+    ...checkScreenshots(),
+  ];
 }
 
 function checkApp(app, version, build) {
   const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Info.plist")], { encoding: "utf8" }));
   const files = readdirSync(app);
   const lproj = files.filter((f) => f.endsWith(".lproj") && statSync(join(app, f)).isDirectory() && existsSync(join(app, f, "InfoPlist.strings")));
-  return checkBuiltApp(info, { lproj, files, version, build });
+  const manifest = join(app, "PrivacyInfo.xcprivacy");
+  const manifestProblems = existsSync(manifest)
+    ? checkPrivacyManifest(JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", manifest], { encoding: "utf8" })))
+    : [];
+  return [...checkBuiltApp(info, { lproj, files, version, build }), ...manifestProblems];
 }
 
 function main(argv) {
@@ -291,7 +346,7 @@ function main(argv) {
     console.error(`The iOS app is not ready for the App Store:\n  ${problems.join("\n  ")}`);
     return 1;
   }
-  console.log(values.app ? `${values.app}: ready for the App Store` : "Info.ios.plist, the icons, the listing and the screenshots are ready for the App Store");
+  console.log(values.app ? `${values.app}: ready for the App Store` : "Info.ios.plist, the privacy manifest, the icons, the listing and the screenshots are ready for the App Store");
   return 0;
 }
 

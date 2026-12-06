@@ -10,6 +10,7 @@ How Elti for iPhone and iPad gets from this repository to TestFlight and the App
 | The screenshots | `fastlane/screenshots/<locale>/`, made by `pnpm --dir site appstore-screens` | shot again when the phone screens change |
 | The icon | `src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset`, made by `node src-tauri/icon-src/ios-appicon.mjs` | when `src-tauri/icon-src/ios.png` changes |
 | Export compliance, permission sentences | `src-tauri/Info.ios.plist`, `src-tauri/gen/apple/sshterm-app_iOS/InfoPlist.xcstrings` | |
+| The privacy manifest | `src-tauri/gen/apple/sshterm-app_iOS/PrivacyInfo.xcprivacy`, a resource in `project.pbxproj` | when the binary starts calling another required-reason API |
 | The privacy policy | `site/src/content/docs/privacy.md` (and `ru/`, `zh/`): https://elti.sh/privacy/ | |
 | Checks of all of the above | `scripts/release/ios-check.mjs`, its tests in `scripts/release/ios-check.test.mjs` | CI (Frontend, iOS), TestFlight, App Store listing |
 
@@ -78,10 +79,19 @@ Apple counts data as collected when it leaves the device so that the developer o
 | Connection | When | Why it is not collection |
 | --- | --- | --- |
 | The SSH, SFTP and Telnet servers the user adds | when the user connects | the user's own servers, credentials sent only inside the encrypted connection |
-| The sync storage the user picks (a folder in iCloud Drive, Dropbox…) | only after the user turns sync on | end-to-end encrypted on the device with a key the storage never has; the user's own account |
+| The sync storage the user picks (a cloud drive folder, a WebDAV server, an S3 bucket, a Git repository on one of their hosts) | only after the user turns sync on | end-to-end encrypted on the device with a key the storage never has; the user's own account |
 | Anthropic, OpenAI, or a local model server (terminal assistant) | only after the user sets a provider and approves each request | the user's own API key and account; the request is shown in full before it is sent |
 
 There is no account in the iOS build (`ELTI_ACCOUNT`, [below](#no-account-and-no-purchases)), no analytics, crash reporting, advertising or third-party SDK, and no updater (`tauri-plugin-updater` is a desktop dependency only). The vault is excluded from iCloud backups. https://elti.sh/privacy/ says the same to users.
+
+The app carries the same answers in its privacy manifest, `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, no collected data. The manifest also gives Apple a reason for each "required reason" API the binary calls, without which App Store Connect refuses the upload (ITMS-91053):
+
+| API category | Called by | Reason |
+| --- | --- | --- |
+| File timestamp | `stat`, `fstat`, `lstat`, `fstatat`, `NSFileModificationDate` (Rust's file system calls, the file picker) | `C617.1` files in the app's own container; `3B52.1` files the user picked |
+| System boot time | `mach_absolute_time` (Rust's `Instant`: timeouts, keep-alives) | `35F9.1` time between events inside the app |
+
+When a dependency starts calling another one (user defaults, disk space, active keyboards), App Store Connect sends an ITMS-91053 email naming it after the upload: add the category and its reason to the manifest and to `REQUIRED_REASONS` in `ios-check.mjs`. `ios-check.mjs` checks the manifest in the sources and in every built app.
 
 If a later version adds anything that sends data to a service of ours (the hosted sync, the Elti hosted assistant, an account), these answers have to be revisited before that version is submitted.
 

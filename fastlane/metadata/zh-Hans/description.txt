@@ -28,7 +28,7 @@ Elti 是适用于 iPhone 和 iPad 的开源 SSH 客户端。集中管理主机�
 • 一个加密保管库（XChaCha20-Poly1305）存放主机、密码、密钥和代码片段
 • 其密钥保存在本设备的 iOS 钥匙串中；使用面容 ID、触控 ID 或设备密码解锁
 • 不进入 iCloud 备份；可导出为用你自己的密码加密的文件
-• 可选同步：通过你已有的文件夹（例如 iCloud 云盘）进行端到端加密同步
+• 可选同步：通过你已有的存储（iCloud 云盘文件夹、WebDAV、S3 或 Git）进行端到端加密同步
 • 无需账号，没有广告、分析统计或跟踪
 
 同一款应用也可在 macOS、Windows、Linux 和 Android 上运行。Elti 以 MIT 许可证开源：github.com/maxname/elti
