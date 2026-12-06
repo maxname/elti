@@ -7,6 +7,10 @@ import { defineConfig } from "vitest/config";
 // anything that calls into Rust (src/lib/api.ts) has to be mocked.
 export default defineConfig({
   plugins: [react()],
+  // As in vite.config.ts: the tests see what a build made the same way would.
+  define: {
+    __ELTI_ACCOUNT__: JSON.stringify(process.env.ELTI_ACCOUNT === "1"),
+  },
   resolve: {
     alias: {
       // The addon names a CommonJS build it does not ship; the browser build takes its ES module, and so do the tests.

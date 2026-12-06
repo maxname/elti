@@ -1,8 +1,12 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { REQUIRED_PLATFORMS, classify, latestJson, sha256sums, summed } from "./assets.mjs";
 import { releaseName } from "./collect.mjs";
+import { ACCOUNT_COMMANDS, CHECKOUT_HOSTS, TEAM_COMMANDS, accountIn } from "./no-account.mjs";
 import { changes } from "./notes.mjs";
 import { mismatches, parseVersion, readVersions, setVersion } from "./version.mjs";
 
@@ -191,5 +195,121 @@ describe('downstream manifests', () => {
     for (const text of [sums.replace('1.2.3_universal', '1.2.2_universal'), sums.slice(1), `${sums}\n${sums}`]) {
       expect(() => packageValues('v1.2.3', text, 'MIT', '2026-12-05')).toThrow();
     }
+  });
+});
+
+describe("a release build has no account", () => {
+  // A Windows checkout has CRLF line ends.
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+  it("is told by the account's commands in the bundle", () => {
+    // As Vite leaves `invoke("account_status")` in a build with ELTI_ACCOUNT=1.
+    expect(accountIn('const a={status:()=>T("account_status"),portal:()=>T("account_portal")};')).toEqual(["account_status", "account_portal"]);
+    expect(accountIn("x=`account_email`;y='account_logout'")).toEqual(["account_email", "account_logout"]);
+    // A release build: other commands, and "account" in the words of other errors.
+    expect(accountIn('T("settings_get");const m="The account to sign in as.";const k="accountUnavailable";')).toEqual([]);
+  });
+
+  it("is told by Team's commands in the bundle", () => {
+    // #109: Settings › Team, the Team hosts and work sign-in all go through these two.
+    expect(accountIn('const r=(o,f)=>T("team_request",{action:{operation:o,...f}}),s=(w,l)=>T("team_oauth",{workspace:w,link:l});')).toEqual(["team_request", "team_oauth"]);
+    expect(accountIn('const k="team.hostSource",c="requiresTeam";')).toEqual([]);
+  });
+
+  it("knows every command of Team, and the core registers them only with the account", () => {
+    const called = [...read("src/lib/team.ts").matchAll(/invoke<[^>]*>\("(team_\w+)"/g)].map((m) => m[1]);
+    expect([...new Set(called)].sort()).toEqual([...TEAM_COMMANDS].sort());
+    const lib = read("src-tauri/src/lib.rs");
+    for (const command of TEAM_COMMANDS) {
+      expect(lib, command).toMatch(new RegExp(`#\\[cfg\\(elti_account\\)\\]\\s*account::team::${command},`));
+    }
+  });
+
+  it("is told by a payment provider's checkout or portal in the bundle", () => {
+    // #105: lava.top's checkout and its My purchases page; Paddle's checkout and portal.
+    expect(accountIn('location.assign("https://app.lava.top/ru/my-purchases")')).toEqual(["lava.top"]);
+    expect(accountIn('const u="https://customer-portal.paddle.com/session/x",s="https://cdn.paddle.com/paddle/v2/paddle.js";')).toEqual(["paddle.com"]);
+    expect(accountIn('const h="lava.top";')).toEqual(["lava.top"]);
+    // Words that only look like them: Mesa's lavapipe (src/lib/renderer.ts), other hosts.
+    expect(accountIn('const r=/llvmpipe|lavapipe/i,a="x.lava.topper",b="notpaddle.com";')).toEqual([]);
+  });
+
+  it("knows every payment provider of the server", () => {
+    // A new provider in server/src/payment-providers.ts needs its host in CHECKOUT_HOSTS.
+    const hosts = { lava: "lava.top", paddle: "paddle.com" };
+    const providers = read("server/src/payment-providers.ts");
+    const imported = [...providers.matchAll(/from ['"]\.\/providers\/(\w+)['"]/g)].map((m) => m[1]);
+    expect(imported.length).toBeGreaterThan(0);
+    expect(imported.map((name) => hosts[name]).sort()).toEqual([...CHECKOUT_HOSTS].sort());
+  });
+
+  it("knows every command of the account the interface calls", () => {
+    const called = [...read("src/lib/account.ts").matchAll(/invoke<[^>]*>\("(account_\w+)"/g)].map((m) => m[1]);
+    expect(called.length).toBeGreaterThan(0);
+    expect([...called].sort()).toEqual([...ACCOUNT_COMMANDS].sort());
+  });
+
+  it("is checked after every build of the app in release.yml, and after the interface's build in CI", () => {
+    const release = read(".github/workflows/release.yml");
+    const builds = ["--config tauri.release.json", "pnpm tauri android build", "pnpm tauri ios build"];
+    for (const build of builds) {
+      // The last of them: iOS builds for the simulator on a trial run, then for the App Store.
+      const after = release.slice(release.lastIndexOf(build));
+      const check = after.indexOf("node scripts/release/no-account.mjs");
+      expect(check, build).toBeGreaterThan(0);
+      // The very next step: no other step between the build and the check.
+      expect(after.slice(0, check).match(/- name: .*/g), build).toEqual(["- name: No account in the build"]);
+    }
+    const ci = read(".github/workflows/ci.yml");
+    expect(ci).toMatch(/- run: pnpm build\n(\s*#.*\n)?\s*- run: node scripts\/release\/no-account\.mjs/);
+  });
+
+  it("is never built with ELTI_ACCOUNT by the workflows or the Tauri configuration", () => {
+    for (const path of [
+      ".github/workflows/release.yml",
+      ".github/workflows/ci.yml",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/tauri.android.conf.json",
+      "src-tauri/tauri.ios.conf.json",
+    ]) {
+      // Comments may name it; nothing may set it.
+      const code = read(path).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
+      expect(code, path).not.toMatch(/ELTI_ACCOUNT\s*[:=]/);
+    }
+  });
+});
+
+describe("the iOS build without its signing", () => {
+  const workflow = parse(readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"));
+  const steps = workflow.jobs.ios.steps;
+  const named = (name) => steps.find((step) => step.name === name);
+
+  it("checks first that every Apple secret the job reads is set", () => {
+    expect(steps[0].id).toBe("signing");
+    const read = new Set(
+      steps
+        .slice(1)
+        .flatMap((step) => Object.values(step.env ?? {}))
+        .flatMap((value) => [...String(value).matchAll(/secrets\.(APPLE_\w+)/g)].map((m) => m[1])),
+    );
+    // The hand-made certificate and profile (IOS_*) are optional; the APPLE_* ones are not.
+    const checked = Object.keys(steps[0].env).filter((name) => name.startsWith("APPLE_"));
+    expect([...read].sort()).toEqual(checked.sort());
+    expect(steps[0].run).toContain("::notice title=iOS build skipped::");
+  });
+
+  it("signs and uploads only with the secrets, and builds nothing on a release without them", () => {
+    for (const name of ["The API key", "Build for the App Store", "Upload to TestFlight"]) {
+      expect(named(name).if, name).toContain("steps.signing.outputs.signed == 'true'");
+    }
+    // The rest runs whenever there is something to build: always on a trial run, on a release only when signed.
+    for (const step of steps.slice(1)) {
+      const name = step.name ?? step.uses ?? step.run;
+      if (step.if === "always()" || String(step.if).includes("signed ==") || name === "Build for the simulator on a trial run") continue;
+      expect(String(step.if), name).toContain("steps.signing.outputs.build == 'true'");
+    }
+    // A trial run's simulator build needs no secret, so the check does not hold it back.
+    expect(named("Build for the simulator on a trial run").if).toBe("needs.prepare.outputs.publish != 'true'");
+    expect(steps.at(-1).if).toBe("always()");
   });
 });

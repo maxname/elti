@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScreenControl } from "../../components/terminal/Screen";
 import { type AppInfo, type EnvironmentList, type Host, type Snippet, type SshKey, type Vault, api } from "../../lib/api";
+import { ACCOUNT } from "../../lib/features";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { lockLine } from "../../lib/lock";
 import { HOME, newPane, singlePaneTab, useStore } from "../../lib/store";
@@ -320,6 +321,17 @@ describe("Settings on a phone", () => {
     expect(screen.getByText("deploy-2026")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to Settings" }));
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("has no Account in a build without ELTI_ACCOUNT, as every release build is, even when asked to open on it", () => {
+    expect(ACCOUNT).toBe(false);
+    render(<PhoneSettings />);
+    expect(screen.getByRole("button", { name: /^General/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Account/ })).toBeNull();
+    cleanup();
+    render(<PhoneSettings initial="account" />);
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Account/ })).toBeNull();
   });
 
   it("draws the desktop's views as they are outside a phone page", () => {
