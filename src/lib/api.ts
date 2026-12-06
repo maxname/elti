@@ -1364,8 +1364,28 @@ export const api = {
   syncTurnOff: () => invoke<SyncStatus>("sync_turn_off"),
 };
 
-/** Where sync goes. Only a folder of a cloud drive for now. */
-export type SyncStorage = { kind: "folder"; path: string };
+/**
+ * Where sync goes: a folder of a cloud drive, a folder on a WebDAV server, a
+ * bucket of S3 or a storage that speaks its API, or a branch of a Git
+ * repository (on this device, or on a saved SSH host). The password or
+ * secret key goes along when sync is turned on and is kept in the vault from
+ * then on; the status never carries it back.
+ */
+export type SyncStorage = SyncFolder | SyncWebDav | SyncS3 | SyncGit;
+export type SyncFolder = { kind: "folder"; path: string };
+export type SyncWebDav = { kind: "webdav"; url: string; username: string; password?: string };
+/** `endpoint` is empty for Amazon S3 itself; `prefix` empty for "elti-sync". */
+export type SyncS3 = { kind: "s3"; endpoint: string; region: string; bucket: string; prefix: string; accessKey: string; secretKey?: string };
+/** `host` null for a path on this device; `branch` empty for "elti-sync". */
+export type SyncGit = { kind: "git"; repo: string; host: string | null; branch: string };
+export type SyncStorageKind = SyncStorage["kind"];
+
+/**
+ * What the storage promises about a write made over the version read: a Git
+ * push, or a server that checks `If-Match`, refuses one over a file that
+ * changed; one that does not (`unchecked`) takes every write as it comes.
+ */
+export type SyncWrites = "checked" | "unchecked";
 
 export type SyncPhase = "off" | "idle" | "syncing" | "failed" | "locked" | "removed";
 
@@ -1409,6 +1429,8 @@ export interface SyncStatus {
   error: CoreError | null;
   devices: SyncDevice[];
   conflicts: SyncConflict[];
+  /** `null` for a folder, where it does not apply. */
+  writes?: SyncWrites | null;
 }
 
 export interface CloudFolder {
@@ -1419,6 +1441,7 @@ export interface CloudFolder {
 export interface SyncInspection {
   inUse: boolean;
   place: string;
+  writes?: SyncWrites | null;
 }
 
 export interface SyncPairingStart {

@@ -21,7 +21,8 @@ The file locations below are for installed desktop builds. On mobile, Elti uses 
 | `settings.json` | Preferences: language, terminal look, keep-alive and the like. Nothing secret | Readable by you alone |
 | `agent-log.jsonl` | The journal of what was done through `elti` | Readable by you alone |
 | `vault.locked` | Present only while the vault is locked | |
-| `sync.json` | Only while sync is on: the folder, this device's name and identifier. Nothing secret | Readable by you alone |
+| `sync.json` | Only while sync is on: the storage (without its password, which is in `vault.bin`), this device's name and identifier. Nothing secret | Readable by you alone |
+| `sync-cache/` | Only while sync goes through Git: a copy of the sync branch | The same encryption as the storage |
 | `sync.bin` | Only while sync is on: the sync keys and what this device knows of the sync | XChaCha20-Poly1305; the key is in the Keychain under the account `sync-key` |
 
 On macOS, the Keychain item belongs to the service `dev.sshterm.app` with the account `vault-master-key`. Because a platform has to protect only that one small key, the vault file can be copied or synced as it is; without the key it cannot be read.
@@ -32,7 +33,7 @@ Desktop development builds keep a separate vault in a `dev` folder, with the key
 
 ## Sync
 
-What goes to the sync folder is encrypted on each device with a key the storage never gets. What the storage can and cannot see, how a device is added and what the recovery phrase is: [Sync › Threat model](/docs/sync/#threat-model).
+What goes to the sync storage is encrypted on each device with a key the storage never gets. What the storage can and cannot see, how a device is added and what the recovery phrase is: [Sync › Threat model](/docs/sync/#threat-model).
 
 ## Exports
 

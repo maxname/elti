@@ -20,10 +20,14 @@
 //! What goes to the storage is sealed with the content key, which only the
 //! devices have ([`keys`]): the storage sees ids, sizes and times.
 
+pub mod git;
 pub mod keys;
 pub mod model;
 pub mod records;
+mod retry;
+pub mod s3;
 pub mod transport;
+pub mod webdav;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -36,6 +40,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::error::{Described, Error, Result};
+use crate::interaction::Interaction;
 use crate::model::now_ms;
 use crate::settings::{Settings, SettingsStore};
 use crate::vault::Vault;
@@ -44,7 +49,7 @@ use crate::vault::keystore::KeyStore;
 use keys::{KeyPair, PairGrant, PairRequest, PairingCode};
 use model::{Conflict, DeviceId, Replica};
 use records::{DEVICE, Record, SETTINGS, VAULT_KINDS};
-use transport::{Manifest, Pulled, Pushed, Storage, SyncTransport};
+use transport::{Access, Manifest, Pulled, Pushed, Storage, SyncTransport, Writes};
 
 const SETUP_FILE: &str = "sync.json";
 const LOCAL_FILE: &str = "sync.bin";
@@ -83,6 +88,8 @@ struct Setup {
     last_sync_at: Option<i64>,
     /// Removed from the sync by another device: off until turned off here.
     removed: bool,
+    /// What the storage promised when sync was turned on.
+    writes: Option<Writes>,
 }
 
 /// `sync.bin`, sealed.
@@ -103,6 +110,10 @@ struct Local {
     base: Option<String>,
     /// When each device last published, as its snapshot says.
     seen_devices: BTreeMap<Uuid, i64>,
+    /// What each other device had seen of everyone's writes (its version
+    /// vector), as its latest snapshot says: a deleted record is forgotten
+    /// once every device in the sync has seen its deletion.
+    device_seen: BTreeMap<Uuid, BTreeMap<DeviceId, u64>>,
 }
 
 /// The unencrypted head of a snapshot, authenticated with the rest.
@@ -154,6 +165,9 @@ pub struct SyncStatus {
     pub error: Option<Described>,
     pub devices: Vec<DeviceView>,
     pub conflicts: Vec<ConflictView>,
+    /// What the storage promised about writes over a version; `None` for a
+    /// folder, where that does not apply.
+    pub writes: Option<Writes>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -196,6 +210,9 @@ pub struct Inspection {
     /// Elti's sync is there already: join it rather than start one.
     pub in_use: bool,
     pub place: String,
+    /// Whether the storage refuses a write over a version that changed
+    /// (`Unchecked` is said in the sheet); `None` for a folder.
+    pub writes: Option<Writes>,
 }
 
 /// A new device's code, to show it until it is used.
@@ -236,6 +253,9 @@ pub struct SyncConfig {
     pub settings: Arc<SettingsStore>,
     /// What the operating system calls this device, for a new device's name.
     pub default_name: String,
+    /// Where questions of an SSH connection go (a Git repository on a host
+    /// of the vault): the app's prompts. `None` declines them all.
+    pub interaction: Option<Arc<dyn Interaction>>,
 }
 
 struct Joining {
@@ -279,6 +299,10 @@ pub struct SyncEngine {
     watch: Mutex<Watch>,
     /// [`LOOKUP_FOR`], shorter in tests.
     lookup_for: std::sync::atomic::AtomicU64,
+    interaction: Option<Arc<dyn Interaction>>,
+    /// The storage in use, opened once: a Git repository on a host keeps
+    /// its connection between syncs.
+    opened: Mutex<Option<(Storage, Arc<dyn SyncTransport>)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -322,6 +346,8 @@ impl SyncEngine {
             approving: Mutex::new(None),
             watch: Mutex::new(Watch::default()),
             lookup_for: std::sync::atomic::AtomicU64::new(LOOKUP_FOR.as_millis() as u64),
+            interaction: config.interaction,
+            opened: Mutex::new(None),
         });
         // The devices and the journal as last synced, while the vault is
         // there to say so; the storage is asked at the next sync.
@@ -353,11 +379,7 @@ impl SyncEngine {
         let setup = lock(&self.setup).clone();
         let (phase, error) = lock(&self.phase).clone();
         let (devices, conflicts) = lock(&self.view).clone();
-        let place = setup.storage.as_ref().map(|s| match s {
-            Storage::Folder { path } => transport::FolderStore::open(path)
-                .map(|f| f.root().display().to_string())
-                .unwrap_or_else(|_| path.clone()),
-        });
+        let place = setup.storage.as_ref().map(|s| self.place_of(s));
         SyncStatus {
             phase,
             storage: setup.storage,
@@ -369,6 +391,7 @@ impl SyncEngine {
             error,
             devices,
             conflicts,
+            writes: setup.writes,
         }
     }
 
@@ -387,6 +410,81 @@ impl SyncEngine {
         )?;
         *setup = changed;
         Ok(())
+    }
+
+    // ---- the storage --------------------------------------------------------------------
+
+    /// The transport of `storage`: the one opened already where it is the
+    /// storage in use, with the secret from the vault where it needs one
+    /// and did not come with it.
+    fn transport(&self, storage: &Storage) -> Result<Arc<dyn SyncTransport>> {
+        if storage.secret().is_none()
+            && let Some((open, transport)) = &*lock(&self.opened)
+            && open.same_place(storage)
+        {
+            return Ok(transport.clone());
+        }
+        let secret = if storage.needs_secret() && storage.secret().is_none() {
+            self.vault.sync_read(|data| data.sync_secret.clone())?
+        } else {
+            None
+        };
+        let access = Access {
+            secret,
+            ssh: Some(crate::ssh::SshContext {
+                vault: self.vault.clone(),
+                interaction: self
+                    .interaction
+                    .clone()
+                    .unwrap_or_else(|| Arc::new(Declines)),
+                settings: self.settings.get().connections,
+                progress: None,
+            }),
+            cache_dir: self.dir.join("sync-cache"),
+        };
+        let transport = transport::open(storage, &access)?;
+        // A folder is opened anew each time, so that one that went away
+        // (a drive unmounted) is told.
+        if storage.secret().is_none() && !matches!(storage, Storage::Folder { .. }) {
+            *lock(&self.opened) = Some((storage.clone(), transport.clone()));
+        }
+        Ok(transport)
+    }
+
+    /// Where the files are, to show: a folder, an address, a bucket, a
+    /// repository on a host by the host's name.
+    fn place_of(&self, storage: &Storage) -> String {
+        match storage {
+            Storage::Git {
+                repo,
+                host: Some(host),
+                branch,
+            } => {
+                let at = self
+                    .vault
+                    .snapshot()
+                    .hosts
+                    .into_iter()
+                    .find(|h| h.id == *host)
+                    .map(|h| format!("{}@{}", h.username, h.address))
+                    .unwrap_or_else(|| host.to_string());
+                format!("{at}:{repo} ({})", branch_of(branch))
+            }
+            other => place_of(other),
+        }
+    }
+
+    /// Keeps the storage's password or secret key in the vault, and hands
+    /// back the storage to write down, without it.
+    fn adopt(&self, storage: &Storage) -> Result<Storage> {
+        if storage.needs_secret() {
+            let secret = storage.secret().map(str::to_owned);
+            self.vault.sync_change(|data| {
+                data.sync_secret = secret;
+                Ok(())
+            })?;
+        }
+        Ok(storage.without_secret())
     }
 
     // ---- the sealed local state ------------------------------------------------------
@@ -435,12 +533,21 @@ impl SyncEngine {
     fn forget_local(&self) -> Result<()> {
         let _ = std::fs::remove_file(self.dir.join(LOCAL_FILE));
         self.keystore.delete()?;
+        lock(&self.opened).take();
+        let _ = std::fs::remove_dir_all(self.dir.join("sync-cache"));
+        // The storage's password goes with the rest; a vault that is locked
+        // keeps it until the next sync is set up, which replaces it.
+        let _ = self.vault.sync_change(|data| {
+            data.sync_secret = None;
+            Ok(())
+        });
         self.save_setup(|s| {
             s.enabled = false;
             s.removed = false;
             s.storage = None;
             s.workspace = None;
             s.last_sync_at = None;
+            s.writes = None;
         })?;
         *lock(&self.view) = (Vec::new(), Vec::new());
         Ok(())
@@ -450,11 +557,13 @@ impl SyncEngine {
 
     /// What `storage` holds: Elti's sync already, or nothing yet.
     pub async fn inspect(&self, storage: &Storage) -> Result<Inspection> {
-        let transport = transport::open(storage)?;
+        let transport = self.transport(storage)?;
         let in_use = transport.manifest().await?.is_some();
+        let writes = transport.writes().await?;
         Ok(Inspection {
             in_use,
-            place: place_of(storage),
+            place: self.place_of(storage),
+            writes,
         })
     }
 
@@ -488,7 +597,7 @@ impl SyncEngine {
         self.ensure_off()?;
         self.vault.ensure_unlocked()?;
         let name = Self::check_name(name)?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         if transport.manifest().await?.is_some() {
             return Err(Error::coded(
                 "syncStorageInUse",
@@ -496,6 +605,7 @@ impl SyncEngine {
                 [],
             ));
         }
+        let writes = transport.writes().await?;
         let workspace = Uuid::new_v4();
         let content = crypto::generate_key();
         let key_id = new_key_id();
@@ -544,7 +654,15 @@ impl SyncEngine {
                 )?,
             )
             .await?;
-        transport.set_manifest(&manifest).await?;
+        if let Err(e) = transport.set_manifest(&manifest, None).await {
+            // Written all the same, its answer lost and the read after it
+            // failed too: what is there, read once more, decides. Failing
+            // here would leave a sync in the storage whose phrase nobody saw.
+            if transport.manifest().await.ok().flatten().as_ref() != Some(&manifest) {
+                return Err(e);
+            }
+        }
+        let storage = self.adopt(&storage)?;
         self.write_local(&local)?;
         self.save_setup(|s| {
             s.enabled = true;
@@ -552,6 +670,7 @@ impl SyncEngine {
             s.name = name;
             s.storage = Some(storage);
             s.workspace = Some(workspace);
+            s.writes = writes;
         })?;
         drop(run);
         self.sync_now().await;
@@ -568,7 +687,7 @@ impl SyncEngine {
         self.vault.ensure_unlocked()?;
         let name = Self::check_name(name)?;
         let recovery = KeyPair::from_secret(*keys::from_phrase(phrase)?);
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let manifest = existing(transport.as_ref()).await?;
         let wrong = || {
             Error::coded(
@@ -619,6 +738,8 @@ impl SyncEngine {
                 )?,
             )
             .await?;
+        let writes = transport.writes().await?;
+        let storage = self.adopt(&storage)?;
         self.write_local(&local)?;
         self.save_setup(|s| {
             s.enabled = true;
@@ -627,6 +748,7 @@ impl SyncEngine {
             s.storage = Some(storage);
             s.workspace = Some(manifest.workspace);
             s.last_sync_at = None;
+            s.writes = writes;
         })
     }
 
@@ -636,7 +758,7 @@ impl SyncEngine {
         self.ensure_off()?;
         self.vault.ensure_unlocked()?;
         let name = Self::check_name(name)?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         existing(transport.as_ref()).await?;
         // A request left by an earlier try goes first.
         self.pair_cancel().await;
@@ -695,7 +817,7 @@ impl SyncEngine {
                     [],
                 ));
             }
-            let transport = transport::open(&storage)?;
+            let transport = self.transport(&storage)?;
             if let Some(answer) = transport.mail(&format!("{id}.resp")).await? {
                 return self.pair_accept(transport.as_ref(), &answer).await;
             }
@@ -760,7 +882,7 @@ impl SyncEngine {
         lock(&self.approving).take();
         let joining = lock(&self.joining).take();
         if let Some(joining) = joining
-            && let Ok(transport) = transport::open(&joining.storage)
+            && let Ok(transport) = self.transport(&joining.storage)
         {
             let _ = transport
                 .drop_mail(&format!("{}.req", joining.code.id))
@@ -773,7 +895,7 @@ impl SyncEngine {
     pub async fn pair_lookup(&self, code: &str) -> Result<PairingAsk> {
         let code = PairingCode::parse(code)?;
         let storage = self.storage_on()?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let key = code.key()?;
         let name = format!("{}.req", code.id);
         let looking = self.lookup_for.load(std::sync::atomic::Ordering::Relaxed);
@@ -826,7 +948,7 @@ impl SyncEngine {
         let _run = self.running.lock().await;
         let Approving { code, request } = lock(&self.approving).take().ok_or(Error::Cancelled)?;
         let storage = self.storage_on()?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let local = self.read_local()?;
         let manifest = existing(transport.as_ref()).await?;
         let content = local
@@ -907,7 +1029,7 @@ impl SyncEngine {
         }
         let me = setup.device;
         let mut local = self.read_local()?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let mut manifest = existing(transport.as_ref()).await?;
         if Some(manifest.workspace) != setup.workspace {
             return Err(Error::coded(
@@ -1003,6 +1125,7 @@ impl SyncEngine {
                 .collect();
 
             Self::trim_journal(&mut local, me);
+            forget_tombstones(&mut local, me);
             local.revision += 1;
             let snapshot = seal_snapshot(&local, &manifest, me, &content)?;
             match transport.push(me, snapshot, local.base.as_deref()).await? {
@@ -1148,6 +1271,9 @@ impl SyncEngine {
             .collect();
         let found = local.replica.merge(&body.replica);
         local.seen_devices.insert(header.device, body.synced_at);
+        local
+            .device_seen
+            .insert(header.device, body.replica.seen.clone());
         // Into the journal, which syncs with the rest: a conflict is noticed
         // by the first device that merges both writes, and shown on all.
         for conflict in found {
@@ -1469,7 +1595,7 @@ impl SyncEngine {
                 ));
             }
             let storage = self.storage_on()?;
-            let transport = transport::open(&storage)?;
+            let transport = self.transport(&storage)?;
             let mut local = self.read_local()?;
             let manifest = existing(transport.as_ref()).await?;
             let own = KeyPair::from_secret(keys::from_b64_key(&local.device_secret)?);
@@ -1503,6 +1629,7 @@ impl SyncEngine {
                 .await?;
             transport.remove_device(device).await?;
             local.seen_devices.remove(&device);
+            local.device_seen.remove(&device);
             self.write_local(&local)?;
             self.remember_view(&local);
         }
@@ -1558,7 +1685,22 @@ impl SyncEngine {
         local.revision += 1;
         let snapshot = seal_snapshot(local, &manifest, me, &content)?;
         transport.push(me, snapshot, local.base.as_deref()).await?;
-        transport.set_manifest(&manifest).await?;
+        if let Err(e) = transport.set_manifest(&manifest, Some(old)).await {
+            // The write may have landed all the same (its answer lost, the
+            // read after it failed). The new key's envelopes go only when
+            // the storage really holds another device's manifest: dropped
+            // while the manifest names their key, they would stop sync on
+            // every device. Where that cannot be told, they stay (a few
+            // small files, harmless).
+            match transport.manifest().await {
+                Ok(Some(there)) if there == manifest => {}
+                Ok(Some(there)) if there.key_id != manifest.key_id => {
+                    let _ = transport.drop_envelopes(&manifest.key_id).await;
+                    return Err(e);
+                }
+                _ => return Err(e),
+            }
+        }
         transport.drop_envelopes(&old.key_id).await?;
         Ok(())
     }
@@ -1568,7 +1710,7 @@ impl SyncEngine {
         let _run = self.running.lock().await;
         self.vault.ensure_unlocked()?;
         let storage = self.storage_on()?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let mut local = self.read_local()?;
         let manifest = existing(transport.as_ref()).await?;
         let content = key_for(&local, &manifest.key_id)?;
@@ -1648,7 +1790,7 @@ impl SyncEngine {
 
     async fn say_goodbye(&self) -> Result<()> {
         let storage = self.storage_on()?;
-        let transport = transport::open(&storage)?;
+        let transport = self.transport(&storage)?;
         let mut local = self.read_local()?;
         let manifest = existing(transport.as_ref()).await?;
         let content = key_for(&local, &manifest.key_id)?;
@@ -1725,11 +1867,80 @@ async fn existing(transport: &dyn SyncTransport) -> Result<Manifest> {
     Ok(manifest)
 }
 
+/// Where nobody can be asked: a host key not known yet is refused, and so
+/// is a question for a password.
+struct Declines;
+
+#[async_trait::async_trait]
+impl Interaction for Declines {
+    async fn confirm_host_key(
+        &self,
+        _: crate::interaction::HostKeyRequest,
+    ) -> crate::interaction::HostKeyDecision {
+        crate::interaction::HostKeyDecision::Reject
+    }
+
+    async fn prompt(
+        &self,
+        _: crate::interaction::AuthPrompt,
+    ) -> Option<crate::interaction::PromptReply> {
+        None
+    }
+}
+
+/// Forgets the deleted records that every device still in the sync has
+/// seen deleted, as their latest snapshots say. A device in the sync whose
+/// snapshot this one has not read yet (one just added, one that never
+/// published) keeps them all.
+fn forget_tombstones(local: &mut Local, me: DeviceId) -> usize {
+    let mut vectors: Vec<&BTreeMap<DeviceId, u64>> = Vec::new();
+    for (id, object) in local.replica.live() {
+        if object.kind != DEVICE || object.value("revoked") == Some(&Value::Bool(true)) {
+            continue;
+        }
+        if *id == me {
+            continue;
+        }
+        match local.device_seen.get(id) {
+            Some(seen) => vectors.push(seen),
+            None => return 0,
+        }
+    }
+    let vectors: Vec<BTreeMap<DeviceId, u64>> = vectors.into_iter().cloned().collect();
+    let mine = local.replica.seen.clone();
+    local.replica.forget_deleted(|stamp| {
+        std::iter::once(&mine)
+            .chain(vectors.iter())
+            .all(|seen| seen.get(&stamp.device).copied().unwrap_or(0) >= stamp.seq)
+    })
+}
+
 fn place_of(storage: &Storage) -> String {
     match storage {
         Storage::Folder { path } => transport::FolderStore::open(path)
             .map(|f| f.root().display().to_string())
             .unwrap_or_else(|_| path.clone()),
+        Storage::WebDav { url, .. } => webdav::WebDavStore::place(url),
+        Storage::S3 {
+            endpoint,
+            region,
+            bucket,
+            prefix,
+            ..
+        } => s3::S3Store::place(&s3::S3Place {
+            endpoint,
+            region,
+            bucket,
+            prefix,
+        }),
+        Storage::Git { repo, branch, .. } => format!("{repo} ({})", branch_of(branch)),
+    }
+}
+
+fn branch_of(branch: &str) -> &str {
+    match branch.trim() {
+        "" => git::DEFAULT_BRANCH,
+        branch => branch,
     }
 }
 
@@ -1998,5 +2209,7 @@ pub fn default_device_name() -> String {
         .unwrap_or_else(|| "Elti".to_owned())
 }
 
+#[cfg(test)]
+mod live_tests;
 #[cfg(test)]
 mod tests;
