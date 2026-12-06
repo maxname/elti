@@ -2,10 +2,11 @@
 // release.yml calls the site's deploy hook after each publication.
 
 import { setTimeout as delay } from "node:timers/promises";
-import fixture from "./fixtures/release.json" with { type: "json" };
+import fixture from "./fixtures/release-info.json" with { type: "json" };
 
 export const REPO = "maxname/elti";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
+const LATEST_INFO = `${RELEASES_URL}/latest/download/release-info.json`;
 const LATEST_MANIFEST = `${RELEASES_URL}/latest/download/latest.json`;
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-\d+)?$/;
@@ -216,30 +217,84 @@ function fromAssets(manifest: Manifest, sumsText: string): Release {
   if (updates.length === 0 || updates.some((entry) => !entry?.url || !urls.has(entry.url))) {
     throw new Error("latest.json and SHA256SUMS disagree on the updater files");
   }
+  return fromFiles(
+    version,
+    typeof manifest.pub_date === "string" && Number.isFinite(Date.parse(manifest.pub_date)) ? manifest.pub_date : "",
+    [],
+    [...sums].map(([name, sha256]) => ({ name, sha256, size: null })),
+    "SHA256SUMS",
+  );
+}
+
+type ReleaseFile = Pick<Download, "name" | "size" | "sha256">;
+
+function fromFiles(version: string, date: string, unsigned: Os[], files: ReleaseFile[], source: string): Release {
+  const tag = `v${version}`;
+  const base = `${RELEASES_URL}/download/${tag}`;
   const downloads: Download[] = [];
-  for (const [name, sha256] of sums) {
+  for (const file of files) {
     // Match the bundle names in release.yml, including the RPM's different prefix.
+    const { name } = file;
     if (!/^[\w.+-]+$/.test(name) || !(name.startsWith(`Elti_${version}_`) || name.startsWith(`Elti-${version}-`))) continue;
     const what = classifyAsset(name);
-    if (what) downloads.push({ ...what, name, size: null, url: assetUrl(name), sha256 });
+    if (what) downloads.push({ ...what, ...file, url: `${base}/${encodeURIComponent(name)}` });
   }
-  if (downloads.length === 0) throw new Error("SHA256SUMS has no installers for the version in latest.json");
+  if (downloads.length === 0) throw new Error(`${source} has no installers for Elti ${version}`);
   return {
     version,
     tag,
-    date: typeof manifest.pub_date === "string" && Number.isFinite(Date.parse(manifest.pub_date)) ? manifest.pub_date : "",
+    date,
     url: `${RELEASES_URL}/tag/${tag}`,
     downloads: sortDownloads(downloads),
-    sums: assetUrl("SHA256SUMS"),
-    unsigned: [],
+    sums: `${base}/SHA256SUMS`,
+    unsigned,
   };
+}
+
+interface ReleaseInfo {
+  version?: unknown;
+  date?: unknown;
+  unsigned?: unknown;
+  assets?: unknown;
+}
+
+function fromInfo(info: ReleaseInfo): Release {
+  if (
+    typeof info?.version !== "string" || !VERSION.test(info.version) ||
+    typeof info.date !== "string" || !Number.isFinite(Date.parse(info.date)) ||
+    !Array.isArray(info.unsigned) || info.unsigned.some((os) => !OSES.includes(os)) ||
+    !Array.isArray(info.assets)
+  ) {
+    throw new Error("release-info.json has invalid release metadata");
+  }
+
+  const assets: ReleaseFile[] = [];
+  const names = new Set<string>();
+  for (const asset of info.assets) {
+    if (
+      typeof asset?.name !== "string" || !asset.name || names.has(asset.name) ||
+      !Number.isSafeInteger(asset.size) || asset.size <= 0 ||
+      typeof asset.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(asset.sha256)
+    ) {
+      throw new Error("release-info.json has an invalid or duplicate asset");
+    }
+    names.add(asset.name);
+    assets.push({ name: asset.name, size: asset.size, sha256: asset.sha256.toLowerCase() });
+  }
+  return fromFiles(info.version, info.date, info.unsigned, assets, "release-info.json");
+}
+
+class HttpError extends Error {
+  constructor(url: string, readonly status: number) {
+    super(`${url} returned HTTP ${status}`);
+  }
 }
 
 async function request(get: Fetch, url: string, headers?: HeadersInit): Promise<Response> {
   const response = await get(url, { headers, signal: AbortSignal.timeout(10_000) });
   if (response.status !== 200) {
     await response.body?.cancel();
-    throw new Error(`${url} returned HTTP ${response.status}`);
+    throw new HttpError(url, response.status);
   }
   return response;
 }
@@ -269,9 +324,22 @@ export async function loadLatestRelease({
   backoff = 250,
   log = (message) => console.warn(`[releases] ${message}`),
 }: LoadOptions = {}): Promise<Release> {
-  if (useFixture) return fromAssets(fixture.manifest, fixture.sums.join("\n"));
+  if (useFixture) return fromInfo(fixture);
 
   const failures: string[] = [];
+  try {
+    const info = await retry(async () => {
+      try {
+        return fromInfo(await (await request(get, LATEST_INFO)).json());
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
+    }, backoff);
+    if (info) return info;
+  } catch (error) {
+    failures.push(`GitHub release-info.json: ${error}`);
+  }
   let release: Release | undefined;
   try {
     release = await retry(async () => {

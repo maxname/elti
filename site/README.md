@@ -10,7 +10,7 @@ pnpm --dir site dev              # live preview
 
 Node 24 (`.node-version`). Building needs neither Rust nor Tauri. The build also checks every internal link (starlight-links-validator).
 
-The download page reads `latest.json` and `SHA256SUMS` from GitHub Releases. The build fails if release data is unavailable after retries. An optional `GITHUB_TOKEN` enables the GitHub API as a fallback and supplies file sizes and signing notes for the same release. For local builds and CI without network access, use `ELTI_RELEASE_FIXTURE=1 pnpm --dir site build` to use the bundled snapshot.
+The download page reads `release-info.json` from GitHub Releases. Older releases use `latest.json` and `SHA256SUMS`. An optional `GITHUB_TOKEN` enables the GitHub API as a fallback and supplies file sizes and signing notes for older releases. The build fails if release data is unavailable after retries. For local builds and CI without network access, use `ELTI_RELEASE_FIXTURE=1 pnpm --dir site build` to use the bundled snapshot.
 
 ## Where things are
 

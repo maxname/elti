@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import fixture from "./fixtures/release.json" with { type: "json" };
+import releaseInfo from "./fixtures/release-info.json" with { type: "json" };
 
 import {
   type GitHubRelease,
@@ -157,22 +158,56 @@ describe("sizes and dates", () => {
 });
 
 describe("reading the latest release", () => {
+  const INFO = "https://github.com/maxname/elti/releases/latest/download/release-info.json";
   const MANIFEST = "https://github.com/maxname/elti/releases/latest/download/latest.json";
   const SUMS_URL = "https://github.com/maxname/elti/releases/download/v0.1.1/SHA256SUMS";
   const API = "https://api.github.com/repos/maxname/elti/releases/latest";
   const answer = (body: unknown, status = 200) =>
     new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
   const cdn = (url: string) => {
+    if (url === INFO) return answer("Not found", 404);
     if (url === MANIFEST) return answer(fixture.manifest);
     if (url === SUMS_URL) return answer(fixture.sums.join("\n"));
     throw new Error(`Unexpected URL: ${url}`);
   };
   const options = { token: "", useFixture: false, backoff: 0, log: () => {} };
 
-  it("uses the CDN by default and includes installers that are absent from the updater manifest", async () => {
+  it("reads sizes and signing notes from release-info.json without using the API", async () => {
+    const fetch = vi.fn(async (_url: string) => answer(releaseInfo));
+    const release = await loadLatestRelease({ ...options, fetch });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO]);
+    expect(release).toMatchObject({
+      date: releaseInfo.date,
+      unsigned: ["macos", "windows"],
+      sums: SUMS_URL,
+    });
+    const asset = releaseInfo.assets.find(({ name }) => name.endsWith("_x64-setup.exe"))!;
+    expect(primaryDownload(release, "windows")).toMatchObject({
+      ...asset,
+      url: SUMS_URL.replace("SHA256SUMS", asset.name),
+    });
+    expect(release.downloads).toHaveLength(9);
+  });
+
+  it("retries release-info.json when a server error interrupts delivery", async () => {
+    const fetch = vi.fn(async (_url: string) => answer(releaseInfo));
+    fetch.mockResolvedValueOnce(answer("Unavailable", 503));
+    expect((await loadLatestRelease({ ...options, fetch })).date).toBe(releaseInfo.date);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, INFO]);
+  });
+
+  it("falls back to the legacy assets if release-info.json stays invalid", async () => {
+    const incomplete = { ...releaseInfo, assets: [{ ...releaseInfo.assets[0], sha256: null }] };
+    const fetch = vi.fn(async (url: string) => url === INFO ? answer(incomplete) : cdn(url));
+    const release = await loadLatestRelease({ ...options, fetch });
+    expect(release.date).toBe(fixture.manifest.pub_date);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, INFO, INFO, MANIFEST, SUMS_URL]);
+  });
+
+  it("also lists installers absent from the updater manifest for an older release", async () => {
     const fetch = vi.fn(async (url: string) => cdn(url));
     const release = await loadLatestRelease({ ...options, fetch });
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, SUMS_URL]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, MANIFEST, SUMS_URL]);
     expect(release).toMatchObject({ version: "0.1.1", date: fixture.manifest.pub_date, sums: SUMS_URL });
     expect(release.downloads).toHaveLength(9);
     expect(primaryDownload(release, "macos")).toMatchObject({
@@ -197,13 +232,13 @@ describe("reading the latest release", () => {
       return cdn(url);
     });
     expect((await loadLatestRelease({ ...options, fetch })).version).toBe("0.1.1");
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, SUMS_URL, MANIFEST, SUMS_URL]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, MANIFEST, MANIFEST, SUMS_URL, MANIFEST, SUMS_URL]);
   });
 
   it("fails the build when the checksum list omits a file from the manifest", async () => {
     const fetch = vi.fn(async (url: string) => url === SUMS_URL ? answer(fixture.sums.slice(0, -1).join("\n")) : cdn(url));
     await expect(loadLatestRelease({ ...options, fetch })).rejects.toThrow(/after 3 attempts.*disagree.*ELTI_RELEASE_FIXTURE=1/);
-    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(fetch).toHaveBeenCalledTimes(7);
   });
 
   it("can build when the CDN metadata has no date", async () => {
@@ -214,7 +249,7 @@ describe("reading the latest release", () => {
   it("fails rather than silently publishing when access is denied and no token is configured", async () => {
     const fetch = vi.fn(async (_url: string) => answer("Forbidden", 403));
     await expect(loadLatestRelease({ ...options, fetch })).rejects.toThrow(/HTTP 403/);
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, MANIFEST]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, INFO, INFO, MANIFEST, MANIFEST, MANIFEST]);
   });
 
   it("falls back to the authenticated API when the CDN is unavailable", async () => {
@@ -227,7 +262,7 @@ describe("reading the latest release", () => {
       return answer(RELEASE);
     });
     expect((await loadLatestRelease({ ...options, token: "test-token", fetch })).version).toBe("0.2.0");
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, MANIFEST, API]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([INFO, INFO, INFO, MANIFEST, MANIFEST, MANIFEST, API]);
   });
 
   it("keeps the CDN release when API metadata is for another tag or the API returns 403", async () => {
@@ -259,7 +294,9 @@ describe("reading the latest release", () => {
 
   it("uses the offline fixture only when selected, even if a token is configured", async () => {
     const fetch = vi.fn();
-    expect((await loadLatestRelease({ ...options, useFixture: true, token: "test-token", fetch })).version).toBe("0.1.1");
+    expect(await loadLatestRelease({ ...options, useFixture: true, token: "test-token", fetch })).toMatchObject({
+      version: "0.1.1", unsigned: ["macos", "windows"],
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 });
