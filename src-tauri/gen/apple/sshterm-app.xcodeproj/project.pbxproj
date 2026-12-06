@@ -20,6 +20,7 @@
 		EEA96F9FE94E17095A048FE8 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 201D7B6EC8F531C0168FF6F3 /* UIKit.framework */; };
 		FBE62941C849719A954FC174 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DBDED26C43308DC0A0E016C /* Security.framework */; };
 		6C420A8C52FBC28EDBA52303 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */; };
+		7E1A9C0B5D3F2A4E6B8C0D20 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7E1A9C0B5D3F2A4E6B8C0D1F /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -61,6 +62,7 @@
 		F2E95174175ABEA99BC8EE07 /* menu.rs */ = {isa = PBXFileReference; path = menu.rs; sourceTree = "<group>"; };
 		FFACE393F012DEC16614FF8C /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		7E1A9C0B5D3F2A4E6B8C0D1F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +161,7 @@
 			children = (
 				CC0451E3477F5F4B49746F68 /* Info.plist */,
 				987D7CF5FF2919A1716B955B /* InfoPlist.xcstrings */,
+				7E1A9C0B5D3F2A4E6B8C0D1F /* PrivacyInfo.xcprivacy */,
 				A3B735BD01977F5B112F81F3 /* sshterm-app_iOS.entitlements */,
 			);
 			path = "sshterm-app_iOS";
@@ -263,6 +266,7 @@
 				E8CED900DB2E161A799CF499 /* LaunchScreen.storyboard in Resources */,
 				C3C11CD3171E386834247F9F /* assets in Resources */,
 				6C420A8C52FBC28EDBA52303 /* InfoPlist.xcstrings in Resources */,
+				7E1A9C0B5D3F2A4E6B8C0D20 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

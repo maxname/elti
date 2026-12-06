@@ -8,7 +8,18 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 
 import { fit, plainText, token, whatToTest } from "./appstore-connect.mjs";
-import { checkBuiltApp, checkIcons, checkInfoSources, checkMetadata, checkSources, jpegSize, parsePlist } from "./ios-check.mjs";
+import {
+  REQUIRED_REASONS,
+  checkBuiltApp,
+  checkIcons,
+  checkInfoSources,
+  checkManifestInProject,
+  checkMetadata,
+  checkPrivacyManifest,
+  checkSources,
+  jpegSize,
+  parsePlist,
+} from "./ios-check.mjs";
 
 const root = join(import.meta.dirname, "..", "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -94,6 +105,37 @@ describe("the iOS app's sources", () => {
   });
 });
 
+describe("the privacy manifest", () => {
+  const manifest = () => parsePlist(read("src-tauri/gen/apple/sshterm-app_iOS/PrivacyInfo.xcprivacy"));
+
+  it("tracks nothing, collects nothing and gives a reason for every required-reason API", () => {
+    expect(checkPrivacyManifest(manifest())).toEqual([]);
+    expect(manifest().NSPrivacyAccessedAPITypes.map((t) => t.NSPrivacyAccessedAPIType)).toEqual(Object.keys(REQUIRED_REASONS));
+  });
+
+  it("names what is wrong", () => {
+    const wrong = {
+      NSPrivacyTracking: true,
+      NSPrivacyCollectedDataTypes: [{ NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeCrashData" }],
+      NSPrivacyAccessedAPITypes: [{ NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp", NSPrivacyAccessedAPITypeReasons: ["C617.1"] }],
+    };
+    expect(checkPrivacyManifest(wrong)).toEqual([
+      "PrivacyInfo.xcprivacy: NSPrivacyTracking is not false",
+      expect.stringContaining("NSPrivacyCollectedDataTypes is not empty"),
+      "PrivacyInfo.xcprivacy: NSPrivacyAccessedAPICategoryFileTimestamp has no reason 3B52.1",
+      "PrivacyInfo.xcprivacy: no NSPrivacyAccessedAPICategorySystemBootTime",
+    ]);
+  });
+
+  it("is a resource of the app in the Xcode project, and xcodegen would bundle it too", () => {
+    const pbxproj = read("src-tauri/gen/apple/sshterm-app.xcodeproj/project.pbxproj");
+    expect(checkManifestInProject(pbxproj)).toEqual([]);
+    expect(checkManifestInProject(pbxproj.replace(/^.*PrivacyInfo\.xcprivacy in Resources \*\/,\n/m, ""))).toEqual([expect.stringContaining("not in the app's Resources")]);
+    const app = YAML.parse(read("src-tauri/gen/apple/project.yml")).targets["sshterm-app_iOS"];
+    expect(app.sources.map((s) => (typeof s === "string" ? s : s.path))).toContain("sshterm-app_iOS");
+  });
+});
+
 describe("a built iOS app", () => {
   const good = {
     CFBundleIdentifier: "sh.elti.app",
@@ -106,7 +148,7 @@ describe("a built iOS app", () => {
     "CFBundleIcons~ipad": { CFBundlePrimaryIcon: { CFBundleIconName: "AppIcon" } },
     UIDeviceFamily: [1, 2],
   };
-  const folder = { lproj: ["en.lproj", "ru.lproj", "zh-Hans.lproj"], files: ["Assets.car", "Info.plist", "Elti"] };
+  const folder = { lproj: ["en.lproj", "ru.lproj", "zh-Hans.lproj"], files: ["Assets.car", "Info.plist", "PrivacyInfo.xcprivacy", "Elti"] };
 
   it("passes with the keys, the languages, the compiled icon and the build number", () => {
     expect(checkBuiltApp(good, { ...folder, version: "0.1.1", build: 42 })).toEqual([]);
@@ -120,6 +162,7 @@ describe("a built iOS app", () => {
       expect.stringContaining("zh-Hans.lproj"),
       expect.stringContaining("CFBundleIcons has no primary icon"),
       expect.stringContaining("Assets.car"),
+      expect.stringContaining("PrivacyInfo.xcprivacy is missing"),
       "CFBundleShortVersionString is 0.1.1, not 0.1.2",
       "CFBundleVersion is 42, not 7",
     ]);
