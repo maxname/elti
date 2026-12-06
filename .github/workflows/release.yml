@@ -355,11 +355,14 @@ jobs:
         shell: bash
         run: node scripts/release/no-account.mjs
 
-      # With a Developer ID: the app, and the copy of it inside the .dmg, have
-      # to pass Gatekeeper as a download would (signature, notarization, the
-      # ticket stapled), or the build is not released. The .dmg itself is
-      # checked too and its result shown.
-      - name: Check the macOS signature
+      # With a Developer ID: Tauri notarizes the app, and the .dmg it is put
+      # in is notarized here and the ticket stapled to it, so that the
+      # download itself passes Gatekeeper offline too. Then the app, the
+      # copy of it inside the .dmg and the .dmg have to pass Gatekeeper as a
+      # download would (signature, notarization, the ticket stapled), or the
+      # build is not released. Without the App Store Connect key they are
+      # only signed, and the checks of notarization are shown, not required.
+      - name: Notarize the .dmg and check the macOS signature
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
         run: |
           set -u
@@ -384,11 +387,25 @@ jobs:
           status=0
           check "$(find "$mount" -maxdepth 1 -name '*.app' | head -n 1)" || status=1
           hdiutil detach "$mount" > /dev/null || true
-          echo "== $dmg (shown only)"
-          codesign --verify --strict --verbose=2 "$dmg" || true
-          spctl --assess --type open --context context:primary-signature -vv "$dmg" || true
-          xcrun stapler validate "$dmg" || true
-          exit $status
+          [ "$status" = 0 ] || exit 1
+          echo "== $dmg"
+          codesign --verify --strict --verbose=2 "$dmg" || { echo "::error::codesign --verify failed for $dmg"; exit 1; }
+          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+            out="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m --output-format json)" || true
+            echo "$out"
+            id="$(printf '%s' "$out" | plutil -extract id raw -o - - 2>/dev/null || true)"
+            state="$(printf '%s' "$out" | plutil -extract status raw -o - - 2>/dev/null || true)"
+            if [ "$state" != Accepted ]; then
+              [ -n "$id" ] && xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+              echo "::error::Notarization of $dmg ended with status '${state:-none}'"
+              exit 1
+            fi
+            xcrun stapler staple "$dmg" || { echo "::error::Could not staple the ticket to $dmg"; exit 1; }
+            xcrun stapler validate "$dmg" || { echo "::error::No notarization ticket stapled to $dmg"; exit 1; }
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" || { echo "::error::Gatekeeper (spctl --assess) refuses $dmg"; exit 1; }
+          else
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" || true
+          fi
 
       - name: Collect the files
         shell: bash

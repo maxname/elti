@@ -15,7 +15,7 @@ description: "在 macOS、Windows、Linux、iOS 或 Android 上安装 Elti，并
 | Android | `Elti_<version>_android.apk`：在手机上打开并允许安装 | Android 8.0 或更高版本 |
 | iOS / iPadOS | [从源代码构建](/zh/docs/mobile/) | iOS 16 或 iPadOS 16 及更高版本，需要装有 Xcode 的 Mac |
 
-在版本签名之前，macOS 和 Windows 会在首次启动前询问：在 Mac 上，先打开一次 Elti，然后前往 **系统设置 › 隐私与安全性 › 仍要打开**；在 Windows 上，在 SmartScreen 窗口中点击 **更多信息 › 仍要运行**。下载页面会说明当前版本是否需要这样做。
+从 0.2.0 起，macOS 应用已使用 Apple Developer ID 签名并经过公证，可像其他应用一样直接打开。在 Windows 版本签名之前，Windows 可能会在首次启动前询问：在 SmartScreen 窗口中点击 **更多信息 › 仍要运行**。下载页面会说明当前版本是否需要这样做。
 
 桌面版可检查更新，在你确认后安装。Android 版直接安装新版 APK 即可更新。
 

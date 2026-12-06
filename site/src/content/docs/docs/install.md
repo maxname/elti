@@ -15,7 +15,7 @@ The [download page](/download/) has the latest public installers, with its check
 | Android | `Elti_<version>_android.apk`: open it on the phone and allow the install | Android 8.0 or later |
 | iOS / iPadOS | [Build from source](/docs/mobile/) | iOS 16 or iPadOS 16 or later, Mac with Xcode |
 
-Until the builds are signed, macOS and Windows ask before the first start: on a Mac, open Elti once, then **System Settings › Privacy & Security › Open Anyway**; on Windows, **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
+From 0.2.0 the macOS app is signed with an Apple Developer ID and notarized, so it opens like any other app. Until the Windows builds are signed, Windows may ask before the first start: **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
 
 Desktop builds can check for updates and install them with your approval. Install newer Android APKs over the current version.
 

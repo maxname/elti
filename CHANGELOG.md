@@ -39,6 +39,7 @@ Phone
 
 Desktop and installing
 
+- The macOS app and its .dmg are signed with an Apple Developer ID and notarized: macOS opens them without asking to allow them in Privacy & Security.
 - A tray menu on Linux (on desktops with AppIndicator or StatusNotifierItem): tunnels started and stopped, open sessions, and the tunnels kept running after the window is closed.
 - Packages for Homebrew (`brew install --cask maxname/elti/elti`), WinGet, Flathub and AUR are made from each release.
 - elti.sh: a sourced comparison of Elti with Termius, Tabby and Royal TSX, and the import guides in Simplified Chinese.
