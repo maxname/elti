@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import fixture from "./fixtures/release.json" with { type: "json" };
 
 import {
   type GitHubRelease,
@@ -23,7 +22,6 @@ const HASH = (c: string) => c.repeat(64);
 
 const RELEASE: GitHubRelease = {
   tag_name: "v0.2.0",
-  html_url: "https://github.com/maxname/elti/releases/tag/v0.2.0",
   published_at: "2026-12-04T09:12:00Z",
   body: "Elti 0.2.0…\n\n<!-- unsigned: macos windows -->",
   assets: [
@@ -146,6 +144,7 @@ describe("the browser's system", () => {
 
 describe("sizes and dates", () => {
   it("are written for each language", () => {
+    expect(formatSize(null, "en")).toBe("");
     expect(formatSize(84_200_000, "en")).toBe("84 MB");
     expect(formatSize(6_900_000, "en")).toBe("6.9 MB");
     expect(formatSize(6_900_000, "ru")).toBe("6,9 МБ");
@@ -158,54 +157,109 @@ describe("sizes and dates", () => {
 });
 
 describe("reading the latest release", () => {
-  const dirs: string[] = [];
-  const cacheFile = () => {
-    const dir = mkdtempSync(join(tmpdir(), "elti-site-"));
-    dirs.push(dir);
-    return join(dir, "cache", "latest.json");
+  const MANIFEST = "https://github.com/maxname/elti/releases/latest/download/latest.json";
+  const SUMS_URL = "https://github.com/maxname/elti/releases/download/v0.1.1/SHA256SUMS";
+  const API = "https://api.github.com/repos/maxname/elti/releases/latest";
+  const answer = (body: unknown, status = 200) =>
+    new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+  const cdn = (url: string) => {
+    if (url === MANIFEST) return answer(fixture.manifest);
+    if (url === SUMS_URL) return answer(fixture.sums.join("\n"));
+    throw new Error(`Unexpected URL: ${url}`);
   };
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  });
-  const answer = (body: unknown, status = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
-  const quiet = () => {};
+  const options = { token: "", useFixture: false, backoff: 0, log: () => {} };
 
-  it("asks GitHub, reads SHA256SUMS for what GitHub has no checksum for, and keeps the answer", async () => {
-    const fetch = vi.fn(async (url: string) => (url.endsWith("/SHA256SUMS") ? answer(SUMS) : answer(RELEASE)));
-    const file = cacheFile();
-    const release = await loadLatestRelease({ fetch, cacheFile: file, now: () => 1000, log: quiet });
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["https://api.github.com/repos/maxname/elti/releases/latest", `${BASE}/SHA256SUMS`]);
-    expect(release?.version).toBe("0.2.0");
-    expect(release?.downloads.find((d) => d.kind === "dmg")?.sha256).toBe(HASH("b"));
-    expect(JSON.parse(readFileSync(file, "utf8")).release.version).toBe("0.2.0");
-
-    // Within ten minutes the kept answer is used.
-    const again = vi.fn();
-    expect((await loadLatestRelease({ fetch: again, cacheFile: file, now: () => 2000, log: quiet }))?.version).toBe("0.2.0");
-    expect(again).not.toHaveBeenCalled();
-  });
-
-  it("says there is nothing yet when there is no release", async () => {
-    const fetch = vi.fn(async () => answer({ message: "Not Found" }, 404));
-    expect(await loadLatestRelease({ fetch, cacheFile: null, log: quiet })).toBeNull();
-  });
-
-  it("falls back to the answer kept before when GitHub does not answer", async () => {
-    const file = cacheFile();
-    await loadLatestRelease({ fetch: async (url) => (url.endsWith("SHA256SUMS") ? answer(SUMS) : answer(RELEASE)), cacheFile: file, now: () => 0, log: quiet });
-    const log = vi.fn();
-    const limited = vi.fn(async () => answer({ message: "API rate limit exceeded" }, 403));
-    const release = await loadLatestRelease({ fetch: limited, cacheFile: file, now: () => 60 * 60 * 1000, log });
-    expect(release?.version).toBe("0.2.0");
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("using the one read before"));
-  });
-
-  it("never fails the build", async () => {
-    const down = vi.fn(async () => {
-      throw new TypeError("fetch failed");
+  it("uses the CDN by default and includes installers that are absent from the updater manifest", async () => {
+    const fetch = vi.fn(async (url: string) => cdn(url));
+    const release = await loadLatestRelease({ ...options, fetch });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, SUMS_URL]);
+    expect(release).toMatchObject({ version: "0.1.1", date: fixture.manifest.pub_date, sums: SUMS_URL });
+    expect(release.downloads).toHaveLength(9);
+    expect(primaryDownload(release, "macos")).toMatchObject({
+      name: "Elti_0.1.1_universal.dmg",
+      sha256: fixture.sums.find((line) => line.endsWith(".dmg"))?.split(" ")[0],
+      size: null,
     });
-    expect(await loadLatestRelease({ fetch: down, cacheFile: null, log: quiet })).toBeNull();
-    const broken = vi.fn(async () => answer("<html>", 200));
-    expect(await loadLatestRelease({ fetch: broken, cacheFile: null, log: quiet })).toBeNull();
+    expect(primaryDownload(release, "android")?.url).toBe(SUMS_URL.replace("SHA256SUMS", "Elti_0.1.1_android.apk"));
+  });
+
+  it("retries a 403 and an interrupted response body", async () => {
+    let calls = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (url === MANIFEST && ++calls === 1) return answer("Forbidden", 403);
+      if (url === SUMS_URL && calls === 2) {
+        return new Response(new ReadableStream({
+          start(stream) {
+            stream.error(new TypeError("connection closed"));
+          },
+        }));
+      }
+      return cdn(url);
+    });
+    expect((await loadLatestRelease({ ...options, fetch })).version).toBe("0.1.1");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, SUMS_URL, MANIFEST, SUMS_URL]);
+  });
+
+  it("fails the build when the checksum list omits a file from the manifest", async () => {
+    const fetch = vi.fn(async (url: string) => url === SUMS_URL ? answer(fixture.sums.slice(0, -1).join("\n")) : cdn(url));
+    await expect(loadLatestRelease({ ...options, fetch })).rejects.toThrow(/after 3 attempts.*disagree.*ELTI_RELEASE_FIXTURE=1/);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("can build when the CDN metadata has no date", async () => {
+    const fetch = async (url: string) => url === MANIFEST ? answer({ ...fixture.manifest, pub_date: null }) : cdn(url);
+    expect((await loadLatestRelease({ ...options, fetch })).date).toBe("");
+  });
+
+  it("fails rather than silently publishing when access is denied and no token is configured", async () => {
+    const fetch = vi.fn(async (_url: string) => answer("Forbidden", 403));
+    await expect(loadLatestRelease({ ...options, fetch })).rejects.toThrow(/HTTP 403/);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, MANIFEST]);
+  });
+
+  it("falls back to the authenticated API when the CDN is unavailable", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== API) {
+        expect(init?.headers).toBeUndefined();
+        return answer("Unavailable", 503);
+      }
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-token");
+      return answer(RELEASE);
+    });
+    expect((await loadLatestRelease({ ...options, token: "test-token", fetch })).version).toBe("0.2.0");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([MANIFEST, MANIFEST, MANIFEST, API]);
+  });
+
+  it("keeps the CDN release when API metadata is for another tag or the API returns 403", async () => {
+    const log = vi.fn();
+    for (const forbidden of [false, true]) {
+      const fetch = async (url: string) => {
+        if (url !== API) return cdn(url);
+        return forbidden ? answer("API rate limit exceeded", 403) : answer(RELEASE);
+      };
+      const release = await loadLatestRelease({ ...options, token: "test-token", fetch, log });
+      expect(release.version).toBe("0.1.1");
+      expect(release.downloads[0].size).toBeNull();
+    }
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("HTTP 403"));
+  });
+
+  it("adds file sizes and signing notes from the API for the same tag", async () => {
+    const name = "Elti_0.1.1_universal.dmg";
+    const fetch = async (url: string) => url === API ? answer({
+      ...RELEASE,
+      tag_name: "v0.1.1",
+      assets: [{ name, size: 15_400_000, browser_download_url: SUMS_URL.replace("SHA256SUMS", name) }],
+    }) : cdn(url);
+    const release = await loadLatestRelease({ ...options, token: "test-token", fetch });
+    expect(release).toMatchObject({ date: RELEASE.published_at, unsigned: ["macos", "windows"] });
+    expect(release.downloads).toHaveLength(9);
+    expect(release.downloads.find((file) => file.name === name)?.size).toBe(15_400_000);
+  });
+
+  it("uses the offline fixture only when selected, even if a token is configured", async () => {
+    const fetch = vi.fn();
+    expect((await loadLatestRelease({ ...options, useFixture: true, token: "test-token", fetch })).version).toBe("0.1.1");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
