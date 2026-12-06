@@ -58,6 +58,15 @@ const RECHECK: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_millis(300);
 /// How many containers are asked about bash at once.
 const PROBES_AT_ONCE: usize = 4;
+/// What a shell in a container ends with when the container stops under
+/// it: when a container's first process ends, every other one in it is
+/// killed (SIGKILL, 128 + 9).
+pub(crate) const KILLED_WITH_ITS_CONTAINER: u32 = 137;
+/// How long a container whose shell was killed may still say it runs: the
+/// engine tells the end of an `exec` before it has put down the end of
+/// its container. Waited out only when the container did not stop at all
+/// (the shell alone was killed).
+const STOP_TOLD_WITHIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -460,6 +469,9 @@ pub trait Engines: Send + Sync {
     /// A message for each change to the engine's containers, until it stops
     /// telling (it went away). `None` when it cannot tell at all.
     async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>>;
+    /// Returns once the engine says the container is not running (at once
+    /// when it is not), or cannot tell; the caller bounds how long.
+    async fn stopped(&self, _engine: &EngineSpec, _container: &str) {}
 }
 
 /// The engines of this computer. On iOS and Android there are none.
@@ -544,6 +556,13 @@ impl Engines for Local {
         match &engine.endpoint {
             Endpoint::Api { address } => api::watch(address).await,
             Endpoint::Cli => cli::watch(engine).await,
+        }
+    }
+
+    async fn stopped(&self, engine: &EngineSpec, container: &str) {
+        match &engine.endpoint {
+            Endpoint::Api { address } => api::stopped(address, container).await,
+            Endpoint::Cli => cli::stopped(engine, container).await,
         }
     }
 }
@@ -855,6 +874,32 @@ impl Containers {
         tokio::time::timeout(LIST_LIMIT, self.engines.inspect(engine, container))
             .await
             .unwrap_or(Err(Failure::NotAnswering))
+    }
+
+    /// The container a shell in it ended in, as it is once the engine has
+    /// caught up with that end. A shell killed as its container stopped
+    /// (`exit_code` [`KILLED_WITH_ITS_CONTAINER`], or not known) can end
+    /// before the engine has put down the container's own end: the engine
+    /// tells the end of an `exec` first. Still said to run then, the
+    /// container is asked again once the engine says it stopped, or after
+    /// [`STOP_TOLD_WITHIN`] if it does not (the shell alone was killed).
+    pub async fn inspect_ended(
+        &self,
+        engine: &EngineSpec,
+        container: &str,
+        exit_code: Option<u32>,
+    ) -> Inspected {
+        let now = self.inspect(engine, container).await;
+        let killed = exit_code.is_none_or(|code| code == KILLED_WITH_ITS_CONTAINER);
+        let says_running = matches!(&now, Ok(Some(c)) if c.running());
+        if !(killed && says_running) {
+            return now;
+        }
+        match tokio::time::timeout(STOP_TOLD_WITHIN, self.engines.stopped(engine, container)).await
+        {
+            Ok(()) => self.inspect(engine, container).await,
+            Err(_) => now,
+        }
     }
 
     /// Starts a stopped container (the user asked: Elti never does by itself).

@@ -120,6 +120,18 @@ pub(super) async fn inspect(address: &str, id: &str) -> Inspected {
     }
 }
 
+/// Returns once the engine says the container is not running: `wait`
+/// with its default condition, `not-running`, which answers at once for a
+/// container that is not.
+pub(super) async fn stopped(address: &str, id: &str) {
+    let Ok(docker) = client(address).await else {
+        return;
+    };
+    // Its answer (or an error: an exit code other than 0 is one to bollard)
+    // is all that is wanted; the stream ends there.
+    let _ = docker.wait_container(id, None).next().await;
+}
+
 /// Asks the container's `sh` whether there is a bash.
 pub(super) async fn has_bash(address: &str, id: &str) -> Option<bool> {
     let docker = client(address).await.ok()?;

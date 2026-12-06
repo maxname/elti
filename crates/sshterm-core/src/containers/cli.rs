@@ -122,6 +122,17 @@ pub(super) async fn start(engine: &EngineSpec, id: &str) -> Result<()> {
         })
 }
 
+/// Returns once `wait` does: the container is not running (Docker's and
+/// Podman's `wait` both answer at once for one that is not). The caller
+/// bounds it; the program is ended when dropped.
+pub(super) async fn stopped(engine: &EngineSpec, id: &str) {
+    let Some(mut command) = command(engine) else {
+        return;
+    };
+    command.args(["wait", id]);
+    let _ = command.output().await;
+}
+
 /// `events` for as long as the engine tells.
 pub(super) async fn watch(engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
     let mut command = command(engine)?;

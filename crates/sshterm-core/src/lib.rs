@@ -397,8 +397,8 @@ impl Core {
             let containers = self.containers.clone();
             let runtime = tokio::runtime::Handle::current();
             let (id, name) = (current.id.clone(), view.name.clone());
-            Box::new(move |_code: Option<u32>| {
-                let now = runtime.block_on(containers.inspect(&spec, &id));
+            Box::new(move |code: Option<u32>| {
+                let now = runtime.block_on(containers.inspect_ended(&spec, &id, code));
                 containers::stopped_under(&name, &spec.name, &now)
             }) as terminal::EndCheck
         };
