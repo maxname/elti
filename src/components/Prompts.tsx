@@ -106,7 +106,7 @@ function HostKeySheet({
   };
 
   return (
-    <Sheet label={title} width={620} onClose={() => onAnswer(false, false)} onSubmit={() => onAnswer(true, true)}>
+    <Sheet discardFreely label={title} width={620} onClose={() => onAnswer(false, false)} onSubmit={() => onAnswer(true, true)}>
       <SheetQuestion icon={<KeyRound size={28} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>
           {request.knownWithOtherKey ? t("prompts.hostKey.anotherKeyText") : t("prompts.hostKey.firstConnectionText")}
@@ -187,7 +187,7 @@ function HostKeyChangedSheet({
   const title = confirming ? t("prompts.hostKeyChanged.confirmTitle", { host }) : t("prompts.hostKeyChanged.title", { host });
 
   return (
-    <Sheet
+    <Sheet discardFreely
       label={title}
       width={640}
       // Escape and the dimmed window step back from the confirmation, and otherwise disconnect.
@@ -306,7 +306,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
 
   if (prompt.kind === "touch") {
     const title = t("modernKeys.touch");
-    return <Sheet label={title} width={480} onClose={cancel}>
+    return <Sheet discardFreely label={title} width={480} onClose={cancel}>
       <SheetQuestion icon={<Key size={30} />} title={title}>
         <Para>{t("modernKeys.touchDetail", { host: prompt.target })}</Para>
       </SheetQuestion>
@@ -327,7 +327,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
         });
     const wrong = prompt.kind === "passphraseAgain" ? t("prompts.passphrase.wrong") : null;
     return (
-      <Sheet label={title} width={500} onClose={cancel} onSubmit={submit}>
+      <Sheet discardFreely label={title} width={500} onClose={cancel} onSubmit={submit}>
         <SheetQuestion icon={<Key size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
           <Para className="[overflow-wrap:anywhere]">{text}</Para>
         </SheetQuestion>
@@ -383,7 +383,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   if (password) {
     const title = t("prompts.auth.passwordTitle", { user: prompt.user, host: prompt.host });
     return (
-      <Sheet label={title} width={480} refusal={refusal} onClose={cancel} onSubmit={submit}>
+      <Sheet discardFreely label={title} width={480} refusal={refusal} onClose={cancel} onSubmit={submit}>
         <SheetQuestion icon={<Lock size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
           <Para>{t("prompts.auth.passwordText", { host: prompt.host })}</Para>
         </SheetQuestion>
@@ -423,7 +423,7 @@ function AuthSheet({ prompt, onAnswer, onWalkAway }: { prompt: AuthPrompt; onAns
   const single = prompt.fields.length === 1;
   const said = [prompt.title, prompt.instructions, single ? prompt.fields[0].label : ""].filter(Boolean).join("\n");
   return (
-    <Sheet label={t("prompts.auth.questionLabel", { host: prompt.host })} width={500} refusal={refusal} onClose={cancel} onSubmit={submit}>
+    <Sheet discardFreely label={t("prompts.auth.questionLabel", { host: prompt.host })} width={500} refusal={refusal} onClose={cancel} onSubmit={submit}>
       <SheetQuestion icon={<ShieldCheck size={30} style={{ strokeWidth: 1.5 }} />} title={title}>
         <Para>{afterKey ? t("prompts.auth.questionTextAfterKey") : t("prompts.auth.questionText")}</Para>
       </SheetQuestion>

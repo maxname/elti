@@ -100,6 +100,7 @@ export const SCENES = {
   "phone-environments": PHONE,
   "phone-environments-ios": PHONE,
   "phone-hostEditor": PHONE,
+  "phone-discard": PHONE,
   "phone-snippets": PHONE,
   "phone-settings": PHONE,
   "phone-vault": PHONE,

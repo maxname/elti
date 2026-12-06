@@ -92,6 +92,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   cannotWriteFile: ["tryAgain"],
   atPath: ["tryAgain"],
   phoneFileAccess: ["tryAgain"],
+  phoneBackground: ["tryAgain"],
   transferBusy: ["tryAgain"],
   nameTaken: ["tryAgain"],
   // Too many copies already: the way out is to tidy them, not to try again.

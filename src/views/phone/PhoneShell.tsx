@@ -9,12 +9,15 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { ChevronLeft, Code, Server, Settings as SettingsIcon, SquareTerminal, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PhoneChrome, TitleLead } from "../../components/chrome";
 import { HostMark, Lamp, LayerProvider, Sheet, SheetTitle, cx } from "../../components/ui";
+import { api } from "../../lib/api";
+import { listenForSystemBack, useBack } from "../../lib/back";
 import { type PhoneSection, phoneSections, usePhoneViewport } from "../../lib/layout";
+import { currentOs } from "../../lib/platform";
 import { HOME, type Tab, allPanes, tabColor, tabTitle, useStore } from "../../lib/store";
 import { FilesView } from "../FilesView";
 import { SnippetRunView } from "../SnippetRunView";
@@ -87,6 +90,22 @@ export function PhoneShell({
     useStore.getState().activate(HOME);
   };
 
+  // The system's Back with nothing on the screen to go back from: to the
+  // first section from another, and from there out of the way. On Android
+  // the app goes to the background, as the system's own Back does from an
+  // app's first screen since Android 12, so sessions and tunnels stay open
+  // (the foreground service keeps them); an iPhone has no Back there.
+  const os = currentOs(info);
+  const atRoot = useRef(() => undefined as void);
+  atRoot.current = () => {
+    const away = () => void (os === "android" && api.phoneToBackground().catch(() => undefined));
+    if (locked) return away();
+    if (inSession) return useStore.getState().activate(HOME);
+    if (section !== sections[0]) return choose(sections[0]);
+    away();
+  };
+  useEffect(() => listenForSystemBack(os, () => atRoot.current()), [os]);
+
   return (
     <div className="window phone flex flex-col overflow-hidden" data-shell="phone" data-keyboard={keyboard || undefined}>
       <div className="sand" />
@@ -151,9 +170,12 @@ function Layer({ active, children }: { active: boolean; children: ReactNode }) {
 /** Back from a snippet's run or a host's files to the sections; it stays open. */
 function BackToSections({ section }: { section: PhoneSection }) {
   const { t } = useTranslation();
+  const button = useRef<HTMLButtonElement>(null);
+  useBack(button, () => useStore.getState().activate(HOME));
   return (
     <TitleLead>
       <button
+        ref={button}
         type="button"
         className="phone-back"
         aria-label={t("phone.backTo", { page: t(`phone.${section}`) })}

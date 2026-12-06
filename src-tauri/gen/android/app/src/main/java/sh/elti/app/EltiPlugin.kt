@@ -80,6 +80,8 @@ class Watch {
  *   service that keeps sessions and tunnels open while Elti is out of sight.
  * - `watchLifecycle`: tells Rust when the activity leaves the screen and when
  *   it comes back, for locking the vault and reconnecting.
+ * - `toBackground`: the task to the back, for the system's Back from the
+ *   first screen.
  */
 @TauriPlugin
 class EltiPlugin(private val activity: Activity) : Plugin(activity) {
@@ -270,6 +272,19 @@ class EltiPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   // ---- the screen -----------------------------------------------------------
+
+  /**
+   * Back from Elti's first screen (the page decides, src/lib/back.ts): the
+   * task to the back, still running, as Android's own Back does there since
+   * Android 12, instead of finishing the activity.
+   */
+  @Command
+  fun toBackground(invoke: Invoke) {
+    activity.runOnUiThread {
+      activity.moveTaskToBack(true)
+      invoke.resolve()
+    }
+  }
 
   @Command
   fun watchLifecycle(invoke: Invoke) {

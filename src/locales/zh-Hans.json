@@ -253,6 +253,7 @@
     "timeout": "连接 {{target}} 超时",
     "cancelled": "已取消",
     "unsupported": {
+      "movingToTheBackground": "只有 Android 支持移到后台",
       "phoneFiles": "此文件选择器仅适用于 iOS 和 Android",
       "aLocalTerminal": "此平台不支持本地终端",
       "containers": "此设备无法打开容器",
@@ -367,6 +368,7 @@
     "knownHostsMissing": "{{path}} 不存在",
     "atPath": "{{path}}：{{reason}}",
     "phoneFileAccess": "无法访问手机上的文件",
+    "phoneBackground": "无法将 Elti 移到后台",
     "cli": {
       "unavailable": "此系统不支持安装命令行工具。",
       "notBundled": "此 Elti 副本不包含 elti 命令。请安装完整版本的 Elti，然后重试。",
@@ -513,6 +515,10 @@
     "editRule": "编辑规则…"
   },
   "common": {
+    "discardTitle": "放弃更改？",
+    "discardText": "在这里所做的更改不会被保存。",
+    "keepEditing": "继续编辑",
+    "discard": "放弃",
     "cancel": "取消",
     "dismiss": "关闭",
     "copied": "已拷贝",

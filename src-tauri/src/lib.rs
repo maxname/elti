@@ -30,6 +30,7 @@ mod menu;
 mod menu_text;
 #[cfg(mobile)]
 mod mobile;
+mod phone_back;
 mod phone_files;
 mod prompts;
 mod quit;
@@ -449,6 +450,7 @@ pub fn run() {
             phone_files::phone_files_export,
             phone_files::phone_files_cleanup,
             phone_files::phone_journal_export,
+            phone_back::phone_to_background,
             commands::sftp_open,
             file_tools::file_tools_available,
             file_tools::file_edit_open,

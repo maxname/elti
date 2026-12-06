@@ -257,6 +257,7 @@
     "timeout": "connection to {{target}} timed out",
     "cancelled": "cancelled",
     "unsupported": {
+      "movingToTheBackground": "moving to the background is only for Android",
       "phoneFiles": "these file pickers are available on iOS and Android",
       "aLocalTerminal": "a local terminal is not available on this platform",
       "containers": "containers cannot be opened on this device",
@@ -371,6 +372,7 @@
     "knownHostsMissing": "{{path}} does not exist",
     "atPath": "{{path}}: {{reason}}",
     "phoneFileAccess": "Phone file access failed",
+    "phoneBackground": "Elti could not move to the background",
     "cli": {
       "unavailable": "Installing the command-line tool is not available on this system.",
       "notBundled": "This copy of Elti does not contain the elti command. Install a complete build of Elti, then try again.",
@@ -517,6 +519,10 @@
     "editRule": "Edit Rule…"
   },
   "common": {
+    "discardTitle": "Discard changes?",
+    "discardText": "What you changed here will not be saved.",
+    "keepEditing": "Keep editing",
+    "discard": "Discard",
     "cancel": "Cancel",
     "dismiss": "Dismiss",
     "copied": "Copied",

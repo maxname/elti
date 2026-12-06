@@ -215,6 +215,8 @@ describe("the New Key sheet", () => {
     fireEvent.submit(screen.getByRole("dialog"));
     expect(await screen.findByRole("button", { name: /Creating…/ })).toBeDisabled();
     fireEvent.keyDown(window, { key: "Escape" });
+    // A name typed in: Escape asks, and nothing closes while the key is made.
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard" }));
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => fail(coreError("keyGenerateFailed", { reason: "no entropy" }, "cannot create the key: no entropy")));
@@ -223,6 +225,7 @@ describe("the New Key sheet", () => {
     expect(screen.getByRole("button", { name: /Create Key/ })).toBeEnabled();
 
     fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalled();
   });
 });
