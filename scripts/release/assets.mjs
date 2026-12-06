@@ -1,7 +1,7 @@
 // What release.yml adds to a release once every build is in: SHA256SUMS for
-// the files people download, and latest.json for the updater.
+// the downloads, latest.json for the updater, and release-info.json for the site.
 //
-//   node scripts/release/assets.mjs <dir> <tag> [owner/repo]
+//   node scripts/release/assets.mjs <dir> <tag> [owner/repo] [unsigned platforms]
 //
 // <dir> holds the release's assets (gh release download); both files are
 // written there. latest.json is made here rather than by tauri-action: the
@@ -88,31 +88,36 @@ export function sha256sums(entries) {
     .join("");
 }
 
-/** Whether a file goes into SHA256SUMS: everything but the signatures and the two files made here. */
+const METADATA_FILES = ["SHA256SUMS", "latest.json", "release-info.json"];
+
+/** SHA256SUMS covers the release payloads. */
 export function summed(name) {
-  return !name.endsWith(".sig") && name !== "latest.json" && name !== "SHA256SUMS";
+  return !name.endsWith(".sig") && !METADATA_FILES.includes(name);
 }
 
-function main([dir, tag, repo = "maxname/elti"]) {
+function main([dir, tag, repo = "maxname/elti", unsignedPlatforms = ""]) {
   if (!dir || !tag) {
-    console.error("usage: node scripts/release/assets.mjs <dir> <tag> [owner/repo]");
+    console.error("usage: node scripts/release/assets.mjs <dir> <tag> [owner/repo] [unsigned platforms]");
     return 2;
   }
-  const names = readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile());
-  const sums = names.filter(summed).map((name) => ({
-    name,
-    sha256: createHash("sha256").update(readFileSync(join(dir, name))).digest("hex"),
-  }));
+  const names = readdirSync(dir).filter((name) => !METADATA_FILES.includes(name) && statSync(join(dir, name)).isFile());
+  const describeAsset = (name) => {
+    const data = readFileSync(join(dir, name));
+    return { name, size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
+  };
+  const assets = names.sort().map(describeAsset);
+  const sums = assets.filter(({ name }) => summed(name));
   writeFileSync(join(dir, "SHA256SUMS"), sha256sums(sums));
 
   const signatures = Object.fromEntries(
     names.filter((name) => name.endsWith(".sig")).map((name) => [name.slice(0, -4), readFileSync(join(dir, name), "utf8")]),
   );
   const version = tag.replace(/^v/, "");
+  const date = new Date().toISOString();
   const manifest = latestJson({
     version,
     notes: `https://github.com/${repo}/releases/tag/${tag}`,
-    pubDate: new Date().toISOString(),
+    pubDate: date,
     files: names,
     signatures,
     baseUrl: `https://github.com/${repo}/releases/download/${tag}`,
@@ -124,6 +129,10 @@ function main([dir, tag, repo = "maxname/elti"]) {
     console.error(`latest.json has no update for ${missing.join(", ")}: is a build or its signature missing?`);
     return 1;
   }
+  const unsigned = unsignedPlatforms.split(/\s+/).filter(Boolean);
+  assets.push(describeAsset("SHA256SUMS"), describeAsset("latest.json"));
+  const info = { version, date, unsigned, assets };
+  writeFileSync(join(dir, "release-info.json"), `${JSON.stringify(info, null, 2)}\n`);
   return 0;
 }
 

@@ -1,0 +1,30 @@
+{
+  "version": "0.1.1",
+  "date": "2026-12-05T16:24:24Z",
+  "unsigned": [
+    "macos",
+    "windows"
+  ],
+  "assets": [
+    {"name": "Elti-0.1.1-1.x86_64.rpm", "size": 14789141, "sha256": "3df8e87237a2827a0934b904b45c13f1ec9814768a1f4ea490c47fe7f171071d"},
+    {"name": "Elti-0.1.1-1.x86_64.rpm.sig", "size": 432, "sha256": "7c66f505eafdde0d992f7a6ca03af77d245d896dc379c9b6875dfa8d5a4e035d"},
+    {"name": "Elti_0.1.1_amd64.AppImage", "size": 92031480, "sha256": "20257161cbccd2e4061069df2924a510fe40d0b0106ba7dcd25ee040c3e8a370"},
+    {"name": "Elti_0.1.1_amd64.AppImage.sig", "size": 432, "sha256": "2be2b8ce6f53abfc8e2c039ce73379dcd8658e921fc4f8ddaca6111aa90b2958"},
+    {"name": "Elti_0.1.1_amd64.deb", "size": 14784442, "sha256": "345e7c99c4302ba3e36c60c7b8e1667a3a8236c2d242950219210834d28e6242"},
+    {"name": "Elti_0.1.1_amd64.deb.sig", "size": 428, "sha256": "57410ebe763d77d8f75fa89e0b53b06d2ef0913e1bef41adbd4b70966240edda"},
+    {"name": "Elti_0.1.1_android.apk", "size": 42435413, "sha256": "04bfc1d59c5240f23362ffa236ceecbe8e74333fabc2e9c6271664e989d77417"},
+    {"name": "Elti_0.1.1_arm64-setup.exe", "size": 9825126, "sha256": "3432b8ab0e049e18295631304a13f313ff03ff629022d2343cd77d8bf7a2f33e"},
+    {"name": "Elti_0.1.1_arm64-setup.exe.sig", "size": 436, "sha256": "7a51241e2cffa967ab5def2803c724801862669231066ddffc6e07a12b1ecd2f"},
+    {"name": "Elti_0.1.1_arm64_en-US.msi", "size": 14581760, "sha256": "9f1bfc7e68dd8064f3579616c5f15345fcaf1044a79e28210f359a2615cf53c6"},
+    {"name": "Elti_0.1.1_arm64_en-US.msi.sig", "size": 436, "sha256": "958683292dee7d6f3425702e1711fc991bc020440ddabdf558aa6653a28461ca"},
+    {"name": "Elti_0.1.1_universal.app.tar.gz", "size": 27459870, "sha256": "e03b3ab42f3f189e4701a397a874911acf0bccb8473a5e97ab2a0e6e6ec01352"},
+    {"name": "Elti_0.1.1_universal.app.tar.gz.sig", "size": 420, "sha256": "921ddb664ef49ec46dbd72e61578c0302767fcdbcbca1c7f6030e38a2d8afbcb"},
+    {"name": "Elti_0.1.1_universal.dmg", "size": 26899409, "sha256": "d44a964ff7a5eebe5b1a0669dc234ba156cb4697288a07196bf50d1322b6ce4e"},
+    {"name": "Elti_0.1.1_x64-setup.exe", "size": 10944860, "sha256": "813eaa16a09733d37b760d2f942335f5be6da505af3429f98f59867e698f7dc9"},
+    {"name": "Elti_0.1.1_x64-setup.exe.sig", "size": 432, "sha256": "b970f6c4c059ba3ca670e778a7ce61f0813c686be61077f3dbbae080a1a2026a"},
+    {"name": "Elti_0.1.1_x64_en-US.msi", "size": 15298560, "sha256": "4422cc91e888f323002970d13ad1a2b6a39d25d953396434b3358f5b03b8b1cd"},
+    {"name": "Elti_0.1.1_x64_en-US.msi.sig", "size": 432, "sha256": "295d71bee04cf18668f74fdea2cd7cca279ca6d92d8e1ec6a1dd7b6d891165f1"},
+    {"name": "latest.json", "size": 8343, "sha256": "ec51a9ff840b918056cae0b28b5409be90f86ba4dbb3b690a5e4c010dd104759"},
+    {"name": "SHA256SUMS", "size": 915, "sha256": "f177aa07b993cb9c3dbf19f0460ca92fd7659d02ad0d6c115b455ef48b587b42"}
+  ]
+}

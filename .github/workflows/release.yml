@@ -3,7 +3,7 @@ name: Release
 # A tag v1.2.3 builds Elti for macOS, Windows, Linux and Android and publishes it as
 # GitHub release v1.2.3. Run by hand (Actions › Release › Run workflow), or on
 # a pull request that changes the release machinery, it builds the same files
-# and keeps them as workflow artifacts, with SHA256SUMS and latest.json made
+# and keeps them as workflow artifacts, with release metadata made
 # from them, and publishes nothing.
 #
 # The jobs:
@@ -15,7 +15,7 @@ name: Release
 #            runner (scripts/release/windows-smoke.ps1), and a build that
 #            fails it is not released
 #   android  the signed APK, as an artifact the same way
-#   check    all the files together: SHA256SUMS and latest.json
+#   check    all the files together: SHA256SUMS, latest.json and release-info.json
 #   publish  (tags only) the files onto the draft, then the draft published
 #            and the site rebuilt
 # The iPhone and iPad build is not here: testflight.yml builds it on the same
@@ -70,6 +70,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       publish: ${{ steps.version.outputs.publish }}
+      unsigned: ${{ steps.signing.outputs.unsigned }}
     steps:
       - uses: actions/checkout@v7
 
@@ -101,14 +102,24 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Elti $version ($([ "$REF_TYPE" = tag ] && echo release || echo 'trial build, nothing is published'))" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Signing status
+        id: signing
+        env:
+          MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          WINDOWS_SIGNED: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+        run: |
+          unsigned=()
+          if [ "$MAC_SIGNED" != true ]; then unsigned+=(macos); fi
+          if [ "$WINDOWS_SIGNED" != true ]; then unsigned+=(windows); fi
+          echo "unsigned=${unsigned[*]}" >> "$GITHUB_OUTPUT"
+
       - name: Draft release
         if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
-          MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
-          WINDOWS_SIGNED: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+          UNSIGNED: ${{ steps.signing.outputs.unsigned }}
         run: |
           state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
           if [ "$state" = false ]; then
@@ -142,22 +153,21 @@ jobs:
             echo "| Android 8.0 or later (arm64-v8a, armeabi-v7a, x86_64) | \`Elti_${VERSION}_android.apk\` |"
             echo
             echo "Install desktop updates in Settings › General › Updates. On Android, open the APK on the phone and allow the browser or file manager to install it; a later APK installs over this one. \`SHA256SUMS\` lists the checksum of every file."
-            if [ "$MAC_SIGNED" != true ] || [ "$WINDOWS_SIGNED" != true ]; then
+            if [ -n "$UNSIGNED" ]; then
               echo
               echo "### Opening an unsigned build"
             fi
-            if [ "$MAC_SIGNED" != true ]; then
+            if [[ " $UNSIGNED " == *" macos "* ]]; then
               echo
               echo "The macOS app is not signed with an Apple Developer ID yet, so macOS stops it the first time: open Elti, close the message, then go to **System Settings › Privacy & Security**, find \"Elti was blocked\" and click **Open Anyway**."
             fi
-            if [ "$WINDOWS_SIGNED" != true ]; then
+            if [[ " $UNSIGNED " == *" windows "* ]]; then
               echo
               echo "The Windows installer is not signed yet, so SmartScreen may stop it: click **More info**, then **Run anyway**."
             fi
             # For elti.sh/download (site/src/lib/releases.ts): which systems get the words above.
-            unsigned="$([ "$MAC_SIGNED" != true ] && printf 'macos ')$([ "$WINDOWS_SIGNED" != true ] && printf 'windows')"
             echo
-            echo "<!-- unsigned: ${unsigned:-none} -->"
+            echo "<!-- unsigned: ${UNSIGNED:-none} -->"
           } > notes.md
           if [ "$state" = true ]; then
             gh release edit "$TAG" --title "Elti $VERSION" --notes-file notes.md
@@ -567,12 +577,13 @@ jobs:
           path: release
           merge-multiple: true
 
-      - name: SHA256SUMS and latest.json
+      - name: Write release metadata
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           REPO: ${{ github.repository }}
+          UNSIGNED: ${{ needs.prepare.outputs.unsigned }}
         run: |
-          node scripts/release/assets.mjs release "$TAG" "$REPO"
+          node scripts/release/assets.mjs release "$TAG" "$REPO" "$UNSIGNED"
           {
             echo "### Files of Elti ${TAG#v}"
             echo
