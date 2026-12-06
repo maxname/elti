@@ -130,7 +130,7 @@ describe("the privacy manifest", () => {
   it("is a resource of the app in the Xcode project, and xcodegen would bundle it too", () => {
     const pbxproj = read("src-tauri/gen/apple/sshterm-app.xcodeproj/project.pbxproj");
     expect(checkManifestInProject(pbxproj)).toEqual([]);
-    expect(checkManifestInProject(pbxproj.replace(/^.*PrivacyInfo\.xcprivacy in Resources \*\/,\n/m, ""))).toEqual([expect.stringContaining("not in the app's Resources")]);
+    expect(checkManifestInProject(pbxproj.replace(/^.*PrivacyInfo\.xcprivacy in Resources \*\/,\r?$/m, ""))).toEqual([expect.stringContaining("not in the app's Resources")]);
     const app = YAML.parse(read("src-tauri/gen/apple/project.yml")).targets["sshterm-app_iOS"];
     expect(app.sources.map((s) => (typeof s === "string" ? s : s.path))).toContain("sshterm-app_iOS");
   });
