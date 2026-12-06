@@ -12,3 +12,6 @@ __pycache__/
 
 # What release.yml adds to tauri.conf.json for one build
 tauri.release.json
+
+# scripts/android-smoke.sh: adb lost the emulator (CI runs it again)
+.adb-lost

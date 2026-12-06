@@ -489,7 +489,13 @@ jobs:
           done
           docker logs sshd
 
-      - uses: reactivecircus/android-emulator-runner@v2
+      # adb's link to the emulator drops now and then on the runners. The
+      # script tries each adb call again, and when adb stays gone it leaves
+      # .adb-lost; then, and only then, the whole check runs once more on a
+      # wiped emulator. A failed check of Elti fails the job at once.
+      - id: smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
         env:
           SSHD_PORT: 2222
           SSHD_USER: elti
@@ -501,6 +507,39 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh app-universal-debug.apk
+
+      - name: Elti failed on the emulator
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') == ''
+        run: |
+          echo "::error title=Android smoke::the check failed (the step above has why)"
+          exit 1
+
+      # With adb gone the runner's `emu kill` did not reach the first
+      # emulator: it would keep port 5554, and adb would see two devices.
+      # The first run's mark on the server goes too.
+      - name: Clear away the first emulator
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
+        run: |
+          pkill -9 -f qemu-system || true
+          "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools/adb" kill-server || true
+          sleep 3
+          docker exec sshd rm -f /tmp/elti-e2e || true
+
+      - name: Again, on a wiped emulator (adb lost the first)
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SSHD_PORT: 2222
+          SSHD_USER: elti
+          SSHD_PASSWORD: elti-e2e-only
+          OUT: android-e2e
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data
           script: bash scripts/android-smoke.sh app-universal-debug.apk
 
       - name: The screens, as the emulator showed them
@@ -550,3 +589,13 @@ jobs:
 
       - name: Simulator build
         run: pnpm tauri ios build --debug --target aarch64-sim
+
+      # The interface this build put in dist/: no account, no checkout (scripts/release/no-account.mjs).
+      - name: No account in the build
+        run: node scripts/release/no-account.mjs
+
+      # What App Store Connect reads from the app, as Xcode built it: export
+      # compliance, the Face ID and local network sentences in en, ru and
+      # zh-Hans, the compiled icon for iPhone and iPad (scripts/release/ios-check.mjs).
+      - name: App Store checks
+        run: node scripts/release/ios-check.mjs --app "$(find src-tauri/gen/apple/build -maxdepth 2 -name '*.app' | head -n 1)"

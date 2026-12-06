@@ -1,0 +1,34 @@
+Elti is an open-source SSH client for iPhone and iPad. Keep your hosts in one place, connect with a tap, and work in a real terminal, with every password and key locked in an encrypted vault on your device.
+
+HOSTS
+• Hosts in groups, with colours, search and a count for each group
+• Passwords or SSH keys: Ed25519, ECDSA and RSA, OpenSSH certificates
+• Jump hosts, keep-alive, and known host keys checked before anything is sent
+• Sessions that were dropped reconnect by themselves when Elti is back on screen
+
+TERMINAL
+• A full terminal for vim, htop, tmux and screen
+• A key row with esc, tab, ctrl, alt and the arrows; ctrl and alt stick for the next key
+• Several shells on one host, a swipe apart
+• Snippets: saved commands, typed in and run with a tap
+• A command journal of what ran in a session, searchable and exportable
+
+FILES
+• Browse a host over SFTP, upload from the Files app, download to your phone
+• Transfers keep going while you are back in the terminal
+
+ENVIRONMENTS
+• The Docker and Podman containers on your saved hosts, with a shell in any of them one tap away
+
+KEYS AND PORT FORWARDING
+• Create or import keys, see their fingerprints and which hosts use them
+• Local, remote and dynamic (SOCKS5) port forwarding
+
+PRIVATE BY DESIGN
+• One encrypted vault (XChaCha20-Poly1305) for hosts, passwords, keys and snippets
+• Its key stays in the iOS Keychain on this device; unlock with Face ID, Touch ID or your passcode
+• Kept out of iCloud backups; export it as a file encrypted with your own password
+• Optional sync through a folder you already have, such as iCloud Drive, end-to-end encrypted
+• No account, no ads, no analytics, no tracking
+
+The same app runs on macOS, Windows, Linux and Android. Elti is open source under the MIT licence: github.com/maxname/elti
