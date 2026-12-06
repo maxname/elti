@@ -134,15 +134,10 @@ pub(super) async fn stopped(engine: &EngineSpec, id: &str) {
 }
 
 /// `events` for as long as the engine tells.
-pub(super) async fn watch(engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+pub(super) async fn watch(engine: &EngineSpec, since: i64) -> Option<mpsc::Receiver<()>> {
     let mut command = command(engine)?;
-    command.args([
-        "events",
-        "--filter",
-        "type=container",
-        "--format",
-        "{{json .}}",
-    ]);
+    command.args(["events", "--since", &since.to_string()]);
+    command.args(["--filter", "type=container", "--format", "{{json .}}"]);
     let mut child = command.spawn().ok()?;
     let stdout = child.stdout.take()?;
     let (tx, rx) = mpsc::channel(64);

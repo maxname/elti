@@ -66,7 +66,12 @@ pub(crate) const KILLED_WITH_ITS_CONTAINER: u32 = 137;
 /// engine tells the end of an `exec` before it has put down the end of
 /// its container. Waited out only when the container did not stop at all
 /// (the shell alone was killed).
-const STOP_TOLD_WITHIN: Duration = Duration::from_secs(2);
+pub(crate) const STOP_TOLD_WITHIN: Duration = Duration::from_secs(2);
+/// How long before a listing began an engine's events are asked from (see
+/// [`Engines::watch`]): its clock (a VM's, a remote one's) may be a little
+/// behind this computer's. What it then tells that the listing already
+/// had costs one more listing, no more.
+const EVENTS_BEFORE: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -467,8 +472,11 @@ pub trait Engines: Send + Sync {
     async fn inspect(&self, engine: &EngineSpec, container: &str) -> Inspected;
     async fn start(&self, engine: &EngineSpec, container: &str) -> Result<()>;
     /// A message for each change to the engine's containers, until it stops
-    /// telling (it went away). `None` when it cannot tell at all.
-    async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>>;
+    /// telling (it went away). `None` when it cannot tell at all. The
+    /// changes from `since` (seconds since the Unix epoch) on are told
+    /// first: those made after a listing began and before the engine was
+    /// asked for its events would otherwise go untold.
+    async fn watch(&self, engine: &EngineSpec, since: i64) -> Option<mpsc::Receiver<()>>;
     /// Returns once the engine says the container is not running (at once
     /// when it is not), or cannot tell; the caller bounds how long.
     async fn stopped(&self, _engine: &EngineSpec, _container: &str) {}
@@ -507,7 +515,7 @@ impl Engines for NoEngines {
     async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
         Err(Error::Unsupported("containers"))
     }
-    async fn watch(&self, _: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+    async fn watch(&self, _: &EngineSpec, _: i64) -> Option<mpsc::Receiver<()>> {
         None
     }
 }
@@ -552,10 +560,10 @@ impl Engines for Local {
         }
     }
 
-    async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+    async fn watch(&self, engine: &EngineSpec, since: i64) -> Option<mpsc::Receiver<()>> {
         match &engine.endpoint {
-            Endpoint::Api { address } => api::watch(address).await,
-            Endpoint::Cli => cli::watch(engine).await,
+            Endpoint::Api { address } => api::watch(address, since).await,
+            Endpoint::Cli => cli::watch(engine, since).await,
         }
     }
 
@@ -647,6 +655,7 @@ impl Containers {
             return;
         }
         // Whoever asked while this waited is answered by this look too.
+        let listed_from = now_ms();
         let ticket = self
             .tickets
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -664,7 +673,7 @@ impl Containers {
         });
         self.look.send_replace(Some(look.clone()));
         self.changed();
-        self.watch_all(&look);
+        self.watch_all(&look, listed_from);
         self.probe_bash(&look);
     }
 
@@ -733,8 +742,10 @@ impl Containers {
     }
 
     /// Follows every engine of `look` until the next look: the events of
-    /// one that runs, a question now and then to one that does not.
-    fn watch_all(self: &Arc<Self>, look: &Look) {
+    /// one that runs, a question now and then to one that does not. The
+    /// events are asked from `listed_from` (when the look began, in
+    /// milliseconds): what changed while it listed is told too.
+    fn watch_all(self: &Arc<Self>, look: &Look, listed_from: i64) {
         let mut watching = lock(&self.watching);
         for task in watching.drain(..) {
             task.abort();
@@ -742,18 +753,26 @@ impl Containers {
         for report in &look.engines {
             let this = self.clone();
             let engine = report.spec.id.clone();
-            watching.push(tokio::spawn(async move { this.follow(engine).await }));
+            watching.push(tokio::spawn(async move {
+                this.follow(engine, listed_from).await
+            }));
         }
     }
 
-    async fn follow(self: Arc<Self>, engine: String) {
+    /// Follows one engine; `listed_from`: when what is known of it was
+    /// listed (in milliseconds), which its events are asked from.
+    async fn follow(self: Arc<Self>, engine: String, mut listed_from: i64) {
         loop {
             let Some(report) = self.cached().and_then(|l| l.engine(&engine).cloned()) else {
                 return;
             };
             if report.problem.is_some() {
                 tokio::time::sleep(RECHECK).await;
-            } else if let Some(mut events) = self.engines.watch(&report.spec).await {
+            } else if let Some(mut events) = self
+                .engines
+                .watch(&report.spec, listed_from / 1000 - EVENTS_BEFORE)
+                .await
+            {
                 while events.recv().await.is_some() {
                     // A compose up is a burst of events: one list for all.
                     tokio::time::sleep(SETTLE).await;
@@ -769,6 +788,8 @@ impl Containers {
             } else {
                 tokio::time::sleep(RECHECK).await;
             }
+            // Followed again from this listing on.
+            listed_from = now_ms();
             if self.relist(&engine).await {
                 self.changed();
                 if let Some(look) = self.cached() {
@@ -890,9 +911,7 @@ impl Containers {
         exit_code: Option<u32>,
     ) -> Inspected {
         let now = self.inspect(engine, container).await;
-        let killed = exit_code.is_none_or(|code| code == KILLED_WITH_ITS_CONTAINER);
-        let says_running = matches!(&now, Ok(Some(c)) if c.running());
-        if !(killed && says_running) {
+        if !may_still_be_stopping(exit_code, &now) {
             return now;
         }
         match tokio::time::timeout(STOP_TOLD_WITHIN, self.engines.stopped(engine, container)).await
@@ -1000,6 +1019,16 @@ pub fn bash_then_sh(has_bash: Option<bool>) -> (Vec<String>, bool) {
             false,
         ),
     }
+}
+
+/// Whether a container a shell in it just ended in may yet be found
+/// stopped: the shell was killed as a container's shells are when it
+/// stops ([`KILLED_WITH_ITS_CONTAINER`], or its exit not known), and the
+/// engine still says the container runs. It tells the end of an `exec`
+/// before it has put down the end of its container.
+pub(crate) fn may_still_be_stopping(exit_code: Option<u32>, now: &Inspected) -> bool {
+    let killed = exit_code.is_none_or(|code| code == KILLED_WITH_ITS_CONTAINER);
+    killed && matches!(now, Ok(Some(c)) if c.running())
 }
 
 /// Why a shell in container `name` of engine `engine` ended by itself, from

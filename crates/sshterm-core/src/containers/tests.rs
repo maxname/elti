@@ -82,6 +82,12 @@ pub(crate) struct Fake {
     /// Containers whose stop the engine has yet to put down: said to run
     /// until waited on, stopped (killed) then.
     stopping: Mutex<Vec<String>>,
+    /// What changed, by engine, with when (seconds since the Unix epoch):
+    /// told again to a watcher that asks from before then.
+    told: Mutex<Vec<(String, i64)>>,
+    /// A container that starts once the next listing has been taken, and
+    /// before it is answered.
+    after_listing: Mutex<Option<Container>>,
     pub listed: AtomicUsize,
     pub probed: AtomicUsize,
     pub waited: AtomicUsize,
@@ -121,6 +127,12 @@ impl Fake {
     pub fn stopping(&self, container: &str) {
         self.stopping.lock().unwrap().push(container.into());
     }
+
+    /// `container` starts while the engine is being listed, after the
+    /// listing was taken: the next listing does not have it.
+    pub fn starts_after_listing(&self, container: Container) {
+        *self.after_listing.lock().unwrap() = Some(container);
+    }
 }
 
 pub(crate) fn listing(containers: Vec<Container>) -> std::result::Result<Listing, Failure> {
@@ -138,12 +150,23 @@ impl Engines for Fake {
 
     async fn list(&self, engine: &EngineSpec) -> std::result::Result<Listing, Failure> {
         self.listed.fetch_add(1, Ordering::SeqCst);
-        self.lists
+        let taken = self
+            .lists
             .lock()
             .unwrap()
             .get(&engine.id)
             .cloned()
-            .unwrap_or(Err(Failure::NotRunning))
+            .unwrap_or(Err(Failure::NotRunning));
+        if let Some(started) = self.after_listing.lock().unwrap().take() {
+            if let Some(Ok(listing)) = self.lists.lock().unwrap().get_mut(&engine.id) {
+                listing.containers.push(started);
+            }
+            self.told
+                .lock()
+                .unwrap()
+                .push((engine.id.clone(), now_ms() / 1000));
+        }
+        taken
     }
 
     async fn has_bash(&self, _: &EngineSpec, container: &str) -> Option<bool> {
@@ -173,8 +196,16 @@ impl Engines for Fake {
         Ok(())
     }
 
-    async fn watch(&self, engine: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+    async fn watch(&self, engine: &EngineSpec, since: i64) -> Option<mpsc::Receiver<()>> {
         let (tx, rx) = mpsc::channel(8);
+        // As an engine does: what changed from `since` on first.
+        let told = self.told.lock().unwrap().clone();
+        for _ in told
+            .iter()
+            .filter(|(id, at)| *id == engine.id && *at >= since)
+        {
+            let _ = tx.try_send(());
+        }
         self.events.lock().unwrap().insert(engine.id.clone(), tx);
         Some(rx)
     }
@@ -500,6 +531,33 @@ async fn an_event_of_the_engine_lists_it_again_by_itself() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_container_started_while_the_engine_was_listed_is_not_missed() {
+    let fake = Arc::new(Fake::default());
+    fake.engine(
+        spec("docker:default", "Docker"),
+        listing(vec![container("a", "db", ContainerState::Running)]),
+    );
+    // It starts after the listing was taken, before the engine is asked
+    // for its events: only the events from the listing's start tell it.
+    fake.starts_after_listing(container("b", "api", ContainerState::Running));
+    let containers = Containers::new(fake.clone());
+    let look = containers
+        .look(false, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(look.engines[0].containers.len(), 1, "taken before it");
+    until(|| {
+        containers
+            .cached()
+            .is_some_and(|l| l.engines[0].containers.len() == 2)
+    })
+    .await;
+    // Listed once more for it, and no more.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(fake.listed.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_engine_that_was_not_running_is_noticed_when_it_starts() {
     let fake = Arc::new(Fake::default());
     fake.engine(spec("docker:colima", "colima"), Err(Failure::NotRunning));
@@ -580,7 +638,7 @@ async fn a_slow_first_look_does_not_hold_up_the_list() {
         async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
             Ok(())
         }
-        async fn watch(&self, _: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+        async fn watch(&self, _: &EngineSpec, _: i64) -> Option<mpsc::Receiver<()>> {
             None
         }
     }
@@ -611,7 +669,7 @@ async fn a_slow_first_look_does_not_hold_up_the_list() {
         async fn start(&self, _: &EngineSpec, _: &str) -> Result<()> {
             Ok(())
         }
-        async fn watch(&self, _: &EngineSpec) -> Option<mpsc::Receiver<()>> {
+        async fn watch(&self, _: &EngineSpec, _: i64) -> Option<mpsc::Receiver<()>> {
             None
         }
     }

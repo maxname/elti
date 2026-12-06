@@ -83,6 +83,19 @@ fn what_the_host_printed_is_read_engine_by_engine() {
 }
 
 #[test]
+fn the_host_says_its_time_before_it_lists() {
+    let script = look_script(false);
+    assert!(script.find("@elti now").unwrap() < script.find(" ps ").unwrap());
+    assert_eq!(
+        host_clock("@elti now 1796392931\n@elti engine docker\n"),
+        Some(1_796_392_931)
+    );
+    // A `date` that cannot say: followed from when it is asked, as before.
+    assert_eq!(host_clock("@elti now \n@elti found no\n"), None);
+    assert_eq!(host_clock("@elti found no\n"), None);
+}
+
+#[test]
 fn bash_answers_are_read_by_engine_and_container() {
     let found = parse_bash(
         "@elti bash ssh:x:docker aaa elti-bash-yes\n@elti bash ssh:x:docker bbb elti-bash-no\n@elti bash ssh:x:docker ccc \nnoise\n",
@@ -186,6 +199,7 @@ mod on_a_server {
     use tokio::sync::mpsc;
 
     use super::*;
+    use crate::containers::KILLED_WITH_ITS_CONTAINER;
     use crate::model::{HostInput, SecretChange};
     use crate::ssh::test_server::{Client, Script, Seen, TestServer};
     use crate::terminal::{TerminalEvent, TerminalSink, TerminalSize};
@@ -198,7 +212,11 @@ mod on_a_server {
     /// for one with bash. Every call is noted in `state/calls`. With
     /// `state/hold`, `ps` notes in `state/listed` that it has listed, then
     /// waits for `state/go` before it answers (or until the folder is gone,
-    /// a test that ended early).
+    /// a test that ended early). In a shell by `exec -it`, `stop` stops
+    /// the container; `stop-late` too, but the engine says so only once
+    /// it is waited on (`wait`, which notes `state/waiting-<id>` while it
+    /// waits); `killed` ends the shell alone as killed. `events --since` tells first what
+    /// `state/events` has from then on (`<seconds> <event>` a line).
     const FAKE_DOCKER: &str = r##"#!/bin/sh
 d=$(dirname "$0")/state
 echo "$*" >> "$d/calls"
@@ -220,7 +238,17 @@ case "$1" in
     done
     echo ']'; exit $miss ;;
   start) sed 's/"exited"/"running"/' "$d/c/$2.json" > "$d/tmp" && mv "$d/tmp" "$d/c/$2.json"; echo "$2" ;;
-  events) sleep 60 ;;
+  wait) : > "$d/waiting-$2"; trap 'rm -f "$d/waiting-$2"; exit 143' TERM
+    while [ -d "$d" ]; do
+      if [ -f "$d/stopping-$2" ]; then rm "$d/stopping-$2"
+        sed -e 's/"running"/"exited"/' -e 's/"ExitCode":0/"ExitCode":137/' "$d/c/$2.json" > "$d/tmp" && mv "$d/tmp" "$d/c/$2.json"
+        rm -f "$d/waiting-$2"; echo 137; exit 0; fi
+      if ! grep -q '"running"' "$d/c/$2.json"; then rm -f "$d/waiting-$2"; echo 0; exit 0; fi
+      sleep 0.05
+    done ;;
+  events) if [ "$2" = --since ] && [ -f "$d/events" ]; then
+      while read -r at line; do [ "$at" -ge "$3" ] && echo "$line"; done < "$d/events"; fi
+    sleep 60 ;;
   exec) shift
     if [ "$1" = "-it" ]; then shift
       while [ $# -gt 0 ]; do
@@ -229,6 +257,8 @@ case "$1" in
       id=$1; shift; echo "inside $id: $*"
       read line
       case "$line" in
+        stop-late*) : > "$d/stopping-$id"; exit 137 ;;
+        killed*) exit 137 ;;
         stop*) sed -e 's/"running"/"exited"/' -e 's/"ExitCode":0/"ExitCode":137/' "$d/c/$id.json" > "$d/tmp" && mv "$d/tmp" "$d/c/$id.json"; exit 137 ;;
         *) exit 0 ;;
       esac
@@ -249,7 +279,7 @@ exec "$@"
 
     /// The tools the fakes and the script use.
     const TOOLS: &[&str] = &[
-        "sh", "cat", "dirname", "ls", "sed", "mv", "rm", "sleep", "grep", "head",
+        "sh", "cat", "dirname", "ls", "sed", "mv", "rm", "sleep", "grep", "head", "date",
     ];
 
     /// A directory that is all there is on `PATH`: the tools, a fake
@@ -298,6 +328,25 @@ exec "$@"
             if bash {
                 std::fs::write(self.state().join(format!("bash-{id}")), "").unwrap();
             }
+        }
+
+        /// The engine tells that something happened to a container, now.
+        fn told(&self, action: &str) {
+            use std::io::Write;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let mut events = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.state().join("events"))
+                .unwrap();
+            writeln!(
+                events,
+                r#"{now} {{"Type":"container","Action":"{action}"}}"#
+            )
+            .unwrap();
         }
 
         fn set(&self, file: &str, text: &str) {
@@ -514,6 +563,43 @@ exec "$@"
     }
 
     #[tokio::test]
+    async fn a_container_started_while_a_host_was_listed_is_not_missed() {
+        let mut s = setup(true).await;
+        s.bin.container("aaa111", "api", true, true);
+        s.bin.set("hold", "");
+        let (sink, _events) = sink();
+        let _shell = s
+            .terminals
+            .open_ssh(&s.client.ctx, s.host, SIZE, sink, false)
+            .await
+            .unwrap();
+        tokio::time::timeout(WAIT, async {
+            while !s.bin.state().join("listed").exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("never listed");
+        // Started once `ps` has listed, before the engine is asked for its
+        // events: only the events from the look's own start tell it.
+        s.bin.container("bbb222", "worker", true, false);
+        s.bin.told("start");
+        s.bin.set("go", "");
+        let look = s
+            .until(|l| {
+                matches!(l.state, HostState::Looked { .. })
+                    && l.engines.iter().any(|e| e.containers.len() == 2)
+            })
+            .await;
+        assert!(look.session);
+        let calls = s.bin.read("calls");
+        assert!(calls.contains("events --since "), "{calls}");
+        // Listed by the look, then once more for what the engine told.
+        let lists = calls.lines().filter(|l| l.starts_with("ps")).count();
+        assert_eq!(lists, 2, "{calls}");
+    }
+
+    #[tokio::test]
     async fn asking_for_a_host_without_a_session_connects_and_says_what_helps() {
         let mut s = setup(true).await;
         s.bin.set("mode", "denied");
@@ -714,6 +800,87 @@ exec "$@"
         let api = &now[0].containers[0];
         assert!(!api.running() && api.exit_code == Some(137));
         assert_eq!(api.has_bash, Some(true), "what was known of bash is kept");
+    }
+
+    /// A shell in container aaa111 on the host, by `docker exec -it`, told
+    /// when the container stopped; `typed` is written into it once it runs.
+    /// The exit code, the reason given, and how long the end took.
+    async fn host_shell_ended(
+        s: &mut Setup,
+        typed: &str,
+    ) -> (Option<u32>, Option<Described>, Duration) {
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let spec = engine_of(&look).spec.clone();
+        let command = exec_command(&spec, "aaa111", "0", "/app", &["bash".into()]);
+        let check = s
+            .hosts
+            .end_check(spec, "aaa111".into(), "api".into(), "staging-api".into());
+        let (sink, mut events) = sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, sink, command, Some(check))
+            .await
+            .unwrap();
+        output_until(&mut events, "inside aaa111: bash").await;
+        let typed_at = std::time::Instant::now();
+        s.terminals
+            .write(id, format!("{typed}\n").into_bytes())
+            .unwrap();
+        tokio::time::timeout(WAIT, async {
+            loop {
+                match events.recv().await {
+                    Some(TerminalEvent::Closed {
+                        exit_code, error, ..
+                    }) => return (exit_code, error, typed_at.elapsed()),
+                    Some(_) => {}
+                    None => panic!("no end"),
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_container_whose_stop_the_host_tells_late_is_still_told_stopped() {
+        let mut s = setup(true).await;
+        s.bin.container("aaa111", "api", true, true);
+        // The shell ends killed while the engine still says it runs.
+        let (code, error, took) = host_shell_ended(&mut s, "stop-late").await;
+        assert_eq!(code, Some(KILLED_WITH_ITS_CONTAINER));
+        let error = error.expect("the stop is told");
+        assert_eq!(error.code, "containerStopped");
+        assert_eq!(error.args["code"], "137");
+        assert!(s.bin.read("calls").contains("wait aaa111"));
+        assert!(took < STOP_TOLD_WITHIN, "waited out the bound: {took:?}");
+    }
+
+    #[tokio::test]
+    async fn a_shell_killed_alone_on_a_host_leaves_nothing_waiting_there() {
+        let mut s = setup(true).await;
+        s.bin.container("aaa111", "api", true, true);
+        let (code, error, took) = host_shell_ended(&mut s, "killed").await;
+        assert_eq!(code, Some(KILLED_WITH_ITS_CONTAINER));
+        // It runs on: the shell's own end, told after at most the bound.
+        assert_eq!(error, None);
+        assert!(took >= STOP_TOLD_WITHIN, "{took:?}");
+        // The host ended its `wait` itself.
+        tokio::time::timeout(WAIT, async {
+            while s.bin.state().join("waiting-aaa111").exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a wait was left running on the host");
+        // An exit of its own (0, or 130 after Ctrl-C) waits for nothing.
+        let calls = s.bin.read("calls");
+        let (code, error, _) = host_shell_ended(&mut s, "bye").await;
+        assert_eq!((code, error), (Some(0), None));
+        assert_eq!(
+            s.bin.read("calls").matches("wait ").count(),
+            calls.matches("wait ").count()
+        );
     }
 
     #[tokio::test]
