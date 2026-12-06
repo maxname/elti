@@ -1,7 +1,7 @@
 ---
 import Icon from "../Icon.astro";
 import LangSwitch from "../LangSwitch.astro";
-import { RELEASES, REPO, copy, docHref, type Lang } from "../../i18n/landing";
+import { RELEASES, REPO, copy, docHref, privacyHref, type Lang } from "../../i18n/landing";
 
 interface Props {
   lang: Lang;
@@ -23,6 +23,7 @@ const c = copy[lang];
       <a href={docHref(lang)}>{c.footer.docs}</a>
       <a href={REPO}>{c.footer.source}</a>
       <a href={RELEASES}>{c.footer.releases}</a>
+      <a href={privacyHref(lang)}>{c.footer.privacy}</a>
     </nav>
     <LangSwitch current={lang} hrefs={hrefs} label={c.footer.language} landmark={false} />
   </div>

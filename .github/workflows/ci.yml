@@ -589,3 +589,13 @@ jobs:
 
       - name: Simulator build
         run: pnpm tauri ios build --debug --target aarch64-sim
+
+      # The interface this build put in dist/: no account, no checkout (scripts/release/no-account.mjs).
+      - name: No account in the build
+        run: node scripts/release/no-account.mjs
+
+      # What App Store Connect reads from the app, as Xcode built it: export
+      # compliance, the Face ID and local network sentences in en, ru and
+      # zh-Hans, the compiled icon for iPhone and iPad (scripts/release/ios-check.mjs).
+      - name: App Store checks
+        run: node scripts/release/ios-check.mjs --app "$(find src-tauri/gen/apple/build -maxdepth 2 -name '*.app' | head -n 1)"

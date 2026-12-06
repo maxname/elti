@@ -658,12 +658,15 @@ function pressRow(name: string) {
  * bar drawn in the top one, as the mockups have.
  */
 function phoneScreen(os: string) {
-  const [top, bottom] = os === "ios" ? [47, 34] : [32, 16];
+  // &safe=top,bottom for another device (appstore.mjs: an iPhone 17 Pro Max, an iPad), &tablet for an iPad's status bar.
+  const safe = params.get("safe")?.split(",").map(Number);
+  const tablet = params.has("tablet");
+  const [top, bottom] = safe?.length === 2 ? safe : os === "ios" ? [47, 34] : [32, 16];
   const style = document.createElement("style");
   style.textContent = `.phone { --safe-top: ${top}px !important; --safe-bottom: ${bottom}px !important; }
     .status-bar { position: fixed; z-index: 100; inset: 0 0 auto; height: ${top}px; display: flex; align-items: center; justify-content: space-between;
-      padding: ${os === "ios" ? "0 34px 0 52px" : "0 20px"}; box-sizing: border-box; pointer-events: none; color: var(--color-ink);
-      font: 600 ${os === "ios" ? 17 : 14}px/1 -apple-system, Inter, sans-serif; }
+      padding: ${tablet ? "0 22px" : os === "ios" ? `0 ${top > 50 ? 40 : 34}px 0 ${top > 50 ? 58 : 52}px` : "0 20px"}; box-sizing: border-box; pointer-events: none; color: var(--color-ink);
+      font: 600 ${tablet ? 14 : os === "ios" ? 17 : 14}px/1 -apple-system, Inter, sans-serif; }
     .status-bar i { display: inline-block; width: 25px; height: 12px; border: 1.5px solid currentColor; border-radius: 4px; opacity: 0.9; position: relative; }
     .status-bar i::after { content: ""; position: absolute; inset: 1.5px 6px 1.5px 1.5px; background: currentColor; border-radius: 1.5px; }`;
   document.head.append(style);

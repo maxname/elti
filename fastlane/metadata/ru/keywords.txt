@@ -1,0 +1,1 @@
+ssh,sftp,терминал,консоль,сервер,linux,devops,админ,tmux,docker,проброс портов,ключи,shell

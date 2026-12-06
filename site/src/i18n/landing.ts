@@ -71,7 +71,7 @@ interface Copy {
   };
   more: { title: string; items: { icon: string; title: string; text: string; href: string; shot: string; alt: string }[] };
   build: { title: string; text: string; needs: string; docs: string };
-  footer: { licence: string; docs: string; source: string; releases: string; language: string; links: string };
+  footer: { licence: string; docs: string; source: string; releases: string; privacy: string; language: string; links: string };
   /** Labels of parts of the page that have no heading of their own. */
   labels: { inShort: string; terminal: string; buildCommands: string };
   readMore: string;
@@ -220,7 +220,7 @@ const en: Copy = {
     needs: "You need Rust 1.94 or newer, Node.js with pnpm, and the system’s build tools: the Xcode command line tools on a Mac, WebKitGTK on Linux.",
     docs: "Installation guide",
   },
-  footer: { licence: "MIT licence", docs: "Documentation", source: "Source", releases: "Releases", language: "Language", links: "Footer links" },
+  footer: { licence: "MIT licence", docs: "Documentation", source: "Source", releases: "Releases", privacy: "Privacy", language: "Language", links: "Footer links" },
   labels: { inShort: "In short", terminal: "Example: elti in a terminal", buildCommands: "Build commands" },
   readMore: "Read more",
   openFull: "Open the full-size screenshot",
@@ -368,7 +368,7 @@ const ru: Copy = {
     needs: "Нужны Rust 1.94 или новее, Node.js с pnpm и средства сборки системы: Xcode Command Line Tools на Mac, WebKitGTK в Linux.",
     docs: "Как установить",
   },
-  footer: { licence: "Лицензия MIT", docs: "Документация", source: "Исходный код", releases: "Релизы", language: "Язык", links: "Ссылки внизу страницы" },
+  footer: { licence: "Лицензия MIT", docs: "Документация", source: "Исходный код", releases: "Релизы", privacy: "Конфиденциальность", language: "Язык", links: "Ссылки внизу страницы" },
   labels: { inShort: "Коротко", terminal: "Пример: elti в терминале", buildCommands: "Команды сборки" },
   readMore: "Подробнее",
   openFull: "Открыть скриншот целиком",
@@ -516,7 +516,7 @@ const zh: Copy = {
     needs: "需要 Rust 1.94 或更高版本、带 pnpm 的 Node.js，以及系统的构建工具：Mac 上的 Xcode 命令行工具，Linux 上的 WebKitGTK。",
     docs: "安装指南",
   },
-  footer: { licence: "MIT 许可证", docs: "文档", source: "源代码", releases: "发布版本", language: "语言", links: "页脚链接" },
+  footer: { licence: "MIT 许可证", docs: "文档", source: "源代码", releases: "发布版本", privacy: "隐私", language: "语言", links: "页脚链接" },
   labels: { inShort: "简介", terminal: "示例：终端中的 elti", buildCommands: "构建命令" },
   readMore: "了解更多",
   openFull: "打开全尺寸截图",
@@ -528,6 +528,11 @@ export const copy: Record<Lang, Copy> = { en, ru, zh };
 /** The address of a docs page in a language. */
 export function docHref(lang: Lang, slug = ""): string {
   return `${prefix(lang)}/docs/${slug ? `${slug}/` : ""}`;
+}
+
+/** The privacy policy (src/content/docs/privacy.md), which the App Store listing links to. */
+export function privacyHref(lang: Lang): string {
+  return `${prefix(lang)}/privacy/`;
 }
 
 export const MCP_TOOLS = [

@@ -7,6 +7,18 @@
     asks for this sentence before Face ID may be used.
   - SSH servers on the same network (192.168.x.x, .local names): iOS asks the
     person before an app may reach them, with this sentence.
+  - Both sentences are here in English and translated in
+    gen/apple/sshterm-app_iOS/InfoPlist.xcstrings (en, ru, zh-Hans), which
+    iOS shows in the phone's language; the English has to be the same in
+    both (scripts/release/ios-check.mjs).
+  - ITSAppUsesNonExemptEncryption false: Elti's encryption (SSH, the vault,
+    exports, sync) is standard, published algorithms from open-source
+    libraries, in an app whose code is public, and no export documentation
+    is needed for it where the app is offered; without the key, every build
+    waits in TestFlight for the export compliance question to be answered by
+    hand. Apple asks for a French encryption declaration for such an app
+    offered in France: until one is filed, France stays out of the app's
+    availability (docs/app-store.md, "Export compliance").
   - No background modes: iOS has none for an SSH connection, and Elti does
     not pretend otherwise. A session the system drops while Elti is away
     reconnects when it is back.
@@ -15,8 +27,10 @@
 <dict>
   <key>CFBundleDisplayName</key>
   <string>Elti</string>
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
   <key>NSFaceIDUsageDescription</key>
-  <string>Elti uses Face ID to unlock your vault and approve signatures with your SSH keys.</string>
+  <string>Elti uses Face ID to unlock your vault of hosts, keys and passwords.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Elti connects to the SSH servers on your local network that you add.</string>
 </dict>
