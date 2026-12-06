@@ -522,7 +522,7 @@ jobs:
         if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
         run: |
           pkill -9 -f qemu-system || true
-          adb kill-server || true
+          "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools/adb" kill-server || true
           sleep 3
           docker exec sshd rm -f /tmp/elti-e2e || true
 
