@@ -9,6 +9,7 @@ import {
   renewalId as lavaRenewal, webhookHeaders, type LavaFixture,
 } from './lava-fixture';
 import { scheduledWork } from '../src/reconcile';
+import { teamPackage, teamPrices } from '../src/providers/lava';
 
 const vendorId = (prefix: string, marker: string) => prefix + '_' + marker.padStart(26, '0');
 const price = vendorId('pri', '1');
@@ -43,15 +44,16 @@ beforeEach(async () => {
   started = now();
   mf = new Miniflare({
     modules: true, script: 'export default { fetch() { return new Response("OK") } }',
-    d1Databases: ['DB'],
+    d1Databases: ['DB'], r2Buckets: ['TEAM_SNAPSHOTS'],
   });
   const db = await mf.getD1Database('DB');
-  for (const migration of ['0001_paid_accounts.sql', '0002_ai_usage.sql', '0003_payment_providers.sql']) {
+  for (const migration of ['0001_paid_accounts.sql', '0002_ai_usage.sql', '0003_payment_providers.sql', '0004_teams.sql']) {
     const sql = await readFile(new URL('../migrations/' + migration, import.meta.url), 'utf8');
-    await db.batch(sql.split(';').map((statement) => statement.trim()).filter(Boolean).map((statement) => db.prepare(statement)));
+    await db.batch(sql.split(/;\n(?=\s*(?:CREATE|ALTER)|\s*$)/).map((statement) => statement.trim()).filter(Boolean).map((statement) => db.prepare(statement)));
   }
   env = {
     DB: db as unknown as Env['DB'],
+    TEAM_SNAPSHOTS: await mf.getR2Bucket('TEAM_SNAPSHOTS') as unknown as Env['TEAM_SNAPSHOTS'],
     API_ORIGIN: 'https://api-staging.elti.sh',
     WEB_ORIGIN: 'https://staging.elti.sh',
     AUTH_SECRET: 'test-secret',
@@ -86,15 +88,32 @@ beforeEach(async () => {
     if (url.hostname === 'gate.lava.top' && lava) return lava.fetch(url, init);
     if (url.hostname === 'api.anthropic.com' && aiProvider) return aiProvider(body, init!.signal!);
     if (url.hostname === 'api.resend.com') {
-      code = body.text.match(/[0-9]{8}/)[0];
+      code = body.text.match(/(?:^|\n)([A-Za-z0-9_-]{43})\s*$/)?.[1] ?? body.text.match(/[0-9]{8}/)?.[0] ?? '';
       return json({}, mailFailure ? 503 : 200);
     }
     if (url.hostname === 'github.com') return json({ access_token: 'provider-access-token' });
     if (url.hostname === 'api.github.com') {
       return json(url.pathname === '/user' ? { id: 1234 } : [{ email: providerEmail, primary: true, verified: true }]);
     }
+    if (url.hostname === 'work.okta.example.test' && url.pathname.endsWith('/token')) {
+      const headers = new Headers(init?.headers);
+      const form = init?.body as URLSearchParams;
+      expect(headers.get('Authorization')).toBe('Basic ' + btoa('workspace-client:workspace-secret'));
+      expect(form.has('client_secret')).toBe(false);
+      expect(form.get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      return json({ id_token: providerToken });
+    }
+    if (url.hostname === 'login.microsoftonline.com' && url.pathname.endsWith('/token')) {
+      const form = init?.body as URLSearchParams;
+      expect(form.get('client_secret')).toBe('workspace-secret');
+      expect(form.get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      return json({ id_token: providerToken });
+    }
     if (url.hostname === 'oauth2.googleapis.com' || url.pathname === '/auth/token') return json({ id_token: providerToken });
-    if (['www.googleapis.com', 'appleid.apple.com'].includes(url.hostname) && providerJwk) return json({ keys: [providerJwk] });
+    const directOids = ['work.okta.example.test', 'login.microsoftonline.com'];
+    if ((['www.googleapis.com', 'appleid.apple.com'].includes(url.hostname) || (directOids.includes(url.hostname) && url.pathname.endsWith('/keys'))) && providerJwk) {
+      return json({ keys: [providerJwk] });
+    }
 
     const list = (data: unknown[]) => json({ data, meta: { pagination: { has_more: false, next: null } } });
     if (url.hostname !== 'sandbox-api.paddle.com') throw new Error('Unmocked upstream');
@@ -712,4 +731,240 @@ it('reserves Team host access without accepting anonymous or personal Pro sessio
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: { code: 'team_entitlement_required' } });
   }
+});
+
+describe('team workspaces', () => {
+  const address = (n: number) => `team-${n}@example.test`;
+  const idem = () => ({ 'Idempotency-Key': crypto.randomUUID() });
+
+  async function account(n: number) {
+    const signed = await login(address(n));
+    const token = signed.access_token;
+    const profile = await request('/account', undefined, authHeader(token));
+    return { token, id: (await profile.json() as { id: string }).id };
+  }
+
+  async function workspace(owner: string) {
+    const headers = { ...authHeader(owner), ...idem() };
+    const created = await request('/workspaces', { name: 'Production' }, headers);
+    expect(created.status).toBe(201);
+    const team = await created.json() as { id: string; active: boolean };
+    expect(team.active).toBe(false);
+    const repeat = await request('/workspaces', { name: 'Production' }, headers);
+    expect(await repeat.json()).toMatchObject({ id: team.id });
+    await env.DB.prepare('UPDATE team_workspaces SET seats = 5, paid_through = ? WHERE id = ?').bind(now() + 86400, team.id).run();
+    return '/workspaces/' + team.id;
+  }
+
+  async function invite(path: string, inviter: string, recipient: number, role = 'member') {
+    const response = await request(path + '/invitations', { email: address(recipient), role }, { ...authHeader(inviter), ...idem() });
+    expect(response.status).toBe(202);
+    return code;
+  }
+
+  const accept = (user: string, invitation: string) => request('/invitations/accept', { token: invitation }, authHeader(user));
+  const remove = (root: string, actor: string, member: string) => request(root + '/members/' + member, undefined, authHeader(actor), 'DELETE');
+
+  it('binds invitations to a verified address and consumes them atomically with membership and audit', async () => {
+    const owner = await account(0);
+    const admin = await account(1);
+    const member = await account(2);
+    const tree = await workspace(owner.token);
+    const adminInvite = await invite(tree, owner.token, 1, 'admin');
+    expect((await accept(member.token, adminInvite)).status).toBe(410);
+    const replies = await Promise.all([accept(admin.token, adminInvite), accept(admin.token, adminInvite)]);
+    expect(replies.filter((response) => response.ok)).toHaveLength(1);
+    expect((await accept(admin.token, adminInvite)).status).toBe(410);
+    expect((await remove(tree, admin.token, owner.id)).status).toBe(403);
+    expect((await request(tree + '/invitations', { email: address(2), role: 'admin' }, { ...authHeader(admin.token), ...idem() })).status).toBe(403);
+
+    const memberInvite = await invite(tree, admin.token, 2);
+    expect((await accept(member.token, memberInvite)).status).toBe(200);
+    expect((await request(tree + '/audit', undefined, authHeader(member.token))).status).toBe(403);
+    expect((await remove(tree, member.token, admin.id)).status).toBe(403);
+    expect((await remove(tree, admin.token, member.id)).status).toBe(204);
+
+    const audit = await (await request(tree + '/audit', undefined, authHeader(owner.token))).json() as { items: { action: string }[] };
+    expect(audit.items.map((row) => row.action).sort()).toEqual([
+      'workspace_created', 'invitation_sent', 'invitation_sent', 'member_joined', 'member_joined', 'member_removed',
+    ].sort());
+    expect(JSON.stringify(audit)).not.toContain('@example.test');
+    expect(JSON.stringify(audit)).not.toContain(memberInvite);
+  });
+
+  it('keeps the last seat exclusive under concurrent claims and observes expiry and cancellation', async () => {
+    const owner = await account(0);
+    const tree = await workspace(owner.token);
+    for (let n = 1; n <= 3; n++) {
+      const member = await account(n);
+      expect((await accept(member.token, await invite(tree, owner.token, n))).status).toBe(200);
+    }
+    const a = await account(4);
+    const b = await account(5);
+    const tokenA = await invite(tree, owner.token, 4);
+    const tokenB = await invite(tree, owner.token, 5);
+    const results = await Promise.all([accept(a.token, tokenA), accept(b.token, tokenB)]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const old = await invite(tree, owner.token, 6);
+    await env.DB.prepare('UPDATE team_invitations SET expires_at = ? WHERE state = ?').bind(now() - 1, 'active').run();
+    expect((await accept((await account(6)).token, old)).status).toBe(410);
+    const cancelled = await invite(tree, owner.token, 7);
+    const pending = await (await request(tree + '/invitations', undefined, authHeader(owner.token))).json() as { items: { id: string }[] };
+    expect(pending.items).toHaveLength(1);
+    expect((await request(tree + '/invitations/' + pending.items[0].id, undefined, authHeader(owner.token), 'DELETE')).status).toBe(204);
+    expect((await accept((await account(7)).token, cancelled)).status).toBe(410);
+  });
+
+  it('keeps every fixed Team offer closed even with lava.top checkout enabled', async () => {
+    const owner = await account(0);
+    const tree = await workspace(owner.token);
+    env.BILLING_PROVIDER = 'lava';
+    env.LAVA_CHECKOUT_ENABLED = 'true';
+    env.LAVA_OFFER_TEAM_5 = 'offer-five';
+    expect(teamPackage(env, 'team_5')).toEqual({ offer: 'offer-five', seats: 5 });
+    for (const price of teamPrices) {
+      const response = await request('/billing/checkout', { price, workspace_id: tree.split('/').at(-1) }, { ...authHeader(owner.token), ...idem() });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: 'checkout_unavailable' } });
+    }
+  });
+
+  it.each(['google', 'okta', 'entra'])('links a %s identity, rejects the wrong tenant and requires a current seat to sign in', async (provider) => {
+    const owner = await account(0);
+    const member = await account(1);
+    const tree = await workspace(owner.token);
+    const workspace_id = tree.split('/').at(-1)!;
+    expect((await accept(member.token, await invite(tree, owner.token, 1))).status).toBe(200);
+    const okta = 'https://work.okta.example.test/oauth2/default';
+    const tenantId = crypto.randomUUID();
+    const entra = 'https://login.microsoftonline.com/' + tenantId;
+    const metadata = {
+      google: {
+        issuer: 'https://accounts.google.com', authorization: 'https://accounts.google.com/o/oauth2/v2/auth',
+        token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs', tenant: 'example.test',
+      },
+      okta: { issuer: okta, authorization: okta + '/v1/authorize', token: okta + '/v1/token', jwks: okta + '/v1/keys', tenant: 'work' },
+      entra: {
+        issuer: entra + '/v2.0', authorization: entra + '/oauth2/v2.0/authorize', token: entra + '/oauth2/v2.0/token',
+        jwks: entra + '/discovery/v2.0/keys', tenant: tenantId,
+      },
+    };
+    const config = { ...metadata[provider as keyof typeof metadata], provider, client_id: 'workspace-client', client_secret: 'workspace-secret' };
+    env.TEAM_OIDC_CONNECTIONS = JSON.stringify({ [workspace_id]: config });
+    const sign = await generateKeyPair('RS256');
+    providerJwk = { ...await exportJWK(sign.publicKey), alg: 'RS256', kid: 'workspace-key' };
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+    async function browser(link: boolean, correctTenant: boolean) {
+      const started = await request('/auth/team/attempts', { workspace_id, challenge: await sha256(verifier), link }, link ? authHeader(member.token) : {});
+      expect(started.status).toBe(201);
+      const data = await started.json() as { authorization_uri: string; attempt_id: string };
+      const url = new URL(data.authorization_uri);
+      const nonce = url.searchParams.get('nonce');
+      const tenant = correctTenant ? config.tenant : 'wrong.example.test';
+      const issuer = !correctTenant && provider === 'okta' ? okta + '/another' : config.issuer;
+      providerToken = await new SignJWT({ nonce, hd: tenant, tid: tenant, email_verified: true })
+        .setProtectedHeader({ alg: 'RS256', kid: 'workspace-key' })
+        .setIssuedAt().setExpirationTime('5m').setSubject('work-user')
+        .setAudience(config.client_id).setIssuer(issuer).sign(sign.privateKey);
+      const callback = '/auth/team/callback?state=' + url.searchParams.get('state') + '&code=mock-code';
+      expect((await request(callback)).status).toBe(200);
+      expect((await request(callback)).status).toBe(400);
+      return request('/auth/team/exchange', { attempt_id: data.attempt_id, verifier }, link ? authHeader(member.token) : {});
+    }
+
+    expect((await browser(false, true)).status).toBe(409);
+    expect((await browser(true, false)).status).toBe(410);
+    expect((await browser(true, true)).status).toBe(204);
+    const signedIn = await browser(false, true);
+    expect(signedIn.status).toBe(200);
+    const { access_token } = await signedIn.json() as { access_token: string };
+    expect(await (await request('/account', undefined, authHeader(access_token))).json()).toMatchObject({ id: member.id });
+    expect((await remove(tree, owner.token, member.id)).status).toBe(204);
+    expect((await browser(false, true)).status).toBe(409);
+  });
+
+  async function bind(token: string) {
+    const sign = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+    const keys = {
+      public_key: base64url(crypto.getRandomValues(new Uint8Array(32))),
+      signing_public_key: base64url(new Uint8Array(await crypto.subtle.exportKey('raw', sign.publicKey))),
+    };
+    const registered = await request('/devices', keys, authHeader(token));
+    expect(registered.status).toBe(201);
+    const { device_id } = await registered.json() as { device_id: string };
+    const path = `/devices/${device_id}/binding`;
+    const challenged = await request(path, undefined, authHeader(token), 'POST');
+    const { message } = await challenged.json() as { message: string };
+    const signature = base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', sign.privateKey, encoder.encode(message))));
+    expect((await request(path, { signature }, authHeader(token), 'PUT')).status).toBe(204);
+    expect((await request(path, { signature }, authHeader(token), 'PUT')).status).toBe(409);
+    return device_id;
+  }
+
+  function publish(path: string, token: string, base: string, revision: string, epoch: number, blob: Uint8Array<ArrayBuffer>, wrapped?: string) {
+    return worker.fetch(new Request(env.API_ORIGIN + '/v1' + path + '/sync/head', {
+      method: 'PUT',
+      headers: {
+        ...authHeader(token), 'If-Match': '"' + base + '"', 'Idempotency-Key': revision,
+        'Elti-Revision-Id': revision, 'Elti-Key-Epoch': String(epoch), 'Content-Type': 'application/octet-stream',
+        ...(wrapped ? { 'Elti-Key-Envelope': wrapped } : {}),
+      },
+      body: blob,
+    }) as unknown as Parameters<typeof worker.fetch>[0], env);
+  }
+
+  it('shares an encrypted workspace between two participants, then revokes the removed device and rotates the key', async () => {
+    const owner = await account(0);
+    const member = await account(1);
+    const tree = await workspace(owner.token);
+    const ownerDevice = await bind(owner.token);
+    const memberDevice = await bind(member.token);
+    expect((await accept(member.token, await invite(tree, owner.token, 1))).status).toBe(200);
+    const revision = crypto.randomUUID();
+    // Ciphertext and envelopes are opaque to the server.
+    const hostSnapshot = crypto.getRandomValues(new Uint8Array(256));
+    const wrapped = base64url(crypto.getRandomValues(new Uint8Array(112)));
+    expect((await publish(tree, owner.token, '0', revision, 1, hostSnapshot, wrapped)).status).toBe(200);
+    expect((await publish(tree, owner.token, '0', revision, 1, hostSnapshot, wrapped)).status).toBe(200);
+    expect((await publish(tree, owner.token, '0', crypto.randomUUID(), 1, hostSnapshot, wrapped)).status).toBe(409);
+    const revisionPath = tree + '/sync/revisions/' + revision;
+    expect((await request(revisionPath, undefined, authHeader(member.token))).status).toBe(404);
+
+    const envelopePath = tree + '/sync/key-envelopes/' + memberDevice;
+    expect((await request(envelopePath, { epoch: 1, wrapped_key: wrapped }, authHeader(owner.token), 'PUT')).status).toBe(204);
+    expect((await request(envelopePath, undefined, authHeader(owner.token))).status).toBe(404);
+    expect((await request(envelopePath, undefined, authHeader(member.token))).status).toBe(200);
+    const downloaded = await request(revisionPath, undefined, authHeader(member.token));
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(hostSnapshot);
+
+    const bucket = env.TEAM_SNAPSHOTS!;
+    const rejectedRevision = crypto.randomUUID();
+    env.TEAM_SNAPSHOTS = new Proxy(bucket, {
+      get(target, property) {
+        if (property === 'put') return async (object: string, value: Uint8Array<ArrayBuffer>) => {
+          const saved = await target.put(object, value);
+          expect((await remove(tree, owner.token, member.id)).status).toBe(204);
+          return saved;
+        };
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    try {
+      expect((await publish(tree, member.token, revision, rejectedRevision, 1, hostSnapshot)).status).toBe(409);
+    } finally {
+      env.TEAM_SNAPSHOTS = bucket;
+    }
+    expect((await request(tree + '/sync/revisions/' + rejectedRevision, undefined, authHeader(owner.token))).status).toBe(404);
+    expect((await request(revisionPath, undefined, authHeader(member.token))).status).toBe(404);
+    expect((await request(envelopePath, undefined, authHeader(member.token))).status).toBe(404);
+    expect((await publish(tree, owner.token, revision, crypto.randomUUID(), 1, hostSnapshot)).status).toBe(409);
+    const head = await request(tree + '/sync/head', undefined, authHeader(owner.token));
+    expect(await head.json()).toMatchObject({ key_epoch: 2, revision: { id: revision, epoch: 1, readable: 1 } });
+    const newRevision = crypto.randomUUID();
+    expect((await publish(tree, owner.token, revision, newRevision, 2, hostSnapshot, wrapped)).status).toBe(200);
+    expect((await request(tree + '/sync/key-envelopes/' + ownerDevice, undefined, authHeader(owner.token))).status).toBe(200);
+    expect((await request(tree + '/sync/revisions/' + newRevision, undefined, authHeader(member.token))).status).toBe(404);
+  });
 });

@@ -6,6 +6,19 @@ import {
   getSubscription, listInitialInvoices, period, price, verifyWebhook, type Invoice,
 } from './lava-api';
 
+export const teamPrices = ['team_5', 'team_10', 'team_25', 'team_50'] as const;
+
+// lava.top takes one offer per invoice. Team aliases map to fixed-size packages.
+export function teamPackage(env: Env, price: typeof teamPrices[number]) {
+  return {
+    team_5: { offer: env.LAVA_OFFER_TEAM_5, seats: 5 },
+    team_10: { offer: env.LAVA_OFFER_TEAM_10, seats: 10 },
+    team_25: { offer: env.LAVA_OFFER_TEAM_25, seats: 25 },
+    team_50: { offer: env.LAVA_OFFER_TEAM_50, seats: 50 },
+  }[price];
+}
+
+
 const reference = (env: Env, intent: Intent) =>
   digest(env, 'lava-invoice', [intent.id, intent.scope_id, intent.price_id, intent.price_alias, intent.provider_currency].join(':'));
 

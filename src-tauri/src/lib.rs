@@ -345,6 +345,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(elti_account)]
+            account::team::team_request,
+            #[cfg(elti_account)]
+            account::team::team_oauth,
             account::account_status,
             account::account_email,
             account::account_verify,

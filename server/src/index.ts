@@ -9,6 +9,9 @@ import { exchangeOAuth, oauthCallback, startOAuth } from './oauth';
 import { scheduledWork } from './reconcile';
 import { refresh, requireSession, revoke } from './session';
 import { requireTeamHostAccess } from './team-access';
+import { teams } from './teams';
+import { teamOidc } from './team-oidc';
+import { teamSync } from './team-sync';
 import { webhook } from './webhook';
 import { base64url, encoder, fromBase64url } from './common';
 
@@ -23,9 +26,9 @@ app.use('*', async (ctx, next) => {
 });
 app.use('/v1/*', cors({
   origin: (origin, ctx) => origin === ctx.env.WEB_ORIGIN ? origin : null,
-  allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
-  exposeHeaders: ['Retry-After', 'X-Request-Id'],
+  allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'If-Match', 'Elti-Revision-Id', 'Elti-Key-Epoch', 'Elti-Key-Envelope'],
+  exposeHeaders: ['Retry-After', 'X-Request-Id', 'ETag'],
   maxAge: 600,
 }));
 
@@ -56,6 +59,10 @@ app.post('/v1/ai/requests', runAi);
 app.on(['GET', 'POST'], '/v1/workspaces/:workspace_id/host-access', requireTeamHostAccess);
 app.delete('/v1/workspaces/:workspace_id/host-access/:grant_id', requireTeamHostAccess);
 
+app.route('/v1', teams);
+app.route('/v1', teamSync);
+app.route('/v1', teamOidc);
+
 async function billingStatus(ctx: Ctx, scope: string) {
   return ctx.env.DB.prepare(`
     SELECT
@@ -85,6 +92,11 @@ app.get('/v1/entitlements', async (ctx) => {
   const grants = state?.through
     ? ['sync', 'ai_proxy'].map((capability) => ({ capability, scope_id: account.scope_id, paid_through: state.through }))
     : [];
+  const teams = await env.DB.prepare(`
+    SELECT workspace_id, paid_through FROM team_access WHERE account_id = ?
+    AND seat <= seats AND paid_through > ? ORDER BY workspace_id LIMIT 100
+  `).bind(account.id, time).all<{ workspace_id: string; paid_through: number }>();
+  grants.push(...teams.results.map((team) => ({ capability: 'team', scope_id: team.workspace_id, paid_through: team.paid_through })));
   const claims = {
     iss: env.API_ORIGIN, aud: env.ENTITLEMENT_AUDIENCE, sub: account.id,
     iat: time, nbf: time, refresh_after: time + day, exp: time + 7 * day,

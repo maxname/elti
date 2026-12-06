@@ -13,6 +13,9 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
+#[cfg(elti_account)]
+pub(crate) mod team;
+
 const API: &str = "https://api-staging.elti.sh";
 const AUDIENCE: &str = "elti-sandbox";
 const MAX_RESPONSE: usize = 32 * 1024;
@@ -53,28 +56,29 @@ fn keys() -> Vec<Pin<'static>> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn storage(_app: &AppHandle) -> Result<sshterm_core::vault::keystore::OsKeyStore> {
+fn storage(_app: &AppHandle, name: &str) -> Result<sshterm_core::vault::keystore::OsKeyStore> {
     use sshterm_core::vault::keystore::{APP_IDENTIFIER, OsKeyStore};
     let slot = if cfg!(debug_assertions) {
-        "elti-sandbox-account-dev"
+        format!("{name}-dev")
     } else {
-        "elti-sandbox-account"
+        name.to_owned()
     };
     Ok(OsKeyStore::new(APP_IDENTIFIER, slot))
 }
 
 #[cfg(target_os = "ios")]
-fn storage(_app: &AppHandle) -> Result<sshterm_core::vault::keystore::KeychainKeyStore> {
+fn storage(
+    _app: &AppHandle,
+    name: &str,
+) -> Result<sshterm_core::vault::keystore::KeychainKeyStore> {
     use sshterm_core::vault::keystore::{KeychainKeyStore, MOBILE_IDENTIFIER};
-    Ok(KeychainKeyStore::new(
-        MOBILE_IDENTIFIER,
-        "elti-sandbox-account",
-    ))
+    Ok(KeychainKeyStore::new(MOBILE_IDENTIFIER, name))
 }
 
 #[cfg(target_os = "android")]
 fn storage(
     app: &AppHandle,
+    name: &str,
 ) -> Result<sshterm_core::vault::keystore::SealedKeyStore<crate::mobile::android::KeystoreSealer>> {
     use crate::mobile::android::KeystoreSealer;
     use sshterm_core::vault::keystore::SealedKeyStore;
@@ -83,7 +87,7 @@ fn storage(
         .app_data_dir()
         .map_err(|_| error("accountStorage"))?;
     Ok(SealedKeyStore::new(
-        dir.join("elti-sandbox-account.sealed"),
+        dir.join(format!("{name}.sealed")),
         KeystoreSealer,
     ))
 }
@@ -122,6 +126,7 @@ struct Credentials {
 struct Attempt {
     id: String,
     verifier: String,
+    team: Option<bool>,
 }
 
 #[derive(Default)]
@@ -131,6 +136,8 @@ struct Account {
     access: Option<String>,
     attempt: Option<Attempt>,
     client: Option<Client>,
+    #[cfg(elti_account)]
+    team_device: Option<(uuid::Uuid, sshterm_core::team::Device)>,
 }
 
 #[derive(Default)]
@@ -159,7 +166,7 @@ impl Account {
         if self.loaded {
             return Ok(());
         }
-        let bytes = storage(app)?
+        let bytes = storage(app, "elti-sandbox-account")?
             .load_secret()
             .map_err(|_| error("accountStorage"))?;
         self.saved = bytes
@@ -171,7 +178,7 @@ impl Account {
     }
 
     fn keep(&self, app: &AppHandle) -> Result<()> {
-        let storage = storage(app)?;
+        let storage = storage(app, "elti-sandbox-account")?;
         if let Some(saved) = &self.saved {
             let bytes = serde_json::to_vec(saved).map_err(|_| error("accountStorage"))?;
             storage
@@ -182,7 +189,20 @@ impl Account {
         }
     }
 
+    fn clear_team(&mut self, app: &AppHandle) {
+        #[cfg(elti_account)]
+        {
+            self.team_device = None;
+        }
+        if let Some(state) = app.try_state::<crate::AppState>()
+            && let Ok(core) = &state.core
+        {
+            core.vault.clear_teams();
+        }
+    }
+
     fn clear(&mut self, app: &AppHandle) -> Result<()> {
+        self.clear_team(app);
         self.access = None;
         self.saved = None;
         self.attempt = None;
@@ -190,6 +210,7 @@ impl Account {
     }
 
     fn set_credentials(&mut self, app: &AppHandle, tokens: Credentials) -> Result<()> {
+        self.clear_team(app);
         self.saved = Some(Saved {
             refresh: tokens.refresh_token,
             profile: None,
@@ -231,14 +252,30 @@ impl Account {
         if let Some(token) = access {
             req = req.bearer_auth(token);
         }
+        Self::send(req).await
+    }
+
+    async fn send(req: reqwest::RequestBuilder) -> Result<reqwest::Response> {
         let response = req.send().await.map_err(|_| error("accountOffline"))?;
         match response.status() {
             status if status.is_success() => Ok(response),
-            status if status.is_server_error() => Err(error("accountOffline")),
             status => {
                 let body = read::<ApiRefusal>(response).await.ok();
                 Err(error(
                     match (status, body.as_ref().map(|body| body.error.code.as_str())) {
+                        (_, Some("team_invite_invalid")) => "teamInviteInvalid",
+                        (_, Some("team_invite_unavailable")) => "teamInviteUnavailable",
+                        (_, Some("team_invite_sending")) => "teamInviteSending",
+                        (_, Some("team_entitlement_required")) => "teamEntitlementRequired",
+                        (_, Some("team_forbidden")) => "teamForbidden",
+                        (_, Some("team_workspace_missing")) => "teamWorkspaceMissing",
+                        (_, Some("reauth_required")) => "teamReauthRequired",
+                        (_, Some("team_key_required")) => "teamKeyRequired",
+                        (_, Some("team_revision_changed")) => "teamRevisionChanged",
+                        (_, Some("team_device_unavailable")) => "teamDeviceUnavailable",
+                        (_, Some("team_sso_failed")) => "teamSsoFailed",
+                        (_, Some("team_sso_unavailable")) => "teamSsoUnavailable",
+                        (status, _) if status.is_server_error() => "accountOffline",
                         (_, Some("invalid_code")) => "accountInvalidCode",
                         (_, Some("expired_challenge")) => "accountExpiredCode",
                         (_, Some("invalid_input")) => "accountInput",
@@ -524,10 +561,17 @@ struct TokenReply {
     token: String,
 }
 
-async fn read<T: DeserializeOwned>(mut response: reqwest::Response) -> Result<T> {
+async fn read<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
+    read_bounded(response, MAX_RESPONSE).await
+}
+
+async fn read_bounded<T: DeserializeOwned>(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<T> {
     if response
         .content_length()
-        .is_some_and(|size| size > MAX_RESPONSE as u64)
+        .is_some_and(|size| size > limit as u64)
     {
         return Err(error("accountUnavailable"));
     }
@@ -537,7 +581,7 @@ async fn read<T: DeserializeOwned>(mut response: reqwest::Response) -> Result<T>
         .await
         .map_err(|_| error("accountOffline"))?
     {
-        if bytes.len() + chunk.len() > MAX_RESPONSE {
+        if bytes.len() + chunk.len() > limit {
             return Err(error("accountUnavailable"));
         }
         bytes.extend(chunk);
@@ -690,6 +734,7 @@ pub async fn account_oauth(
     account.attempt = Some(Attempt {
         id: attempt.attempt_id,
         verifier,
+        team: None,
     });
     Ok(())
 }
@@ -706,15 +751,34 @@ pub async fn account_exchange(
         .as_ref()
         .ok_or_else(|| error("accountCancelled").describe())?;
     let body = json!({ "attempt_id": attempt.id, "verifier": attempt.verifier });
-    let response = account
-        .call(Method::POST, "/auth/oauth/exchange", Some(body), None, "en")
-        .await
-        .map_err(|e| e.describe())?;
+    let team = attempt.team;
+    let response = if team == Some(true) {
+        account
+            .authenticated(&app, Method::POST, "/auth/team/exchange", Some(body))
+            .await
+    } else {
+        let path = if team.is_some() {
+            "/auth/team/exchange"
+        } else {
+            "/auth/oauth/exchange"
+        };
+        account
+            .call(Method::POST, path, Some(body), None, "en")
+            .await
+    }
+    .map_err(|e| e.describe())?;
     if state.1.load(Ordering::Acquire) != cancellation {
         return Err(error("accountCancelled").describe());
     }
     if response.status() == StatusCode::ACCEPTED {
         return Ok(None);
+    }
+    if team == Some(true) && response.status() == StatusCode::NO_CONTENT {
+        account.attempt = None;
+        return account
+            .status(&app, Connection::Online)
+            .map(Some)
+            .map_err(|e| e.describe());
     }
     let tokens = read(response).await.map_err(|e| e.describe())?;
     account

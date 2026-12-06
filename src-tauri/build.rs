@@ -1,6 +1,12 @@
 use std::path::Path;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=ELTI_ACCOUNT");
+    println!("cargo:rustc-check-cfg=cfg(elti_account)");
+    if std::env::var("ELTI_ACCOUNT").as_deref() == Ok("1") {
+        println!("cargo:rustc-cfg=elti_account");
+    }
+
     // The app ships the `elti` command line as a sidecar (`bundle.externalBin`
     // in tauri.conf.json), and tauri-build wants the binary in place even for
     // `cargo check`. `tauri dev` and `tauri build` put it there themselves;

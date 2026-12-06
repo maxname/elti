@@ -12,6 +12,10 @@ export async function scheduledWork(env: Env) {
   const time = now();
   const trim = time - 30 * day;
   await db.batch([
+    db.prepare('DELETE FROM team_invitations WHERE expires_at <= ?').bind(time),
+    db.prepare('DELETE FROM team_audit WHERE occurred_at <= ?').bind(time - 90 * day),
+    db.prepare('DELETE FROM team_oidc_attempts WHERE expires_at <= ?').bind(time),
+    db.prepare('DELETE FROM team_device_challenges WHERE expires_at <= ?').bind(time),
     db.prepare('DELETE FROM email_challenges WHERE expires_at <= ?').bind(time),
     db.prepare('DELETE FROM oauth_attempts WHERE expires_at <= ?').bind(time),
     db.prepare("DELETE FROM session_tokens WHERE kind = 'access' AND expires_at <= ?").bind(time),
@@ -23,6 +27,19 @@ export async function scheduledWork(env: Env) {
       subscription_id = NULL, entity_id = NULL, entity_updated_at = NULL
       WHERE received_at <= ? AND (processed_at IS NOT NULL OR attempts >= 20) AND event_type IS NOT NULL`).bind(trim),
   ]);
+  if (env.TEAM_SNAPSHOTS) {
+    const expired = await db.prepare(`
+      SELECT r.object_key FROM team_revisions r JOIN team_workspaces w ON w.id = r.workspace_id
+      WHERE r.expires_at <= ? AND r.id IS NOT w.head_id ORDER BY (r.committed_at IS NULL AND r.expires_at > ?), r.expires_at LIMIT 100
+    `).bind(time, time - day).all<{ object_key: string }>();
+    for (const { object_key } of expired.results) {
+      await env.TEAM_SNAPSHOTS.delete(object_key);
+      // Keep expired reservations one extra day so a delayed R2 PUT is swept again.
+      await db.prepare(`
+        DELETE FROM team_revisions WHERE object_key = ? AND (committed_at IS NOT NULL OR expires_at <= ?)
+      `).bind(object_key, time - day).run();
+    }
+  }
   const available = (name: ProviderName) => paymentProviders[name].available(env);
   const paddle = Number(available('paddle'));
   const lava = Number(available('lava'));

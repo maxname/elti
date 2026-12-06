@@ -29,7 +29,8 @@ const RUST = import.meta.glob(["/src-tauri/src/lib.rs", "/src-tauri/src/commands
 /** The commands `generate_handler!` registers. */
 function registered(): Set<string> {
   const lib = RUST["/src-tauri/src/lib.rs"];
-  const list = lib.slice(lib.indexOf("generate_handler!["), lib.indexOf("]", lib.indexOf("generate_handler![")));
+  const start = lib.indexOf("generate_handler![");
+  const list = lib.slice(start, lib.indexOf("])", start));
   return new Set([...list.matchAll(/(?:commands|file_tools|discovery|phone_files|phone_back)::(\w+)/g)].map((m) => m[1]));
 }
 

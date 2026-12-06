@@ -245,6 +245,16 @@ const forwardStatus =
         "f-demo": { state: "stopped" },
       };
 
+const teamWorkspace = {
+  id: "c836eae3-db21-442d-a608-b970bc93aaa7", name: "Northwind", role: "owner", active: true, seats: 5, key_epoch: 1,
+};
+const teamMembers = [
+  { account_id: "member-1", email: "olivia@example.com", role: "owner", seated: 1 },
+  { account_id: "member-2", email: "maya@example.com", role: "admin", seated: 1 },
+  { account_id: "member-3", email: "sam@example.com", role: "member", seated: 1 },
+];
+const teamHosts = HOSTS.slice(0, 3);
+
 const lockStatus = { locked: scene === "phone-lock", since: NOW - 2 * 3600_000, how: "touchId", unlockWith: "system", touchId: true, passwordSet: false, canLock: true, closedSessions: false };
 
 mockIPC(
@@ -263,6 +273,20 @@ mockIPC(
           };
         }
         return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+      case "team_request": {
+        const { operation } = a.action as { operation: string };
+        if (operation === "list") return { items: [teamWorkspace], next_cursor: null };
+        if (operation === "members") return { items: teamMembers };
+        if (operation === "invitations") return { items: [] };
+        if (operation === "devices") return { items: [], own: "device-1", fingerprint: "chmWCuyX5v_gSFgUYMdveTy4vmdVIpFXRkqOzjF6-OI" };
+        if (operation === "pull") return {
+          summary: { hosts: teamHosts, entries: teamHosts.map((host, index) => ({
+            id: host.id, name: host.label, kind: "host", modified_by: teamMembers[index].account_id, script: null,
+          })) },
+          rotation_required: false,
+        };
+        return undefined;
+      }
       case "account_status":
         return { profile: null, signed_in: false, connection: "online", grants: [], refresh_due: false };
       case "ai_status":
@@ -719,6 +743,10 @@ async function main() {
   const ask = (question: Parameters<typeof store.ask>[0]) => useStore.getState().ask(question);
 
   switch (scene) {
+    case "team-hosts":
+      store.setHostFilter({ kind: "team" });
+      await wait(300);
+      break;
     case "hosts":
       store.openTerminal(HOSTS[1]);
       await vaultScene("hosts", "web-01");

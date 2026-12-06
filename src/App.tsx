@@ -1,3 +1,5 @@
+import { ACCOUNT } from "./lib/features";
+import { TeamHosts } from "./views/TeamHosts";
 // The window: a title bar, a strip of tabs, and whichever tab is in front.
 // The first tab is the vault; the rest are sessions. On a phone (or a window
 // as narrow as one) the same tabs go in the phone shell instead
@@ -465,9 +467,10 @@ function SidebarPane() {
 }
 
 function SectionView({ section }: { section: Section }) {
+  const filter = useStore((state) => state.hostFilter);
   switch (section) {
     case "hosts":
-      return <HostsView />;
+      return ACCOUNT && filter.kind === "team" ? <TeamHosts /> : <HostsView />;
     case "forwards":
       return <ForwardsView />;
     case "snippets":

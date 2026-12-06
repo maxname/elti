@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Button, Refusal, TextField } from "../components/ui";
 import { type AccountStatus, type Capability, type Challenge, type Provider, accountApi } from "../lib/account";
 import { asCoreError } from "../lib/api";
+import { ACCOUNT } from "../lib/features";
+import { teamApi } from "../lib/team";
 import { errorText } from "../lib/errors";
 
 const providers: readonly Provider[] = ["apple", "google", "github"];
@@ -14,6 +16,7 @@ type CodeRequest = { info: Challenge; expiresAt: number; resendAt: number };
 export function AccountPane() {
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [workspace, setWorkspace] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [request, setRequest] = useState<CodeRequest | null>(null);
@@ -202,6 +205,15 @@ export function AccountPane() {
           ))}
         </div>
       )}
+      {ACCOUNT && !signedIn && !request && !pending && <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        void run(async () => { await teamApi.oauth(workspace.trim(), false); setPending(true); });
+      }}>
+        <label className="flex min-w-0 flex-col gap-1">{t("team.workspaceId")}
+          <TextField value={workspace} onChange={(event) => setWorkspace(event.target.value)} maxLength={40} disabled={disabled} />
+        </label>
+        <Button type="submit" disabled={disabled || !/^[0-9a-f-]{36}$/i.test(workspace.trim())}>{t("team.signInSso")}</Button>
+      </form>}
       <div className="border-t border-hair pt-3">
         <h2 className="text-sm font-semibold">{t("account.paidFeatures")}</h2>
         <ul className="mt-1 flex flex-col gap-2">
