@@ -15,7 +15,7 @@ The [download page](/download/) has the latest public installers, with its check
 | Android | `Elti_<version>_android.apk`: open it on the phone and allow the install | Android 8.0 or later |
 | iOS / iPadOS | [Build from source](/docs/mobile/) | iOS 16 or iPadOS 16 or later, Mac with Xcode |
 
-Until the builds are signed, macOS and Windows ask before the first start: on a Mac, open Elti once, then **System Settings › Privacy & Security › Open Anyway**; on Windows, **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
+From 0.2.0 the macOS app is signed with an Apple Developer ID and notarized, so it opens like any other app. Until the Windows builds are signed, Windows may ask before the first start: **More info › Run anyway** in the SmartScreen window. The download page says whether the current release needs this.
 
 Desktop builds can check for updates and install them with your approval. Install newer Android APKs over the current version.
 
@@ -32,7 +32,7 @@ brew install --cask maxname/elti/elti
 - The AppImage works on compatible Linux systems. Run `chmod +x Elti_*.AppImage`, then start it. It updates itself in place. It includes WebKitGTK 4.1 and needs FUSE to mount. See [FUSE setup](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). The `.deb` and `.rpm` depend on the system’s WebKitGTK 4.1.
 - The `.deb` (`sudo apt install ./Elti_*_amd64.deb`) and `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) also put the `elti` command in `/usr/bin`.
 - Elti keeps the vault's key in the Secret Service, which GNOME (GNOME Keyring) and KDE (KWallet) provide. On a desktop without one, install `gnome-keyring`; without it Elti says that no Secret Service answered and does not open the vault.
-- There is no tray icon on Linux yet: closing the main window quits Elti, and its sessions and tunnels stop.
+- On a desktop with AppIndicator or StatusNotifierItem support, Elti shows a tray menu, and closing the main window can keep the tunnels running (see [Settings](/docs/settings/#general)). Without a tray host, closing the main window quits Elti, and its sessions and tunnels stop.
 
 ## Build from source
 

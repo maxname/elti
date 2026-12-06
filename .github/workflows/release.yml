@@ -352,6 +352,58 @@ jobs:
         shell: bash
         run: node scripts/release/no-account.mjs
 
+      # With a Developer ID: Tauri notarizes the app, and the .dmg it is put
+      # in is notarized here and the ticket stapled to it, so that the
+      # download itself passes Gatekeeper offline too. Then the app, the
+      # copy of it inside the .dmg and the .dmg have to pass Gatekeeper as a
+      # download would (signature, notarization, the ticket stapled), or the
+      # build is not released. Without the App Store Connect key they are
+      # only signed, and the checks of notarization are shown, not required.
+      - name: Notarize the .dmg and check the macOS signature
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          set -u
+          app="$(find target src-tauri/target -maxdepth 6 -path '*/bundle/macos/*.app' -type d -prune -print 2>/dev/null | head -n 1)"
+          dmg="$(find target src-tauri/target -maxdepth 6 -path '*/bundle/dmg/*.dmg' -type f 2>/dev/null | head -n 1)"
+          if [ -z "$app" ] || [ -z "$dmg" ]; then echo "::error::No .app or .dmg among the build's files (app: '$app', dmg: '$dmg')"; exit 1; fi
+          check() {
+            local where="$1"
+            echo "== $where"
+            codesign --verify --deep --strict --verbose=2 "$where" || { echo "::error::codesign --verify failed for $where"; return 1; }
+            codesign -dvv "$where" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|Runtime Version)' || true
+            if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+              xcrun stapler validate "$where" || { echo "::error::No notarization ticket stapled to $where"; return 1; }
+              spctl --assess --type execute -vv "$where" || { echo "::error::Gatekeeper (spctl --assess) refuses $where"; return 1; }
+            else
+              spctl --assess --type execute -vv "$where" || true
+            fi
+          }
+          check "$app"
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null
+          status=0
+          check "$(find "$mount" -maxdepth 1 -name '*.app' | head -n 1)" || status=1
+          hdiutil detach "$mount" > /dev/null || true
+          [ "$status" = 0 ] || exit 1
+          echo "== $dmg"
+          codesign --verify --strict --verbose=2 "$dmg" || { echo "::error::codesign --verify failed for $dmg"; exit 1; }
+          if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+            out="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m --output-format json)" || true
+            echo "$out"
+            id="$(printf '%s' "$out" | plutil -extract id raw -o - - 2>/dev/null || true)"
+            state="$(printf '%s' "$out" | plutil -extract status raw -o - - 2>/dev/null || true)"
+            if [ "$state" != Accepted ]; then
+              [ -n "$id" ] && xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+              echo "::error::Notarization of $dmg ended with status '${state:-none}'"
+              exit 1
+            fi
+            xcrun stapler staple "$dmg" || { echo "::error::Could not staple the ticket to $dmg"; exit 1; }
+            xcrun stapler validate "$dmg" || { echo "::error::No notarization ticket stapled to $dmg"; exit 1; }
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" || { echo "::error::Gatekeeper (spctl --assess) refuses $dmg"; exit 1; }
+          else
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" || true
+          fi
+
       - name: Collect the files
         shell: bash
         env:

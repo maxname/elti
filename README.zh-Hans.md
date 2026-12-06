@@ -14,7 +14,7 @@
 
 ![macOS 版 Elti 的一个 SSH 标签页分成了三个窗格](site/src/assets/screens/zh/split.webp)
 
-Elti 支持多级跳板主机、SFTP 断点续传、SOCKS5 规则、代码片段以及本地和远程 Docker 或 Podman 容器。移动端一次显示一个终端。iOS 可打开远程容器的 Shell，Android 还提供设备自带的 Shell。
+Elti 支持多级跳板主机、SFTP 断点续传、SOCKS5 规则、代码片段以及本地和远程 Docker 或 Podman 容器。移动端的主机会话可在标签页中打开多个 Shell，并可通过 SFTP 浏览其文件。iOS 可打开远程容器的 Shell，Android 还提供设备自带的 Shell。
 
 主机、密码和私钥采用 XChaCha20-Poly1305 加密。[安全文档](https://elti.sh/zh/docs/security/)介绍密钥的保管方式和锁定机制。桌面版的 [`elti` 命令和 MCP](https://elti.sh/zh/docs/cli/)可访问你明确共享的主机。
 

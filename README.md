@@ -15,7 +15,7 @@ On Linux the vault's key goes to the Secret Service (GNOME Keyring or KWallet), 
 ## What it does
 
 - **Hosts.** Label, address, user, port, group, tags and a colour. A host can be reached through another host (ProxyJump, chains included). On desktop, existing hosts and keys can be imported from `~/.ssh/config`.
-- **Terminal.** SSH sessions and local shells in desktop tabs and split panes. Mobile shows one terminal session at a time. A lost connection is shown as lost and can be reconnected in place.
+- **Terminal.** SSH sessions and local shells in desktop tabs and split panes. On a phone, several shells on one host switch by tabs, and its files open over SFTP. A lost connection is shown as lost and can be reconnected in place.
 - **Environments.** Local shell profiles and Docker or Podman on your computer and saved SSH hosts. Android provides its system shell. On iOS you can open shells in containers on your hosts.
 - **Files.** Two desktop panes, this computer and the server, with uploads and downloads over SFTP and a list of transfers.
 - **Port forwarding.** Local, remote and dynamic (SOCKS5) rules that are saved per host and started and stopped by hand.
