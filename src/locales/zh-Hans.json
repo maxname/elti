@@ -3165,6 +3165,7 @@
     "shareConfirm": "使用已批准设备的成员可读取此项目及其中的所有凭据。",
     "emptyVault": "尚无共享项目。",
     "modifiedBy": "由 {{name}} 修改",
+    "editorSource": "编辑者由发布此记录的设备报告。",
     "unknownMember": "已离开或未知成员",
     "showSnippet": "显示片段",
     "removeRecord": "移除共享项目",

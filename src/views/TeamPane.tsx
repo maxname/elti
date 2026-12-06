@@ -295,7 +295,7 @@ function WorkspacePane({ team, revision }: { team: Workspace; revision: number }
             {data.summary.entries.map((entry) => <div key={entry.id} className="flex min-w-0 flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 break-all">
                 <p>{t(`team.kinds.${entry.kind}`)} · {entry.name}</p>
-                <p className="text-ink2">{t("team.modifiedBy", { name: changedBy(entry, members) ?? t("team.unknownMember") })}</p>
+                <p className="text-ink2" title={t("team.editorSource")}>{t("team.modifiedBy", { name: changedBy(entry, members) ?? t("team.unknownMember") })}</p>
                 {entry.script !== null && <details><summary>{t("team.showSnippet")}</summary><pre className="whitespace-pre-wrap">{entry.script}</pre></details>}
               </div>
               <Button disabled={busy} onClick={() => setConfirm({

@@ -78,7 +78,7 @@ describe("Team", () => {
     try {
       render(<TeamHosts />);
       expect(await screen.findByText("Production SSH")).toBeVisible();
-      expect(screen.getByText("Changed by member@example.test")).toBeVisible();
+      expect(screen.getByText("Changed by member@example.test")).toHaveAttribute("title", "The publishing device reports this editor.");
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       await waitFor(() => expect(openTerminal).toHaveBeenCalledWith(host));
       fireEvent.click(screen.getByRole("button", { name: "Files" }));

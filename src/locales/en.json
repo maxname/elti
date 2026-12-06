@@ -3298,6 +3298,7 @@
     "shareConfirm": "Workspace members with approved devices can read this item and any credentials it contains.",
     "emptyVault": "No items have been shared yet.",
     "modifiedBy": "Changed by {{name}}",
+    "editorSource": "The publishing device reports this editor.",
     "unknownMember": "Former or unknown member",
     "showSnippet": "Show snippet",
     "removeRecord": "Remove shared item",

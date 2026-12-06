@@ -106,7 +106,7 @@ export function TeamHosts() {
               <div className="min-w-0 break-all">
                 <p className="flex items-center gap-2 font-semibold"><HostMark color={hostColor(host)} size={8} />{host.label}</p>
                 <p className="font-mono text-ink2">{hostTarget(host)}</p>
-                <p className="text-ink2">{t("team.modifiedBy", { name: (entry && changedBy(entry, members)) ?? t("team.unknownMember") })}</p>
+                <p className="text-ink2" title={t("team.editorSource")}>{t("team.modifiedBy", { name: (entry && changedBy(entry, members)) ?? t("team.unknownMember") })}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button disabled={opening} onClick={() => void open(host.id, "terminal")}>{t("team.connect")}</Button>

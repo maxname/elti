@@ -117,6 +117,6 @@ To require an asciinema recording of command output, select **Require recording*
 
 ## Team hosts
 
-In builds with `ELTI_ACCOUNT=1`, choose **Team** in the sidebar and select a workspace. Each shared host shows the teammate who last published its record. Use **Connect** for SSH or **Files** for SFTP. Elti checks for changes while the Team source is open and rechecks access when you refresh. Manage shared records and approve devices under [**Settings › Team**](/docs/settings/#team).
+In builds with `ELTI_ACCOUNT=1`, choose **Team** in the sidebar and select a workspace. Each shared host shows the editor reported by the device that published its record. Use **Connect** for SSH or **Files** for SFTP. Elti checks for changes while the Team source is open and rechecks access when you refresh. Manage shared records and approve devices under [**Settings › Team**](/docs/settings/#team).
 
 ![Team source selected in Hosts, with the workspace selector, shared hosts and the names of their editors.](../../../assets/screens/en/team-hosts.webp)
