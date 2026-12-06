@@ -519,6 +519,10 @@
     "editRule": "Edit Rule…"
   },
   "common": {
+    "discardTitle": "Discard changes?",
+    "discardText": "What you changed here will not be saved.",
+    "keepEditing": "Keep editing",
+    "discard": "Discard",
     "cancel": "Cancel",
     "dismiss": "Dismiss",
     "copied": "Copied",

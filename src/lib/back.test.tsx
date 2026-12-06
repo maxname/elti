@@ -1,7 +1,7 @@
 // The system's Back on a phone goes back from what is on top: the last page
 // bar or sheet in the page that is on the screen.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ReactNode, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -125,6 +125,53 @@ describe("Back", () => {
     expect(pageBack).not.toHaveBeenCalled();
     act(() => void goBack());
     expect(pageBack).toHaveBeenCalledOnce();
+  });
+
+  it("asks before a sheet with a change in it closes, Keep editing first, and closes after Discard", () => {
+    const closed = vi.fn();
+    function Form() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <PhoneNav back="Hosts" onBack={vi.fn()} />
+          {open && (
+            <Sheet
+              label="New host"
+              onClose={() => {
+                closed();
+                setOpen(false);
+              }}
+            >
+              <input aria-label="Address" defaultValue="" />
+              <input type="search" aria-label="Find" defaultValue="" />
+            </Sheet>
+          )}
+        </>
+      );
+    }
+    render(<Form />, { container: document.body.insertBefore(document.createElement("div"), overlay) });
+    // A search is not an edit.
+    fireEvent.change(screen.getByLabelText("Find"), { target: { value: "web" } });
+    fireEvent.input(screen.getByLabelText("Find"));
+    act(() => void goBack());
+    expect(closed).toHaveBeenCalledOnce();
+
+    cleanup();
+    closed.mockClear();
+    render(<Form />, { container: document.body.insertBefore(document.createElement("div"), overlay) });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "10.0.4.30" } });
+    act(() => void goBack());
+    const question = screen.getByRole("dialog", { name: "Discard changes?" });
+    expect(within(question).getByRole("button", { name: /Keep editing/ })).toHaveFocus();
+    expect(closed).not.toHaveBeenCalled();
+    // Back again is Keep editing: the question goes, the form stays as it was.
+    act(() => void goBack());
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    expect(closed).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Address")).toHaveValue("10.0.4.30");
+    act(() => void goBack());
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard" }));
+    expect(closed).toHaveBeenCalledOnce();
   });
 
   it("runs the latest handler a page was drawn with", () => {

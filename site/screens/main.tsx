@@ -1050,6 +1050,16 @@ async function main() {
     case "phone-hostEditor":
       press(t("phone.hostList.settings", { host: "db-primary" }));
       break;
+    case "phone-discard": {
+      // The host's settings with a change typed in, and Escape (a phone's Back): Discard changes?
+      press(t("phone.hostList.settings", { host: "db-primary" }));
+      await until(() => !!document.querySelector('[role="dialog"] input'));
+      const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      if (field) type(field, `${field.value}-old`);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await until(() => !!document.querySelector(`[role="dialog"][aria-label="${t("common.discardTitle")}"]`));
+      break;
+    }
     case "phone-snippets":
       press(t("phone.snippets"));
       break;

@@ -25,7 +25,8 @@
 //      the journal then holds it twice.
 //   8. the system's Back (KEYCODE_BACK, as the button or the gesture sends
 //      it): from the journal and from the host's files to the session, from
-//      the session to Hosts, closing the host's settings, and from Hosts
+//      the session to Hosts, closing the host's settings (asking first,
+//      Discard changes?, when something was typed in them), and from Hosts
 //      Elti goes to the background, still running; brought back, its
 //      session is still connected and runs a command.
 //
@@ -34,7 +35,8 @@
 // WebGL, it cannot, and only the server is asked).
 //
 // Pictures of the screens go to $OUT (android-hosts.png, android-terminal.png,
-// android-files.png, android-journal.png, android-back.png).
+// android-files.png, android-journal.png, android-discard.png,
+// android-back.png).
 //
 //   node scripts/android-e2e.mjs <pid of sh.elti.app>
 // Env: SSHD_PORT (2222), SSHD_USER, SSHD_PASSWORD, OUT (android-e2e).
@@ -298,6 +300,22 @@ await tap(`button[aria-label="Settings of ${label}"]`);
 await until("the host's settings", `return !!document.querySelector("[role=dialog]")`, 15);
 await pressBack();
 await until("Back closing the host's settings", `return !document.querySelector("[role=dialog]") && ${shown(row)}`, 15);
+// With a change in them, Back asks first; Back again keeps editing, and
+// only Discard closes them, saving nothing.
+await tap(`button[aria-label="Settings of ${label}"]`);
+await until("the host's settings again", `return !!document.querySelector("[role=dialog]")`, 15);
+await page(`const field = document.querySelector('[role=dialog] input[type="text"], [role=dialog] input:not([type])'); field.focus(); field.select(); return true;`);
+await call("Input.insertText", { text: "renamed-by-e2e" });
+const discardQuestion = `document.querySelector('[role=dialog][aria-label="Discard changes?"]')`;
+await pressBack();
+await until("Discard changes? on Back", `return !!${discardQuestion}`, 10);
+await pressBack();
+await until("Keep editing on Back again", `return !${discardQuestion} && [...document.querySelectorAll("[role=dialog] input")].some((field) => field.value === "renamed-by-e2e")`, 10);
+await pressBack();
+await until("Discard changes? on Back once more", `return !!${discardQuestion}`, 10);
+await page(`[...${discardQuestion}.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Discard")).click(); return true;`);
+await until("the settings closed after Discard, nothing saved", `return !document.querySelector("[role=dialog]") && ${shown(row)}`, 10);
+shot("android-discard.png");
 const inFront = () => /mCurrentFocus=.*sh\.elti\.app/.test(adb("shell", "dumpsys", "window").toString());
 await pressBack();
 for (let i = 0; inFront(); i++) {

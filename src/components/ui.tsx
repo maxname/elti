@@ -393,10 +393,31 @@ export function useLeaveAsGhost(ref: RefObject<HTMLElement | null>, ms: number) 
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 
+/** The fields of a form whose values count as edits: not a search, nor one marked `data-no-edit`. */
+const EDITED_FIELDS = 'input:not([type=search]):not([type=button]):not([type=submit]):not([data-no-edit]), textarea:not([data-no-edit]), select:not([data-no-edit])';
+
+/** What `form`'s fields hold, to tell whether any has changed since. */
+function fieldValues(form: HTMLFormElement | null): string {
+  if (!form) return "";
+  return JSON.stringify(
+    [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(EDITED_FIELDS)].map((field) =>
+      field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio") ? field.checked : field.value,
+    ),
+  );
+}
+
 /**
  * A sheet comes out from under the title bar and the window behind it dims.
  * One sheet is open at a time. Enter presses its default button (the one of
  * type "submit"), Escape closes it.
+ *
+ * Escape, a click beside it and a phone's Back close it only if nothing in
+ * it was changed; otherwise they ask first (Discard changes?, with Keep
+ * editing the default). What was changed: `dirty` when the form says, else
+ * whether a field the person typed or chose in holds something other than
+ * it did when the sheet opened. `discardFreely` sheets ask nothing (a
+ * question, a password asked for once). Its own Cancel, and saving, are
+ * the owner's `onClose` and close at once.
  */
 export function Sheet({
   label,
@@ -404,6 +425,8 @@ export function Sheet({
   refusal,
   onClose,
   onSubmit,
+  dirty,
+  discardFreely = false,
   children,
 }: {
   label: string;
@@ -412,6 +435,10 @@ export function Sheet({
   refusal?: string | null;
   onClose(): void;
   onSubmit?(): void;
+  /** Whether the form holds changes not saved, where its fields alone cannot tell (swatches, chips). */
+  dirty?: boolean;
+  /** Closes without asking, whatever was typed: a question, not a form. */
+  discardFreely?: boolean;
   children: ReactNode;
 }) {
   const active = useLayerActive();
@@ -419,8 +446,29 @@ export function Sheet({
   const panel = useRef<HTMLFormElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  // A phone's Back closes it, as Escape does.
-  useBack(layer, onClose);
+  const [asking, setAsking] = useState(false);
+  const askingNow = useRef(false);
+  askingNow.current = asking;
+  // What the fields held when it opened, and whether the person has typed or chosen in one since.
+  const initial = useRef("");
+  const touched = useRef(false);
+  useLayoutEffect(() => {
+    initial.current = fieldValues(panel.current);
+  }, []);
+  const edited = useRef((): boolean => false);
+  edited.current = () => dirty ?? (!discardFreely && touched.current && fieldValues(panel.current) !== initial.current);
+  /** Escape, a click beside it, Back: closes, or first asks whether to drop the changes. */
+  const leave = useRef(() => undefined as void);
+  leave.current = () => {
+    if (askingNow.current) return;
+    if (edited.current()) setAsking(true);
+    else close.current();
+  };
+  const noteEdit = (event: { target: EventTarget }) => {
+    if (event.target instanceof Element && event.target.matches(EDITED_FIELDS)) touched.current = true;
+  };
+  // A phone's Back is Escape.
+  useBack(layer, () => leave.current(), !asking);
 
   // The keyboard moves into the sheet, and goes back where it was afterwards.
   useEffect(() => {
@@ -439,10 +487,11 @@ export function Sheet({
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // While it asks, the question takes Escape (Keep editing).
+      if (event.key !== "Escape" || event.defaultPrevented || askingNow.current) return;
       event.preventDefault();
       event.stopPropagation();
-      close.current();
+      leave.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -460,7 +509,7 @@ export function Sheet({
   const root = document.getElementById("overlay");
   if (!root) return null;
 
-  return createPortal(
+  const sheet = createPortal(
     <div
       ref={layer}
       className={cx("sheet-layer pointer-events-auto absolute inset-0 z-50", !active && "hidden")}
@@ -491,7 +540,7 @@ export function Sheet({
         }
       }}
     >
-      <div className="scrim" onMouseDown={onClose} />
+      <div className="scrim" onMouseDown={() => leave.current()} />
       {/* The window can still be moved by its title bar. */}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-10" />
       <div className="sheet-pos" style={{ width: `min(${width}px, calc(100% - 32px))` }}>
@@ -501,6 +550,8 @@ export function Sheet({
           aria-modal
           aria-label={label}
           className="sheet"
+          onInput={noteEdit}
+          onChange={noteEdit}
           onSubmit={(event) => {
             event.preventDefault();
             onSubmit?.();
@@ -512,6 +563,43 @@ export function Sheet({
       </div>
     </div>,
     root,
+  );
+  return (
+    <>
+      {sheet}
+      {asking && (
+        <DiscardQuestion
+          onKeep={() => setAsking(false)}
+          onDiscard={() => {
+            setAsking(false);
+            close.current();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Asked before a sheet with changes in it closes by Escape, a click beside it or Back. */
+function DiscardQuestion({ onKeep, onDiscard }: { onKeep(): void; onDiscard(): void }) {
+  const { t } = useTranslation();
+  return (
+    <Sheet label={t("common.discardTitle")} width={480} discardFreely onClose={onKeep} onSubmit={onKeep}>
+      <SheetQuestion icon={<TriangleAlert size={28} style={{ strokeWidth: 1.5 }} />} title={t("common.discardTitle")}>
+        <Para>{t("common.discardText")}</Para>
+      </SheetQuestion>
+      <SheetFooter
+        danger={
+          <Button kind="danger" size="lg" onClick={onDiscard}>
+            {t("common.discard")}
+          </Button>
+        }
+      >
+        <Button kind="primary" size="lg" type="submit" keys="↵" data-autofocus>
+          {t("common.keepEditing")}
+        </Button>
+      </SheetFooter>
+    </Sheet>
   );
 }
 
