@@ -515,6 +515,17 @@ jobs:
           echo "::error title=Android smoke::the check failed (the step above has why)"
           exit 1
 
+      # With adb gone the runner's `emu kill` did not reach the first
+      # emulator: it would keep port 5554, and adb would see two devices.
+      # The first run's mark on the server goes too.
+      - name: Clear away the first emulator
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
+        run: |
+          pkill -9 -f qemu-system || true
+          adb kill-server || true
+          sleep 3
+          docker exec sshd rm -f /tmp/elti-e2e || true
+
       - name: Again, on a wiped emulator (adb lost the first)
         if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
         uses: reactivecircus/android-emulator-runner@v2
