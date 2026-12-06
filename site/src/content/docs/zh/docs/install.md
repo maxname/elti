@@ -32,7 +32,7 @@ brew install --cask maxname/elti/elti
 - AppImage 可在兼容的 Linux 系统上运行：`chmod +x Elti_*.AppImage`，然后启动。它会就地自行更新。 AppImage 自带 WebKitGTK 4.1，挂载时需要 FUSE。请参阅 [FUSE 设置](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)。`.deb` 和 `.rpm` 依赖系统的 WebKitGTK 4.1。
 - `.deb`（`sudo apt install ./Elti_*_amd64.deb`）和 `.rpm`（`sudo dnf install ./Elti-*.x86_64.rpm`）还会把 `elti` 命令放到 `/usr/bin`。
 - Elti 将保管库的密钥保存在 Secret Service 中，GNOME（GNOME Keyring）和 KDE（KWallet）都提供它。在没有它的桌面环境中，请安装 `gnome-keyring`；没有它时，Elti 会提示没有 Secret Service 响应，并且不会打开保管库。
-- Linux 上暂时没有托盘图标：关闭主窗口会退出 Elti，其会话和隧道也随之停止。
+- 在支持 AppIndicator 或 StatusNotifierItem 的桌面上，Elti 会显示托盘菜单，关闭主窗口后隧道可以继续运行（请参阅[设置](/zh/docs/settings/#通用)）。没有托盘宿主时，关闭主窗口会退出 Elti，其会话和隧道也随之停止。
 
 ## 从源代码构建
 

@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "elti-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "clap",
@@ -6358,7 +6358,7 @@ dependencies = [
 
 [[package]]
 name = "sshterm-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "block2",
@@ -6398,7 +6398,7 @@ dependencies = [
 
 [[package]]
 name = "sshterm-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "async-trait",

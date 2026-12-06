@@ -32,7 +32,7 @@ brew install --cask maxname/elti/elti
 - AppImage работает в совместимых системах Linux: `chmod +x Elti_*.AppImage`, затем откройте его. Обновляется на месте. В AppImage уже включён WebKitGTK 4.1, а для монтирования нужен FUSE. См. [настройку FUSE](https://docs.appimage.org/user-guide/troubleshooting/fuse.html). Пакетам `.deb` и `.rpm` нужен системный WebKitGTK 4.1.
 - Пакеты `.deb` (`sudo apt install ./Elti_*_amd64.deb`) и `.rpm` (`sudo dnf install ./Elti-*.x86_64.rpm`) заодно кладут команду `elti` в `/usr/bin`.
 - Ключ хранилища Elti держит в Secret Service — его дают GNOME (GNOME Keyring) и KDE (KWallet). На рабочем столе без него установите `gnome-keyring`; иначе Elti скажет, что Secret Service не ответил, и не откроет хранилище.
-- Значка в трее в Linux пока нет: закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.
+- На рабочем столе с поддержкой AppIndicator или StatusNotifierItem у Elti есть меню в трее, и после закрытия главного окна туннели могут работать дальше (см. [Настройки](/ru/docs/settings/#основные)). Без трея закрытие главного окна завершает Elti, а его сеансы и туннели останавливаются.
 
 ## Сборка из исходников
 
