@@ -25,7 +25,7 @@ import {
   TextArea,
   TextField,
 } from "../components/ui";
-import { type SyncPairingAsk, type SyncPairingStart, type SyncStorage, api, isCancelled } from "../lib/api";
+import { type SyncPairingAsk, type SyncPairingStart, type SyncStorage, type SyncWrites, api, isCancelled } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { formatClock } from "../lib/format";
 import { useStore } from "../lib/store";
@@ -89,7 +89,7 @@ function PhraseStep({ words, onDone }: { words: string[]; onDone(): void }) {
 }
 
 /** Starts a new sync from this device, then shows the recovery phrase. */
-export function StartSheet({ storage, place, name, onClose }: { storage: SyncStorage; place: string; name: string; onClose(): void }) {
+export function StartSheet({ storage, place, writes, name, onClose }: { storage: SyncStorage; place: string; writes?: SyncWrites | null; name: string; onClose(): void }) {
   const { t } = useTranslation();
   const vault = useStore((s) => s.vault);
   const [busy, setBusy] = useState(false);
@@ -124,6 +124,7 @@ export function StartSheet({ storage, place, name, onClose }: { storage: SyncSto
           })}
         </Para>
         <Para>{t("settings.sync.start.phraseNext")}</Para>
+        <Unchecked writes={writes} />
         <Refusal>{refusal}</Refusal>
       </SheetForm>
       <SheetFooter>
@@ -136,6 +137,21 @@ export function StartSheet({ storage, place, name, onClose }: { storage: SyncSto
         </Button>
       </SheetFooter>
     </Sheet>
+  );
+}
+
+/**
+ * A storage that does not check a write over a version says so before it is
+ * used: sync works, but two devices changing the sync itself at once could
+ * undo each other.
+ */
+function Unchecked({ writes }: { writes?: SyncWrites | null }) {
+  const { t } = useTranslation();
+  if (writes !== "unchecked") return null;
+  return (
+    <p role="note" className="sync-unchecked rounded-md px-2.5 py-1.5 text-[12px] leading-4 text-ink2">
+      {t("settings.sync.unchecked")}
+    </p>
   );
 }
 
@@ -164,7 +180,7 @@ type JoinStep = "choose" | "code" | "phrase";
  * A new device joins a sync that is there already: with a code that a device
  * which syncs approves, or with the recovery phrase.
  */
-export function JoinSheet({ storage, place, name, onClose }: { storage: SyncStorage; place: string; name: string; onClose(): void }) {
+export function JoinSheet({ storage, place, writes, name, onClose }: { storage: SyncStorage; place: string; writes?: SyncWrites | null; name: string; onClose(): void }) {
   const { t } = useTranslation();
   const [step, setStep] = useState<JoinStep>("choose");
   const [method, setMethod] = useState<"code" | "phrase">("code");
@@ -232,6 +248,7 @@ export function JoinSheet({ storage, place, name, onClose }: { storage: SyncStor
         {step === "choose" && (
           <>
             <Para>{t("settings.sync.join.text", { place })}</Para>
+            <Unchecked writes={writes} />
             <FormRow label={t("settings.sync.join.how")}>
               <Segmented<"code" | "phrase">
                 label={t("settings.sync.join.how")}

@@ -1801,6 +1801,11 @@
   .sync-qr {
     box-shadow: var(--sunk);
   }
+  /* A storage that takes every write as it comes: said in amber, not red. */
+  .sync-unchecked {
+    background: color-mix(in srgb, var(--color-warn) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warn) 45%, transparent);
+  }
 
   /* A wait shorter than 300 ms shows nothing at all. */
   .after-wait {

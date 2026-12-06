@@ -75,6 +75,10 @@ mod persistent;
 #[path = "live_sshd/journal.rs"]
 mod journal;
 
+// Sync through a Git repository on a host of the vault, over Elti's SSH.
+#[path = "live_sshd/sync_git.rs"]
+mod sync_git;
+
 const SSHD: &str = "/usr/sbin/sshd";
 const WAIT: Duration = Duration::from_secs(20);
 const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };

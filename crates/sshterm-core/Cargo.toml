@@ -51,6 +51,16 @@ zip = { version = "9.9", default-features = false, features = ["deflate"] }
 # device shows as a QR.
 curve25519-dalek = "5"
 qrcode = { version = "0.14", default-features = false }
+# Sync storages besides a folder (sync/webdav.rs, s3.rs, git.rs). WebDAV is a
+# handful of requests over reqwest (rustls, as the app's own requests);
+# S3 and S3-compatible storages through object_store, which takes a write
+# over an ETag (`If-Match`, `If-None-Match`) and retries with backoff; Git
+# through libgit2, built here, with no OpenSSL or libssh2: SSH goes over
+# Elti's own connection to a host of the vault.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+bytes = "1"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty = "0.9"

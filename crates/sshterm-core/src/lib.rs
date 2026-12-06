@@ -189,6 +189,11 @@ impl Core {
         }
     }
 
+    /// Where the questions of a connection go: the app's prompts.
+    pub fn interaction(&self) -> Arc<dyn Interaction> {
+        self.interaction.clone()
+    }
+
     /// What a new SSH connection needs: the vault, a way to ask the user and
     /// the connection settings as they are now.
     pub fn ssh(&self) -> SshContext {

@@ -33,6 +33,8 @@ pub fn install(app: &AppHandle, data_dir: PathBuf, keystore: Box<dyn KeyStore>) 
             vault: core.vault.clone(),
             settings: core.settings.clone(),
             default_name: sshterm_core::sync::default_device_name(),
+            // A Git repository on a host asks what a session to it would.
+            interaction: Some(core.interaction()),
         })
     });
     if let Ok(engine) = &engine {

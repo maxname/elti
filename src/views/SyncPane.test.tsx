@@ -445,7 +445,7 @@ describe("adding a device from this one", () => {
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "7KQ2ABCDEFGHJKMNPQRS" } });
     fireEvent.click(screen.getByRole("button", { name: /^Continue/ }));
     await act(async () => {});
-    expect(screen.getByText(/No device with this code is waiting in the sync folder/)).toBeInTheDocument();
+    expect(screen.getByText(/No device with this code is waiting in the sync/)).toBeInTheDocument();
   });
 });
 
@@ -472,5 +472,103 @@ describe("in Russian", () => {
     await renderPane();
     expect(screen.getByText("Разрешено 3 конфликта")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Выключить синхронизацию…" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings › Sync, storages besides a folder", () => {
+  it("asks a WebDAV server for its address and sends the password along, once", async () => {
+    stub(off(), { sync_inspect: { inUse: false, place: "https://dav.example/me/Elti Sync/", writes: "checked" } });
+    await renderPane();
+    fireEvent.click(screen.getByRole("radio", { name: "WebDAV" }));
+    const turnOn = screen.getByRole("button", { name: "Turn On Sync…" });
+    expect(turnOn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: " https://dav.example/me/ " } });
+    fireEvent.change(screen.getByLabelText("User name"), { target: { value: "anna" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
+    expect(screen.getByText(/Kept in the vault on this device, never synced/)).toBeInTheDocument();
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(calls("sync_inspect")).toHaveLength(1));
+    expect(calls("sync_inspect")[0].storage).toEqual({ kind: "webdav", url: "https://dav.example/me/", username: "anna", password: "hunter2" });
+    // A server that checks versions needs no word of warning.
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says before starting that a server does not check versions", async () => {
+    stub(off(), { sync_inspect: { inUse: false, place: "http://nas.local:8080/Elti Sync/", writes: "unchecked" } });
+    await renderPane();
+    fireEvent.click(screen.getByRole("radio", { name: "WebDAV" }));
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "http://nas.local:8080/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn On Sync…" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("note")).toHaveTextContent("does not check versions on writes (If-Match)");
+  });
+
+  it("needs a bucket and both keys for S3, and leaves the endpoint empty for Amazon", async () => {
+    stub(off(), { sync_inspect: { inUse: true, place: "s3://mine/elti-sync", writes: "checked" } });
+    await renderPane();
+    fireEvent.click(screen.getByRole("radio", { name: "S3" }));
+    const turnOn = screen.getByRole("button", { name: "Turn On Sync…" });
+    fireEvent.change(screen.getByLabelText("Bucket"), { target: { value: "mine" } });
+    fireEvent.change(screen.getByLabelText("Access key ID"), { target: { value: "AKIA" } });
+    expect(turnOn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Secret access key"), { target: { value: "s3cr3t" } });
+    expect(turnOn).toBeEnabled();
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(calls("sync_inspect")).toHaveLength(1));
+    expect(calls("sync_inspect")[0].storage).toEqual({ kind: "s3", endpoint: "", region: "", bucket: "mine", prefix: "", accessKey: "AKIA", secretKey: "s3cr3t" });
+  });
+
+  it("offers this device and the saved hosts for a Git repository", async () => {
+    stub(off(), { sync_inspect: { inUse: false, place: "deploy@git.example:/srv/git/elti.git (elti-sync)", writes: "checked" } });
+    useStore.setState({
+      vault: { groups: [], hosts: [{ id: "h-git", label: "git.example" } as Host, { id: "h-web", label: "web-01" } as Host], keys: [], snippets: [], forwards: [], knownHosts: [] },
+    });
+    await renderPane();
+    fireEvent.click(screen.getByRole("radio", { name: "Git" }));
+    const where = screen.getByLabelText("Repository on");
+    expect(within(where).getAllByRole("option").map((o) => o.textContent)).toEqual(["This device", "git.example", "web-01"]);
+    expect(screen.getByLabelText("Repository")).toHaveAttribute("placeholder", "~/Sync/elti.git");
+    fireEvent.change(where, { target: { value: "h-git" } });
+    expect(screen.getByLabelText("Repository")).toHaveAttribute("placeholder", "/srv/git/elti.git");
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "/srv/git/elti.git" } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn On Sync…" }));
+    await waitFor(() => expect(calls("sync_inspect")).toHaveLength(1));
+    expect(calls("sync_inspect")[0].storage).toEqual({ kind: "git", repo: "/srv/git/elti.git", host: "h-git", branch: "" });
+  });
+
+  it("keeps what was typed for each kind when switching between them", async () => {
+    stub(off());
+    await renderPane();
+    fireEvent.click(screen.getByRole("radio", { name: "WebDAV" }));
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "https://dav.example/" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Cloud Folder" }));
+    expect(screen.getByLabelText("Folder")).toHaveValue("");
+    fireEvent.click(screen.getByRole("radio", { name: "WebDAV" }));
+    expect(screen.getByLabelText("Address")).toHaveValue("https://dav.example/");
+  });
+});
+
+describe("Settings › Sync, on a server", () => {
+  it("names the kind of storage and says when it does not check versions", async () => {
+    stub(
+      on({
+        storage: { kind: "webdav", url: "http://nas.local:8080/", username: "anna" },
+        place: "http://nas.local:8080/Elti Sync/",
+        writes: "unchecked",
+      }),
+    );
+    await renderPane();
+    expect(screen.getByText("WebDAV")).toBeInTheDocument();
+    expect(screen.getByText("http://nas.local:8080/Elti Sync/")).toBeInTheDocument();
+    expect(screen.getByText(/remove devices from one device at a time/)).toBeInTheDocument();
+  });
+
+  it("says nothing of versions for a storage that checks them", async () => {
+    stub(on({ storage: { kind: "s3", endpoint: "", region: "eu-west-1", bucket: "mine", prefix: "", accessKey: "AKIA" }, place: "s3://mine/elti-sync", writes: "checked" }));
+    await renderPane();
+    expect(screen.getByText("S3")).toBeInTheDocument();
+    expect(screen.queryByText(/does not check versions/)).toBeNull();
   });
 });

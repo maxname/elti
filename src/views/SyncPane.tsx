@@ -4,24 +4,23 @@
 // (`sync-status`); this pane only shows it and asks.
 
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { Laptop, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, Confirm, Lamp, Refusal, TextField, cx } from "../components/ui";
-import { type CloudFolder, type SyncDevice, type SyncStatus, type SyncStorage, api, isCancelled } from "../lib/api";
+import { type SyncDevice, type SyncStatus, type SyncStorage, type SyncWrites, api, isCancelled } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { tildePath } from "../lib/format";
-import { isPhone } from "../lib/platform";
 import { useStore } from "../lib/store";
 import { conflictText, deviceSeen, platformName, syncFailure, syncLamp, syncLine } from "../lib/sync";
 import { Note, Row, Rule, Words } from "./SettingsWindow";
 import { AddDeviceSheet, JoinSheet, NewPhraseSheet, StartSheet } from "./SyncSheets";
+import { StorageRows, draftOf, storageOf } from "./SyncStorageRows";
 
 type SyncSheet =
-  | { kind: "start"; storage: SyncStorage; place: string }
-  | { kind: "join"; storage: SyncStorage; place: string }
+  | { kind: "start"; storage: SyncStorage; place: string; writes?: SyncWrites | null }
+  | { kind: "join"; storage: SyncStorage; place: string; writes?: SyncWrites | null }
   | { kind: "add" }
   | { kind: "remove"; device: SyncDevice }
   | { kind: "phrase" }
@@ -97,8 +96,8 @@ export function SyncPane() {
 
   const sheets = (
     <>
-      {sheet?.kind === "start" && <StartSheet storage={sheet.storage} place={sheet.place} name={status.deviceName} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "join" && <JoinSheet storage={sheet.storage} place={sheet.place} name={status.deviceName} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "start" && <StartSheet storage={sheet.storage} place={sheet.place} writes={sheet.writes} name={status.deviceName} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "join" && <JoinSheet storage={sheet.storage} place={sheet.place} writes={sheet.writes} name={status.deviceName} onClose={() => setSheet(null)} />}
       {sheet?.kind === "add" && (
         <AddDeviceSheet
           onClose={() => setSheet(null)}
@@ -137,7 +136,7 @@ export function SyncPane() {
           onTurnOn={(storage) =>
             run(async () => {
               const found = await api.syncInspect(storage);
-              setSheet({ kind: found.inUse ? "join" : "start", storage, place: found.place });
+              setSheet({ kind: found.inUse ? "join" : "start", storage, place: found.place, writes: found.writes });
             })
           }
         />
@@ -169,9 +168,11 @@ export function SyncPane() {
     <>
       <StatusRow status={status} onSync={() => void run(async () => setStatus(await api.syncNow()))} />
       <Row label={t("settings.sync.storage")}>
+        {status.storage && status.storage.kind !== "folder" && <Words quiet>{t(`settings.sync.kind.${status.storage.kind}`)}</Words>}
         <span className="selectable min-w-0 font-mono text-[12px] break-all" title={status.place ?? undefined}>
           {tildePath(status.place ?? "", useStore.getState().info?.home ?? "")}
         </span>
+        {status.writes === "unchecked" && <Note>{t("settings.sync.uncheckedShort")}</Note>}
         <Note>{t("settings.sync.storageNote")}</Note>
       </Row>
       <Row label={t("settings.sync.thisDevice")} htmlFor="sync-name">
@@ -215,20 +216,8 @@ export function SyncPane() {
 /** Sync is off: where it would go, and the name this device would have there. */
 function SetupRows({ status, busy, onRename, onTurnOn }: { status: SyncStatus; busy: boolean; onRename(name: string): void; onTurnOn(storage: SyncStorage): void }) {
   const { t } = useTranslation();
-  const os = useStore((s) => s.info?.capabilities.os);
-  const home = useStore((s) => s.info?.home ?? "");
-  const [path, setPath] = useState(status.storage?.kind === "folder" ? status.storage.path : "");
-  const [clouds, setClouds] = useState<CloudFolder[]>([]);
-  useEffect(() => {
-    api.syncCloudFolders().then(setClouds, () => setClouds([]));
-  }, []);
-  const phone = isPhone(os);
-  const typed = path.trim();
-
-  const choose = async () => {
-    const chosen = await open({ directory: true, multiple: false, title: t("settings.sync.chooseTitle"), defaultPath: typed || home || undefined });
-    if (typeof chosen === "string") setPath(chosen);
-  };
+  const [draft, setDraft] = useState(() => draftOf(status.storage));
+  const storage = storageOf(draft);
 
   return (
     <>
@@ -238,39 +227,14 @@ function SetupRows({ status, busy, onRename, onTurnOn }: { status: SyncStatus; b
         <Note>{t("settings.sync.offNote")}</Note>
       </Row>
       <Rule />
-      <Row label={t("settings.sync.folder")} htmlFor="sync-folder">
-        <TextField
-          id="sync-folder"
-          mono
-          className="min-w-0 flex-[1_1_240px]"
-          placeholder={phone ? t("settings.sync.folderPlaceholderPhone") : t("settings.sync.folderPlaceholder")}
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-        />
-        {!phone && (
-          <Button size="sm" onClick={() => void choose().catch(() => undefined)}>
-            {t("settings.sync.choose")}
-          </Button>
-        )}
-        {clouds.length > 0 && (
-          <span className="flex basis-full flex-wrap items-center gap-1.5">
-            <span className="text-[11px] leading-[15px] text-ink3">{t("settings.sync.found")}</span>
-            {clouds.map((cloud) => (
-              <Button key={cloud.path} size="sm" aria-pressed={cloud.path === typed} onClick={() => setPath(cloud.path)}>
-                {cloud.name}
-              </Button>
-            ))}
-          </span>
-        )}
-        <Note>{t("settings.sync.folderNote")}</Note>
-      </Row>
+      <StorageRows draft={draft} onChange={setDraft} />
       <Row label={t("settings.sync.thisDevice")} htmlFor="sync-name">
         <NameField value={status.deviceName} onCommit={onRename} />
         <Note>{t("settings.sync.nameNote")}</Note>
       </Row>
       <Rule />
       <Row>
-        <Button kind="primary" disabled={busy || typed === "" || status.deviceName.trim() === ""} onClick={() => onTurnOn({ kind: "folder", path: typed })}>
+        <Button kind="primary" disabled={busy || storage === null || status.deviceName.trim() === ""} onClick={() => storage && onTurnOn(storage)}>
           {t("settings.sync.turnOn")}
         </Button>
         <Note>{t("settings.sync.turnOnNote")}</Note>
