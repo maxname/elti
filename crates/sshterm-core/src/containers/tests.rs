@@ -79,8 +79,12 @@ pub(crate) struct Fake {
     bash: Mutex<HashMap<String, bool>>,
     events: Mutex<HashMap<String, mpsc::Sender<()>>>,
     started: Mutex<Vec<String>>,
+    /// Containers whose stop the engine has yet to put down: said to run
+    /// until waited on, stopped (killed) then.
+    stopping: Mutex<Vec<String>>,
     pub listed: AtomicUsize,
     pub probed: AtomicUsize,
+    pub waited: AtomicUsize,
 }
 
 impl Fake {
@@ -110,6 +114,12 @@ impl Fake {
 
     pub fn watched(&self, engine: &str) -> bool {
         self.events.lock().unwrap().contains_key(engine)
+    }
+
+    /// The container stopped, and the engine has not put it down yet: it
+    /// says it runs until it is waited on.
+    pub fn stopping(&self, container: &str) {
+        self.stopping.lock().unwrap().push(container.into());
     }
 }
 
@@ -167,6 +177,25 @@ impl Engines for Fake {
         let (tx, rx) = mpsc::channel(8);
         self.events.lock().unwrap().insert(engine.id.clone(), tx);
         Some(rx)
+    }
+
+    async fn stopped(&self, engine: &EngineSpec, container: &str) {
+        self.waited.fetch_add(1, Ordering::SeqCst);
+        let stopping = {
+            let mut stopping = self.stopping.lock().unwrap();
+            let at = stopping.iter().position(|c| c == container);
+            at.map(|at| stopping.remove(at)).is_some()
+        };
+        if !stopping {
+            // Still running, and it goes on running: no answer.
+            return std::future::pending().await;
+        }
+        if let Some(Ok(listing)) = self.lists.lock().unwrap().get_mut(&engine.id) {
+            for c in listing.containers.iter_mut().filter(|c| c.id == container) {
+                c.state = ContainerState::Exited;
+                c.exit_code = Some(137);
+            }
+        }
     }
 }
 
@@ -880,6 +909,51 @@ fn a_container_that_stopped_under_the_shell_is_told_with_its_exit_code() {
             .code,
         "containerRemoved"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_container_whose_stop_comes_after_its_shells_end_is_still_told_stopped() {
+    let fake = Arc::new(Fake::default());
+    let engine = spec("docker:default", "Docker");
+    fake.engine(
+        engine.clone(),
+        listing(vec![
+            container("a", "api-dev", ContainerState::Running),
+            container("b", "worker", ContainerState::Running),
+        ]),
+    );
+    let containers = Containers::new(fake.clone());
+
+    // The shell was killed as its container stopped, and the engine says
+    // so only after the shell's end: it is waited for, not missed.
+    fake.stopping("a");
+    let started = tokio::time::Instant::now();
+    let now = containers
+        .inspect_ended(&engine, "a", Some(KILLED_WITH_ITS_CONTAINER))
+        .await;
+    let told = stopped_under("api-dev", "Docker", &now).expect("the stop is told");
+    assert_eq!(told.code, "containerStopped");
+    assert_eq!(told.args["code"], "137");
+    assert_eq!(fake.waited.load(Ordering::SeqCst), 1);
+    assert!(started.elapsed() < STOP_TOLD_WITHIN, "waited out a timer");
+
+    // A shell that ended by itself (`exit`, or `exit 130` after Ctrl-C) in
+    // a running container: no stop to wait for.
+    for code in [Some(0), Some(130)] {
+        let now = containers.inspect_ended(&engine, "b", code).await;
+        assert_eq!(stopped_under("worker", "Docker", &now), None);
+    }
+    assert_eq!(fake.waited.load(Ordering::SeqCst), 1);
+
+    // Killed alone (its container runs on): told as the shell's own end,
+    // after at most STOP_TOLD_WITHIN.
+    let started = tokio::time::Instant::now();
+    let now = containers
+        .inspect_ended(&engine, "b", Some(KILLED_WITH_ITS_CONTAINER))
+        .await;
+    assert_eq!(stopped_under("worker", "Docker", &now), None);
+    assert_eq!(started.elapsed(), STOP_TOLD_WITHIN);
+    assert_eq!(fake.waited.load(Ordering::SeqCst), 2);
 }
 
 #[test]

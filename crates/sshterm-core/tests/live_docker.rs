@@ -232,7 +232,14 @@ async fn containers_are_listed_followed_and_keep_their_profile_when_made_anew() 
     let made = Made::new();
     let (core, data_dir) = core();
     let first_id = made.service("db", NO_BASH, &[]);
-    let list = core.environments(true).await.unwrap();
+    core.environments(true).await.unwrap();
+    // The list waits only so long for the first look (CONTAINERS_WAIT); one
+    // that takes longer (under load) says it is still looking, and is done
+    // later. What the engines said is read once it is done.
+    let list = list_until(&core, |list| {
+        (!list.looking_for_containers).then(|| list.clone())
+    })
+    .await;
     let engine = list
         .engines
         .iter()
