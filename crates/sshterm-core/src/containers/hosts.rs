@@ -24,7 +24,7 @@ use super::said::{
 };
 use super::{
     Container, Endpoint, EngineAction, EngineKind, EngineReport, EngineSpec, Failure, Inspected,
-    Listing, Problem, problem,
+    Listing, Problem, STOP_TOLD_WITHIN, problem,
 };
 use crate::error::{Described, Error, Result};
 use crate::exec::{self, RunStop, Stream};
@@ -459,7 +459,11 @@ impl HostContainers {
             None => return true,
         };
         let answer = ask(&client, saved.containers_sudo).await;
-        let (state, engines) = match answer {
+        // The host's own time when it began to list: its engines' events
+        // are followed from then, so a change made while it listed is not
+        // lost before they are.
+        let since = answer.as_ref().ok().and_then(|(_, since)| *since);
+        let (state, engines) = match answer.map(|(answer, _)| answer) {
             Ok(Answer::NoEngine) => (
                 HostState::NoEngine {
                     checked_at: now_ms(),
@@ -497,7 +501,7 @@ impl HostContainers {
             let probe_client = client.clone();
             let probe_engines = engines.clone();
             tokio::spawn(async move { this.probe_bash(&probe_client, &probe_engines).await });
-            self.follow(host, &client, &engines);
+            self.follow(host, &client, &engines, since);
         }
         true
     }
@@ -676,8 +680,17 @@ impl HostContainers {
 
     /// Follows the engines that answered over the open session `client`
     /// until it closes: every change to their containers lists the host
-    /// again.
-    fn follow(&self, host: Id, client: &Arc<SshClient>, engines: &[EngineReport]) {
+    /// again. `since` (the host's time, in seconds, when the look that
+    /// found them began) has the engine tell first what changed from then
+    /// on: a change while the look listed, before the events are asked
+    /// for, would otherwise go untold.
+    fn follow(
+        &self,
+        host: Id,
+        client: &Arc<SshClient>,
+        engines: &[EngineReport],
+        since: Option<u64>,
+    ) {
         let mut state = lock(&self.state);
         for report in engines.iter().filter(|e| e.problem.is_none()) {
             let id = report.spec.id.clone();
@@ -691,9 +704,10 @@ impl HostContainers {
             let spec = report.spec.clone();
             let task = tokio::spawn(async move {
                 let (tx, mut rx) = mpsc::unbounded_channel();
+                let since = since.map(|s| format!("--since {s} ")).unwrap_or_default();
                 let command = in_sh(&engine_command(
                     &spec,
-                    "events --filter type=container --format \"{{json .}}\"",
+                    &format!("events {since}--filter type=container --format \"{{{{json .}}}}\""),
                 ));
                 let watching = async {
                     let mut line = Vec::new();
@@ -766,9 +780,15 @@ impl HostContainers {
     ) -> crate::terminal::RemoteEndCheck {
         use futures_util::FutureExt;
         let me = self.me.clone();
-        Box::new(move |client: Arc<SshClient>, _code: Option<u32>| {
+        Box::new(move |client: Arc<SshClient>, code: Option<u32>| {
             async move {
-                let now = inspect_over(&client, &spec, &container).await;
+                let mut now = inspect_over(&client, &spec, &container).await;
+                // Killed with it, the shell may end before the engine has
+                // put down the container's own end: asked again once it has.
+                if super::may_still_be_stopping(code, &now) {
+                    stopped_over(&client, &spec, &container).await;
+                    now = inspect_over(&client, &spec, &container).await;
+                }
                 if let (Ok(seen), Some(this)) = (&now, me.upgrade()) {
                     this.seen(&spec.id, &container, seen.as_ref());
                 }
@@ -1017,6 +1037,9 @@ pub(crate) fn quote(word: &str) -> String {
 pub(crate) fn look_script(sudo: bool) -> String {
     let s = if sudo { "sudo -n " } else { "" };
     [
+        // The host's clock, before anything is listed: what its engines
+        // tell from then on is followed (see [`host_clock`]).
+        "echo \"@elti now $(date +%s 2>/dev/null)\"",
         "found=no",
         "for p in docker podman; do command -v $p >/dev/null 2>&1 || continue",
         "found=yes",
@@ -1119,8 +1142,21 @@ pub(crate) fn parse_look(printed: &str) -> Option<Answer> {
     }
 }
 
-/// Asks the host on `client` for its containers.
-async fn ask(client: &SshClient, sudo: bool) -> std::result::Result<Answer, Described> {
+/// The host's time, in seconds, when [`look_script`] began; `None` where
+/// its `date` could not say.
+pub(crate) fn host_clock(printed: &str) -> Option<u64> {
+    printed
+        .lines()
+        .find_map(|line| line.strip_prefix("@elti now "))
+        .and_then(|now| now.trim().parse().ok())
+}
+
+/// Asks the host on `client` for its containers, and its time when it
+/// began to list them.
+async fn ask(
+    client: &SshClient,
+    sudo: bool,
+) -> std::result::Result<(Answer, Option<u64>), Described> {
     let mut printed = Vec::new();
     let mut said = Vec::new();
     let ran = exec::run(
@@ -1143,7 +1179,9 @@ async fn ask(client: &SshClient, sudo: bool) -> std::result::Result<Answer, Desc
         )
         .describe());
     }
-    parse_look(&String::from_utf8_lossy(&printed)).ok_or_else(|| {
+    let printed = String::from_utf8_lossy(&printed);
+    let since = host_clock(&printed);
+    let answer = parse_look(&printed).ok_or_else(|| {
         let said = String::from_utf8_lossy(&said);
         let reason = said
             .lines()
@@ -1157,7 +1195,27 @@ async fn ask(client: &SshClient, sudo: bool) -> std::result::Result<Answer, Desc
             [("target", target), ("reason", reason)],
         )
         .describe()
-    })
+    })?;
+    Ok((answer, since))
+}
+
+/// Returns once the engine on the host says `container` is not running
+/// (its `wait`), or after [`STOP_TOLD_WITHIN`]: the host ends that `wait`
+/// itself then, so that nothing is left running there when the shell
+/// alone was killed and the container runs on.
+async fn stopped_over(client: &SshClient, spec: &EngineSpec, container: &str) {
+    let wait = engine_command(spec, &format!("wait {}", quote(container)));
+    let within = STOP_TOLD_WITHIN.as_secs();
+    let script = format!(
+        "{wait} >/dev/null 2>&1 & w=$!; (sleep {within}; kill $w) >/dev/null 2>&1 & k=$!; wait $w; kill $k 2>/dev/null"
+    );
+    let _ = exec::run(
+        client,
+        &in_sh(&script),
+        Some(STOP_TOLD_WITHIN + Duration::from_secs(2)),
+        |_, _| {},
+    )
+    .await;
 }
 
 /// One container over `client`, by `inspect`.

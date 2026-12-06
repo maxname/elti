@@ -185,7 +185,7 @@ fn start_error(id: &str, failure: &Failure) -> Error {
 
 /// The engine's events about containers, one message for each that changes
 /// the list.
-pub(super) async fn watch(address: &str) -> Option<mpsc::Receiver<()>> {
+pub(super) async fn watch(address: &str, since: i64) -> Option<mpsc::Receiver<()>> {
     let docker = client(address).await.ok()?;
     let (tx, rx) = mpsc::channel(64);
     tokio::spawn(async move {
@@ -193,6 +193,7 @@ pub(super) async fn watch(address: &str) -> Option<mpsc::Receiver<()>> {
         // No time limit on a stream that waits for what happens.
         let docker = docker.with_timeout(std::time::Duration::from_secs(u64::from(u32::MAX)));
         let mut events = docker.events(Some(EventsOptions {
+            since: Some(since.to_string()),
             filters: Some(filters),
             ..Default::default()
         }));
