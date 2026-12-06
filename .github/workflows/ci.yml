@@ -489,7 +489,13 @@ jobs:
           done
           docker logs sshd
 
-      - uses: reactivecircus/android-emulator-runner@v2
+      # adb's link to the emulator drops now and then on the runners. The
+      # script tries each adb call again, and when adb stays gone it leaves
+      # .adb-lost; then, and only then, the whole check runs once more on a
+      # wiped emulator. A failed check of Elti fails the job at once.
+      - id: smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
         env:
           SSHD_PORT: 2222
           SSHD_USER: elti
@@ -501,6 +507,28 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh app-universal-debug.apk
+
+      - name: Elti failed on the emulator
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') == ''
+        run: |
+          echo "::error title=Android smoke::the check failed (the step above has why)"
+          exit 1
+
+      - name: Again, on a wiped emulator (adb lost the first)
+        if: steps.smoke.outcome == 'failure' && hashFiles('.adb-lost') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SSHD_PORT: 2222
+          SSHD_USER: elti
+          SSHD_PASSWORD: elti-e2e-only
+          OUT: android-e2e
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data
           script: bash scripts/android-smoke.sh app-universal-debug.apk
 
       - name: The screens, as the emulator showed them
