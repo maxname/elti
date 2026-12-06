@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -87,6 +92,7 @@ const FILES = [
   "Elti-0.2.0-1.x86_64.rpm",
   "SHA256SUMS",
   "latest.json",
+  "release-info.json",
 ];
 
 describe("release files", () => {
@@ -134,8 +140,35 @@ describe("release files", () => {
     expect(Object.keys(p).slice(0, 5)).toEqual(["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-aarch64", "windows-x86_64"]);
   });
 
+  it("writes the site metadata alongside the updater and checksums", () => {
+    const dir = mkdtempSync(join(tmpdir(), "elti-release-"));
+    try {
+      const files = FILES.slice(0, -3);
+      for (const name of files) writeFileSync(join(dir, name), `fixture for ${name}\n`);
+      const script = fileURLToPath(new URL("./assets.mjs", import.meta.url));
+      execFileSync(process.execPath, [script, dir, "v0.2.0", "maxname/elti", "windows"]);
+      const read = (name) => readFileSync(join(dir, name));
+      const info = JSON.parse(read("release-info.json"));
+      const updater = JSON.parse(read("latest.json"));
+      expect(info).toMatchObject({ version: updater.version, date: updater.pub_date, unsigned: ["windows"] });
+      const names = [...files, "SHA256SUMS", "latest.json"].sort();
+      expect(info.assets.map(({ name }) => name).sort()).toEqual(names);
+      for (const asset of info.assets) {
+        const bytes = read(asset.name);
+        expect(asset.size).toBe(bytes.length);
+        expect(asset.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+      }
+      const checksums = read("SHA256SUMS").toString();
+      const dmg = info.assets.find(({ name }) => name.endsWith(".dmg"));
+      expect(checksums).toContain(`${dmg.sha256}  ${dmg.name}\n`);
+      expect(checksums).not.toContain("release-info.json");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("are summed, all but the signatures and the files made from them", () => {
-    expect(FILES.filter(summed)).toEqual(FILES.filter((f) => !f.endsWith(".sig") && f !== "SHA256SUMS" && f !== "latest.json"));
+    expect(FILES.filter(summed)).toEqual(FILES.slice(0, -3).filter((f) => !f.endsWith(".sig")));
     expect(
       sha256sums([
         { name: "b.deb", sha256: "22" },
