@@ -545,6 +545,44 @@
     font-size: 15px;
     text-align: left;
   }
+  /* How the last action went (a phone has no status bar): a strip in the
+     page's own flow, over the bar of sections, the row of keys or a sheet's
+     buttons. It pushes the page up and covers nothing. */
+  .phone-notice {
+    position: relative;
+    flex: none;
+    padding: 0 max(4px, var(--safe-right)) 0 max(16px, var(--safe-left));
+    background: var(--raise);
+    box-shadow:
+      inset 0 1px 0 var(--color-edge),
+      inset 0 2px 0 var(--bevel-lit);
+    color: var(--color-ink);
+    font-size: 14px;
+    line-height: 20px;
+    animation: fade-in var(--t-arrive) var(--ease-arrive);
+  }
+  .phone-notice .btn {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  /* With only the screen's edge under it, it keeps off the home indicator, and the page over it need not. */
+  .phone-notice-edge {
+    padding-bottom: var(--safe-bottom);
+  }
+  .phone main:has(+ .phone-notice-edge) {
+    --safe-bottom: 0px;
+  }
+  /* In a sheet (a page of its own on a phone) it goes over the sheet's buttons. */
+  .sheet > .phone-notice {
+    order: 1;
+  }
+  .sheet:has(> .phone-notice) > .sheet-foot {
+    order: 2;
+  }
+  .sheet:not(:has(> .sheet-foot)) > .phone-notice {
+    padding-bottom: var(--safe-bottom);
+  }
   /* The bar of a page the desktop's views fill (a snippet's run, a host's files). */
   .phone-bar {
     min-height: calc(48px + var(--safe-top));
@@ -2116,6 +2154,7 @@
   }
   .scrim,
   .banner,
+  .phone-notice,
   .after-wait {
     animation-duration: 100ms;
   }

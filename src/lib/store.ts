@@ -373,7 +373,11 @@ export function singlePaneTab(pane: TerminalPane): TerminalTab {
   return { id: pane.id, kind: "terminal", panes: [pane], layout: { pane: pane.id }, focus: pane.id, broadcast: null };
 }
 
-/** One line in the status bar saying how the last action went. */
+/**
+ * One line in the status bar (on a phone, the strip over the bottom bar)
+ * saying how the last action went. An error stays until it is closed or its
+ * action is taken; anything else goes by itself after a few seconds.
+ */
 export interface Notice {
   id: number;
   tone: "info" | "error";
@@ -466,6 +470,8 @@ interface State {
   /** Questions the user walked away from while the server was checking an answer: if they come again, they are declined. */
   declined: Id[];
   notice: Notice | null;
+  /** Errors said before the notice on show and not closed yet, oldest first: each comes back when what is over it goes. */
+  noticesWaiting: Notice[];
   transfers: Transfer[];
   /** The command palette is open. */
   paletteOpen: boolean;
@@ -526,6 +532,7 @@ interface State {
   /** Closes a question already answered, and declines it should it come again. */
   decline(id: Id): void;
   notify(text: string, tone?: Notice["tone"], action?: Notice["action"]): void;
+  /** Closes the notice on show (or the one with `id`, on show or waiting); the last error waiting takes its place. */
   dismissNotice(id?: number): void;
   addTransfer(transfer: Transfer): void;
   updateTransfer(progress: TransferProgress): void;
@@ -573,6 +580,10 @@ export function runningSessions(panes: readonly TerminalPane[]): number {
 export const BELL_MS = 600;
 
 let noticeCounter = 0;
+/** How long a notice that is not an error stays. */
+export const NOTICE_STAYS_MS = 6000;
+/** How many errors wait behind the one on show; the oldest goes first. */
+const NOTICES_WAITING = 20;
 
 export const useStore = create<State>((set, get) => ({
   info: null,
@@ -592,6 +603,7 @@ export const useStore = create<State>((set, get) => ({
   questions: [],
   declined: [],
   notice: null,
+  noticesWaiting: [],
   transfers: [],
   paletteOpen: false,
   vaultRequest: null,
@@ -847,11 +859,24 @@ export const useStore = create<State>((set, get) => ({
 
   notify: (text, tone = "info", action) => {
     const id = ++noticeCounter;
-    set({ notice: action ? { id, tone, text, action } : { id, tone, text } });
-    setTimeout(() => get().dismissNotice(id), tone === "error" ? 12_000 : 6000);
+    const next: Notice = action ? { id, tone, text, action } : { id, tone, text };
+    set((state) => {
+      // An error nobody closed waits behind what is said next; said again, it takes its own place.
+      const behind = state.notice?.tone === "error" ? [...state.noticesWaiting, state.notice] : state.noticesWaiting;
+      const waiting = tone === "error" ? behind.filter((notice) => notice.text !== text) : behind;
+      return { notice: next, noticesWaiting: waiting.slice(-NOTICES_WAITING) };
+    });
+    // An error is not taken away by a timer: it may come while the person looks elsewhere.
+    if (tone !== "error") setTimeout(() => get().dismissNotice(id), NOTICE_STAYS_MS);
   },
   dismissNotice: (id) =>
-    set((state) => (id === undefined || state.notice?.id === id ? { notice: null } : state)),
+    set((state) => {
+      if (id !== undefined && state.notice?.id !== id) {
+        const waiting = state.noticesWaiting.filter((notice) => notice.id !== id);
+        return waiting.length === state.noticesWaiting.length ? state : { noticesWaiting: waiting };
+      }
+      return { notice: state.noticesWaiting.at(-1) ?? null, noticesWaiting: state.noticesWaiting.slice(0, -1) };
+    }),
 
   addTransfer: (transfer) => set((state) => ({ transfers: [...state.transfers, transfer] })),
   updateTransfer: (progress) =>

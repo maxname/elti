@@ -5,7 +5,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowLeftRight, type LucideIcon, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound, UsersRound } from "lucide-react";
+import { ArrowLeftRight, type LucideIcon, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, SquareTerminal, UserRound, UsersRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -208,7 +208,15 @@ export function SettingsWindow() {
                 {pane === "sync" && <SyncPane />}
                 {ACCOUNT && pane === "account" && <AccountPane />}
                 {ACCOUNT && pane === "team" && <TeamPane />}
-                {notice?.tone === "error" && <Refusal className="flex-none !basis-auto">{notice.text}</Refusal>}
+                {/* It stays until it is closed: no timer takes an error away. */}
+                {notice?.tone === "error" && (
+                  <div className="flex flex-none items-start gap-2">
+                    <Refusal className="min-w-0 flex-1 !basis-auto">{notice.text}</Refusal>
+                    <button type="button" aria-label={t("common.dismiss")} className="flex-none text-ink3 hover:text-ink" onClick={() => useStore.getState().dismissNotice(notice.id)}>
+                      <X size={12} style={{ strokeWidth: 2 }} />
+                    </button>
+                  </div>
+                )}
               </>
             )
           )}

@@ -2,6 +2,8 @@
 // bar at the bottom (Hosts, Environments where there are shells, Snippets,
 // Settings). A session takes the whole screen, with Back to the sections;
 // the others stay open behind it, a tap away on the strip over the bar.
+// A phone has no status bar: how the last action went is said in a strip at
+// the bottom of the page in front (components/Notice.tsx).
 //
 // Everything is kept to the part of the screen the keyboard leaves, and off
 // the notch and the home indicator (the safe areas, styles.css `.phone`).
@@ -13,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PhoneChrome, TitleLead } from "../../components/chrome";
+import { NoticeSlot, PhoneNoticeProvider } from "../../components/Notice";
 import { HostMark, Lamp, LayerProvider, Sheet, SheetTitle, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { listenForSystemBack, useBack } from "../../lib/back";
@@ -39,7 +42,16 @@ const ICONS: Record<PhoneSection, typeof Server> = {
  * everything when the vault would not open; `children` are drawn over it all
  * (the sheets).
  */
-export function PhoneShell({
+export function PhoneShell(props: Parameters<typeof Shell>[0]) {
+  // The pages under it, sheets included, have a place for the strip that says how the last action went.
+  return (
+    <PhoneNoticeProvider value={true}>
+      <Shell {...props} />
+    </PhoneNoticeProvider>
+  );
+}
+
+function Shell({
   ready,
   locked,
   lockScreen,
@@ -61,6 +73,7 @@ export function PhoneShell({
   const [settingsKey, setSettingsKey] = useState(0);
   const section = sections.includes(chosen) ? chosen : sections[0];
   const inSession = activeTab !== HOME && tabs.some((tab) => tab.id === activeTab);
+  const terminalInFront = tabs.some((tab) => tab.id === activeTab && tab.kind === "terminal");
   const keyboard = usePhoneViewport(true);
 
   // Settings asked for from elsewhere (the palette): its section, in front.
@@ -145,6 +158,8 @@ export function PhoneShell({
                   );
                 })}
               </main>
+              {/* How the last action went: over the bars here, under a page that fills the screen; a terminal has it over its keys. */}
+              <NoticeSlot active={!locked && !terminalInFront} edge={inSession} />
               {!inSession && tabs.length > 0 && <SessionsStrip tabs={tabs} />}
               {!inSession && <SectionBar sections={sections} section={section} onChoose={choose} />}
             </div>

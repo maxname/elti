@@ -547,6 +547,13 @@
     "unlock": "Unlock…",
     "editRule": "Edit Rule…"
   },
+  "notice": {
+    "showAll": "Show the whole message",
+    "showLess": "Show less",
+    "more": "+{{count}} more",
+    "moreErrors_one": "{{count}} more error has not been closed",
+    "moreErrors_other": "{{count}} more errors have not been closed"
+  },
   "common": {
     "discardTitle": "Discard changes?",
     "discardText": "What you changed here will not be saved.",

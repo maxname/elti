@@ -9,6 +9,7 @@ import { Check, Download } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { NoticeSlot } from "../../components/Notice";
 import { Button, Sheet, SheetFooter, SheetTitle, cx } from "../../components/ui";
 import { type CastMoment, type JournalEntry, api, isCancelled } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
@@ -149,6 +150,7 @@ export function PhoneJournal({
           ))
         )}
       </PhoneBody>
+      <NoticeSlot edge />
 
       {entry && (
         <EntrySheet
