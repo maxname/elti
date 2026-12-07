@@ -9,7 +9,7 @@ description: "Elti 中的主机包含哪些内容、如何登录，以及跳板�
 
 ## 新建主机
 
-点击 **新建主机** 打开编辑器。在 **地址** 中键入或粘贴 SSH 目标，例如 `deploy@example.com`、`example.com:2222`、`deploy@example.com:2222`、`ssh deploy@example.com -p 2222`、`ssh -p 2222 deploy@example.com` 或 `[2001:db8::1]:2222`。粘贴完整目标时，Elti 会立即将用户名、地址和端口填入对应字段。手动输入时，离开字段或保存后再拆分。
+点击 **新建主机** 打开编辑器。在 **地址** 中键入或粘贴 Elti 支持的简写，例如 `deploy@example.com`、`example.com:2222`、`deploy@example.com:2222` 或 `[2001:db8::1]:2222`。在 `ssh` 命令中使用 `-p` 指定端口，例如 `ssh deploy@example.com -p 2222` 或 `ssh -p 2222 deploy@example.com`。粘贴完整目标时，Elti 会立即将用户名、地址和端口填入对应字段。手动输入时，离开字段或保存后再拆分。
 
 选择 **保存并连接** 或按 <kbd>Enter</kbd>，即可保存主机并打开终端。选择 **保存** 可将主机添加到列表，供以后连接。如果暂时无法保存，表单会提示需要填写或修正的内容。
 

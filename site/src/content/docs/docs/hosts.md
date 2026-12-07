@@ -9,7 +9,7 @@ A host is a server you connect to: an address with the user, port and way of sig
 
 ## A new host
 
-**New Host** opens the host editor. Paste or type an SSH destination into **Address**. Elti separates the user, address and port when you leave the field or save. It also separates them immediately when you paste a complete destination. Examples include `deploy@example.com`, `example.com:2222`, `deploy@example.com:2222`, `ssh deploy@example.com -p 2222`, `ssh -p 2222 deploy@example.com` and `[2001:db8::1]:2222`.
+**New Host** opens the host editor. Paste or type an SSH destination into **Address**. Elti separates the user, address and port when you leave the field or save. It also separates them immediately when you paste a complete destination. Elti accepts shorthand such as `deploy@example.com`, `example.com:2222`, `deploy@example.com:2222` and `[2001:db8::1]:2222`. To pass a port in an `ssh` command, use `ssh deploy@example.com -p 2222` or `ssh -p 2222 deploy@example.com`.
 
 Press **Save and Connect** (or <kbd>Enter</kbd>) to save the host and open a terminal. Select **Save** to add it to the list for later. The form explains which fields need attention before you can save.
 
