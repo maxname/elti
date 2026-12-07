@@ -34,7 +34,7 @@ async fn sign_in(client: &Client, host_id: Id) -> Result<SignedIn> {
     let socket = TcpStream::connect(("127.0.0.1", host.port)).await?;
     let mut handle =
         client::connect_stream(Arc::new(client::Config::default()), socket, handler).await?;
-    authenticate(&mut handle, &host, &client.ctx).await
+    authenticate(&mut handle, &host, &client.ctx, true).await
 }
 
 /// A key in the vault, and its public half.

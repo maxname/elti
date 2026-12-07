@@ -430,6 +430,12 @@ export interface PersistentTools {
   supported: boolean;
 }
 
+export interface QuickSshTarget {
+  address: string;
+  port: number;
+  username: string;
+}
+
 export interface Host {
   id: Id;
   label: string;
@@ -1233,6 +1239,8 @@ export const api = {
   castStop: (id: Id) => invoke<void>("cast_stop", { id }),
   castActive: (id: Id) => invoke<boolean>("cast_active", { id }),
   /** `recordFolder`: record from the first byte there. `session`: the tmux or screen session to attach to on a host with one (`null`: the default one). */
+  terminalOpenQuickSsh: (target: QuickSshTarget, cols: number, rows: number, events: Channel<TerminalMessage>, attempt: Id) =>
+    invoke<Id>("terminal_open_quick_ssh", { target, cols, rows, events, attempt }),
   terminalOpenSsh: (hostId: Id, cols: number, rows: number, events: Channel<TerminalMessage>, attempt?: string, recordFolder?: string, session?: string | null) =>
     invoke<Id>("terminal_open_ssh", { hostId, cols, rows, events, attempt: attempt ?? null, ...(recordFolder ? { recordFolder } : {}), session: session ?? null }),
   /** The tmux or screen sessions on a host, as its persistent session is set; none for the other kinds. */

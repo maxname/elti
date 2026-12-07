@@ -20,7 +20,7 @@ export function usePaneName(pane: TerminalPane): NameParts {
 }
 
 export function paneName(pane: TerminalPane, shows = ALL_OF_IT, home?: string): NameParts {
-  const ssh = pane.hostId !== null;
+  const ssh = pane.hostId !== null || !!pane.quickTarget;
   const remote = ssh || !!pane.kubernetes;
   const open = pane.status === "open";
   return nameParts(
@@ -80,7 +80,7 @@ const BRANCH_EVERY = 3000;
  */
 export function useLocalBranch(pane: TerminalPane): void {
   const wanted = useStore((s) => (s.settings.terminal.tabShows ?? ALL_OF_IT).branch);
-  const local = pane.hostId === null && !pane.kubernetes;
+  const local = pane.hostId === null && !pane.quickTarget && !pane.kubernetes;
   const folder = local && pane.status === "open" ? pane.seenCwd || pane.cwd || null : null;
   const program = pane.program ?? null;
   useEffect(() => {

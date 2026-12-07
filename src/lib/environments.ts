@@ -192,7 +192,7 @@ export function isShowEnvironments(event: KeyLike, mac: boolean): boolean {
 
 /** The profile a local pane runs: the one it was opened with, or the one new tabs opened then. */
 export function paneProfile(pane: TerminalPane, list: EnvironmentList | null): Id | null {
-  if (pane.hostId !== null) return null;
+  if (pane.hostId !== null || pane.quickTarget) return null;
   return pane.profileId ?? list?.defaultProfile ?? null;
 }
 

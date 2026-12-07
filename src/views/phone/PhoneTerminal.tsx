@@ -38,7 +38,7 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
   useEffect(() => {
     tabList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [pane.id, active]);
-  const strip = host || panes.length > 1 ? (
+  const strip = host || pane.quickTarget || panes.length > 1 ? (
     <div className="bar flex min-h-11 items-center gap-1 border-b border-edge px-1 pr-(--safe-right) pl-(--safe-left)">
       <div ref={tabList} role="tablist" aria-label={t("phone.terminal.tabs")} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
         {panes.map((item, index) => {
@@ -54,10 +54,10 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
       {host && <>
         <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("phone.terminal.new")} onClick={() => store().splitPane(pane.id, "right", host)}><Plus size={19} /></button>
         <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("files.title")} onClick={() => store().openFiles(host, tab.id)}><Folder size={19} /></button>
-        {(!host.transport || host.transport.kind === "ssh") && (
-          <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("terminal.journal.title")} onClick={() => setJournalOf(pane.id)}><History size={19} /></button>
-        )}
       </>}
+      {(pane.quickTarget || (host && (!host.transport || host.transport.kind === "ssh"))) && (
+        <button type="button" className="grid size-11 flex-none place-items-center text-ink2" aria-label={t("terminal.journal.title")} onClick={() => setJournalOf(pane.id)}><History size={19} /></button>
+      )}
     </div>
   ) : null;
 
@@ -163,7 +163,7 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
       }}>
         <PhoneNav
           compact
-          back={pane.hostId ? t("phone.hosts") : t("phone.environments")}
+          back={pane.hostId || pane.quickTarget ? t("phone.hosts") : t("phone.environments")}
           onBack={() => activate(HOME)}
           title={
             <>

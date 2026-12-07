@@ -9,9 +9,11 @@ description: "Elti 中的主机包含哪些内容、如何登录，以及跳板�
 
 ## 新建主机
 
-![主机编辑器中，AI 智能体单独列出，套接字和转发选项同属 SSH 代理一组。](../../../../assets/screens/zh/hostEditorAgents.webp)
+点击 **新建主机** 打开编辑器。在 **地址** 中键入或粘贴 SSH 目标，例如 `deploy@example.com`、`example.com:2222`、`deploy@example.com:2222`、`ssh deploy@example.com -p 2222`、`ssh -p 2222 deploy@example.com` 或 `[2001:db8::1]:2222`。粘贴完整目标时，Elti 会立即将用户名、地址和端口填入对应字段。手动输入时，离开字段或保存后再拆分。
 
-**新建主机** 会打开主机编辑器：
+选择 **保存并连接** 或按 <kbd>Enter</kbd>，即可保存主机并打开终端。选择 **保存** 可将主机添加到列表，供以后连接。如果暂时无法保存，表单会提示需要填写或修正的内容。
+
+![新建主机表单将粘贴的 SSH 目标拆分为地址、端口和用户名。](../../../../assets/screens/zh/newHostAddress.webp)
 
 | 字段 | 说明 |
 | --- | --- |
@@ -30,6 +32,18 @@ description: "Elti 中的主机包含哪些内容、如何登录，以及跳板�
 | 容器 | **使用 sudo -n 运行 docker 和 podman**：适用于主机上不在 `docker` 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。默认关闭。参见[你的主机上的容器](/zh/docs/environments/#你的主机上的容器)。 |
 | Shell | **Shell 集成**：主机上的 bash、zsh 和 fish 会将文件夹、命令和 Git 分支告知 Elti，用于标签页名称。主机上的任何内容都不会被更改。默认开启；“设置 › 终端”可以对所有主机关闭此项。参见[标签页的名称](/zh/docs/terminal/#标签页的名称)。 |
 | 日志 | **记录命令日志**：主机上运行的每条命令都会连同开始和结束时间、退出码和文件夹一起保存，来自 Shell 的钩子，绝不来自你的输入。默认关闭；需要 Shell 集成。参见[命令日志](/zh/docs/terminal/#命令日志)。 |
+
+![主机编辑器中，AI 智能体单独列出，套接字和转发选项同属 SSH 代理一组。](../../../../assets/screens/zh/hostEditorAgents.webp)
+
+## 快速连接
+
+在桌面版 Elti 中，按 <kbd>⌘</kbd> <kbd>K</kbd>（macOS）或 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd>（Windows 和 Linux）打开命令面板。输入 `deploy@example.com:2222` 或 `ssh deploy@example.com -p 2222`，然后选择第一项 **连接到…**。省略端口时使用 22。
+
+![命令面板首行的快速连接操作。](../../../../assets/screens/zh/quickConnect.webp)
+
+Elti 会打开一个直连的 SSH 会话。它会先尝试新主机的默认密钥（如果已配置），再尝试 SSH 代理以及服务器提供的登录方式。主机密钥仍按常规流程验证。标签页和日志会标明此主机尚未保存。点击终端中的 **保存主机…** 可将主机加入保管库，当前会话会继续运行。主机设置会在下次连接时生效，包括已启用的命令日志。
+
+![未保存的 SSH 标签页显示保存主机按钮和打开的日志。](../../../../assets/screens/zh/quickSession.webp)
 
 ## Elti 如何登录
 

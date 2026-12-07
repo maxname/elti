@@ -499,3 +499,35 @@ describe("environments in the palette", () => {
     expect(useStore.getState().section).toBe("environments");
   });
 });
+
+
+describe("quick SSH", () => {
+  it("puts a quick connection above the matching saved host and opens it on Enter", () => {
+    const field = renderPalette("deploy@10.0.4.12");
+    expect(rows().slice(0, 2)).toEqual(["Connect to deploy@10.0.4.12", "db-primary"]);
+    expect(selected()).toHaveTextContent("Connect to deploy@10.0.4.12");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(useStore.getState().tabs).toEqual([
+      expect.objectContaining({
+        panes: [expect.objectContaining({
+          hostId: null,
+          quickTarget: { address: "10.0.4.12", port: 22, username: "deploy" },
+        })],
+      }),
+    ]);
+    expect(useStore.getState().vault.hosts).toContain(DB);
+  });
+
+  it("offers a pasted ssh command and closes on Escape without opening a session", () => {
+    const field = renderPalette("ssh deploy@host -p 2222");
+    expect(selected()).toHaveTextContent("Connect to deploy@host:2222");
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(useStore.getState().paletteOpen).toBe(false);
+    expect(useStore.getState().tabs).toHaveLength(0);
+  });
+
+  it("offers no quick connection for a malformed target", () => {
+    renderPalette("deploy@host:65536");
+    expect(rows()).toEqual([]);
+  });
+});

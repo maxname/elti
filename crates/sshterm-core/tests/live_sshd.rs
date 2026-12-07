@@ -4696,3 +4696,47 @@ async fn a_second_team_member_connects_with_a_shared_host_and_key() {
     member.vault.unmount_team(workspace);
     assert!(member.sftp.open(&member.ssh(), host).await.is_err());
 }
+
+#[tokio::test]
+async fn quick_terminal_obeys_host_key_decisions_without_saving_a_host() {
+    let Some(env) = Env::start().await else {
+        return;
+    };
+    let saved = env.core.vault.host(env.host).unwrap();
+    let target = sshterm_core::model::QuickSshTarget {
+        address: saved.address.clone(),
+        port: saved.port,
+        username: saved.username.clone(),
+    };
+    let terminals = &env.core.terminals;
+    let ctx = env.core.ssh();
+    env.core.vault.delete_host(env.host).unwrap();
+    env.interaction.accept.store(false, Ordering::SeqCst);
+    let (sink, _) = collector();
+    assert!(matches!(
+        terminals
+            .open_quick_ssh(&ctx, &target, saved.key_id, SIZE, sink)
+            .await,
+        Err(Error::HostKeyRejected { .. })
+    ));
+    assert_eq!(terminals.count(), 0);
+
+    env.interaction.accept.store(true, Ordering::SeqCst);
+    env.interaction.once.store(true, Ordering::SeqCst);
+    let (sink, mut events) = collector();
+    let id = terminals
+        .open_quick_ssh(&ctx, &target, saved.key_id, SIZE, sink)
+        .await
+        .unwrap();
+    terminals
+        .write(id, b"printf 'quick_%s\\n' connected\n".to_vec())
+        .unwrap();
+    expect_output(&mut events, "quick_connected").await;
+    terminals.close(id);
+    let _ = expect_closed(&mut events).await;
+
+    let vault = env.core.vault.snapshot();
+    assert!(vault.hosts.is_empty());
+    assert!(vault.known_hosts.is_empty());
+    assert_eq!(env.prompts(), 2);
+}

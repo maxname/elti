@@ -17,6 +17,7 @@ import {
   newPane,
   removeFromLayout,
   sharesOf,
+  unsavedHost,
 } from "./store";
 
 const KEY = "elti.lastTabs";
@@ -54,11 +55,12 @@ export function snapshotTabs(tabs: readonly Tab[], activeTab: string): SavedTabs
   let active = -1;
   for (const tab of tabs) {
     if (tab.kind === "terminal") {
-      // Kubernetes connections may execute a credential plugin. Open these
-      // explicitly after restart, instead of restoring them as local panes.
-      const panes = tab.panes.filter((pane) => !pane.kubernetes);
+      // Reopening a direct SSH target requires typing it again. Kubernetes
+      // may execute a credential plugin and is also opened explicitly.
+      const canReopen = (pane: TerminalPane) => !pane.kubernetes && !unsavedHost(pane);
+      const panes = tab.panes.filter(canReopen);
       if (panes.length === 0) continue;
-      const layout = tab.panes.filter((pane) => pane.kubernetes)
+      const layout = tab.panes.filter((pane) => !canReopen(pane))
         .reduce<PaneLayout | null>((layout, pane) => layout && removeFromLayout(layout, pane.id), tab.layout);
       if (layout) kept.push({ kind: "terminal", layout, panes: panes.map(savePane), focus: layoutOrder(layout).includes(tab.focus) ? tab.focus : layoutOrder(layout)[0] });
     } else if (tab.kind === "files") {

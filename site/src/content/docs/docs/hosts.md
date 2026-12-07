@@ -9,9 +9,11 @@ A host is a server you connect to: an address with the user, port and way of sig
 
 ## A new host
 
-![Host editor with AI agents on its own row and the socket and forwarding controls grouped under SSH agent.](../../../assets/screens/en/hostEditorAgents.webp)
+**New Host** opens the host editor. Paste or type an SSH destination into **Address**. Elti separates the user, address and port when you leave the field or save. It also separates them immediately when you paste a complete destination. Examples include `deploy@example.com`, `example.com:2222`, `deploy@example.com:2222`, `ssh deploy@example.com -p 2222`, `ssh -p 2222 deploy@example.com` and `[2001:db8::1]:2222`.
 
-**New Host** opens the host editor:
+Press **Save and Connect** (or <kbd>Enter</kbd>) to save the host and open a terminal. Select **Save** to add it to the list for later. The form explains which fields need attention before you can save.
+
+![New Host with a pasted SSH destination split into its address, port and user.](../../../assets/screens/en/newHostAddress.webp)
 
 | Field | What it is |
 | --- | --- |
@@ -30,6 +32,18 @@ A host is a server you connect to: an address with the user, port and way of sig
 | Containers | **Run docker and podman with sudo -n**: for a user on the host who is not in the `docker` group but may use sudo without a password. Elti never types a password for sudo. Off by default. See [Containers on your hosts](/docs/environments/#containers-on-your-hosts). |
 | Shell | **Shell integration**: bash, zsh and fish on the host tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed. On by default; Settings › Terminal can turn it off for every host. See [What a tab is called](/docs/terminal/#what-a-tab-is-called). |
 | Journal | **Keep a command journal**: each command run on the host is kept with its start and end time, exit code and folder, from the shell's hooks, never from what you type. Off by default; needs shell integration. See [Command journal](/docs/terminal/#command-journal). |
+
+![Host editor with AI agents on its own row and the socket and forwarding controls grouped under SSH agent.](../../../assets/screens/en/hostEditorAgents.webp)
+
+## Quick Connect
+
+On desktop, open the command palette with <kbd>⌘</kbd> <kbd>K</kbd> on macOS or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> on Windows or Linux. Enter `deploy@example.com:2222` or `ssh deploy@example.com -p 2222`, then choose **Connect to…** at the top. Omit the port to use 22.
+
+![Quick Connect at the top of the command palette.](../../../assets/screens/en/quickConnect.webp)
+
+Elti opens a direct SSH session. It tries the default key for new hosts, if configured, then the SSH agent and any login prompts the server offers. The usual host-key checks apply. The session tab and journal show that the host is unsaved. Choose **Save Host…** in the terminal to add it to the vault without interrupting the session. Per-host settings, including the command journal if enabled, apply the next time you connect.
+
+![An unsaved SSH tab with the Save Host action and the journal open.](../../../assets/screens/en/quickSession.webp)
 
 ## How Elti signs in
 

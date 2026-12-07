@@ -324,6 +324,8 @@
     "commandRefused": "{{target}} refused to run the command",
     "commandConnectionLost": "the connection to {{target}} was lost before the command finished",
     "jumpLoop": "the jump hosts of this host form a loop",
+    "quickSshAddress": "enter a host name or IP address",
+    "quickSshUser": "enter a valid SSH user name",
     "portRange": "port must be between 1 and 65535",
     "castFolder": "Choose an existing folder for the recording.",
     "serialSettings": "Choose valid baud, data bits and stop bits.",
@@ -991,6 +993,7 @@
     }
   },
   "palette": {
+    "connectTo": "Connect to {{target}}",
     "deletedHost": "deleted host",
     "via": "{{target}} via {{jump}}",
     "files": "Files",
@@ -1014,6 +1017,7 @@
     "results": "Results",
     "nothingMatches": "Nothing matches “{{query}}”.",
     "groups": {
+      "quick": "Quick Connect",
       "hosts": "Hosts",
       "snippets": "Snippets",
       "forwards": "Port Forwarding",
@@ -1191,6 +1195,16 @@
     "grey": "Grey"
   },
   "hostEditor": {
+    "saveAndConnect": "Save and Connect",
+    "addressRequired": "Enter a host name or IP address.",
+    "deviceRequired": "Enter a serial device path.",
+    "addressInvalid": "Enter a host name, IP address or SSH destination.",
+    "addressPortInvalid": "Specify one port from 1 to 65535 in the address.",
+    "userRequired": "Enter the user name you sign in with.",
+    "groupRequired": "Enter a group name.",
+    "baudInvalid": "Enter a baud rate from 1 to 4,000,000.",
+    "cannotSave": "To save, complete the form. {{reason}}",
+    "saving": "Saving host…",
     "line": {
       "protocol": "Protocol",
       "serial": "Serial",
@@ -2479,6 +2493,11 @@
       "reopen": "Reopen"
     },
     "gitBranch": "Git branch",
+    "quick": {
+      "unsaved": "Unsaved",
+      "hostUnsaved": "This host is unsaved.",
+      "saveHost": "Save Host…"
+    },
     "journal": {
       "title": "Journal",
       "show": "Show journal",
@@ -2504,6 +2523,8 @@
       "recordingGone": "This part of the recording is no longer there: only the newest parts are kept.",
       "private": "Only what the shell runs is kept: nothing typed, and nothing typed while echo is off.",
       "empty": {
+        "unsaved": "This host is unsaved. Save it and enable the journal in its settings to record commands on the next connection.",
+        "reconnect": "Reconnect to start recording commands.",
         "waiting": "Commands you run in this session show up here as they start and end.",
         "local": "The journal keeps commands run on SSH hosts.",
         "notSsh": "The journal keeps commands run on SSH hosts, not over Telnet or a serial line.",
@@ -2523,6 +2544,7 @@
     "steps": "Steps of connecting",
     "logTitle": "Log",
     "log": {
+      "quickUnsaved": "This host is unsaved.",
       "connecting": "connecting to {{address}}:{{port}}",
       "connectingVia": "asking {{via}} to open a channel to {{address}}:{{port}}",
       "hostKeyMatches": "host key {{type}} {{fingerprint}} matches Known Hosts",
