@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 
 import { useBack } from "../lib/back";
 import { leaveAsGhost, replay } from "../lib/motion";
+import { NoticeSlot } from "./Notice";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -559,6 +560,8 @@ export function Sheet({
         >
           <div className="sand" />
           {children}
+          {/* On a phone the sheet is the page in front: what is said meanwhile is said here, over its buttons. */}
+          <NoticeSlot />
         </form>
       </div>
     </div>,

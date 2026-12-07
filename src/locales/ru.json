@@ -555,6 +555,15 @@
     "unlock": "Разблокировать…",
     "editRule": "Изменить правило…"
   },
+  "notice": {
+    "showAll": "Показать сообщение целиком",
+    "showLess": "Свернуть",
+    "more": "ещё {{count}}",
+    "moreErrors_one": "Ещё {{count}} ошибка не закрыта",
+    "moreErrors_few": "Ещё {{count}} ошибки не закрыты",
+    "moreErrors_many": "Ещё {{count}} ошибок не закрыто",
+    "moreErrors_other": "Ещё {{count}} ошибки не закрыто"
+  },
   "common": {
     "discardTitle": "Сбросить изменения?",
     "discardText": "Внесённые здесь изменения не сохранятся.",

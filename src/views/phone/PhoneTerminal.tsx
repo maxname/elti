@@ -8,6 +8,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, Folder, Hist
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { NoticeSlot } from "../../components/Notice";
 import { HostMark, Lamp, LayerProvider, cx } from "../../components/ui";
 import { AssistantButton } from "../../components/terminal/Assistant";
 import { type ScreenControl, asTyped } from "../../components/terminal/Screen";
@@ -210,6 +211,7 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
         />
       </div>
 
+      <NoticeSlot active={active} />
       <KeyRow modifiers={modifiers} enabled={open} onKey={pressKey} onModifier={(which) => setModifiers((now) => tapModifier(now, which))} />
 
       {picking && <PhoneSnippetPicker tabId={tabId} enabled={open} onClose={() => setPicking(false)} />}

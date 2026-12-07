@@ -34,7 +34,7 @@ const portInUse: CoreError = {
 
 afterEach(() => {
   applyLanguageSetting("en");
-  useStore.setState({ notice: null, section: "hosts", query: "" });
+  useStore.setState({ notice: null, noticesWaiting: [], section: "hosts", query: "" });
 });
 
 describe("an error said on its own", () => {

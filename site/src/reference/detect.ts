@@ -41,6 +41,8 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   native: ["install"],
   errors: ["errors"],
   errorActions: ["errors"],
+  // How the last action went: the status bar's line, and the phone's strip.
+  notice: ["errors", "mobile"],
   tabs: ["terminal"],
   keys: ["keys"],
   sidebar: ["hosts"],

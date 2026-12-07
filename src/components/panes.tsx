@@ -2,7 +2,7 @@
 // beside it, the strips under them and the status bar at the bottom.
 
 import type { ParseKeys } from "i18next";
-import { ChevronDown, ChevronUp, Minus, Plus, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Plus } from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -21,7 +21,8 @@ import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/m
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
 import type { TableSort } from "../lib/sort";
 import { useStore } from "../lib/store";
-import { AppMark, Button, cx } from "./ui";
+import { NoticeLine } from "./Notice";
+import { AppMark, cx } from "./ui";
 
 // ---- tables ------------------------------------------------------------------
 
@@ -552,38 +553,10 @@ function joined(items: ReactNode[]): ReactNode[] {
  */
 export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: ReactNode[] }) {
   const notice = useStore((s) => s.notice);
-  const dismiss = useStore((s) => s.dismissNotice);
-  const { t } = useTranslation();
 
   return (
     <footer className="bar-foot tnum flex min-h-6 flex-none items-center gap-x-2.5 overflow-hidden px-3 text-[11px] leading-[14px] text-ink2">
-      {notice ? (
-        <span
-          key={notice.id}
-          role={notice.tone === "error" ? "alert" : "status"}
-          className={cx("flex min-w-0 items-center gap-1.5", notice.tone === "error" ? "text-bad" : "text-ink")}
-        >
-          {notice.tone === "error" && <TriangleAlert size={12} style={{ strokeWidth: 2 }} />}
-          <span className="selectable truncate">{notice.text}</span>
-          {notice.action && (
-            <Button
-              size="xs"
-              className="flex-none"
-              onClick={() => {
-                dismiss(notice.id);
-                notice.action?.run();
-              }}
-            >
-              {notice.action.label}
-            </Button>
-          )}
-          <button type="button" aria-label={t("common.dismiss")} className="flex-none text-ink3 hover:text-ink" onClick={() => dismiss(notice.id)}>
-            <X size={11} style={{ strokeWidth: 2 }} />
-          </button>
-        </span>
-      ) : (
-        joined(left)
-      )}
+      {notice ? <NoticeLine /> : joined(left)}
       <span className="min-w-0 flex-1" />
       {joined(right)}
     </footer>

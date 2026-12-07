@@ -7,6 +7,8 @@ import ErrorList from "../../../components/reference/ErrorList.astro";
 
 An error in Elti stands next to what broke, in plain words, with what can be done about it: **Try Again** under a tunnel that stopped, **Edit Host…** beside a refused sign-in, **Show in Known Hosts** for a host key that changed. Words in _italics_ below stand for what the message names: a host, a path, a reason.
 
+An error that has no such place of its own is said in the status bar at the bottom of the window, and on a phone in a strip over the bar at the bottom, with its first action beside it. It stays there until you close it or take the action; a note that something went well goes by itself after a few seconds. A message too long for its line opens in full when you click it, with **Copy** to take its text. If something else is said before you close an error, the error is not lost: the message says how many more are waiting (**+1 more**), and each comes back as you close the one over it.
+
 Behind each message is a code that does not change with the language. Where a code is more specific than the list (`ssh.kex.something`), Elti says the nearest message it has (`ssh.kex`); where it has none, it shows the English words of the core, and failing those, “something went wrong”. It never shows a code in place of a message, in the window or in the menu bar. The `elti` command line prints the English message.
 
 This list is made from the app's own messages, so it is that of the current version.

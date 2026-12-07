@@ -543,6 +543,12 @@
     "unlock": "解锁…",
     "editRule": "编辑规则…"
   },
+  "notice": {
+    "showAll": "显示完整信息",
+    "showLess": "收起",
+    "more": "另有 {{count}} 条",
+    "moreErrors_other": "还有 {{count}} 条错误未关闭"
+  },
   "common": {
     "discardTitle": "放弃更改？",
     "discardText": "在这里所做的更改不会被保存。",
