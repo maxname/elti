@@ -195,11 +195,33 @@ fn tls_refused(error: &(dyn std::error::Error + 'static)) -> bool {
     }
     false
 }
+/// Whether a connection that was made was then cut: reset, closed or ended
+/// early. Not a refusal to connect, which is nothing listening at the address.
+fn cut_short(error: &(dyn std::error::Error + 'static)) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    let mut next = Some(error);
+    while let Some(e) = next {
+        if let Some(io) = e.downcast_ref::<std::io::Error>()
+            && (matches!(
+                io.kind(),
+                ConnectionReset | ConnectionAborted | UnexpectedEof | BrokenPipe
+            ) || io.get_ref().is_some_and(|inner| cut_short(inner)))
+        {
+            return true;
+        }
+        next = e.source();
+    }
+    false
+}
 /// Why a request got no answer.
 fn transport(e: &reqwest::Error) -> Error {
+    let https = e.url().is_some_and(|url| url.scheme() == "https");
     if e.is_timeout() {
         timed_out()
-    } else if tls_refused(e) {
+    } else if tls_refused(e) || https && e.is_connect() && cut_short(e) {
+        // Something took the connection and dropped it during the TLS
+        // handshake: a port that is not HTTPS, a proxy or firewall in between,
+        // a server that refuses this client. The address answers; TLS does not.
         tls()
     } else if e.is_connect() {
         unreachable()
@@ -888,7 +910,12 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+                tokio::spawn(async move {
+                    let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+                    // Held open until the client hangs up: closing first can reach it as a reset before the answer.
+                    let mut rest = [0u8; 1024];
+                    while matches!(socket.read(&mut rest).await, Ok(n) if n > 0) {}
+                });
             }
         });
         let pve = source(
@@ -898,6 +925,39 @@ mod tests {
         );
         let outcome = check(&home.vault, Some(pve), None, None, &Net::real()).await;
         assert_eq!(code(outcome), "discoveryTls");
+
+        // It takes the connection and drops it at once, mid-handshake: still TLS that failed, not an address that is not there.
+        let dropping = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dropped = dropping.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = dropping.accept().await {
+                drop(socket);
+            }
+        });
+        let pve = source(
+            Provider::Proxmox,
+            &format!("https://127.0.0.1:{dropped}"),
+            "user@pam!elti=secret",
+        );
+        let outcome = check(&home.vault, Some(pve), None, None, &Net::real()).await;
+        assert_eq!(code(outcome), "discoveryTls");
+        // The same cut on plain HTTP is not about TLS.
+        let mut net = Net::real();
+        net.hetzner = format!("http://127.0.0.1:{dropped}/v1/servers");
+        let outcome = check(
+            &home.vault,
+            Some(source(Provider::Hetzner, "", "t")),
+            None,
+            None,
+            &net,
+        )
+        .await;
+        // Which of the two it is called depends on how the system reports the cut.
+        let said = code(outcome);
+        assert!(
+            said == "discoveryUnavailable" || said == "discoveryUnreachable",
+            "{said}"
+        );
 
         // Proxmox is not asked without TLS, and not with a password in the address.
         for location in [
@@ -922,6 +982,18 @@ mod tests {
         assert!(tls_refused(&twice));
         let other = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
         assert!(!tls_refused(&other));
+        // A connection cut is told from one refused, however deep it is wrapped.
+        assert!(!cut_short(&other));
+        for kind in [
+            std::io::ErrorKind::ConnectionReset,
+            std::io::ErrorKind::ConnectionAborted,
+            std::io::ErrorKind::UnexpectedEof,
+        ] {
+            assert!(cut_short(&std::io::Error::from(kind)));
+            assert!(cut_short(&std::io::Error::other(std::io::Error::from(
+                kind
+            ))));
+        }
     }
 
     #[tokio::test]
