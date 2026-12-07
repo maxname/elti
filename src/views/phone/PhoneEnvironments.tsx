@@ -2,7 +2,7 @@
 // on Android the phone's own shell, with what it can and cannot do; on both,
 // the containers on the saved hosts, a group for each host's engine, or a
 // row to look for them; and the profiles of one's own last. iOS lets no app
-// start a shell, and says so at the top. A tap opens a session; the chevron
+// start a shell, and says so at the top. A tap opens a session; the info button opens
 // its details on a page of their own.
 
 import { Box, RotateCw, Search, Smartphone, SquareTerminal } from "lucide-react";
@@ -312,6 +312,7 @@ function HostState({ group }: { group: ProfileGroup }) {
           lead={<Search size={17} className="text-ink2" />}
           title={t("phone.environmentList.lookFor")}
           detail={t("phone.environmentList.lookForDetail", { host: host.label })}
+          chevron={false}
           onClick={look}
         />
       );

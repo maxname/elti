@@ -5,17 +5,23 @@
 // ?scene=<one of SCENES in shoot.mjs and fit.mjs> (hosts, hostEditor, files, settings-vault…)
 // &lang=en|ru|zh-Hans
 // &os=ios|android for the phone's scenes (phone-*): iOS unless the scene is Android's.
+// &appearance=light and &renderer=dom|webgl for renderer comparisons.
+
+const params = new URLSearchParams(location.search);
+const renderer = params.get("renderer");
 
 // Headless Chromium under a virtual time budget stops running animation frames: frames on a timer instead.
 window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16);
 window.cancelAnimationFrame = (id) => window.clearTimeout(id);
-// Headless Chromium captures a WebGL canvas blank: no WebGL, so xterm.js draws
-// with its DOM renderer, which looks the same.
-const getContext = HTMLCanvasElement.prototype.getContext;
-HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
-  if (kind === "webgl" || kind === "webgl2") return null;
-  return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
-} as typeof HTMLCanvasElement.prototype.getContext;
+// Default screenshots use the DOM renderer. The WebGL comparison is opt-in
+// and requires Chromium to have a working WebGL context.
+if (renderer !== "webgl") {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+    if (kind === "webgl" || kind === "webgl2") return null;
+    return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+  } as typeof HTMLCanvasElement.prototype.getContext;
+}
 
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
@@ -31,7 +37,6 @@ import { beginRun } from "../../src/lib/runs";
 import { confirmPendingRun, startSnippet } from "../../src/lib/snippetRun";
 import { t } from "../../src/lib/i18n";
 
-const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "hosts";
 const lang = params.get("lang") ?? "en";
 /** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
@@ -299,7 +304,16 @@ mockIPC(
       case "ai_cancel":
         return undefined;
       case "settings_get":
-        return { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, language: lang, ...(scene.startsWith("kube") ? { reopenTabs: false } : {}) } };
+        return {
+          ...DEFAULT_SETTINGS,
+          general: {
+            ...DEFAULT_SETTINGS.general,
+            language: lang,
+            ...(params.get("appearance") === "light" ? { appearance: "light" } : {}),
+            ...(scene.startsWith("kube") ? { reopenTabs: false } : {}),
+          },
+          terminal: { ...DEFAULT_SETTINGS.terminal, ...(renderer === "webgl" || renderer === "dom" ? { renderer } : {}) },
+        };
       case "kube_contexts":
         return { current: KUBE_TARGET.context, contexts: [
           { name: KUBE_TARGET.context, cluster: "northwind-staging", namespace: "orders" },
@@ -798,8 +812,13 @@ async function main() {
       break;
     }
     case "hostEditor":
+    case "hostEditorAgents":
       await vaultScene("hosts", "db-primary");
       press(t("common.editEllipsis"));
+      if (scene === "hostEditorAgents") {
+        await until(() => !!document.getElementById("host-agent-socket"));
+        document.getElementById("host-agent-socket")?.scrollIntoView({ block: "center" });
+      }
       break;
     case "timed-access":
     case "phone-timed-access": {

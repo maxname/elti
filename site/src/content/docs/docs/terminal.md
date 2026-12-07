@@ -31,7 +31,7 @@ Settings › Terminal › **Tab name** chooses what a tab shows (folder, program
 
 ## Split panes
 
-**Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac.
+**Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac. The tooltip on each split button shows its keyboard shortcut for your system.
 
 - Move between panes with <kbd>⌥</kbd> <kbd>⌘</kbd> and the arrow keys, or <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd>.
 - Drag the line between two panes to resize them; double-click it to share the room equally.
@@ -40,13 +40,13 @@ Settings › Terminal › **Tab name** chooses what a tab shows (folder, program
 
 ### Typing into several panes
 
-**Send typing to several panes** (the broadcast button in the title bar) lets you choose which panes receive what you type. A pane that receives it says **Receives your typing** in its header, and the status bar shows where typing goes, with **Stop** beside it. A paste goes to each of those panes too.
+**Send typing to several panes** (the waves icon in the title bar) lets you choose which panes receive what you type. A pane that receives it says **Receives your typing** in its header, and the status bar shows where typing goes, with **Stop** beside it. A paste goes to each of those panes too.
 
 ## Find in the output
 
 ![A terminal on staging-api with the find bar searching for “orders” (1 of 5 matches) and the snippet panel open beside it.](../../../assets/screens/en/terminal.webp)
 
-<kbd>⌘</kbd> <kbd>F</kbd> opens the find bar over the terminal. It can match case and take a regular expression; <kbd>⌘</kbd> <kbd>G</kbd> steps to the next match and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd> to the previous one. Up to 1,000 matches are highlighted.
+<kbd>⌘</kbd> <kbd>F</kbd> opens the find bar over the terminal. It can match case and take a regular expression; <kbd>⌘</kbd> <kbd>G</kbd> steps to the next match and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd> to the previous one. Up to 1,000 matches are highlighted. An accent outline marks the current match in both light and dark themes.
 
 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>K</kbd> clears the terminal.
 
@@ -93,7 +93,7 @@ The **Show snippets** button opens a panel of your snippets beside the terminal;
 
 ## Session recording
 
-Recording starts off. Open **Session recording** in a terminal tab and choose **Record to folder…** for the focused pane. To record future connections to one host, enable **Record new SSH sessions on this device** in Edit Host and choose its folder. A red dot in the tab and status bar indicates recording.
+Recording starts off. Open **Session recording** with the circle icon in a terminal tab and choose **Record to folder…** for the focused pane. To record future connections to one host, enable **Record new SSH sessions on this device** in Edit Host and choose its folder. A red dot in the tab and status bar indicates recording.
 
 Elti writes asciinema v2 `.cast` files **outside the vault**, in the selected folder. Terminal output (including anything the remote program prints) and size changes are recorded. Input is off by default. Only local Unix terminals offer input capture, and only individual keystrokes with echo confirmed on are saved. SSH input, hidden input and input with unknown echo state are skipped. Printed secrets are still output: inspect a recording before sharing it.
 

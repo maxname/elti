@@ -58,11 +58,11 @@ import { KubeForwardSheet } from "./KubeForwardSheet";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
-  name: { label: "forwards.columns.name", flex: "1.25 1 150px" },
+  name: { label: "forwards.columns.name", flex: "0.65 2 124px" },
   type: { label: "forwards.columns.type", width: 80, widths: { ru: 120 } },
-  listen: { label: "forwards.columns.listen", flex: "1 1 126px" },
-  through: { label: "forwards.columns.through", width: 124 },
-  to: { label: "forwards.columns.to", flex: "1 1 126px" },
+  listen: { label: "forwards.columns.listen", flex: "2 1 146px" },
+  through: { label: "forwards.columns.through", width: 100, widths: { ru: 120 } },
+  to: { label: "forwards.columns.to", flex: "2 1 146px" },
   status: { label: "forwards.columns.status", width: 104 },
 } satisfies Record<string, Column>;
 
@@ -136,13 +136,29 @@ function isOn(status: ForwardStatus): boolean {
   return status.state === "active" || status.state === "starting";
 }
 
+/** Only the address may be shortened. Keep the port in its own, fixed-width run. */
+export function forwardAddressParts(address: string, port?: number): [address: string, suffix: string] {
+  if (port === undefined) return [address, ""];
+  const host = address.includes(":") && !address.includes("/") && !address.startsWith("[") ? `[${address}]` : address;
+  return [host, `:${port}`];
+}
+
 function bindOf(forward: PortForward): string {
-  const address = forward.bindAddress.includes(":") && !forward.bindAddress.startsWith("[") ? `[${forward.bindAddress}]` : forward.bindAddress;
-  return `${address}:${forward.bindPort}`;
+  return forwardAddressParts(forward.bindAddress, forward.bindPort).join("");
 }
 
 function destinationOf(forward: PortForward): string {
-  return `${forward.destHost}:${forward.destPort}`;
+  return forwardAddressParts(forward.destHost, forward.destPort).join("");
+}
+
+function ForwardAddressCell({ column, address, port }: { column: Column; address: string; port: number }) {
+  const [host, suffix] = forwardAddressParts(address, port);
+  return (
+    <Cell column={column} clip title={host + suffix} className="r2 flex items-center font-mono text-[12px]">
+      <span dir="rtl" className="min-w-0 truncate"><bdi dir="ltr">{host}</bdi></span>
+      <span className="shrink-0">{suffix}</span>
+    </Cell>
+  );
 }
 
 export function ForwardsView() {
@@ -318,7 +334,7 @@ export function ForwardsView() {
                       />
                     </>
                   }
-                  more={{ label: t("forwards.theRule", { name: forward.label }), onClick: () => setSelected(forward.id) }}
+                  more={{ label: t("forwards.theRule", { name: forward.label }), onClick: () => setSelected(forward.id), navigation: true }}
                 />
               );
             })
@@ -405,9 +421,7 @@ export function ForwardsView() {
                     <Cell column={COLUMNS.type} className="r2">
                       {t(`forwards.kind.${forward.kind}`)}
                     </Cell>
-                    <Cell column={COLUMNS.listen} clip className="r2 font-mono text-[12px]">
-                      {bindOf(forward)}
-                    </Cell>
+                    <ForwardAddressCell column={COLUMNS.listen} address={forward.bindAddress} port={forward.bindPort} />
                     {forward.kubernetes ? (
                       <Cell column={COLUMNS.through} row>
                         <ShipWheel size={12} className="shrink-0 text-ink2" />
@@ -428,9 +442,7 @@ export function ForwardsView() {
                         {t("forwards.anyAddress")}
                       </Cell>
                     ) : (
-                      <Cell column={COLUMNS.to} clip className="r2 font-mono text-[12px]">
-                        {destinationOf(forward)}
-                      </Cell>
+                      <ForwardAddressCell column={COLUMNS.to} address={forward.destHost} port={forward.destPort} />
                     )}
                     <Cell column={COLUMNS.status} row className={cx("!gap-1.5", state.ink, drops.has(forward.id) && "lamp-drop")}>
                       <Lamp tone={state.tone} hollow={state.hollow} />

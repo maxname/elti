@@ -398,7 +398,10 @@ describe("the host editor in Russian", () => {
 describe("agent forwarding", () => {
   it("is off until turned on for the host, says what it lets the host do, and is saved", async () => {
     open(BASTION);
-    const forward = screen.getByRole("checkbox", { name: "Forward my SSH agent to this host" });
+    const agent = screen.getByRole("group", { name: "SSH agent" });
+    const forward = within(agent).getByRole("checkbox", { name: "Forward my SSH agent to this host" });
+    expect(within(agent).getByLabelText("Agent socket")).toBeInTheDocument();
+    expect(screen.getByText("AI agents")).toBeInTheDocument();
     expect(forward).not.toBeChecked();
     expect(screen.getByText(/Programs on bastion can then sign in to other servers with your keys/)).toBeInTheDocument();
     fireEvent.click(forward);
@@ -554,7 +557,7 @@ describe("the persistent session", () => {
     tools({ mosh: true, et: true });
     applyLanguageSetting("ru");
     open({ ...BASTION, persistentSession: "tmux" });
-    expect(screen.getByLabelText<HTMLSelectElement>("Сессия").value).toBe("tmux");
+    expect(screen.getByLabelText<HTMLSelectElement>("Сеанс").value).toBe("tmux");
     expect(screen.getByText(/Каждый терминал на bastion открывает свою сессию tmux/)).toBeInTheDocument();
   });
 });

@@ -111,9 +111,8 @@ export function PhoneGroup({ mark, name, count, detail }: { mark?: ReactNode; na
 }
 
 /**
- * A row: a mark, a name with a line under it, what state it is in, and a
- * chevron. A tap on it does its main thing; `more` makes the chevron a
- * button of its own (the host's settings, while the row connects).
+ * A row with a main action and, optionally, a separate info button.
+ * A chevron marks navigation to another page.
  */
 export function PhoneRow({
   lead,
@@ -135,7 +134,7 @@ export function PhoneRow({
   /** What a screen reader says for the row, when its words do not say it. */
   label?: string;
   onClick?(): void;
-  more?: { label: string; onClick(): void };
+  more?: { label: string; onClick(): void; navigation?: boolean };
 }) {
   const body = (
     <>
@@ -159,7 +158,7 @@ export function PhoneRow({
       )}
       {more && (
         <button type="button" aria-label={more.label} className="flex h-14 w-11 flex-none items-center justify-center pr-1 text-ink3" onClick={more.onClick}>
-          <ChevronRight size={18} />
+          {more.navigation ? <ChevronRight aria-hidden size={18} /> : <Info aria-hidden size={18} />}
         </button>
       )}
     </div>

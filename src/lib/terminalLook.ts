@@ -75,10 +75,14 @@ const ON_DARK: ITheme = {
   overviewRulerBorder: "rgba(255, 255, 255, 0.07)",
 };
 
+const LIGHT_ACTIVE_MATCH = "#F6C7AF";
+
 const ON_LIGHT: ITheme = {
   ...ON_DARK,
-  selectionBackground: "rgba(232, 112, 60, 0.3)",
-  selectionInactiveBackground: "rgba(0, 0, 0, 0.1)",
+  // The search addon selects the active match. Both renderers blend translucent
+  // selection colours against xterm's transparent background (black).
+  selectionBackground: "#F5D0C2",
+  selectionInactiveBackground: LIGHT_ACTIVE_MATCH,
   overviewRulerBorder: "rgba(0, 0, 0, 0.067)",
 };
 
@@ -266,7 +270,7 @@ const FIND_ON_DARK: ISearchOptions["decorations"] = {
 const FIND_ON_LIGHT: ISearchOptions["decorations"] = {
   matchBackground: "#F1E1B6",
   matchOverviewRuler: "#A87B12",
-  activeMatchBackground: "#F6C7AF",
+  activeMatchBackground: LIGHT_ACTIVE_MATCH,
   activeMatchBorder: "#E8703C",
   activeMatchColorOverviewRuler: "#E8703C",
 };
