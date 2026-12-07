@@ -55,20 +55,63 @@ export async function clipboardText(): Promise<string | null> {
   }
 }
 
+/** How long after the screen pasted by itself the web view's own paste of the same text is still taken for the same key. */
+export const PASTE_LATE_MS = 5000;
+
+/** The paste key of one screen: what it does once the key is down, and what it makes of the web view's paste events. */
+export interface PasteKey {
+  /** The paste key went down. */
+  pressed(): void;
+  /**
+   * The web view handed over a paste of `text`. False when it is to be
+   * dropped: the screen already pasted this text for the same key.
+   */
+  pasteEvent(text: string): boolean;
+}
+
 /**
- * Sees that the paste key pasted. The web view is given PASTE_WAIT_MS to
- * hand over its paste event (`pastes()` counts them); in one that does not
- * paste on this key, the clipboard is read and its text pasted, and if that
- * is refused too, `failed()` says so rather than leave the key dead.
+ * Sees that the paste key pastes, once. The web view is given PASTE_WAIT_MS
+ * to hand over its paste event; in one that does not paste on this key, the
+ * clipboard is read and its text pasted, and if that is refused too,
+ * `failed()` says so rather than leave the key dead.
+ *
+ * A web view may be slow rather than silent: its paste event then comes
+ * after the screen has pasted by itself. In a terminal a second paste runs
+ * the commands again, so for PASTE_LATE_MS after its own paste the screen
+ * drops one paste event with the same text. And a paste event that came
+ * first, even while the clipboard was being read, leaves the screen nothing
+ * to do.
  */
-export function pasteAfterKey({ pastes, paste, failed, read = clipboardText }: { pastes(): number; paste(text: string): void; failed(): void; read?(): Promise<string | null> }): void {
-  const before = pastes();
-  setTimeout(() => {
-    if (pastes() !== before) return;
-    void read().then((text) => {
-      if (pastes() !== before) return;
-      if (text === null) failed();
-      else if (text) paste(text);
-    });
-  }, PASTE_WAIT_MS);
+export function pasteKey({ paste, failed, read = clipboardText }: { paste(text: string): void; failed(): void; read?(): Promise<string | null> }): PasteKey {
+  /** The web view's paste events so far. */
+  let events = 0;
+  /** What the screen pasted by itself, each until the web view's paste of it is no longer expected. */
+  let own: { text: string; until: number }[] = [];
+  return {
+    pressed() {
+      const before = events;
+      setTimeout(() => {
+        if (events !== before) return;
+        void read().then((text) => {
+          if (events !== before) return;
+          if (text === null) failed();
+          else if (text) {
+            own.push({ text, until: Date.now() + PASTE_LATE_MS });
+            paste(text);
+          }
+        });
+      }, PASTE_WAIT_MS);
+    },
+    pasteEvent(text) {
+      const now = Date.now();
+      own = own.filter((pasted) => pasted.until > now);
+      const late = own.findIndex((pasted) => pasted.text === text);
+      if (late >= 0) {
+        own.splice(late, 1);
+        return false;
+      }
+      events += 1;
+      return true;
+    },
+  };
 }

@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PASTE_WAIT_MS, clipboardText, pasteAfterKey, terminalKey } from "./keys";
+import { PASTE_LATE_MS, PASTE_WAIT_MS, clipboardText, pasteKey, terminalKey } from "./keys";
 
 const press = (code: string, held: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {}, type = "keydown") => ({
   type,
@@ -104,63 +104,106 @@ describe("reading the clipboard", () => {
   });
 });
 
-describe("seeing that the paste key pasted", () => {
-  const wait = async () => {
-    await vi.advanceTimersByTimeAsync(PASTE_WAIT_MS + 1);
+describe("the paste key", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const wait = (ms = PASTE_WAIT_MS + 1) => vi.advanceTimersByTimeAsync(ms);
+  const screen = (read: () => Promise<string | null>) => {
+    const paste = vi.fn();
+    const failed = vi.fn();
+    return { paste, failed, key: pasteKey({ paste, failed, read }) };
   };
 
   it("does nothing more when the web view pasted", async () => {
-    vi.useFakeTimers();
-    let pastes = 0;
     const read = vi.fn(() => Promise.resolve("again"));
-    const paste = vi.fn();
-    const failed = vi.fn();
-    pasteAfterKey({ pastes: () => pastes, paste, failed, read });
-    pastes += 1;
-    await wait();
+    const { key, paste, failed } = screen(read);
+    key.pressed();
+    expect(key.pasteEvent("uptime")).toBe(true);
+    await wait(10_000);
     expect(read).not.toHaveBeenCalled();
     expect(paste).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
-    vi.useRealTimers();
   });
 
   it("pastes the clipboard itself in a web view that did not", async () => {
-    vi.useFakeTimers();
-    const paste = vi.fn();
-    const failed = vi.fn();
-    pasteAfterKey({ pastes: () => 0, paste, failed, read: () => Promise.resolve("uptime\nwhoami\n") });
+    const { key, paste, failed } = screen(() => Promise.resolve("uptime\nwhoami\n"));
+    key.pressed();
     expect(paste).not.toHaveBeenCalled();
     await wait();
     expect(paste).toHaveBeenCalledExactlyOnceWith("uptime\nwhoami\n");
     expect(failed).not.toHaveBeenCalled();
-    vi.useRealTimers();
   });
 
   it("says so when the clipboard cannot be read either, and pastes nothing of an empty one", async () => {
-    vi.useFakeTimers();
-    const paste = vi.fn();
-    const failed = vi.fn();
-    pasteAfterKey({ pastes: () => 0, paste, failed, read: () => Promise.resolve(null) });
+    const refused = screen(() => Promise.resolve(null));
+    refused.key.pressed();
     await wait();
-    expect(failed).toHaveBeenCalledTimes(1);
-    pasteAfterKey({ pastes: () => 0, paste, failed, read: () => Promise.resolve("") });
+    expect(refused.failed).toHaveBeenCalledTimes(1);
+    expect(refused.paste).not.toHaveBeenCalled();
+    const empty = screen(() => Promise.resolve(""));
+    empty.key.pressed();
     await wait();
-    expect(paste).not.toHaveBeenCalled();
-    expect(failed).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+    expect(empty.paste).not.toHaveBeenCalled();
+    expect(empty.failed).not.toHaveBeenCalled();
   });
 
-  it("does not paste twice when the web view's paste comes while the clipboard is read", async () => {
-    vi.useFakeTimers();
-    let pastes = 0;
+  it("pastes once when the web view's paste comes a second late: the commands do not run twice", async () => {
+    const text = "sudo systemctl restart nginx\n";
+    const { key, paste } = screen(() => Promise.resolve(text));
+    key.pressed();
+    await wait();
+    expect(paste).toHaveBeenCalledExactlyOnceWith(text);
+    await wait(1000);
+    // The web view's paste of the same text, at last: dropped.
+    expect(key.pasteEvent(text)).toBe(false);
+    await wait(10_000);
+    expect(paste).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops one late paste for each of its own, and only of the same text, and only for a while", async () => {
+    const { key, paste } = screen(() => Promise.resolve("uptime"));
+    key.pressed();
+    await wait();
+    // Something else pasted meanwhile (the mouse, a menu) is a paste of its own.
+    expect(key.pasteEvent("whoami")).toBe(true);
+    expect(key.pasteEvent("uptime")).toBe(false);
+    // The same text pasted again on purpose goes through.
+    expect(key.pasteEvent("uptime")).toBe(true);
+
+    key.pressed();
+    await wait();
+    expect(paste).toHaveBeenCalledTimes(2);
+    await wait(PASTE_LATE_MS);
+    expect(key.pasteEvent("uptime")).toBe(true);
+  });
+
+  it("drops the late paste of each key when the key was pressed twice", async () => {
+    const { key, paste } = screen(() => Promise.resolve("uptime"));
+    key.pressed();
+    await wait();
+    key.pressed();
+    await wait();
+    expect(paste).toHaveBeenCalledTimes(2);
+    expect(key.pasteEvent("uptime")).toBe(false);
+    expect(key.pasteEvent("uptime")).toBe(false);
+    expect(key.pasteEvent("uptime")).toBe(true);
+  });
+
+  it("does not paste when the web view's paste comes while the clipboard is read", async () => {
     let answer: (text: string) => void = () => undefined;
-    const paste = vi.fn();
-    pasteAfterKey({ pastes: () => pastes, paste, failed: vi.fn(), read: () => new Promise<string>((resolve) => (answer = resolve)) });
+    const { key, paste, failed } = screen(() => new Promise<string>((resolve) => (answer = resolve)));
+    key.pressed();
     await wait();
-    pastes += 1;
+    expect(key.pasteEvent("late")).toBe(true);
     answer("late");
-    await wait();
+    await wait(10_000);
     expect(paste).not.toHaveBeenCalled();
-    vi.useRealTimers();
+    expect(failed).not.toHaveBeenCalled();
+    // Nothing of its own was pasted, so the next paste of that text is not dropped.
+    expect(key.pasteEvent("late")).toBe(true);
   });
 });
