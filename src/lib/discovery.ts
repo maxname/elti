@@ -43,6 +43,22 @@ export interface SourceEdit {
   privateIp: boolean;
   periodic: boolean;
   token?: string;
+  /** The person confirmed that the saved token may go to the new address; the core refuses without it. */
+  sendSavedToken?: boolean;
+}
+/**
+ * Where a source's token is sent, as the core tells places apart
+ * (`sshterm_core::discovery::destination`): an address by its scheme, host
+ * and port, anything else by its text.
+ */
+export function destination(location: string): string {
+  const text = location.trim();
+  const at = text.indexOf("://");
+  if (at < 0) return text;
+  const scheme = text.slice(0, at).toLowerCase();
+  let authority = text.slice(at + 3).split(/[/?#]/)[0].toLowerCase();
+  if (scheme === "https" && authority.endsWith(":443")) authority = authority.slice(0, -4);
+  return `${scheme}://${authority}`;
 }
 /** Which fields a provider's form has. */
 export const providerFields: Record<Provider, { token: boolean; location: "none" | "file" | "regions" | "endpoint"; profile: boolean; privateIp: boolean }> = {

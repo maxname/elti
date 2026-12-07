@@ -102,7 +102,7 @@ Open **Host Sources**: choose **Import → Cloud and inventory sources…**, or 
 - **Save** checks the connection first. If the check fails, the source is not saved; correct the fields, or choose **Save Anyway** to keep it as it is.
 - **Preview changes** shows what the source would bring without saving it. The source is saved when you import its hosts; **Back** leaves it unsaved.
 
-**Edit** changes a saved source: its name, address, SSH user and the other fields. The token field is empty because a saved token is never shown again: leave it empty to keep the token, or type a new one to replace it. Changing the address keeps the hosts already imported with the source. The provider of a saved source cannot be changed.
+**Edit** changes a saved source: its name, address, SSH user and the other fields. The token field is empty because a saved token is never shown again: leave it empty to keep the token, or type a new one to replace it. Changing the address keeps the hosts already imported with the source. A saved token is not sent to a new address by itself: if you change the address and leave the token field empty, Elti asks you to enter the token again or to tick **Send the saved token to** the new address before it checks or saves. The provider of a saved source cannot be changed.
 
 From a row, **Check** tests a saved source and notes the result in the list, **Preview changes** compares it with the hosts already imported, and **Forget…** removes it, either keeping its hosts in the vault or deleting them with it.
 

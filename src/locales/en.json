@@ -345,6 +345,7 @@
     "discoveryToolMissing": "The {{tool}} command-line tool was not found. Install it and sign in, then try again.",
     "discoveryFileMissing": "The inventory file was not found. Choose it again.",
     "discoverySourceGone": "This source is no longer saved.",
+    "discoveryTokenAddress": "The address changed. Enter the token again, or confirm that the saved token may be sent to the new address.",
     "castInvalid": "Choose a valid asciinema v2 .cast file of up to 8 MiB.",
     "agentSocketPath": "Enter an absolute path to the agent socket.",
     "keyCertificate": "Paste an OpenSSH user certificate issued for this key.",
@@ -3436,6 +3437,8 @@
     "sshUserHint": "The login name given to the hosts imported from this source.",
     "tokenKeep": "Leave empty to keep the saved token",
     "tokenSaved": "A token is saved in the vault and is not shown again. Type a new one to replace it.",
+    "tokenMoved": "The address changed. Enter the token again, or confirm that the saved token may be sent to the new address.",
+    "tokenSend": "Send the saved token to {{address}}",
     "addressKeepsHosts": "The hosts already imported stay with this source at its new address.",
     "saveAnyway": "Save Anyway",
     "saveAnywayHint": "The check failed. Correct the fields and check again, or save the source as it is.",
@@ -3450,7 +3453,8 @@
       "file": "Choose the inventory file to continue.",
       "regions": "Enter at least one region to continue.",
       "endpoint": "Enter the address to continue.",
-      "https": "The address must start with https://."
+      "https": "The address must start with https://.",
+      "tokenAddress": "Enter the token again or confirm sending the saved one to continue."
     },
     "forgetTitle": "Forget “{{name}}”?",
     "forgetText_one": "{{count}} host was imported from this source. Keep it in the vault, where it will no longer be updated from the source, or delete it together with the source. Deleting the host also deletes its port forwarding rules.",

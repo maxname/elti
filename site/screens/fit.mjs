@@ -41,6 +41,7 @@ export const SCENES = {
   hostSources: MAIN,
   hostSourceEdit: MAIN,
   hostSourceChecked: MAIN,
+  hostSourceMoved: MAIN,
   "phone-hostSources": PHONE,
   "phone-hostSourceEdit": PHONE,
   serialEditor: MAIN,

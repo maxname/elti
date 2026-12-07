@@ -453,17 +453,20 @@ pub struct Checked {
 }
 /// Asks a source for its hosts and says how many it shows. No source and no
 /// host is saved. With `draft` (a form, saved or not) nothing at all is
-/// written; its empty token stands for the saved one. Without it, the saved
-/// source `id` is asked as it is, and how the check ended is noted on it.
+/// written; its empty token stands for the saved one, which goes to another
+/// address than the saved one only with `send_saved_token` (the core checks
+/// that itself). Without a draft, the saved source `id` is asked as it is,
+/// and how the check ended is noted on it.
 async fn check(
     vault: &Vault,
     draft: Option<Source>,
     id: Option<Id>,
     attempt: Option<Id>,
+    send_saved_token: bool,
     net: &Net,
 ) -> Result<Checked> {
     let (source, record) = match (draft, id) {
-        (Some(draft), _) => (vault.discovery_draft(draft)?, None),
+        (Some(draft), _) => (vault.discovery_draft(draft, send_saved_token)?, None),
         (None, Some(id)) => (
             vault.discovery_source(id).map_err(|_| source_gone())?,
             Some(id),
@@ -488,10 +491,18 @@ pub async fn source_check(
     source: Option<Source>,
     id: Option<Id>,
     attempt: Id,
+    send_saved_token: Option<bool>,
 ) -> Cmd<Checked> {
-    check(vault(&state)?, source, id, Some(attempt), &Net::real())
-        .await
-        .map_err(|e| e.describe())
+    check(
+        vault(&state)?,
+        source,
+        id,
+        Some(attempt),
+        send_saved_token == Some(true),
+        &Net::real(),
+    )
+    .await
+    .map_err(|e| e.describe())
 }
 /// Stops a check or a preview under way; it then ends as cancelled.
 #[tauri::command]
@@ -551,7 +562,7 @@ async fn preview_draft(
     if vault.discovery_source(draft.id).is_ok() {
         return Err(invalid());
     }
-    let source = vault.discovery_draft(draft)?;
+    let source = vault.discovery_draft(draft, false)?;
     let hosts = bounded(attempt, fetch(&source, net)).await?;
     batch(vault, source.id, hosts, Some(source))
 }
@@ -773,7 +784,7 @@ mod tests {
         let home = Home::new();
         let before = home.file();
         let draft = source(Provider::Hetzner, "", "typed-token");
-        let checked = check(&home.vault, Some(draft), None, None, &stub.net())
+        let checked = check(&home.vault, Some(draft), None, None, false, &stub.net())
             .await
             .unwrap();
         assert_eq!(checked, Checked { hosts: 3 });
@@ -802,7 +813,7 @@ mod tests {
         let saved = source(Provider::Hetzner, "", "saved-secret");
         home.vault.save_discovery_source(saved.clone()).unwrap();
 
-        let checked = check(&home.vault, None, Some(saved.id), None, &stub.net())
+        let checked = check(&home.vault, None, Some(saved.id), None, false, &stub.net())
             .await
             .unwrap();
         assert_eq!(checked.hosts, 1);
@@ -820,7 +831,15 @@ mod tests {
         let mut form = saved.clone();
         form.token.clear();
         form.name = "Renamed".into();
-        let refused = check(&home.vault, Some(form), Some(saved.id), None, &stub.net()).await;
+        let refused = check(
+            &home.vault,
+            Some(form),
+            Some(saved.id),
+            None,
+            false,
+            &stub.net(),
+        )
+        .await;
         assert_eq!(code(refused), "discoveryAuth");
         assert_eq!(stub.seen().last().unwrap().1, "Bearer saved-secret");
         assert_eq!(home.last_check(saved.id), Some(noted));
@@ -828,7 +847,7 @@ mod tests {
         assert_eq!(home.vault.discovery_source(saved.id).unwrap().name, "Lab");
 
         // The saved source itself, failing: that is how its last check ended.
-        let refused = check(&home.vault, None, Some(saved.id), None, &stub.net()).await;
+        let refused = check(&home.vault, None, Some(saved.id), None, false, &stub.net()).await;
         assert_eq!(code(refused), "discoveryAuth");
         let noted = home.last_check(saved.id).unwrap();
         assert_eq!(
@@ -836,9 +855,17 @@ mod tests {
             (None, Some("discoveryAuth"))
         );
 
-        let gone = check(&home.vault, None, Some(Id::new_v4()), None, &stub.net()).await;
+        let gone = check(
+            &home.vault,
+            None,
+            Some(Id::new_v4()),
+            None,
+            false,
+            &stub.net(),
+        )
+        .await;
         assert_eq!(code(gone), "discoverySourceGone");
-        let neither = check(&home.vault, None, None, None, &stub.net()).await;
+        let neither = check(&home.vault, None, None, None, false, &stub.net()).await;
         assert_eq!(code(neither), "discoveryInvalid");
     }
 
@@ -861,6 +888,7 @@ mod tests {
                     Some(source(provider, "", "t")),
                     None,
                     None,
+                    false,
                     &stub.net(),
                 )
                 .await;
@@ -886,6 +914,7 @@ mod tests {
             Some(source(Provider::Hetzner, "", "t")),
             None,
             None,
+            false,
             &net,
         )
         .await;
@@ -900,6 +929,7 @@ mod tests {
             Some(source(Provider::Hetzner, "", "t")),
             None,
             None,
+            false,
             &net,
         )
         .await;
@@ -923,7 +953,7 @@ mod tests {
             &format!("https://127.0.0.1:{port}"),
             "user@pam!elti=secret",
         );
-        let outcome = check(&home.vault, Some(pve), None, None, &Net::real()).await;
+        let outcome = check(&home.vault, Some(pve), None, None, false, &Net::real()).await;
         assert_eq!(code(outcome), "discoveryTls");
 
         // It takes the connection and drops it at once, mid-handshake: still TLS that failed, not an address that is not there.
@@ -939,7 +969,7 @@ mod tests {
             &format!("https://127.0.0.1:{dropped}"),
             "user@pam!elti=secret",
         );
-        let outcome = check(&home.vault, Some(pve), None, None, &Net::real()).await;
+        let outcome = check(&home.vault, Some(pve), None, None, false, &Net::real()).await;
         assert_eq!(code(outcome), "discoveryTls");
         // The same cut on plain HTTP is not about TLS.
         let mut net = Net::real();
@@ -949,6 +979,7 @@ mod tests {
             Some(source(Provider::Hetzner, "", "t")),
             None,
             None,
+            false,
             &net,
         )
         .await;
@@ -966,7 +997,7 @@ mod tests {
             "pve.example.test".to_owned(),
         ] {
             let pve = source(Provider::Proxmox, &location, "t");
-            let outcome = check(&home.vault, Some(pve), None, None, &Net::real()).await;
+            let outcome = check(&home.vault, Some(pve), None, None, false, &Net::real()).await;
             assert_eq!(code(outcome), "discoveryInvalid", "{location}");
         }
         assert!(home.vault.discovery_sources().unwrap().is_empty());
@@ -1036,10 +1067,18 @@ mod tests {
         let home = Home::new();
         let nowhere = home.dir.join("no-such-inventory.ini");
         let inventory = source(Provider::Ansible, nowhere.to_str().unwrap(), "");
-        let outcome = check(&home.vault, Some(inventory), None, None, &Net::real()).await;
+        let outcome = check(
+            &home.vault,
+            Some(inventory),
+            None,
+            None,
+            false,
+            &Net::real(),
+        )
+        .await;
         assert_eq!(code(outcome), "discoveryFileMissing");
         let relative = source(Provider::Ansible, "hosts.ini", "");
-        let outcome = check(&home.vault, Some(relative), None, None, &Net::real()).await;
+        let outcome = check(&home.vault, Some(relative), None, None, false, &Net::real()).await;
         assert_eq!(code(outcome), "discoveryInvalid");
 
         // An inventory that is there is counted.
@@ -1050,9 +1089,16 @@ mod tests {
         )
         .unwrap();
         let inventory = source(Provider::Ansible, file.to_str().unwrap(), "");
-        let checked = check(&home.vault, Some(inventory), None, None, &Net::real())
-            .await
-            .unwrap();
+        let checked = check(
+            &home.vault,
+            Some(inventory),
+            None,
+            None,
+            false,
+            &Net::real(),
+        )
+        .await
+        .unwrap();
         assert_eq!(checked.hosts, 2);
     }
 
@@ -1078,7 +1124,7 @@ mod tests {
         .await;
         let home = Home::new();
         let pve = source(Provider::Proxmox, &stub.url(""), "user@pam!elti=secret");
-        let checked = check(&home.vault, Some(pve), None, None, &stub.net())
+        let checked = check(&home.vault, Some(pve), None, None, false, &stub.net())
             .await
             .unwrap();
         assert_eq!(checked.hosts, 2);
@@ -1180,7 +1226,9 @@ mod tests {
         let (vault, net, id) = (home.vault.clone(), stub.net(), saved.id);
         let started = std::time::Instant::now();
         let running =
-            tokio::spawn(async move { check(&vault, None, Some(id), Some(attempt), &net).await });
+            tokio::spawn(
+                async move { check(&vault, None, Some(id), Some(attempt), false, &net).await },
+            );
         while stub.seen().is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1196,5 +1244,96 @@ mod tests {
         // Cancelling what has ended, or never was, is nothing.
         source_check_cancel(attempt);
         source_check_cancel(Id::new_v4());
+    }
+
+    #[tokio::test]
+    async fn a_saved_token_goes_to_a_new_address_only_with_the_persons_word() {
+        let answers = |path: &str| {
+            Some((
+                200,
+                if path.starts_with("/api2/json/cluster/resources") {
+                    r#"{"data":[]}"#.to_owned()
+                } else {
+                    "{}".to_owned()
+                },
+            ))
+        };
+        let home_stub = stub(answers).await;
+        let other = stub(answers).await;
+        let home = Home::new();
+        let saved = source(
+            Provider::Proxmox,
+            &home_stub.url(""),
+            "user@pam!elti=secret",
+        );
+        home.vault.save_discovery_source(saved.clone()).unwrap();
+        let form = |location: String| {
+            let mut form = saved.clone();
+            form.token.clear();
+            form.location = location;
+            form
+        };
+
+        // The form's address is another one, its token is empty: nothing is asked there at all.
+        let refused = check(
+            &home.vault,
+            Some(form(other.url(""))),
+            Some(saved.id),
+            None,
+            false,
+            &other.net(),
+        )
+        .await;
+        assert_eq!(code(refused), "discoveryTokenAddress");
+        assert!(other.seen().is_empty());
+
+        // The same address: as before, with the saved token.
+        check(
+            &home.vault,
+            Some(form(home_stub.url("/"))),
+            Some(saved.id),
+            None,
+            false,
+            &home_stub.net(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(home_stub.seen()[0].1, "PVEAPIToken=user@pam!elti=secret");
+
+        // With the word, the saved token goes to the new address.
+        check(
+            &home.vault,
+            Some(form(other.url(""))),
+            Some(saved.id),
+            None,
+            true,
+            &other.net(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(other.seen()[0].1, "PVEAPIToken=user@pam!elti=secret");
+
+        // A token typed for the new address needs no word, and is the one sent.
+        let mut typed = form(other.url(""));
+        typed.token = "user@pam!elti=typed".into();
+        check(
+            &home.vault,
+            Some(typed),
+            Some(saved.id),
+            None,
+            false,
+            &other.net(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            other.seen().last().unwrap().1,
+            "PVEAPIToken=user@pam!elti=typed"
+        );
+        // None of it changed the saved source.
+        assert_eq!(
+            home.vault.discovery_source(saved.id).unwrap().location,
+            saved.location
+        );
     }
 }

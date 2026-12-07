@@ -288,6 +288,7 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   discoveryToolMissing: [],
   discoveryFileMissing: [],
   discoverySourceGone: [],
+  discoveryTokenAddress: [],
   castInvalid: [],
   journalInvalid: [],
   journalExportFormat: [],

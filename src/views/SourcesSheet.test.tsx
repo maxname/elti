@@ -290,16 +290,67 @@ describe("editing a saved source", () => {
     expect("token" in update.mock.calls[0][1]).toBe(false);
   });
 
-  it("checks a new address with the saved token before saving it, and says the hosts stay", async () => {
+  it("does not send or keep the saved token for a new address until told it may", async () => {
     await openSheet();
     press("Edit", row("Lab cluster"));
     type("HTTPS endpoint", "https://pve2.example.test:8006");
     expect(screen.getByText(/hosts already imported stay with this source/)).toBeInTheDocument();
+    // The token field is empty and the address is another one: say so, and wait for a word.
+    const notice = within(screen.getByRole("group", { name: /The address changed/ }));
+    const allow = notice.getByRole("checkbox", { name: "Send the saved token to https://pve2.example.test:8006" });
+    expect(allow).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("dialog", { name: "Edit Lab cluster" }));
+    await act(async () => {});
+    expect(check).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+
+    fireEvent.click(allow);
+    await act(async () => press("Check Connection"));
+    // The form's token is still empty; the flag is what lets the core use the saved one.
+    expect(check).toHaveBeenLastCalledWith(expect.any(String), "s-pve", expect.objectContaining({ location: "https://pve2.example.test:8006", token: "" }), true);
     await act(async () => press(/^Save/));
-    // The form's token is empty: the core uses the saved one.
-    expect(check).toHaveBeenCalledWith(expect.any(String), "s-pve", expect.objectContaining({ id: "s-pve", location: "https://pve2.example.test:8006", token: "" }));
-    expect(update).toHaveBeenCalledWith("s-pve", expect.objectContaining({ location: "https://pve2.example.test:8006" }));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith("s-pve", expect.objectContaining({ location: "https://pve2.example.test:8006", sendSavedToken: true }));
     expect("token" in update.mock.calls[0][1]).toBe(false);
+  });
+
+  it("asks again when the address changes after the word was given", async () => {
+    await openSheet();
+    press("Edit", row("Lab cluster"));
+    type("HTTPS endpoint", "https://pve2.example.test:8006");
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Send the saved token to/ }));
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeEnabled();
+    type("HTTPS endpoint", "https://pve3.example.test:8006");
+    expect(screen.getByRole("checkbox", { name: "Send the saved token to https://pve3.example.test:8006" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeDisabled();
+    // Back at the saved address there is nothing to ask.
+    type("HTTPS endpoint", "https://pve.example.test:8006");
+    expect(screen.queryByRole("group", { name: /The address changed/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeEnabled();
+  });
+
+  it("needs no word when a new token is typed for the new address", async () => {
+    await openSheet();
+    press("Edit", row("Lab cluster"));
+    type("HTTPS endpoint", "https://pve2.example.test:8006");
+    type("Read-only token", "user@pam!elti=new");
+    expect(screen.queryByRole("group", { name: /The address changed/ })).toBeNull();
+    await act(async () => press(/^Save/));
+    expect(check).toHaveBeenCalledWith(expect.any(String), "s-pve", expect.objectContaining({ token: "user@pam!elti=new" }), false);
+    const edit = update.mock.calls[0][1];
+    expect(edit).toEqual(expect.objectContaining({ location: "https://pve2.example.test:8006", token: "user@pam!elti=new" }));
+    expect("sendSavedToken" in edit).toBe(false);
+  });
+
+  it("takes the same address written another way for the same address", async () => {
+    await openSheet();
+    press("Edit", row("Lab cluster"));
+    type("HTTPS endpoint", "https://PVE.example.test:8006/");
+    expect(screen.queryByRole("group", { name: /The address changed/ })).toBeNull();
+    await act(async () => press("Check Connection"));
+    expect(check).toHaveBeenCalledWith(expect.any(String), "s-pve", expect.objectContaining({ token: "" }), false);
   });
 
   it("sends a token only when a new one is typed", async () => {
@@ -353,7 +404,7 @@ describe("checking a connection", () => {
   it("asks the form's source and says how many hosts it shows, saving nothing", async () => {
     await newHetzner();
     await act(async () => press("Check Connection"));
-    expect(check).toHaveBeenCalledWith(expect.any(String), null, expect.objectContaining({ name: "New project", provider: "hetzner", token: "typed-token" }));
+    expect(check).toHaveBeenCalledWith(expect.any(String), null, expect.objectContaining({ name: "New project", provider: "hetzner", token: "typed-token" }), false);
     expect(screen.getByText("3 hosts visible")).toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();

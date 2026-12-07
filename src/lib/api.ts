@@ -1182,11 +1182,12 @@ export const api = {
   /**
    * Asks a source for its hosts and says how many it shows; no source and no
    * host is saved. With `source` (a form) nothing at all is written, and its
-   * empty token stands for the saved one; with `id` alone the saved source is
+   * empty token stands for the saved one, which goes to another address than
+   * the saved one only with `sendSavedToken`; with `id` alone the saved source is
    * asked and how it ended is noted on it. `attempt` stops it ([`sourceCheckCancel`]).
    */
-  sourceCheck: (attempt: Id, id: Id | null, source: import("./discovery").SourceDraft | null) =>
-    invoke<{ hosts: number }>("source_check", { attempt, id, source }),
+  sourceCheck: (attempt: Id, id: Id | null, source: import("./discovery").SourceDraft | null, sendSavedToken = false) =>
+    invoke<{ hosts: number }>("source_check", { attempt, id, source, sendSavedToken }),
   /** Stops a check or a preview under way: it then fails with `discoveryCancelled`. */
   sourceCheckCancel: (attempt: Id) => invoke<void>("source_check_cancel", { attempt }),
   /** What a source not saved yet would bring. It stays unsaved until its hosts are imported ([`sourceApply`]). */

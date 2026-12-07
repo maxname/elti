@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, FormRow, Hint, Lamp, Para, Popup, Refusal, Sheet, SheetFooter, SheetForm, SheetQuestion, SheetTitle, Spinner, TextField, cx } from "../components/ui";
 import { api, asCoreError } from "../lib/api";
-import { type Batch, type LastCheck, type Provider, type Source, type SourceDraft, type SourceEdit, phoneProviders, providerFields, providers } from "../lib/discovery";
+import { type Batch, type LastCheck, type Provider, type Source, type SourceDraft, type SourceEdit, destination, phoneProviders, providerFields, providers } from "../lib/discovery";
 import { errorText } from "../lib/errors";
 import { formatWhen } from "../lib/format";
 import { useShell } from "../lib/layout";
@@ -55,7 +55,7 @@ function connection(form: SourceDraft): string {
 }
 
 /** The first thing a form still needs before it can be checked or saved. */
-type Need = "name" | "user" | "token" | "file" | "regions" | "endpoint" | "https" | "profile";
+type Need = "name" | "user" | "token" | "tokenAddress" | "file" | "regions" | "endpoint" | "https" | "profile";
 function need(form: SourceDraft, saved: Source | undefined): Need | null {
   const fields = providerFields[form.provider];
   if (!form.name.trim()) return "name";
@@ -100,6 +100,8 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
   const [check, setCheck] = useState<Check | null>(null);
   const [busy, setBusy] = useState(false);
   const [profiles, setProfiles] = useState<string[]>([]);
+  /** The new address the person allowed the saved token to be sent to; another address asks again. */
+  const [allowedFor, setAllowedFor] = useState<string | null>(null);
 
   // What is chosen in a preview.
   const [selected, setSelected] = useState<string[]>([]);
@@ -198,9 +200,12 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
 
   const saved = sources?.find((s) => s.id === editing);
   const fields = providerFields[form.provider];
-  const missing = need(form, saved);
+  // A saved token goes only where it was saved for. At another address, with no new token typed, the person says whether it may.
+  const moved = !!saved?.hasToken && fields.token && !form.token && destination(form.location) !== destination(saved.location);
+  const sendSaved = moved && allowedFor === destination(form.location);
+  const missing = need(form, saved) ?? (moved && !sendSaved ? "tokenAddress" : null);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const key = connection(form);
+  const key = connection(form) + (sendSaved ? "+saved" : "");
   /** Whether saving should first see that the source answers: a new source, or new connection details. */
   const unproven = !saved || key !== connection(initial);
   const proven = check?.state === "ok" && check.of === key;
@@ -217,6 +222,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     setForm(start);
     setInitial(start);
     setEditing(source?.id ?? null);
+    setAllowedFor(null);
     setCheck(null);
     setError("");
     setView({ kind: "edit" });
@@ -242,7 +248,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     setError("");
     const done = await attempt((id) => {
       setCheck({ state: "running", attempt: id, saving });
-      return api.sourceCheck(id, saved?.id ?? null, form);
+      return api.sourceCheck(id, saved?.id ?? null, form, sendSaved);
     });
     if (!done) return false;
     if ("ok" in done) {
@@ -262,6 +268,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
         const edit: SourceEdit = { name: name.trim(), location: location.trim(), username: username.trim(), profile: profile.trim(), privateIp, periodic };
         // An empty field keeps the saved token: nothing is sent for it.
         if (token) edit.token = token;
+        else if (sendSaved) edit.sendSavedToken = true;
         await api.sourceUpdate(saved.id, edit);
       } else {
         await api.sourceSave({ ...form, name: form.name.trim(), location: form.location.trim(), username: form.username.trim(), profile: form.profile.trim() });
@@ -477,7 +484,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                   placeholder={fields.location === "endpoint" ? "https://pve.example.com:8006" : "eu-central-1, us-east-1"}
                   onChange={(e) => patch({ location: e.target.value })}
                 />
-                {saved && fields.location === "endpoint" && form.location.trim() !== initial.location && <Hint>{t("hostSources.addressKeepsHosts")}</Hint>}
+                {saved && fields.location === "endpoint" && destination(form.location) !== destination(initial.location) && <Hint>{t("hostSources.addressKeepsHosts")}</Hint>}
               </FormRow>
             )}
             {fields.token && (
@@ -488,10 +495,24 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                   autoComplete="off"
                   value={form.token}
                   maxLength={4096}
-                  placeholder={saved?.hasToken ? t("hostSources.tokenKeep") : undefined}
+                  placeholder={saved?.hasToken && !moved ? t("hostSources.tokenKeep") : undefined}
                   onChange={(e) => patch({ token: e.target.value })}
                 />
-                {saved?.hasToken && <Hint>{t("hostSources.tokenSaved")}</Hint>}
+                {saved?.hasToken && !moved && <Hint>{t("hostSources.tokenSaved")}</Hint>}
+                {moved && (
+                  <div role="group" aria-label={t("hostSources.tokenMoved")} className="flex basis-full flex-col gap-1.5 pt-0.5">
+                    <p className="text-[12px] leading-4 text-warn">{t("hostSources.tokenMoved")}</p>
+                    <Checkbox
+                      label={t("hostSources.tokenSend", { address: destination(form.location) })}
+                      checked={sendSaved}
+                      disabled={checking || busy}
+                      onChange={(on) => {
+                        setAllowedFor(on ? destination(form.location) : null);
+                        setError("");
+                      }}
+                    />
+                  </div>
+                )}
               </FormRow>
             )}
             <FormRow label={t("hostEditor.user")} htmlFor="source-user">
@@ -516,7 +537,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
               )}
               {check?.state === "failed" && check.of === key && <Refusal>{check.error}</Refusal>}
               {refused && <Hint>{t("hostSources.saveAnywayHint")}</Hint>}
-              {!checking && missing && dirty && <Hint>{t(`hostSources.need.${missing}`)}</Hint>}
+              {!checking && missing && missing !== "tokenAddress" && dirty && <Hint>{t(`hostSources.need.${missing}`)}</Hint>}
               <Refusal>{error}</Refusal>
             </div>
           </SheetForm>

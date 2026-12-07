@@ -85,6 +85,37 @@ pub struct SourceEdit {
     /// A new token; none or empty keeps the saved one.
     #[serde(default)]
     pub token: Option<String>,
+    /// The person's word that the saved token may go to the new address:
+    /// without it, a new address with no new token is refused.
+    #[serde(default)]
+    pub send_saved_token: bool,
+}
+/// Where a source's token is sent, to tell a new place from the same one
+/// written another way: for an address, its scheme, host and port (letter
+/// case and the default HTTPS port aside); for anything else, the text.
+pub fn destination(location: &str) -> String {
+    let location = location.trim();
+    let Some((scheme, rest)) = location.split_once("://") else {
+        return location.to_owned();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let scheme = scheme.to_ascii_lowercase();
+    let mut authority = authority.to_ascii_lowercase();
+    if scheme == "https"
+        && let Some(host) = authority.strip_suffix(":443")
+    {
+        authority = host.to_owned();
+    }
+    format!("{scheme}://{authority}")
+}
+/// A saved token would go to an address other than the one it was saved for,
+/// and nobody said it may.
+pub fn token_address() -> Error {
+    Error::coded(
+        "discoveryTokenAddress",
+        "the address changed: enter the token again, or confirm that the saved token may be sent to the new address",
+        [],
+    )
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

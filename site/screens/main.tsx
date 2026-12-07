@@ -1036,6 +1036,7 @@ async function main() {
     }
     case "hostSources":
     case "hostSourceEdit":
+    case "hostSourceMoved":
     case "hostSourceChecked": {
       await vaultScene("hosts");
       store.openHostSources(scene === "hostSources" ? { source: "source-2" } : {});
@@ -1043,6 +1044,8 @@ async function main() {
       if (scene !== "hostSources") {
         within('[data-source="source-2"]', t("hostSources.edit"));
         await until(() => !!document.querySelector("#source-name"));
+        // A new address with the token field left empty: the saved token waits for a word.
+        if (scene === "hostSourceMoved") type(document.querySelector<HTMLInputElement>("#source-location")!, "https://pve2.northwind.dev:8006");
         if (scene === "hostSourceChecked") {
           press(t("hostSources.checkConnection"));
           await wait(200);
