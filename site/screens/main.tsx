@@ -468,7 +468,17 @@ mockIPC(
           { line: 6, host: "*.northwind.dev", port: 22, hashed: false, algorithm: "ssh-ed25519", fingerprint: "", state: "pattern" },
         ];
       case "serial_ports": return ["/dev/cu.usbserial-110"];
-      case "sources": return [{id:"source-1",name:"Northwind",provider:"aws",location:"eu-west-1",username:"deploy",profile:"default",privateIp:true,periodic:true}];
+      case "sources": {
+        const at = Date.now();
+        return [
+          { id: "source-1", name: "Northwind", provider: "aws", location: "eu-west-1, eu-central-1", username: "deploy", profile: "default", privateIp: true, periodic: true, hasToken: false, hosts: 4, lastCheck: { at: at - 5 * 60_000, hosts: 12, error: null } },
+          { id: "source-2", name: "Lab cluster", provider: "proxmox", location: "https://pve.northwind.dev:8006", username: "root", profile: "", privateIp: false, periodic: true, hasToken: true, hosts: 2, lastCheck: { at: at - 12 * 60_000, hosts: 9, error: null } },
+          { id: "source-3", name: "Hetzner staging", provider: "hetzner", location: "", username: "deploy", profile: "", privateIp: false, periodic: false, hasToken: true, hosts: 2, lastCheck: { at: at - 38 * 60_000, hosts: null, error: "discoveryAuth", args: {} } },
+          { id: "source-4", name: "Staging inventory", provider: "ansible", location: "/Users/alex/ansible/staging/hosts.yml", username: "ansible", profile: "", privateIp: false, periodic: false, hasToken: false, hosts: 0, lastCheck: null },
+        ];
+      }
+      case "source_check": return { hosts: 9 };
+      case "source_check_cancel": return null;
       case "source_preview": return {nonce:"preview",preview:{rows:[{host:{key:"i-2",name:"web-03",address:"10.0.4.23",username:"deploy",port:22,group:"Production",tags:["role=web"]},status:"new"}],vanished:[["old-1","web-old"]]}};
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
       case "cast_active": return true;
@@ -681,6 +691,12 @@ function phoneScreen(os: string) {
 function press(name: string) {
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
   buttons.find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name)?.click();
+}
+
+/** Presses the button named `name` inside the first element matching `selector`. */
+function within(selector: string, name: string) {
+  const buttons = [...(document.querySelector(selector)?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+  buttons.find((b) => b.textContent?.trim() === name)?.click();
 }
 
 /** Types into a field the way React hears it. */
@@ -1013,11 +1029,38 @@ async function main() {
       break;
     case "discovery": {
       await vaultScene("hosts");
-      store.requestVaultSheet("discovery");
-      await until(() => !!document.querySelector('#discover-source option[value="source-1"]'));
-      const select=document.querySelector<HTMLSelectElement>("#discover-source")!;
-      select.value="source-1";select.dispatchEvent(new Event("change",{bubbles:true}));
-      await wait(100);press(t("clientImport.discovery.refresh"));await wait(150);break;
+      store.openHostSources({ source: "source-1", review: true });
+      await until(() => !!document.querySelector('[role="dialog"] input[type="checkbox"]'));
+      await wait(150);
+      break;
+    }
+    case "hostSources":
+    case "hostSourceEdit":
+    case "hostSourceChecked": {
+      await vaultScene("hosts");
+      store.openHostSources(scene === "hostSources" ? { source: "source-2" } : {});
+      await until(() => !!document.querySelector("[data-source]"));
+      if (scene !== "hostSources") {
+        within('[data-source="source-2"]', t("hostSources.edit"));
+        await until(() => !!document.querySelector("#source-name"));
+        if (scene === "hostSourceChecked") {
+          press(t("hostSources.checkConnection"));
+          await wait(200);
+        }
+      }
+      await wait(150);
+      break;
+    }
+    case "phone-hostSources":
+    case "phone-hostSourceEdit": {
+      store.openHostSources();
+      await until(() => !!document.querySelector("[data-source]"));
+      if (scene === "phone-hostSourceEdit") {
+        within('[data-source="source-2"]', t("hostSources.edit"));
+        await until(() => !!document.querySelector("#source-name"));
+      }
+      await wait(150);
+      break;
     }
     case "clientImport": {
       await vaultScene("hosts");

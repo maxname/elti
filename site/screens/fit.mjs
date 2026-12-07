@@ -38,6 +38,11 @@ const MENU_BAR = { width: 330, height: 449 };
 export const SCENES = {
   hosts: MAIN,
   discovery: MAIN,
+  hostSources: MAIN,
+  hostSourceEdit: MAIN,
+  hostSourceChecked: MAIN,
+  "phone-hostSources": PHONE,
+  "phone-hostSourceEdit": PHONE,
   serialEditor: MAIN,
   clientImport: MAIN,
   hostEditor: MAIN,

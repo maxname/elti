@@ -220,6 +220,15 @@ describe("the palette before anything is typed", () => {
     expect(groups()).toEqual(["Commands"]);
   });
 
+  it("has Host Sources among its commands, and Return opens it", async () => {
+    const field = renderPalette("host sources");
+    expect(rows()[0]).toBe("Host Sources…");
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(useStore.getState().hostSources).toEqual({}));
+    expect(useStore.getState().paletteOpen).toBe(false);
+    act(() => useStore.getState().closeHostSources());
+  });
+
   it("leaves out what this computer cannot do", () => {
     useStore.setState({ info: { ...MAC, capabilities: { ...MAC.capabilities, localTerminal: false, sshConfigImport: false } } });
     renderPalette("new local");

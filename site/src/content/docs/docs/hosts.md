@@ -92,7 +92,21 @@ In **Edit Host → Protocol**, choose SSH, Telnet or (on macOS, Windows and Linu
 
 ## Discover hosts
 
-Choose **Import → Cloud and inventory sources…**. Name the source, choose the SSH login user, then preview. Elti matches saved SSH endpoints by address and port. New hosts show their source in the inspector. A refresh can update a tracked host's name, address, login, group and tags; deselect any change you do not want. Missing hosts are kept unless you explicitly select them for removal. Forgetting a source keeps its hosts.
+Open **Host Sources**: choose **Import → Cloud and inventory sources…**, or run **Host Sources…** from the command palette. The list shows every saved source with its provider, where it reads (the address, the AWS profile and regions, or the path of an Ansible inventory), how many hosts were imported from it, and when and how its last check ended. A host imported from a source names it in the inspector; the name opens that source in the list.
+
+![Host Sources: the saved sources and how their last check ended](../../../assets/screens/en/hostSources.webp)
+
+**Add Source** asks for the provider, a name, the SSH user given to the imported hosts, and what the provider needs.
+
+- **Check Connection** asks the source for its hosts and answers "12 hosts visible", or says what is wrong: the token was not accepted, the token may not list hosts, the address does not answer, the TLS certificate is not trusted, or the source took too long. It saves nothing, neither the source nor a host, and **Stop** ends a check that takes too long.
+- **Save** checks the connection first. If the check fails, the source is not saved; correct the fields, or choose **Save Anyway** to keep it as it is.
+- **Preview changes** shows what the source would bring without saving it. The source is saved when you import its hosts; **Back** leaves it unsaved.
+
+**Edit** changes a saved source: its name, address, SSH user and the other fields. The token field is empty because a saved token is never shown again: leave it empty to keep the token, or type a new one to replace it. Changing the address keeps the hosts already imported with the source. The provider of a saved source cannot be changed.
+
+From a row, **Check** tests a saved source and notes the result in the list, **Preview changes** compares it with the hosts already imported, and **Forget…** removes it, either keeping its hosts in the vault or deleting them with it.
+
+In a preview, Elti matches saved SSH endpoints by address and port. A refresh can update a tracked host's name, address, login, group and tags; deselect any change you do not want. Missing hosts are kept unless you explicitly select them for removal.
 
 | Source | Read-only access and setup |
 | --- | --- |
@@ -103,7 +117,7 @@ Choose **Import → Cloud and inventory sources…**. Name the source, choose th
 | Ansible | Select a static INI or YAML inventory. Group membership and `ansible_host`, `ansible_user`, `ansible_port` are read. Dynamic inventory scripts and templates are not executed. |
 | Tailscale | Sign in with the local `tailscale` CLI. Elti reads `tailscale status --json` and uses MagicDNS names. |
 
-API tokens stay in the encrypted vault. The optional 15-minute check runs while Elti is visible and unlocked and offers changes for review. A failed fetch never removes hosts.
+API tokens stay in the encrypted vault. The optional 15-minute check runs while Elti is visible and unlocked, notes its result in the list and offers changes for review. A failed fetch never removes hosts. On a phone, Host Sources is in **Settings** and offers the providers read over HTTPS: Hetzner Cloud, DigitalOcean and Proxmox VE.
 
 ![Review a discovery source before adding or removing hosts](../../../assets/screens/en/discovery.webp)
 

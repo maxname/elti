@@ -477,6 +477,8 @@ interface State {
   paletteOpen: boolean;
   /** A sheet of the vault's views asked for from outside them (by the palette); the view opens it and clears this. */
   vaultRequest: VaultRequest | null;
+  /** Host Sources open (cloud and inventory sources), and what it opens on; null while closed. */
+  hostSources: HostSourcesRequest | null;
 
   setInfo(info: AppInfo): void;
   setSettings(settings: Settings): void;
@@ -542,6 +544,9 @@ interface State {
   patchTransfer(id: Id, patch: Partial<Pick<Transfer, "wait" | "onExisting" | "progress" | "collisions">>): void;
   setPaletteOpen(open: boolean): void;
   requestVaultSheet(request: VaultRequest | null): void;
+  /** Opens Host Sources: its list, with one source picked out, or that source's changes. */
+  openHostSources(request?: HostSourcesRequest): void;
+  closeHostSources(): void;
   /** A close or a quit waiting for a yes; `null` when none is. */
   closing: CloseQuestion | null;
   pendingFileEdits: ReadonlySet<string>;
@@ -563,6 +568,11 @@ interface State {
 }
 
 export type VaultRequest = "newHost" | "importConfig" | "discovery";
+/** What Host Sources opens on: the source to pick out in the list, and whether to go on to its changes. */
+export interface HostSourcesRequest {
+  source?: Id;
+  review?: boolean;
+}
 
 /** A close or a quit waiting for a yes, because sessions would go with it (Settings › General › Closing). */
 export type CloseQuestion =
@@ -607,6 +617,7 @@ export const useStore = create<State>((set, get) => ({
   transfers: [],
   paletteOpen: false,
   vaultRequest: null,
+  hostSources: null,
   closing: null,
   pendingFileEdits: new Set<string>(),
   bells: {},
@@ -967,6 +978,8 @@ export const useStore = create<State>((set, get) => ({
   // The sheet belongs to the hosts list, so the vault comes to the front with it.
   requestVaultSheet: (vaultRequest) =>
     set(vaultRequest ? { vaultRequest, section: "hosts", hostFilter: { kind: "all" }, activeTab: HOME } : { vaultRequest }),
+  openHostSources: (request = {}) => set({ hostSources: request }),
+  closeHostSources: () => set({ hostSources: null }),
 }));
 
 /**

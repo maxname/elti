@@ -323,6 +323,14 @@ describe("Settings on a phone", () => {
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
   });
 
+  it("opens Host Sources from its row", () => {
+    useStore.setState({ hostSources: null });
+    render(<PhoneSettings />);
+    fireEvent.click(screen.getByRole("button", { name: /^Host Sources/ }));
+    expect(useStore.getState().hostSources).toEqual({});
+    useStore.setState({ hostSources: null });
+  });
+
   it("has no Account in a build without ELTI_ACCOUNT, as every release build is, even when asked to open on it", () => {
     expect(ACCOUNT).toBe(false);
     render(<PhoneSettings />);

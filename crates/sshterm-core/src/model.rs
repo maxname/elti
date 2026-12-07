@@ -588,6 +588,8 @@ pub(crate) struct VaultData {
 #[serde(rename_all = "camelCase")]
 pub struct VaultSnapshot {
     pub discovery_labels: std::collections::BTreeMap<Id, String>,
+    /// Host id -> the id of the source it came from, to open that source.
+    pub discovery_origins: std::collections::BTreeMap<Id, Id>,
     pub groups: Vec<Group>,
     pub hosts: Vec<HostView>,
     pub keys: Vec<KeyView>,
