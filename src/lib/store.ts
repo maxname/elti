@@ -30,6 +30,7 @@ import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
 import { type Os, onThisMachine } from "./platform";
 import { applyAppearanceSetting } from "./theme";
+import { moved } from "./tabStrip";
 import { type RateSample, addSample, rateOf } from "./transferRate";
 
 export type Section = "hosts" | "environments" | "forwards" | "snippets" | "keys" | "knownHosts";
@@ -518,6 +519,8 @@ interface State {
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
   openRun(id: string, snippet: { id: Id; name: string; script: string }, hosts: number): void;
   closeTab(id: string): void;
+  /** Moves tab `id` to place `to` among the tabs (0 is the first after Hosts), held to the ends. */
+  moveTab(id: string, to: number): void;
   /** Opens a new session on `host` (`null`: this computer) in a pane beside pane `paneId`, and gives it the keyboard. */
   splitPane(paneId: string, direction: SplitDirection, host: Host | null, profile?: Pick<EnvironmentProfile, "id" | "name"> | null): void;
   /** Closes a pane and its session; the last pane takes its tab with it. */
@@ -780,6 +783,12 @@ export const useStore = create<State>((set, get) => ({
       const pendingFileEdits = new Set(state.pendingFileEdits);
       pendingFileEdits.delete(id);
       return { tabs, activeTab, pendingFileEdits, transfers: state.transfers.filter((t) => t.tabId !== id) };
+    }),
+
+  moveTab: (id, to) =>
+    set((state) => {
+      const tabs = moved(state.tabs, state.tabs.findIndex((tab) => tab.id === id), to);
+      return tabs === state.tabs ? state : { tabs: [...tabs] };
     }),
 
   splitPane: (paneId, direction, host, profile) =>

@@ -29,6 +29,12 @@ A terminal tab is named after what is going on in it: the program running (`vim`
 
 Settings › Terminal › **Tab name** chooses what a tab shows (folder, program, Git branch, host or environment), and **Shell integration** turns the hooks off for every host; a host's own settings can turn them off for it alone. Elti runs nothing else on the host for this: the session runs one short command in place of the bare login shell, which starts your shell with the hooks, or as it is if Elti has none for it. A server that runs a command of its own for every session (`ForceCommand`, or `command=` on the key in `authorized_keys`) runs it once, as for a plain shell; Elti then opens the plain shell on that host from then on and looks at its containers only when you ask. Servers that may have no Unix shell behind them (Windows, network devices) get the plain shell: the hooks go only to OpenSSH and Dropbear on Unix. A host with a persistent session (tmux, screen, Mosh or Eternal Terminal) starts its shell without the hooks.
 
+## Many tabs
+
+Tabs share the strip evenly until each would be narrower than about 90 points. Past that the strip scrolls: turn the mouse wheel over it, swipe sideways on a trackpad, or use the arrows at its ends. The tab in front always scrolls into view. The **All tabs** button at the end of the strip lists every tab by its whole name; with ten or more it has a search field, and <kbd>Return</kbd> opens the first one found. A tab's tooltip also says its whole name.
+
+Drag a tab to move it to another place, or press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Up</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Down</kbd> to move the tab in front; <kbd>Esc</kbd> while dragging puts it back. Hosts stays first. <kbd>Ctrl</kbd> <kbd>Tab</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> go to the next and the previous tab on every system, round the ends; on a Mac <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> do the same.
+
 ## Split panes
 
 **Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac. The tooltip on each split button shows its keyboard shortcut for your system.
@@ -54,9 +60,15 @@ Settings › Terminal › **Tab name** chooses what a tab shows (folder, program
 
 A paste of two or more lines into a shell that would run each line as it arrives asks first, and shows the lines that are on the clipboard. A shell that takes a paste as text (bracketed paste) is never asked about. The question can be turned off in **Settings › Terminal › Ask before pasting several lines**.
 
+Paste with <kbd>⌘</kbd> <kbd>V</kbd>, on Windows and Linux with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd>. Either way the paste is asked about in the same cases.
+
 ## Selecting, copying and links
 
-Select text with the mouse and copy it with <kbd>⌘</kbd> <kbd>C</kbd>, or turn on **Copy what I select** in Settings › Terminal. Links in the output open in the browser with <kbd>⌘</kbd> held while you click, so that selecting text never opens anything.
+Select text with the mouse and copy it with <kbd>⌘</kbd> <kbd>C</kbd> (on Windows and Linux <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd>, since <kbd>Ctrl</kbd> <kbd>C</kbd> interrupts the program in the shell), or turn on **Copy what I select** in Settings › Terminal. Links in the output open in the browser with <kbd>⌘</kbd> held while you click, so that selecting text never opens anything.
+
+## Text size
+
+<kbd>⌘</kbd> <kbd>+</kbd> and <kbd>⌘</kbd> <kbd>−</kbd> make the terminal's text a point bigger or smaller, and <kbd>⌘</kbd> <kbd>0</kbd> puts it back to 13 points; on Windows and Linux hold <kbd>Ctrl</kbd> instead. The keys change **Font size** in Settings › Terminal, from 9 to 28 points, so the size is the same in every terminal, is kept, and syncs with the other settings. They work while a terminal tab is in front and change nothing else in the window.
 
 ## When the connection is lost
 

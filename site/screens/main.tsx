@@ -883,6 +883,18 @@ async function main() {
       if (input) type(input, "orders");
       break;
     }
+    // A working day's worth of sessions: more tabs than the strip shows at once (docs/ui-rules.md, section 7).
+    // &list=1 opens the list of all tabs, &active=N brings tab N to the front.
+    case "manyTabs": {
+      for (const at of [1, 2, 3, 0, 4, 5, 1, 2, 3, 4, 0, 5, 1, 3]) store.openTerminal(HOSTS[at]);
+      await wait(500);
+      const tabs = useStore.getState().tabs;
+      const active = Number(params.get("active") ?? tabs.length);
+      useStore.getState().activate(tabs[Math.min(tabs.length, Math.max(1, active)) - 1].id);
+      await wait(200);
+      if (params.get("list")) press(t("tabs.all"));
+      break;
+    }
     case "journal":
     case "journalRerun": {
       // A morning's work on staging-api, kept by its journal; one command still running.

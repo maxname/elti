@@ -235,6 +235,36 @@ describe("closing a tab", () => {
   });
 });
 
+describe("moving a tab", () => {
+  const files = (id: string): FilesTab => ({ id, kind: "files", hostId: id, title: id, target: `deploy@${id}`, color: null });
+  const order = () => useStore.getState().tabs.map((t) => t.id);
+
+  beforeEach(() => useStore.setState({ tabs: ["a", "b", "c", "d"].map(files), activeTab: "b", transfers: [] }));
+
+  it("puts it at its new place, and the tab in front stays in front", () => {
+    useStore.getState().moveTab("a", 2);
+    expect(order()).toEqual(["b", "c", "a", "d"]);
+    useStore.getState().moveTab("d", 0);
+    expect(order()).toEqual(["d", "b", "c", "a"]);
+    expect(useStore.getState().activeTab).toBe("b");
+  });
+
+  it("stops at the ends", () => {
+    useStore.getState().moveTab("b", 99);
+    expect(order()).toEqual(["a", "c", "d", "b"]);
+    useStore.getState().moveTab("c", -3);
+    expect(order()).toEqual(["c", "a", "d", "b"]);
+  });
+
+  it("changes nothing for a tab already there, or one that is not open", () => {
+    const before = useStore.getState().tabs;
+    useStore.getState().moveTab("b", 1);
+    useStore.getState().moveTab("a", -1);
+    useStore.getState().moveTab("gone", 2);
+    expect(useStore.getState().tabs).toBe(before);
+  });
+});
+
 // ---- the settings, saved one change at a time --------------------------------
 
 describe("saving the settings", () => {
