@@ -101,6 +101,11 @@ export const SHORTCUTS = {
   listDelete: { group: "lists", mac: [{ keys: ["Backspace", "Delete"] }], other: [{ keys: ["Backspace", "Delete"] }] },
   // The context menu of the selected row, as a right click opens it (src/lib/contextMenu.ts); a Mac's keyboard has no menu key.
   listMenu: { group: "lists", mac: [{ keys: ["F10"], shift: true }], other: [{ keys: ["F10"], shift: true }, { keys: ["ContextMenu"] }] },
+  // Several hosts at once (src/lib/selection.ts); the other lists take one row.
+  hostsSelectRange: { group: "lists", mac: [{ keys: ["ArrowUp", "ArrowDown", "Click"], shift: true }], other: [{ keys: ["ArrowUp", "ArrowDown", "Click"], shift: true }] },
+  hostsToggle: { group: "lists", mac: [{ keys: ["Click"], meta: true }], other: [{ keys: ["Click"], ctrl: true }] },
+  hostsSelectAll: { group: "lists", mac: [{ keys: ["KeyA"], meta: true }], other: [{ keys: ["KeyA"], ctrl: true }] },
+  hostsSelectOne: { group: "lists", mac: [{ keys: ["Escape"] }], other: [{ keys: ["Escape"] }] },
 
   // ---- files ----
   filesOpen: {

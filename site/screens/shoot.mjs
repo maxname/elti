@@ -43,6 +43,7 @@ const SCENES = {
   hosts: MAIN,
   messages: MAIN,
   "phone-messages": PHONE,
+  hostsSelection: MAIN,
   discovery: MAIN,
   hostSources: MAIN,
   serialEditor: MAIN,
