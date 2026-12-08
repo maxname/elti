@@ -22,7 +22,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import {
@@ -376,8 +375,9 @@ export function KeysView() {
               const key = vault.keys.find((k) => k.id === id);
               if (key) menu.open(key.name, at, keyMenu(actionsOf(key)), keyboard);
             }}
-            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
-            minWidth={620}
+            table="keys"
+            columns={Object.values(COLUMNS)}
+            sort={sort}
             focusOnMount
             empty={
               total === 0 ? (

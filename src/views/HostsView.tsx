@@ -23,7 +23,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
@@ -49,10 +48,10 @@ import { ImportConfigSheet } from "./ImportConfigSheet";
 const COLUMNS = {
   // Hosts are in the order they were made, so no column carries the arrow
   // until one is clicked (docs/ui-rules.md §8).
-  name: { label: "hosts.columns.name", flex: "1.1 1 170px" },
-  address: { label: "hosts.columns.address", flex: "1.4 1 200px" },
-  jump: { label: "hosts.columns.jump", width: 118 },
-  tags: { label: "hosts.columns.tags", flex: "1 1 150px" },
+  name: { label: "hosts.columns.name", flex: "1 1 155px", min: 108 },
+  address: { label: "hosts.columns.address", flex: "1.5 1 180px", min: 120 },
+  jump: { label: "hosts.columns.jump", flex: "0 1 102px", min: 76 },
+  tags: { label: "hosts.columns.tags", flex: "0.15 1 112px", min: 68 },
   last: { label: "hosts.columns.last", width: 138, widths: { ru: 164 }, align: "right" },
 } satisfies Record<string, Column>;
 
@@ -239,7 +238,9 @@ export function HostsView() {
               const target = byId(id);
               if (target) menu.open(target.label, at, hostMenu(actionsOf(target)), keyboard);
             }}
-            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
+            table="hosts"
+            columns={Object.values(COLUMNS)}
+            sort={sort}
             focusOnMount
             empty={
               empty ? (
@@ -530,7 +531,7 @@ function HostRow({
   const { t } = useTranslation();
   return (
     <Row height={sample ? 48 : undefined} className={sample ? "relative !pb-4" : undefined} id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
-      <Cell column={COLUMNS.name} row>
+      <Cell column={COLUMNS.name} title={host.label} row>
         <HostMark color={hostColor(host)} />
         <span data-clip className="truncate font-medium">{host.label}</span>
       </Cell>
@@ -538,7 +539,7 @@ function HostRow({
         {hostTarget(host)}
       </Cell>
       {jump ? (
-        <Cell column={COLUMNS.jump} row className="r2 !gap-[5px]">
+        <Cell column={COLUMNS.jump} title={jump.label} row className="r2 !gap-[5px]">
           <CornerDownRight size={12} className="r3" style={{ strokeWidth: 2 }} />
           <span className="truncate">{jump.label}</span>
         </Cell>
@@ -547,7 +548,7 @@ function HostRow({
           –
         </Cell>
       )}
-      <Cell column={COLUMNS.tags} row className="!gap-1">
+      <Cell column={COLUMNS.tags} title={host.tags.join(", ") || undefined} row className="!gap-1">
         {host.tags.map((tag) => (
           <Tag key={tag}>{tag}</Tag>
         ))}

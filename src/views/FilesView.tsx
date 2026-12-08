@@ -44,6 +44,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { PaletteButton, Title, TitleTools } from "../components/chrome";
 import { ConnectProgress } from "../components/ConnectProgress";
 import { Cell, type Column, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
+import { TableColumns } from "../components/TableColumns";
 import { Button, Confirm, HostMark, Lamp, Meter, TextPrompt, ToolButton, cx } from "../components/ui";
 import {
   Channel,
@@ -1322,7 +1323,7 @@ function FilePane({
           onContextMenu={onMenu ? contextMenu : undefined}
           className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
         >
-          <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth: columns.length > 3 ? 520 : 420 }}>
+          <TableColumns key={table} table={table} columns={columns}>
             <TableHeader columns={columns} sort={sort} />
             {entries.map((entry, index) => {
               const hidden = entry.name.startsWith(".");
@@ -1336,7 +1337,7 @@ function FilePane({
                   onSelect={(event) => click(entry, event)}
                   onActivate={() => open(entry)}
                 >
-                  <Cell column={NAME} role="gridcell" row>
+                  <Cell column={NAME} role="gridcell" title={entry.name} row>
                     <EntryIcon entry={entry} />
                     <span className={cx("truncate", hidden && "r2")}>{entry.name}</span>
                   </Cell>
@@ -1360,7 +1361,7 @@ function FilePane({
               style={{ "--row": "24px" } as CSSProperties}
               onMouseDown={() => pane.select(new Set())}
             />
-          </div>
+          </TableColumns>
           {pane.error ? (
             <div className="pointer-events-none absolute inset-x-0 top-[23px] bottom-0 flex items-center justify-center">
               <div className="pointer-events-auto flex max-w-[360px] flex-col items-center gap-2.5 px-6">
@@ -1551,8 +1552,8 @@ function Transfers({
           {t("files.transfers.clearFinished")}
         </Button>
       </div>
-      <div role="table" aria-label={t("files.transfers.title")} className="max-h-[168px] overflow-auto">
-        <div className="flex flex-col" style={{ minWidth: 860 }}>
+      <div role="table" aria-label={t("files.transfers.title")} tabIndex={-1} className="max-h-[168px] overflow-auto">
+        <TableColumns table="transfers" columns={Object.values(T)}>
           <TableHeader columns={Object.values(T)} sort={sort} />
           {rows.map((transfer, index) => (
             <TransferRow
@@ -1565,7 +1566,7 @@ function Transfers({
               onRemove={() => onRemove(transfer)}
             />
           ))}
-        </div>
+        </TableColumns>
       </div>
     </section>
   );

@@ -9,6 +9,8 @@ A port forwarding rule tunnels a port through one of your hosts: reach a databas
 
 In the desktop table, **Listens on** and **Forwards to** leave the port visible when a long address is shortened. Hover over the cell to see the full endpoint.
 
+For table resizing and visibility, see [Columns](/docs/hosts/#columns). Long addresses in the table are shortened at the beginning so the port stays visible. Hover over an address to see it in full.
+
 ## Kinds of rule
 
 | Type | What it does |

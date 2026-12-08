@@ -1,7 +1,6 @@
 // What a pane is built from: a table with column headers, the inspector
 // beside it, the strips under them and the status bar at the bottom.
 
-import type { ParseKeys } from "i18next";
 import { ChevronDown, ChevronUp, Minus, Plus } from "lucide-react";
 import {
   type CSSProperties,
@@ -16,45 +15,20 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type MenuPlace, isMenuKey } from "../lib/contextMenu";
-import { type Language, language } from "../lib/i18n";
+import { type MenuPlace, SEPARATOR, isMenuKey } from "../lib/contextMenu";
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
 import type { TableSort } from "../lib/sort";
 import { useStore } from "../lib/store";
+import { pointOf, useContextMenu } from "./ContextMenu";
+import { type Column, ColumnResize, TableColumns, columnStyle, useTableLayout } from "./TableColumns";
 import { MessageHistoryButton } from "./MessageHistory";
 import { NoticeLine } from "./Notice";
 import { AppMark, cx } from "./ui";
 
 // ---- tables ------------------------------------------------------------------
 
-export interface Column {
-  /** The key of the header's words in src/locales. */
-  label: ParseKeys;
-  /** A flexible column, as a CSS `flex` value; otherwise `width` in pixels. */
-  flex?: string;
-  width?: number;
-  /**
-   * A fixed column wider in the languages whose words need more room than
-   * `width` gives (docs/ui-rules.md §5): the header and the cells under it
-   * stay one width, and nothing is cut off.
-   */
-  widths?: Partial<Record<Language, number>>;
-  align?: "right";
-}
-
-/**
- * Geometry shared by a header cell and the cells under it. The language is
- * read while rendering: the header and every table's rows render with
- * useTranslation, so a change of language reaches them all at once.
- */
-function columnStyle(column: Column): CSSProperties {
-  return {
-    flex: column.flex ?? `0 0 ${column.widths?.[language()] ?? column.width}px`,
-    textAlign: column.align,
-    justifyContent: column.align === "right" ? "flex-end" : undefined,
-  };
-}
+export type { Column } from "./TableColumns";
 
 /**
  * The header of a table. With `sort`, the header of each column the table can
@@ -65,9 +39,44 @@ function columnStyle(column: Column): CSSProperties {
  */
 export function TableHeader<K extends string>({ columns, sort }: { columns: Column[]; sort?: TableSort<K> }) {
   const { t } = useTranslation();
+  const layout = useTableLayout();
+  const menu = useContextMenu();
+  const visible = columns.filter((column) => !layout?.hidden(column));
+
+  const openColumns = (header: HTMLElement, at: MenuPlace, keyboard: boolean) => {
+    if (!layout) return;
+    menu.open(t("tableColumns.title"), at, [
+      ...columns.map((column) => {
+        const hidden = layout.hidden(column);
+        return {
+          id: column.label,
+          label: t(column.label),
+          checked: !hidden,
+          disabled: !hidden && visible.length === 1,
+          run: () => {
+            if (!hidden && document.activeElement?.closest("[data-column]")?.getAttribute("data-column") === column.label) {
+              header.closest<HTMLElement>('[role="table"], [role="grid"]')?.focus({ preventScroll: true });
+            }
+            layout.toggleColumn(column);
+          },
+        };
+      }),
+      SEPARATOR,
+      { id: "reset", label: t("tableColumns.reset"), run: layout.reset, disabled: Object.keys(layout.preferences).length === 0 },
+    ], keyboard);
+  };
+
   return (
-    <div role="row" className="th bar th-sticky">
-      {columns.map((column) => {
+    <div
+      role="row"
+      className="th bar th-sticky"
+      onContextMenu={layout ? (event) => {
+        if (event.defaultPrevented) return;
+        event.stopPropagation();
+        openColumns(event.currentTarget, pointOf(event), false);
+      } : undefined}
+    >
+      {visible.map((column) => {
         const key = sort?.keyOf(column);
         const direction = key !== undefined && sort?.order?.column === key ? sort.order.direction : undefined;
         const label = <span className="truncate">{t(column.label)}</span>;
@@ -82,9 +91,18 @@ export function TableHeader<K extends string>({ columns, sort }: { columns: Colu
           <div
             key={column.label}
             role="columnheader"
+            aria-label={layout ? t(column.label) : undefined}
             aria-sort={direction}
-            style={columnStyle(column)}
-            className={direction ? "text-ink" : undefined}
+            data-column={layout ? column.label : undefined}
+            title={layout ? t(column.label) : undefined}
+            style={columnStyle(column, layout)}
+            className={cx(layout && "column-adjustable", direction && "text-ink")}
+            onKeyDown={layout ? (event) => {
+              if (!isMenuKey(event)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              openColumns(event.currentTarget, event.currentTarget, true);
+            } : undefined}
           >
             {key === undefined ? (
               label
@@ -100,9 +118,11 @@ export function TableHeader<K extends string>({ columns, sort }: { columns: Colu
                 {arrow}
               </button>
             )}
+            {layout && <ColumnResize column={column} layout={layout} />}
           </div>
         );
       })}
+      {menu.element}
     </div>
   );
 }
@@ -126,12 +146,22 @@ export function Cell({
   children?: ReactNode;
   title?: string;
 }) {
+  const layout = useTableLayout();
+  if (layout?.hidden(column)) return null;
+  const full = title ?? (typeof children === "string" || typeof children === "number" ? String(children) : undefined);
   return (
     <div
       role={role}
-      title={title}
+      title={full}
       data-clip={clip || undefined}
-      style={columnStyle(column)}
+      data-column={layout ? column.label : undefined}
+      onMouseEnter={layout && full === undefined ? (event) => {
+        // Composite cells can contain marks, tags, or controls in addition to the value.
+        const cell = event.currentTarget;
+        cell.title = cell.textContent ?? "";
+      } : undefined}
+      onMouseLeave={layout && full === undefined ? (event) => event.currentTarget.removeAttribute("title") : undefined}
+      style={columnStyle(column, layout)}
       className={cx(row && "flex items-center gap-[7px]", "tnum", className)}
     >
       {children}
@@ -189,7 +219,7 @@ export function Row({
  * arrows move the selection, Enter does the selected row's main action.
  * The selection glows only while the keyboard is here.
  */
-export function List({
+export function List<K extends string>({
   label,
   ids,
   selected,
@@ -197,9 +227,10 @@ export function List({
   onActivate,
   onDelete,
   onMenu,
-  header,
+  table,
+  columns,
+  sort,
   rowHeight = 28,
-  minWidth = 640,
   focusOnMount,
   empty,
   children,
@@ -217,9 +248,10 @@ export function List({
    * (`keyboard`). The row is selected first.
    */
   onMenu?(id: string, at: MenuPlace, keyboard: boolean): void;
-  header: ReactNode;
+  table: string;
+  columns: Column[];
+  sort?: TableSort<K>;
   rowHeight?: number;
-  minWidth?: number;
   focusOnMount?: boolean;
   /** Shown when there are no rows, on a plain ground: with no rows the stripes have nothing to carry. */
   empty?: ReactNode;
@@ -283,8 +315,8 @@ export function List({
       onContextMenu={onMenu ? contextMenu : undefined}
       className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
     >
-      <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth }}>
-        {header}
+      <TableColumns key={table} table={table} columns={columns}>
+        <TableHeader columns={columns} sort={sort} />
         {children}
         <div
           aria-hidden
@@ -292,7 +324,7 @@ export function List({
           style={{ "--row": `${rowHeight}px` } as CSSProperties}
           onMouseDown={() => onSelect(null)}
         />
-      </div>
+      </TableColumns>
       {empty && <div className="pointer-events-none absolute inset-x-0 top-[23px] bottom-0 flex items-center justify-center">{empty}</div>}
     </div>
   );

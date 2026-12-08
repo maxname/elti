@@ -5,6 +5,8 @@ description: "The shells and containers Elti finds on your computer and your hos
 
 **Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
 
+For table resizing and visibility, see [Columns](/docs/hosts/#columns).
+
 ## What Elti finds
 
 Elti looks for shells when Environments is first shown, and again when you click **Look for Shells Again** (the round arrow in the title bar). It never runs anything heavy to find them: it reads the usual places and asks each shell for its version, giving up on one that does not answer within two seconds.

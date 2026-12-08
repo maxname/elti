@@ -1226,8 +1226,8 @@ describe("the context menu of files", () => {
     await waitFor(() => expect(uploads.map((u) => u.localPath)).toEqual([`${LOCAL}/CHANGELOG.md`]));
     expect(local).toHaveFocus();
 
-    // A header keeps the system's menu.
-    expect(fireEvent.contextMenu(within(remote).getAllByRole("columnheader")[0])).toBe(true);
-    expect(screen.queryByRole("menu")).toBeNull();
+    // The header opens the columns menu instead of the folder's.
+    expect(fireEvent.contextMenu(within(remote).getAllByRole("columnheader")[0])).toBe(false);
+    expect(screen.getByRole("menu", { name: "Columns" })).toBeInTheDocument();
   });
 });

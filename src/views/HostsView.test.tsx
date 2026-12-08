@@ -517,7 +517,7 @@ describe("HostsView: the context menu of a host", () => {
     expect(opened()).toEqual(["terminal:h-db-primary"]);
   });
 
-  it("closes on a click elsewhere, and opens none on the empty part of the list or on the header", () => {
+  it("closes on a click elsewhere and opens the columns menu only in the header", () => {
     renderHosts();
     fireEvent.contextMenu(rowOf("web-01"));
     fireEvent.pointerDown(screen.getByRole("complementary"));
@@ -526,7 +526,7 @@ describe("HostsView: the context menu of a host", () => {
     fireEvent.contextMenu(document.querySelector(".filler")!);
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.contextMenu(screen.getAllByRole("columnheader")[0]);
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("menu", { name: "Columns" })).toBeInTheDocument();
   });
 
   it("leaves Open Files out for a host that is not reached over SSH", () => {

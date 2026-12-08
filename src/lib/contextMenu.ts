@@ -13,6 +13,8 @@ export interface MenuAction {
   keys?: string;
   /** Listed but grey: it cannot be done now. */
   disabled?: boolean;
+  /** When set, the action is a checkbox in the menu. */
+  checked?: boolean;
   /** It destroys something: written in red. */
   danger?: boolean;
 }

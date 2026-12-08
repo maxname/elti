@@ -7,6 +7,8 @@ description: "保存的命令：输入到最前面的会话中，或同时在多
 
 ![代码片段：“Reload nginx”在 web-01 和 web-02 上运行，运行前会询问。](../../../../assets/screens/zh/snippets.webp)
 
+要调整列宽或选择要显示的列，请参阅[列设置](/zh/docs/hosts/#列设置)。
+
 ## 新建代码片段
 
 **新建代码片段** 需要填写：

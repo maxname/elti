@@ -20,7 +20,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import {
@@ -58,8 +57,8 @@ import { ParameterDefinitions, RecipeSteps, SavedRecipeResult } from "./SnippetP
 import { chosenHosts, hostsInOrder, lastRunCell, lastRunLine, runLabel, runPlan, runsOn, toggleHost } from "./snippets";
 
 const COLUMNS = {
-  name: { label: "snippets.columns.name", flex: "1 1 190px" },
-  command: { label: "snippets.columns.command", flex: "2.2 1 260px" },
+  name: { label: "snippets.columns.name", flex: "1.3 1 175px", min: 105 },
+  command: { label: "snippets.columns.command", flex: "1.7 1 220px", min: 114 },
   runsOn: { label: "snippets.columns.runsOn", width: 140 },
   lastRun: { label: "snippets.columns.lastRun", width: 126, align: "right" },
 } satisfies Record<string, Column>;
@@ -175,8 +174,9 @@ export function SnippetsView() {
               const target = byId(id);
               if (target) menu.open(target.name, at, snippetMenu(actionsOf(target)), keyboard);
             }}
-            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
-            minWidth={600}
+            table="snippets"
+            columns={Object.values(COLUMNS)}
+            sort={sort}
             focusOnMount
             empty={
               snippets.length === 0 ? (
@@ -204,11 +204,11 @@ export function SnippetsView() {
                 onSelect={() => setSelected(s.id)}
                 onActivate={() => start(s)}
               >
-                <Cell column={COLUMNS.name} row>
+                <Cell column={COLUMNS.name} title={s.name} row>
                   <span data-clip className="truncate font-medium">{s.name}</span>
                   {s.askBeforeRunning && <Tag>{t("snippets.asksFirst")}</Tag>}
                 </Cell>
-                <Cell column={COLUMNS.command} clip className="r2 font-mono text-[12px]">
+                <Cell column={COLUMNS.command} clip title={s.script.trim()} className="r2 font-mono text-[12px]">
                   {s.script.trim().split("\n", 1)[0]}
                 </Cell>
                 <RunsOnCell snippet={s} hosts={hosts} />
