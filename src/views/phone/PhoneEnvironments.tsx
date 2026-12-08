@@ -3,12 +3,15 @@
 // the containers on the saved hosts, a group for each host's engine, or a
 // row to look for them; and the profiles of one's own last. iOS lets no app
 // start a shell, and says so at the top. A tap opens a session; the info button opens
-// its details on a page of their own.
+// its details on a page of their own; a long press lists what can be done
+// with it, and a swipe to the left shows Edit and Hide (a found one) or
+// Delete (one's own, after asking).
 
-import { Box, RotateCw, Search, Smartphone, SquareTerminal } from "lucide-react";
+import { Box, EyeOff, Pencil, RotateCw, Search, Smartphone, SquareTerminal, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useContextMenu } from "../../components/ContextMenu";
 import { Button, Confirm, HostMark } from "../../components/ui";
 import { type EnvironmentProfile, type Id, api } from "../../lib/api";
 import { hostColor } from "../../lib/colors";
@@ -25,8 +28,8 @@ import {
 } from "../../lib/environments";
 import { errorText } from "../../lib/errors";
 import { allPanes, notifyError, useStore } from "../../lib/store";
-import { ContainerDetails, ProfileDetails, ProfileSheet, change, engineProblem } from "../EnvironmentsView";
-import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhoneNote, PhoneRow, PhoneSearch, PhoneState, matches } from "./parts";
+import { ContainerDetails, ProfileDetails, ProfileSheet, change, engineProblem, profileActions, profileMenu } from "../EnvironmentsView";
+import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhoneNote, PhoneRow, PhoneSearch, PhoneState, matches, swipeActions } from "./parts";
 
 export function PhoneEnvironments() {
   const list = useStore((s) => s.environments);
@@ -73,8 +76,43 @@ export function PhoneEnvironments() {
   const keys = newTabKeys(false);
   const profile = list?.profiles.find((p) => p.id === shown) ?? null;
 
+  // The same actions as on a computer (a phone has no split: its sessions are pages).
+  const menu = useContextMenu();
+  const actionsOf = (target: EnvironmentProfile) =>
+    profileActions(target, target.id === defaultId, keys, {
+      open: (p) => openEnvironment(p.id),
+      split: (p) => openEnvironment(p.id),
+      edit: setEditing,
+      useForNewTabs: (p) => void change(() => api.profileSetDefault(p.id)),
+      hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
+      forget: setDeleting,
+    });
+  /** What a long press and a swipe give a row. */
+  const rowActions = (target: EnvironmentProfile) => {
+    const actions = actionsOf(target);
+    const found = !!target.foundKey && !target.missing;
+    return {
+      onLongPress: (at: { x: number; y: number }) =>
+        menu.open(
+          target.name,
+          at,
+          profileMenu(target, actions).filter((entry) => entry !== actions.split),
+        ),
+      swipe: {
+        name: target.name,
+        actions: swipeActions([
+          { action: actions.edit, icon: <Pencil aria-hidden size={20} />, label: t("phone.swipe.edit") },
+          found
+            ? { action: actions.hide, icon: <EyeOff aria-hidden size={20} />, label: t("phone.swipe.hide") }
+            : { action: actions.forget, icon: <Trash2 aria-hidden size={20} />, label: target.foundKey ? t("phone.swipe.forget") : t("phone.swipe.delete") },
+        ]),
+      },
+    };
+  };
+
   const sheets = (
     <>
+      {menu.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -212,6 +250,7 @@ export function PhoneEnvironments() {
                         label={t("phone.environmentList.open", { name: p.name })}
                         onClick={p.missing ? undefined : () => openEnvironment(p.id)}
                         more={{ label: t("common.detailsOf", { name: p.name }), onClick: () => setShown(p.id) }}
+                        {...rowActions(p)}
                       />
                     );
                   }
@@ -232,6 +271,7 @@ export function PhoneEnvironments() {
                       label={t("phone.environmentList.open", { name: p.name })}
                       onClick={p.missing ? undefined : () => openEnvironment(p.id)}
                       more={{ label: t("common.detailsOf", { name: p.name }), onClick: () => setShown(p.id) }}
+                      {...rowActions(p)}
                     />
                   );
                 })}

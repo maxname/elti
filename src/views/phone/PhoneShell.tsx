@@ -1,6 +1,6 @@
 // The main window on a phone: the section in front, and the sections in a
 // bar at the bottom (Hosts, Environments where there are shells, Snippets,
-// Settings). A session takes the whole screen, with Back to the sections;
+// Port Forwarding, Settings). A session takes the whole screen, with Back to the sections;
 // the others stay open behind it, a tap away on the strip over the bar.
 // A phone has no status bar: how the last action went is said in a strip at
 // the bottom of the page in front (components/Notice.tsx).
@@ -10,7 +10,7 @@
 // The sheets the desktop has come up as pages of their own.
 
 import { listen } from "@tauri-apps/api/event";
-import { ChevronLeft, Code, Server, Settings as SettingsIcon, SquareTerminal, X } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, Code, Server, Settings as SettingsIcon, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -23,19 +23,25 @@ import { type PhoneSection, phoneSections, usePhoneViewport } from "../../lib/la
 import { currentOs } from "../../lib/platform";
 import { HOME, type Tab, allPanes, tabColor, tabTitle, useStore } from "../../lib/store";
 import { FilesView } from "../FilesView";
+import { ForwardsView } from "../ForwardsView";
 import { SnippetRunView } from "../SnippetRunView";
 import { PhoneEnvironments } from "./PhoneEnvironments";
 import { PhoneHosts } from "./PhoneHosts";
-import { PhoneSettings } from "./PhoneSettings";
+import { PhoneSettings, type SettingsPage } from "./PhoneSettings";
 import { PhoneSnippets } from "./PhoneSnippets";
 import { PhoneTerminal } from "./PhoneTerminal";
+import { type PhonePage, PhonePageContext } from "./parts";
 
 const ICONS: Record<PhoneSection, typeof Server> = {
   hosts: Server,
   environments: SquareTerminal,
   snippets: Code,
+  forwards: ArrowLeftRight,
   settings: SettingsIcon,
 };
+
+/** Port Forwarding as a section: its list under a large title, with no Back. */
+const SECTION_PAGE: PhonePage = { root: true };
 
 /**
  * `ready` once the core has said what it can do; `failure` instead of
@@ -69,8 +75,9 @@ function Shell({
   const activeTab = useStore((s) => s.activeTab);
   const sections = phoneSections(info?.capabilities);
   const [chosen, setChosen] = useState<PhoneSection>("hosts");
-  // Settings asked for from elsewhere comes up afresh, on its list.
+  // Settings asked for from elsewhere comes up afresh, on its list, or on the page asked for.
   const [settingsKey, setSettingsKey] = useState(0);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const section = sections.includes(chosen) ? chosen : sections[0];
   const inSession = activeTab !== HOME && tabs.some((tab) => tab.id === activeTab);
   const terminalInFront = tabs.some((tab) => tab.id === activeTab && tab.kind === "terminal");
@@ -82,6 +89,7 @@ function Shell({
     let stop: (() => void) | undefined;
     void listen("show-settings", () => {
       setChosen("settings");
+      setSettingsPage(null);
       setSettingsKey((key) => key + 1);
       useStore.getState().activate(HOME);
     }).then((unlisten) => (live ? (stop = unlisten) : unlisten()));
@@ -91,15 +99,38 @@ function Shell({
     };
   }, []);
 
+  // A section asked for from elsewhere (the palette's Go to Port Forwarding,
+  // an error's Show in Known Hosts, a rule saved from a pod): it comes in
+  // front, each time it is asked for, also when the store already had it
+  // (Settings is not a section of the store's, so the one before it stays
+  // there). Keys and Known Hosts are pages of Settings here.
+  const askedTimes = useStore((s) => s.sectionAsked);
+  const heard = useRef(askedTimes);
+  useEffect(() => {
+    if (heard.current === askedTimes) return;
+    heard.current = askedTimes;
+    const asked = useStore.getState().section;
+    if (asked === "keys" || asked === "knownHosts") {
+      setChosen("settings");
+      setSettingsPage(asked);
+      setSettingsKey((key) => key + 1);
+    } else setChosen(asked);
+  }, [askedTimes]);
+
   // The store's section follows, for what the views read of it.
   useEffect(() => {
     const store = useStore.getState();
-    if ((section === "hosts" || section === "environments" || section === "snippets") && store.section !== section) store.setSection(section);
+    if (section !== "settings" && store.section !== section) store.setSection(section);
   }, [section]);
 
   const choose = (next: PhoneSection) => {
-    if (next === section && next === "settings") setSettingsKey((key) => key + 1);
+    if (next === "settings") {
+      setSettingsPage(null);
+      if (next === section) setSettingsKey((key) => key + 1);
+    }
     setChosen(next);
+    // What was searched for in one section (Port Forwarding keeps it in the store) is not searched for in the next.
+    if (next !== section) useStore.getState().setQuery("");
     useStore.getState().activate(HOME);
   };
 
@@ -135,7 +166,12 @@ function Shell({
                   {section === "hosts" && <PhoneHosts />}
                   {section === "environments" && <PhoneEnvironments />}
                   {section === "snippets" && <PhoneSnippets />}
-                  {section === "settings" && <PhoneSettings key={settingsKey} />}
+                  {section === "forwards" && (
+                    <PhonePageContext.Provider value={SECTION_PAGE}>
+                      <ForwardsView />
+                    </PhonePageContext.Provider>
+                  )}
+                  {section === "settings" && <PhoneSettings key={settingsKey} initial={settingsPage} />}
                 </Layer>
                 {tabs.filter((tab) => tab.kind !== "kubeLogs").map((tab) => {
                   const active = !locked && activeTab === tab.id;

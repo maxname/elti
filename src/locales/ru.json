@@ -3419,6 +3419,7 @@
     "hosts": "Хосты",
     "environments": "Окружения",
     "snippets": "Сниппеты",
+    "forwards": "Проброс",
     "settings": "Настройки",
     "sessions_one": "{{count}} сеанс",
     "sessions_few": "{{count}} сеанса",
@@ -3426,6 +3427,14 @@
     "sessions_other": "{{count}} сеанса",
     "search": "Поиск",
     "backTo": "Назад: {{page}}",
+    "swipe": {
+      "of": "{{name}}: {{action}}",
+      "edit": "Изменить",
+      "files": "Файлы",
+      "delete": "Удалить",
+      "hide": "Скрыть",
+      "forget": "Забыть"
+    },
     "hostList": {
       "empty": "Добавьте сервер — касание подключит к нему.",
       "connect": "Подключиться к {{host}}",

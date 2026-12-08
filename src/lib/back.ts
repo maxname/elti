@@ -60,7 +60,8 @@ export function goBack(): boolean {
 }
 
 /** How far in from the left edge a swipe back starts, and how far it must go. */
-const EDGE = 24;
+export const BACK_EDGE = 24;
+const EDGE = BACK_EDGE;
 const DISTANCE = 64;
 
 /**

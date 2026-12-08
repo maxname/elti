@@ -240,10 +240,12 @@ describe("colours", () => {
 
   it("name only tokens that are there", () => {
     // Custom properties a rule or a component sets for itself, and Tailwind's own;
-    // the phone's safe areas and the height the keyboard leaves (`.phone`, src/lib/layout.ts).
+    // the phone's safe areas and the height the keyboard leaves (`.phone`, src/lib/layout.ts);
+    // how far a swiped row has gone and how wide its actions are (`.phone-swipe`, src/views/phone/parts.tsx).
     const local = new Set([
       "--lamp", "--i2", "--i3", "--tag-ring", "--btn-ring", "--under", "--row",
       "--phone-height", "--safe-top", "--safe-right", "--safe-bottom", "--safe-left",
+      "--swipe", "--swipe-width",
       "--track-width", "--track-height", "--thumb-inset", "--thumb-on-inset", "--thumb-size", "--thumb-on-size",
     ]);
     const named = new Set<string>();

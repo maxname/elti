@@ -70,6 +70,8 @@
   /* The accent as an ink: an icon drawn in it (the app's mark, the section in front). */
   --color-accent-ink: #e8703c;
   --color-on-accent: #16131a;
+  /* Words on a ground of the bad state's colour (Delete behind a swiped row on a phone). */
+  --color-on-bad: #16131a;
   /* State inks: words and icons. */
   --color-good: #5fd08a;
   --color-warn: #e9c063;
@@ -218,6 +220,7 @@
   --color-good: #166b3d;
   --color-warn: #78580d;
   --color-bad: #ae2942;
+  --color-on-bad: #fff;
   --color-lamp-good: #1f9a58;
   --color-lamp-warn: #a87b12;
   --color-lamp-bad: #cf3350;
@@ -407,6 +410,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* On the narrowest phones (320 pt) the longest title, "Проброс портов", is whole beside its +. */
+  @media (max-width: 359px) {
+    .phone-head h1 {
+      font-size: 28px;
+    }
+  }
   .phone-action {
     display: flex;
     flex: none;
@@ -525,6 +534,57 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A row that slides to the left under a finger (src/lib/swipe.ts): its
+     actions stand at its right edge and show as far as the row has gone.
+     Up and down the web view scrolls by itself; across is the row's. */
+  .phone-swipe {
+    position: relative;
+    touch-action: pan-y;
+  }
+  .phone-swipe-face {
+    transform: translateX(var(--swipe, 0px));
+    transition: transform var(--t-arrive) var(--ease-arrive);
+  }
+  .phone-swipe-actions {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: flex;
+    width: var(--swipe-width);
+    /* Shown from the right as far as the row has gone; the rest is neither drawn nor pressed. */
+    clip-path: inset(0 0 0 calc(100% + var(--swipe, 0px)));
+    transition: clip-path var(--t-arrive) var(--ease-arrive);
+  }
+  .phone-swipe[data-swipe="dragging"] > .phone-swipe-face,
+  .phone-swipe[data-swipe="dragging"] > .phone-swipe-actions {
+    transition: none;
+  }
+  .phone-swipe-action {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 4px;
+    background: var(--color-float);
+    box-shadow: inset 1px 0 0 var(--color-hair), inset 0 -1px 0 var(--color-hair);
+    color: var(--color-ink);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+  }
+  .phone-swipe-action:active {
+    background: var(--color-idle);
+  }
+  /* Delete: the state's own red under the words, dark on the pale red of the dark set, white on the deep red of the light one. */
+  .phone-swipe-danger {
+    background: var(--color-bad);
+    color: var(--color-on-bad);
+  }
+  .phone-swipe-danger:active {
+    background: linear-gradient(var(--press-shade), var(--press-shade)), var(--color-bad);
+  }
   /* What a list says about itself: a grey line with an icon, between groups. */
   .phone-note {
     display: flex;
@@ -599,10 +659,13 @@
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);
   }
+  /* Each as wide as its name and an equal share of what is left: five fit a
+     320 pt screen with every name whole (Environments, Forwarding), where
+     equal fifths would cut the longest. */
   .phone-tab {
     display: flex;
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: 44px;
     min-height: 49px;
     flex-direction: column;
     align-items: center;
@@ -2479,7 +2542,9 @@
     opacity: 0.12;
   }
   .switch::before,
-  .gr-tri {
+  .gr-tri,
+  .phone-swipe-face,
+  .phone-swipe-actions {
     transition: none;
   }
   /* The segment's face fades in where it is instead of the thumb sliding there. */

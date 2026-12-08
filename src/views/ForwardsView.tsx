@@ -1,6 +1,6 @@
 // Port forwarding: the rules as a table, the selected rule and its route on the right.
 
-import { Laptop, PanelRight, Plus, Server, ShipWheel, TriangleAlert } from "lucide-react";
+import { Laptop, PanelRight, Pencil, Plus, Server, ShipWheel, Trash2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -54,7 +54,7 @@ import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { actionLabel, errorText, remedies } from "../lib/errors";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
-import { PhoneEmpty, PhoneListPage, PhoneRow, usePhonePage } from "./phone/parts";
+import { PhoneEmpty, PhoneListPage, PhoneRow, swipeActions, usePhonePage } from "./phone/parts";
 import { KubeForwardSheet } from "./KubeForwardSheet";
 
 const COLUMNS = {
@@ -347,6 +347,14 @@ export function ForwardsView() {
                     </>
                   }
                   more={{ label: t("forwards.theRule", { name: forward.label }), onClick: () => setSelected(forward.id), navigation: true }}
+                  onLongPress={(at) => menu.open(forward.label, at, forwardMenu(actionsOf({ forward, host })))}
+                  swipe={{
+                    name: forward.label,
+                    actions: swipeActions([
+                      { action: actionsOf({ forward, host }).edit, icon: <Pencil aria-hidden size={20} />, label: t("phone.swipe.edit") },
+                      { action: actionsOf({ forward, host }).remove, icon: <Trash2 aria-hidden size={20} />, label: t("phone.swipe.delete") },
+                    ]),
+                  }}
                 />
               );
             })

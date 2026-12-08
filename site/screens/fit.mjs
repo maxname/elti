@@ -116,6 +116,7 @@ export const SCENES = {
   menubar: MENU_BAR,
   "phone-hosts": PHONE,
   "phone-host-search": PHONE,
+  "phone-hosts-swipe": PHONE,
   "phone-terminal": PHONE,
   "phone-journal": PHONE,
   "phone-journal-entry": PHONE,

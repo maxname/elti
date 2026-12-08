@@ -31,10 +31,10 @@ describe("chooseShell", () => {
 describe("phoneSections", () => {
   it("has Environments where the core lists them", () => {
     // Everywhere now: on iOS, the containers on the saved hosts.
-    expect(phoneSections({ environments: true })).toEqual(["hosts", "environments", "snippets", "settings"]);
+    expect(phoneSections({ environments: true })).toEqual(["hosts", "environments", "snippets", "forwards", "settings"]);
     // A core from before them.
-    expect(phoneSections({ environments: false })).toEqual(["hosts", "snippets", "settings"]);
+    expect(phoneSections({ environments: false })).toEqual(["hosts", "snippets", "forwards", "settings"]);
     // Before the core has answered, nothing is promised.
-    expect(phoneSections(null)).toEqual(["hosts", "snippets", "settings"]);
+    expect(phoneSections(null)).toEqual(["hosts", "snippets", "forwards", "settings"]);
   });
 });

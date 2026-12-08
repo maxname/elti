@@ -3135,11 +3135,20 @@
     "hosts": "Hosts",
     "environments": "Environments",
     "snippets": "Snippets",
+    "forwards": "Forwarding",
     "settings": "Settings",
     "sessions_one": "{{count}} session",
     "sessions_other": "{{count}} sessions",
     "search": "Search",
     "backTo": "Back to {{page}}",
+    "swipe": {
+      "of": "{{name}}: {{action}}",
+      "edit": "Edit",
+      "files": "Files",
+      "delete": "Delete",
+      "hide": "Hide",
+      "forget": "Forget"
+    },
     "hostList": {
       "empty": "Add a server, and a tap on it connects.",
       "connect": "Connect to {{host}}",

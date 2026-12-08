@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Fact, InspectorSection } from "../components/panes";
-import { useLayerActive } from "../components/ui";
+import { cx, useLayerActive } from "../components/ui";
 import { api, type HostSample, type Id } from "../lib/api";
 import { locale, t } from "../lib/i18n";
 
@@ -80,7 +80,13 @@ function diskWarning(sample: HostSample): boolean {
   return (sample.disk?.percent ?? 0) > 90;
 }
 
-export function MonitorLine({ sample }: { sample: HostSample }) {
+/**
+ * A host's load, memory, disk and uptime in one line. `compact` is the
+ * phone's: without the uptime, which a 320 pt row has no room for, and
+ * breaking only between the figures, never inside one ("ОЗУ 63 %" stays
+ * whole). The disk alone is in the warning colour when it is nearly full.
+ */
+export function MonitorLine({ sample, compact }: { sample: HostSample; compact?: boolean }) {
   const { t } = useTranslation();
   const v = values(sample);
   const load = t("hosts.monitor.summaryLoad", { value: v.load });
@@ -88,13 +94,22 @@ export function MonitorLine({ sample }: { sample: HostSample }) {
   const disk = t("hosts.monitor.summaryDisk", { value: v.disk });
   const uptime = t("hosts.monitor.summaryUptime", { value: v.uptime });
   const warning = diskWarning(sample);
+  const diskPart = (
+    <span className={cx(warning && "text-warn", compact && "whitespace-nowrap")}>
+      {warning && <span role="img" aria-label={t("hosts.monitor.warning")}>⚠ </span>}
+      {disk}
+    </span>
+  );
+  if (compact) {
+    return (
+      <span className="block font-sans text-[12px] leading-4 text-ink2" title={[load, memory, disk, uptime].join(" · ")}>
+        <span className="whitespace-nowrap">{load} ·</span> <span className="whitespace-nowrap">{memory} ·</span> {diskPart}
+      </span>
+    );
+  }
   return (
     <span className="block text-[11px] leading-4 text-ink2" title={[load, memory, disk, uptime].join(" · ")}>
-      {load} · {memory} ·{" "}
-      <span className={warning ? "text-warn" : undefined}>
-        {warning && <span role="img" aria-label={t("hosts.monitor.warning")}>⚠ </span>}
-        {disk}
-      </span>
+      {load} · {memory} · {diskPart}
       {" · "}{uptime}
     </span>
   );

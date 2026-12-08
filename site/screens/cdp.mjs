@@ -71,6 +71,8 @@ export async function launch(chrome = process.env.CHROME) {
       });
       return {
         errors,
+        /** Any other command of the protocol, for this page (touches: Input.dispatchTouchEvent). */
+        call,
         async goto(url, settle = 1500) {
           const loaded = new Promise((resolve) => {
             const listener = (m) => {

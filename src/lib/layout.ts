@@ -42,15 +42,17 @@ export function useShell(os: Os): Shell {
 }
 
 /** The sections of the phone shell's bottom bar. */
-export type PhoneSection = "hosts" | "environments" | "snippets" | "settings";
+export type PhoneSection = "hosts" | "environments" | "snippets" | "forwards" | "settings";
 
 /**
  * The sections there are on this system: Environments where the core lists
  * them (everywhere now: on iOS, the containers on the saved hosts), not with a
- * core from before them.
+ * core from before them. Port Forwarding is a section, not a page of
+ * Settings: tunnels are switched on and off every day. Five at the most,
+ * which is as many as a bar 320 pt wide has room to name.
  */
 export function phoneSections(capabilities: Pick<Capabilities, "environments"> | null | undefined): PhoneSection[] {
-  return capabilities?.environments ? ["hosts", "environments", "snippets", "settings"] : ["hosts", "snippets", "settings"];
+  return capabilities?.environments ? ["hosts", "environments", "snippets", "forwards", "settings"] : ["hosts", "snippets", "forwards", "settings"];
 }
 
 /** More than this much of the layout hidden at the bottom: the keyboard is up. */
