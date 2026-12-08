@@ -2237,9 +2237,15 @@
   min-width: 44px;
   min-height: 44px;
 }
+.phone-settings .sync-device-summary,
+.phone-settings .terminal-settings-sample {
+  overflow-wrap: anywhere;
+}
+.phone-settings .sync-device-summary {
+  white-space: normal;
+}
 .phone-settings .terminal-settings-sample {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .switch[data-mobile] {

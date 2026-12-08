@@ -87,8 +87,15 @@ export function PhoneNav({ back, onBack, title, children, compact }: { back: str
 }
 
 /** The name of a pushed page, in its bar. */
-export function PhoneNavTitle({ children }: { children: ReactNode }) {
-  return <h1 className="max-w-full truncate text-[17px] leading-[22px] font-semibold">{children}</h1>;
+export function PhoneNavTitle({ children, wrap = false }: { children: ReactNode; wrap?: boolean }) {
+  return (
+    <h1 className={cx(
+      "max-w-full truncate text-[17px] leading-[22px] font-semibold",
+      wrap && "max-[360px]:wrap-anywhere max-[360px]:text-center max-[360px]:whitespace-normal",
+    )}>
+      {children}
+    </h1>
+  );
 }
 
 /** The scrolling part of a page. */
@@ -258,7 +265,7 @@ export function PhoneListPage({
   }
   return (
     <>
-      <PhoneNav back={page.back} onBack={page.onBack} title={<PhoneNavTitle>{title}</PhoneNavTitle>}>
+      <PhoneNav back={page.back} onBack={page.onBack} title={<PhoneNavTitle wrap>{title}</PhoneNavTitle>}>
         {action && (
           <button type="button" className="phone-action" aria-label={action.label} onClick={action.onClick}>
             <Plus size={24} style={{ strokeWidth: 2 }} />

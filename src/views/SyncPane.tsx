@@ -309,7 +309,7 @@ function DeviceList({ devices, onRemove }: { devices: SyncDevice[]; onRemove(dev
                 {device.name}
                 {device.thisDevice && <span className="text-ink3"> · {t("settings.sync.devices.thisOne")}</span>}
               </span>
-              <span className="truncate text-[11px] leading-[14px] text-ink3">
+              <span className="sync-device-summary truncate text-[11px] leading-[14px] text-ink3">
                 {platformName(device.platform)} · {deviceSeen(device.lastSyncAt)}
               </span>
             </span>
