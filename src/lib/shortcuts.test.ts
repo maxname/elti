@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import en from "../locales/en.json";
-import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, ariaShortcut, ariaShortcutText, chordKeys, chordsOf, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
+import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, accelerator, ariaShortcut, ariaShortcutText, chordKeys, chordsOf, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
 
 // node:fs by a computed name, as in csp.test.ts: the app's types know no Node.
 const { readFileSync } = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
@@ -97,7 +97,8 @@ describe("the shortcuts", () => {
 
   it("size the terminal's text with plus, minus and zero", () => {
     expect(isShortcut(key("Equal", { metaKey: true }, "="), "fontBigger", true)).toBe(true);
-    expect(isShortcut(key("Equal", { metaKey: true, shiftKey: true }, "+"), "fontBigger", true)).toBe(true);
+    // With Shift the plus key sizes the whole interface, not the terminal's text.
+    expect(isShortcut(key("Equal", { metaKey: true, shiftKey: true }, "+"), "fontBigger", true)).toBe(false);
     expect(isShortcut(key("NumpadAdd", { ctrlKey: true }, "+"), "fontBigger", false)).toBe(true);
     expect(isShortcut(key("Minus", { ctrlKey: true }, "-"), "fontSmaller", false)).toBe(true);
     expect(isShortcut(key("Digit0", { ctrlKey: true }), "fontReset", false)).toBe(true);
@@ -107,6 +108,54 @@ describe("the shortcuts", () => {
     expect(shortcutText("fontBigger", true)).toBe("⌘+");
     expect(shortcutText("fontSmaller", false)).toBe("Ctrl+−");
     expect(chordKeys(chordsOf("fontReset", false)[0], false)).toEqual(["Ctrl", "0"]);
+  });
+
+  it("size the whole interface with the same three keys and Shift, and neither takes the other's", () => {
+    const sizes = ["fontBigger", "fontSmaller", "fontReset", "zoomIn", "zoomOut", "zoomReset", "goToTab"] as const;
+    for (const mac of [true, false]) {
+      const held = mac ? { metaKey: true } : { ctrlKey: true };
+      const withShift = { ...held, shiftKey: true };
+      expect(whichShortcut(key("Equal", held, "="), sizes, mac)).toBe("fontBigger");
+      expect(whichShortcut(key("Minus", held, "-"), sizes, mac)).toBe("fontSmaller");
+      expect(whichShortcut(key("Digit0", held), sizes, mac)).toBe("fontReset");
+      expect(whichShortcut(key("Equal", withShift, "+"), sizes, mac)).toBe("zoomIn");
+      expect(whichShortcut(key("Minus", withShift, "_"), sizes, mac)).toBe("zoomOut");
+      expect(whichShortcut(key("Digit0", withShift, ")"), sizes, mac)).toBe("zoomReset");
+      // The digits that go to a tab are 1 to 9, with the same keys held elsewhere.
+      expect(whichShortcut(key("Digit1", mac ? held : withShift, "1"), sizes, mac)).toBe("goToTab");
+    }
+    expect(shortcutText("zoomIn", true)).toBe("⇧⌘+");
+    expect(shortcutText("zoomOut", false)).toBe("Ctrl+Shift+−");
+    expect(shortcutText("zoomReset", true)).toBe("⇧⌘0");
+  });
+
+  it("have no chord that two of them answer to where both are heard", () => {
+    // Shortcuts of one group are heard in one place; "everywhere" is heard with each of the others.
+    const said = (chord: Chord) => chord.keys.map((code) => [chord.meta && "meta", chord.ctrl && "ctrl", chord.alt && "alt", chord.shift && "shift", code].filter(Boolean).join("+"));
+    // One key by design: Return opens, ⌘F finds in a terminal and in a list, Esc closes or clears, the arrows move.
+    const shared = new Set(["Enter", "Escape", "ArrowUp", "ArrowDown", "Home", "End", "Backspace", "Delete", "meta+KeyF", "meta+Enter", "ctrl+Enter", "meta+ArrowUp", "meta+ArrowDown", "ctrl+ArrowUp", "ctrl+ArrowDown", "meta+Click", "ctrl+Click", "shift+ArrowUp", "shift+ArrowDown", "shift+Click", "meta+Backspace", "ctrl+Backspace"]);
+    for (const mac of [true, false]) {
+      const taken = new Map<string, ShortcutId>();
+      for (const id of ids) {
+        const group = SHORTCUTS[id].group;
+        if (group !== "everywhere" && group !== "terminal") continue;
+        for (const chord of chordsOf(id, mac)) {
+          for (const keys of said(chord)) {
+            if (shared.has(keys)) continue;
+            expect({ keys, mac, first: taken.get(keys), second: taken.has(keys) ? id : undefined }).toEqual({ keys, mac, first: undefined, second: undefined });
+            taken.set(keys, id);
+          }
+        }
+      }
+    }
+  });
+
+  it("are written as the menu bar reads an accelerator", () => {
+    expect(accelerator(chordsOf("splitRight", true)[0])).toBe("Cmd+KeyD");
+    expect(accelerator(chordsOf("clearTerminal", true)[0])).toBe("Cmd+Alt+KeyK");
+    expect(accelerator(chordsOf("lockVault", true)[0])).toBe("Cmd+Ctrl+KeyL");
+    expect(accelerator(chordsOf("zoomIn", true)[0])).toBe("Cmd+Shift+Equal");
+    expect(accelerator(chordsOf("nextTab", true)[0])).toBe("Cmd+Shift+BracketRight");
   });
 
   it("match a letter by what it types, too", () => {

@@ -85,6 +85,8 @@ export interface Settings {
     askBeforeQuitting: boolean;
     /** Look for a newer version when Elti starts and once a day. */
     checkUpdates: boolean;
+    /** The size of the whole interface on a computer, in percent (src/lib/uiScale.ts); absent from a core before it. */
+    uiScale?: number;
   };
   terminal: {
     /** A key of `TERMINAL_FONTS`. */
@@ -352,6 +354,7 @@ export const DEFAULT_SETTINGS: Settings = {
     askBeforeClosingTab: true,
     askBeforeQuitting: true,
     checkUpdates: true,
+    uiScale: 100,
   },
   terminal: {
     font: "jetbrains-mono",
@@ -703,6 +706,19 @@ export interface ForwardInput {
 }
 
 /** A terminal tab of the main window, as the menu bar item's panel lists it. */
+/** One line of the View or Help menu of the macOS menu bar (src/lib/commands.ts makes them, src-tauri/src/menu_commands.rs reads them). */
+export type MenuEntry =
+  | { kind: "item"; id: string; label: string; accelerator?: string }
+  | { kind: "separator" }
+  /** The system's own Enter Full Screen. */
+  | { kind: "fullScreen"; label: string };
+
+/** The View and Help menus, as the main window says them. */
+export interface MenuSpec {
+  view: { title: string; items: MenuEntry[] };
+  help: { title: string; items: MenuEntry[] };
+}
+
 export interface TraySession {
   tabId: string;
   title: string;
@@ -1165,6 +1181,12 @@ export const api = {
   windowSystemMenu: (x: number, y: number) => invoke<void>("window_system_menu", { x, y }),
   vaultLocation: () => invoke<VaultLocation>("vault_location"),
   /** The terminal tabs the menu bar item's panel lists; it reads the vault itself, again when this is said. */
+  /** The View and Help menus of the macOS menu bar; nothing happens elsewhere. */
+  menuCommands: (spec: MenuSpec) => invoke<void>("menu_commands", { spec }),
+  /** Draws this window's page at `percent` of its size (90 to 125); the window's smallest size follows. */
+  windowScale: (percent: number) => invoke<void>("window_scale", { percent }),
+  /** Puts this window on the whole screen, or back. */
+  windowFullScreen: () => invoke<void>("window_full_screen"),
   trayUpdate: (sessions: TraySession[]) => invoke<void>("tray_update", { sessions }),
   /** The menu bar item's panel: the sessions the main window last said were open. */
   traySessions: () => invoke<TraySession[]>("tray_sessions"),

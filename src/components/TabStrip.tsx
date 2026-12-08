@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { ALL_OF_IT } from "../lib/api";
 import { hostColor } from "../lib/colors";
+import { onAllTabs } from "../lib/commands";
 import { hostOfEngine } from "../lib/environments";
 import { enumerate, t } from "../lib/i18n";
 import { reducedMotion } from "../lib/motion";
@@ -174,6 +175,8 @@ export function TabStrip() {
   const all = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
   const closeList = useCallback(() => setList(false), []);
+  // View › Show All Tabs and the palette ask for the list too, whether or not the strip is full.
+  useEffect(() => onAllTabs(() => setList(true)), []);
   const os = useOs();
   const mac = os === "macos";
   const { t } = useTranslation();
@@ -424,7 +427,8 @@ export function TabList({ anchor, onClose }: { anchor: RefObject<HTMLElement | n
 
   // Under its button, its right edge on the button's.
   useLayoutEffect(() => {
-    const button = anchor.current?.getBoundingClientRect();
+    // Without its button (the strip has room for every tab) it hangs from the end of the strip.
+    const button = (anchor.current ?? document.querySelector<HTMLElement>("nav.tabs"))?.getBoundingClientRect();
     if (button) setPlace({ top: button.bottom + 2, right: Math.max(4, window.innerWidth - button.right) });
   }, [anchor]);
   const placed = place !== null;

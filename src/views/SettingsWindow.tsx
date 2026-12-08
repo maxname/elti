@@ -32,8 +32,10 @@ import { formatNumber, tildePath } from "../lib/format";
 import { type LanguageSetting, punctuation, t as translate } from "../lib/i18n";
 import { currentOs, drawsWindowButtons, hasTray, isPhone, onThisMachine } from "../lib/platform";
 import { applyLock, biometryOf, idleChoices, idleLabel, importLine, isLockShortcut, lockLine, lockMoment, unlock, useLock, watchUse } from "../lib/lock";
-import { isShortcut, shortcutText } from "../lib/shortcuts";
+import { commandOf, runCommand, useCommands } from "../lib/commands";
+import { isShortcut, shortcutText, whichShortcut } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
+import { UI_SCALES, uiScale } from "../lib/uiScale";
 import {
   MATCHING,
   MATCH_APPEARANCE,
@@ -51,6 +53,7 @@ import { type LastCheck, type UpdatePhase, checkForUpdate, installUpdate, useUpd
 import { ACCOUNT } from "../lib/features";
 import { TeamPane } from "./TeamPane";
 import { AccountPane } from "./AccountPane";
+import { ShortcutsSheet } from "./ShortcutsSheet";
 import { SyncPane } from "./SyncPane";
 import { ExportSheet, ImportSheet, PasswordSheet, UnlockSheet, pickExport } from "./VaultSheets";
 
@@ -101,6 +104,14 @@ export function SettingsWindow() {
     keep(listen<Settings>("settings-changed", (event) => useStore.getState().receiveSettings(event.payload)));
     // Cmd+W comes from the menu bar to every window; this one closes when it is in front.
     keep(listen<string>("menu", (event) => event.payload === "close-tab" && document.hasFocus() && void getCurrentWindow().close()));
+    // A command of View or Help, sent here because this window is in front: it does what it can
+    // (the size of the interface, the shortcuts, the links of Help).
+    keep(
+      listen<string>("menu", (event) => {
+        const command = commandOf(event.payload);
+        if (command) runCommand(command.id, "settings");
+      }),
+    );
     // The vault changes in the main window; what this one shows of it is read again on coming forward.
     keep(getCurrentWindow().onFocusChanged(({ payload: focused }) => focused && void useStore.getState().refreshVault()));
     keep(listen<VaultLock>("vault-lock", (event) => applyLock(event.payload, "settings")));
@@ -152,6 +163,17 @@ export function SettingsWindow() {
         event.preventDefault();
         void getCurrentWindow().close();
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mac]);
+
+  // The size of the interface from the keyboard here too: Ctrl+Shift with + − 0, and ⇧⌘ on a
+  // Mac until the View menu is up and carries them.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const zoom = whichShortcut(event, ["zoomIn", "zoomOut", "zoomReset"], mac);
+      if (zoom && runCommand(zoom, "settings")) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -224,6 +246,7 @@ export function SettingsWindow() {
       </main>
       {/* Sheets are drawn here, over the whole window. */}
       <div id="overlay" className="pointer-events-none absolute inset-0 z-40" />
+      <ShortcutsSheet />
     </div>
   );
 }
@@ -362,6 +385,31 @@ export function GeneralPane() {
         />
         <Note>{t("settings.general.languageNote")}</Note>
       </Row>
+      {/* A phone follows the system's text size instead. */}
+      {desktop && (
+        <Row label={t("settings.general.uiScale")} htmlFor="set-ui-scale">
+          <Popup id="set-ui-scale" className="!w-[96px] flex-none" value={String(uiScale(g.uiScale))} onChange={(e) => general({ uiScale: uiScale(Number(e.target.value)) })}>
+            {UI_SCALES.map((percent) => (
+              <option key={percent} value={percent}>
+                {t("settings.general.uiScalePercent", { percent })}
+              </option>
+            ))}
+          </Popup>
+          <Note>
+            {t("settings.general.uiScaleNote", {
+              bigger: shortcutText("zoomIn", !!mac),
+              smaller: shortcutText("zoomOut", !!mac),
+              reset: shortcutText("zoomReset", !!mac),
+            })}
+          </Note>
+        </Row>
+      )}
+      {/* The keys are a keyboard's. */}
+      {desktop && (
+        <Row label={t("settings.general.keyboard")}>
+          <Button onClick={() => useCommands.getState().setShortcutsOpen(true)}>{t("settings.general.showShortcuts")}</Button>
+        </Row>
+      )}
       <Rule />
       <Row label={t("settings.general.whenStarts")} htmlFor="set-start">
         <Popup

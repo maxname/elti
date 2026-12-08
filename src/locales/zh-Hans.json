@@ -1455,7 +1455,12 @@
       "installing": "正在安装版本 {{version}}，之后 Elti 将重新启动…",
       "checkFailed": "无法检查更新：{{reason}}",
       "updateNotice": "Elti {{version}} 已发布。",
-      "updateShow": "在设置中显示"
+      "updateShow": "在设置中显示",
+      "uiScale": "界面大小",
+      "uiScalePercent": "{{percent}}%",
+      "uiScaleNote": "可用 {{bigger}} 和 {{smaller}} 从键盘调整，{{reset}} 恢复原大小。终端文字的大小单独设置。",
+      "keyboard": "键盘",
+      "showShortcuts": "键盘快捷键…"
     },
     "terminal": {
       "gallery": {
@@ -2748,6 +2753,9 @@
     "moveTabLeft": "将标签页左移",
     "moveTabRight": "将标签页右移",
     "searchList": "搜索当前列表（主机、代码片段等）",
+    "zoomIn": "放大整个界面",
+    "zoomOut": "缩小整个界面",
+    "zoomReset": "将界面恢复为通常大小",
     "closeSettings": "关闭设置窗口",
     "listMove": "移动所选项",
     "listOpen": "打开所选项：连接到主机、运行代码片段、启动或停止规则",
@@ -3378,5 +3386,38 @@
     "forgetRemove": "移除并删除主机",
     "forgetConfirm": "移除来源",
     "openSource": "在主机来源中显示“{{name}}”"
+  },
+  "commands": {
+    "menu": {
+      "view": "显示",
+      "help": "帮助"
+    },
+    "splitRight": "向右分屏",
+    "splitDown": "向下分屏",
+    "nextTab": "显示下一个标签页",
+    "previousTab": "显示上一个标签页",
+    "allTabs": "显示所有标签页",
+    "find": "查找…",
+    "clearTerminal": "清除终端",
+    "palette": "命令面板…",
+    "fontBigger": "放大终端文字",
+    "fontSmaller": "缩小终端文字",
+    "fontReset": "终端文字默认大小",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "zoomReset": "实际大小",
+    "fullScreen": "进入全屏幕",
+    "toggleFullScreen": "进入或退出全屏幕",
+    "shortcuts": "键盘快捷键",
+    "docs": "Elti 文档",
+    "reportIssue": "报告问题…"
+  },
+  "shortcutsWindow": {
+    "title": "键盘快捷键",
+    "search": "搜索快捷键",
+    "nothing": "没有与“{{query}}”匹配的快捷键。",
+    "found_other": "{{count}} 个快捷键",
+    "or": "或",
+    "onSite": "elti.sh 上的全部快捷键"
   }
 }

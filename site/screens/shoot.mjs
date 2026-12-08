@@ -34,7 +34,7 @@ const root = join(here, "..", "..");
 const out = join(here, "..", "src", "assets", "screens");
 
 const MAIN = { width: 1280, height: 800 };
-const SETTINGS = { width: 760, height: 640 };
+const SETTINGS = { width: 760, height: 740 };
 // A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
 const PHONE = { width: 390, height: 844, mobile: true };
 // The menu bar item's panel, as tall as it is with the demo's tunnels (fit.mjs).
@@ -66,6 +66,7 @@ const SCENES = {
   keys: MAIN,
   knownHosts: MAIN,
   palette: MAIN,
+  shortcuts: MAIN,
   newHostAddress: MAIN,
   quickConnect: MAIN,
   quickSession: MAIN,

@@ -3,9 +3,12 @@
 // them from here. What each one does is said in `shortcuts` of the
 // catalogue (src/locales), by the same id.
 //
-// A Mac has the menu bar carry some of them (src-tauri/src/menu.rs): there
-// the web view never sees the key, and `menu` holds the accelerator the menu
-// is built with (src/lib/shortcuts.test.ts holds the two together).
+// A Mac has the menu bar carry some of them: there the web view never sees
+// the key. The Elti and Shell menus are the shell's own (src-tauri/src/menu.rs),
+// and `menu` holds the accelerator they are built with
+// (src/lib/shortcuts.test.ts holds the two together). View and Help are made
+// from the commands of src/lib/commands.ts, each with the first Mac chord of
+// its shortcut here (`accelerator` below), so those have nothing to keep in step.
 // Elsewhere Ctrl alone belongs to the shell, so most of the app's own keys
 // take Ctrl+Shift.
 //
@@ -81,6 +84,11 @@ export const SHORTCUTS = {
   moveTabLeft: { group: "everywhere", mac: [{ keys: ["PageUp"], ctrl: true, shift: true }], other: [{ keys: ["PageUp"], ctrl: true, shift: true }] },
   moveTabRight: { group: "everywhere", mac: [{ keys: ["PageDown"], ctrl: true, shift: true }], other: [{ keys: ["PageDown"], ctrl: true, shift: true }] },
   searchList: { group: "everywhere", mac: [{ keys: ["KeyF"], meta: true }], other: [{ keys: ["KeyF"], ctrl: true }] },
+  // The size of the whole interface (Settings › General). The keys of the terminal's text
+  // (`fontBigger` and the two after it) with Shift: the plain ones stay the terminal's.
+  zoomIn: { group: "everywhere", mac: [{ keys: ["Equal"], meta: true, shift: true }], other: [{ keys: ["Equal"], ctrl: true, shift: true }] },
+  zoomOut: { group: "everywhere", mac: [{ keys: ["Minus"], meta: true, shift: true }], other: [{ keys: ["Minus"], ctrl: true, shift: true }] },
+  zoomReset: { group: "everywhere", mac: [{ keys: ["Digit0"], meta: true, shift: true }], other: [{ keys: ["Digit0"], ctrl: true, shift: true }] },
   closeSettings: { group: "everywhere", mac: [], other: [{ keys: ["KeyW"], ctrl: true }] },
 
   // ---- lists: hosts, snippets, keys, rules, known hosts ----
@@ -123,12 +131,13 @@ export const SHORTCUTS = {
   // web view never sees the keys; elsewhere Ctrl+C is the shell's, so the terminal takes Ctrl+Shift.
   copySelection: { group: "terminal", mac: [{ keys: ["KeyC"], meta: true }], other: [{ keys: ["KeyC"], ctrl: true, shift: true }] },
   pasteClipboard: { group: "terminal", mac: [{ keys: ["KeyV"], meta: true }], other: [{ keys: ["KeyV"], ctrl: true, shift: true }] },
-  // The terminal's font size, the one of Settings › Terminal. Plus is Shift+= on most
-  // keyboards, so both are taken; Ctrl+Shift+− is left to the shell (Ctrl+_ undoes in readline).
+  // The terminal's font size, the one of Settings › Terminal: the plus key as it is, without
+  // Shift (as browsers and terminals take it). With Shift the same three keys size the whole
+  // interface (`zoomIn` and the two after it).
   fontBigger: {
     group: "terminal",
-    mac: [{ keys: ["Equal"], meta: true }, { keys: ["Equal"], meta: true, shift: true }, { keys: ["NumpadAdd"], meta: true }],
-    other: [{ keys: ["Equal"], ctrl: true }, { keys: ["Equal"], ctrl: true, shift: true }, { keys: ["NumpadAdd"], ctrl: true }],
+    mac: [{ keys: ["Equal"], meta: true }, { keys: ["NumpadAdd"], meta: true }],
+    other: [{ keys: ["Equal"], ctrl: true }, { keys: ["NumpadAdd"], ctrl: true }],
   },
   fontSmaller: {
     group: "terminal",
@@ -254,6 +263,16 @@ export function shortcutText(id: ShortcutId, mac: boolean): string {
   if (!chord) return "";
   const keys = chordKeys(chord, mac).map((key) => (key === "Return" || (key === "Enter" && !mac) ? "↵" : key));
   return mac ? keys.join("") : keys.join("+");
+}
+
+/**
+ * A chord as the macOS menu bar reads an accelerator: the held keys, then the
+ * key by its code ("Cmd+Shift+KeyD", "Cmd+Alt+KeyK", "Cmd+Equal"). The shell
+ * checks it the same way (src-tauri/src/menu_commands.rs).
+ */
+export function accelerator(chord: Chord): string {
+  const held = ([["meta", "Cmd"], ["ctrl", "Ctrl"], ["alt", "Alt"], ["shift", "Shift"]] as const).filter(([name]) => chord[name]).map(([, word]) => word);
+  return [...held, chord.keys[0]].join("+");
 }
 
 /** A shortcut as `aria-keyshortcuts` wants it: "Meta+K", "Control+Shift+P". */

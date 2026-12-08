@@ -120,6 +120,23 @@ pub struct GeneralSettings {
     pub ask_before_quitting: bool,
     /// Elti looks for a newer version once a day, and when it starts.
     pub check_updates: bool,
+    /// How large the whole interface is drawn on a computer, in percent:
+    /// from `UI_SCALE_MIN` to `UI_SCALE_MAX` in steps of `UI_SCALE_STEP`.
+    /// A phone follows the system's text size and does not read it.
+    pub ui_scale: u16,
+}
+
+/// The interface scales the settings keep, in percent (src/lib/uiScale.ts has the same).
+pub const UI_SCALE_MIN: u16 = 90;
+pub const UI_SCALE_MAX: u16 = 125;
+pub const UI_SCALE_STEP: u16 = 5;
+pub const UI_SCALE_DEFAULT: u16 = 100;
+
+/// `percent` as a scale the settings keep: within the limits, on a step.
+pub fn ui_scale(percent: u16) -> u16 {
+    let within = percent.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+    // To the nearest step; a half goes up.
+    (within + UI_SCALE_STEP / 2) / UI_SCALE_STEP * UI_SCALE_STEP
 }
 
 impl Default for GeneralSettings {
@@ -135,6 +152,7 @@ impl Default for GeneralSettings {
             ask_before_closing_tab: true,
             ask_before_quitting: true,
             check_updates: true,
+            ui_scale: UI_SCALE_DEFAULT,
         }
     }
 }
@@ -636,6 +654,7 @@ impl Settings {
         // A shell is a path; a name with only spaces is none, and the
         // login shell is used.
         self.general.local_shell = self.general.local_shell.trim().to_owned();
+        self.general.ui_scale = ui_scale(self.general.ui_scale);
 
         let c = &mut self.connections;
         c.keep_alive_seconds = c.keep_alive_seconds.clamp(5, 600);
@@ -761,6 +780,32 @@ mod tests {
             "nothing is written until a change"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_interface_scale_is_kept_within_its_limits_on_a_step() {
+        assert_eq!(Settings::default().general.ui_scale, 100);
+        for (asked, kept) in [
+            (0, 90),
+            (89, 90),
+            (90, 90),
+            (92, 90),
+            (93, 95),
+            (100, 100),
+            (112, 110),
+            (113, 115),
+            (125, 125),
+            (126, 125),
+            (u16::MAX, 125),
+        ] {
+            assert_eq!(ui_scale(asked), kept, "{asked}");
+            let mut settings = Settings::default();
+            settings.general.ui_scale = asked;
+            assert_eq!(settings.normalised().general.ui_scale, kept, "{asked}");
+        }
+        // A file from before the setting reads as 100 %.
+        let old: Settings = serde_json::from_str(r#"{"general":{"menuBar":false}}"#).unwrap();
+        assert_eq!(old.general.ui_scale, 100);
     }
 
     #[test]

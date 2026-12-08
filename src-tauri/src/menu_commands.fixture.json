@@ -1,0 +1,132 @@
+{
+  "view": {
+    "title": "View",
+    "items": [
+      {
+        "kind": "item",
+        "id": "cmd:splitRight",
+        "label": "Split Right",
+        "accelerator": "Cmd+KeyD"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:splitDown",
+        "label": "Split Down",
+        "accelerator": "Cmd+Shift+KeyD"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:nextTab",
+        "label": "Show Next Tab",
+        "accelerator": "Cmd+Shift+BracketRight"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:previousTab",
+        "label": "Show Previous Tab",
+        "accelerator": "Cmd+Shift+BracketLeft"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:allTabs",
+        "label": "Show All Tabs"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:find",
+        "label": "Find…",
+        "accelerator": "Cmd+KeyF"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:clearTerminal",
+        "label": "Clear Terminal",
+        "accelerator": "Cmd+Alt+KeyK"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:palette",
+        "label": "Command Palette…",
+        "accelerator": "Cmd+KeyK"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:fontBigger",
+        "label": "Bigger Terminal Text",
+        "accelerator": "Cmd+Equal"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:fontSmaller",
+        "label": "Smaller Terminal Text",
+        "accelerator": "Cmd+Minus"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:fontReset",
+        "label": "Default Terminal Text Size",
+        "accelerator": "Cmd+Digit0"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:zoomIn",
+        "label": "Zoom In",
+        "accelerator": "Cmd+Shift+Equal"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:zoomOut",
+        "label": "Zoom Out",
+        "accelerator": "Cmd+Shift+Minus"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:zoomReset",
+        "label": "Actual Size",
+        "accelerator": "Cmd+Shift+Digit0"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "fullScreen",
+        "label": "Enter Full Screen"
+      }
+    ]
+  },
+  "help": {
+    "title": "Help",
+    "items": [
+      {
+        "kind": "item",
+        "id": "cmd:shortcuts",
+        "label": "Keyboard Shortcuts"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:docs",
+        "label": "Elti Documentation"
+      },
+      {
+        "kind": "item",
+        "id": "cmd:reportIssue",
+        "label": "Report an Issue…"
+      }
+    ]
+  }
+}

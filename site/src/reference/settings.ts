@@ -57,6 +57,12 @@ export const SETTING_DOCS: Record<string, SettingDoc> = {
     choices: { system: "settings.general.system", en: lit("English"), ru: lit("Русский"), "zh-Hans": lit("简体中文") },
     note: "settings.general.languageNote",
   },
+  // A computer's: a phone follows the system's text size. The scales are those of src/lib/uiScale.ts.
+  "general.uiScale": {
+    pane: "general",
+    label: "settings.general.uiScale",
+    choices: { 90: lit("90 %"), 95: lit("95 %"), 100: lit("100 %"), 105: lit("105 %"), 110: lit("110 %"), 115: lit("115 %"), 120: lit("120 %"), 125: lit("125 %") },
+  },
   "general.reopenTabs": {
     pane: "general",
     label: "settings.general.whenStarts",

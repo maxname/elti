@@ -3,18 +3,28 @@
 
 import {
   ArrowRightLeft,
+  BookOpen,
   Braces,
+  Bug,
+  Columns2,
   CloudDownload,
   Download,
   Eraser,
+  Keyboard,
   KeyRound,
   LayoutList,
+  type LucideIcon,
+  Maximize,
   Plus,
+  Rows2,
   Search,
   Server,
   Settings2,
   ShieldCheck,
   SquareTerminal,
+  Type,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -22,6 +32,7 @@ import { useTranslation } from "react-i18next";
 
 import { type ForwardStatus, type Host, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
+import { type CommandId, paletteCommands } from "../lib/commands";
 import { commandLine, containerShell, homeShort, newTabKeys, offered, openCounts, showEnvironmentsKeys } from "../lib/environments";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -38,6 +49,26 @@ type Group = "quick" | "environments" | "hosts" | "snippets" | "forwards" | "com
 const GROUPS: Group[] = ["hosts", "environments", "snippets", "forwards", "commands"];
 /** How many of each group show, so that one long list does not bury the rest. */
 const LIMIT: Record<Group, number> = { quick: 1, hosts: 8, environments: 5, snippets: 5, forwards: 5, commands: 6 };
+
+/** The marks of the View and Help commands (src/lib/commands.ts) among the palette's. */
+const COMMAND_ICONS: Partial<Record<CommandId, LucideIcon>> = {
+  splitRight: Columns2,
+  splitDown: Rows2,
+  nextTab: ArrowRightLeft,
+  previousTab: ArrowRightLeft,
+  allTabs: LayoutList,
+  find: Search,
+  fontBigger: Type,
+  fontSmaller: Type,
+  fontReset: Type,
+  zoomIn: ZoomIn,
+  zoomOut: ZoomOut,
+  zoomReset: Search,
+  fullScreen: Maximize,
+  shortcuts: Keyboard,
+  docs: BookOpen,
+  reportIssue: Bug,
+};
 
 interface Action {
   label: string;
@@ -333,6 +364,11 @@ function PalettePanel() {
         },
       ],
     ];
+    // What the View and Help menus of a Mac hold, for every system: after the palette's own.
+    for (const command of paletteCommands(t, info?.capabilities.os, front?.kind === "terminal")) {
+      const Icon = COMMAND_ICONS[command.id] ?? Settings2;
+      commands.push([command.id, command.title, command.id === "docs" || command.id === "reportIssue" || command.id === "shortcuts" ? open : t("palette.run"), <Icon key="i" size={14} />, command.run, false, command.keys || undefined]);
+    }
     commands.forEach(([id, title, label, icon, run, hidden, detail], index) => {
       if (hidden) return;
       out.push({

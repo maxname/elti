@@ -6,6 +6,7 @@ vi.mock("@tauri-apps/plugin-updater", () => ({ check: updater.check }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: updater.relaunch }));
 
 import { type AppInfo, DEFAULT_SETTINGS, api } from "../lib/api";
+import { useCommands } from "../lib/commands";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { applyAppearanceSetting } from "../lib/theme";
@@ -63,6 +64,71 @@ describe("Settings › General › Appearance", () => {
     render(<GeneralPane />);
     const group = screen.getByRole("radiogroup", { name: "Оформление" });
     expect(within(group).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Как в системе", "Тёмное", "Светлое"]);
+  });
+});
+
+describe("Settings › General › Interface size", () => {
+  const popup = () => screen.getByRole("combobox", { name: "Interface size" }) as HTMLSelectElement;
+
+  it("offers 90 to 125 % in steps of 5, at 100 % to begin with, under Language", () => {
+    const { container } = render(<GeneralPane />);
+    const labels = [...container.querySelectorAll("span.text-right, label.text-right")].map((node) => node.textContent).filter(Boolean);
+    expect(labels.slice(0, 3)).toEqual(["Appearance", "Language", "Interface size"]);
+    expect([...popup().options].map((option) => option.textContent)).toEqual(["90 %", "95 %", "100 %", "105 %", "110 %", "115 %", "120 %", "125 %"]);
+    expect(popup().value).toBe("100");
+  });
+
+  it("keeps the choice", async () => {
+    render(<GeneralPane />);
+    fireEvent.change(popup(), { target: { value: "125" } });
+    expect(useStore.getState().settings.general.uiScale).toBe(125);
+    await settle();
+    expect(api.settingsSave).toHaveBeenCalledWith(expect.objectContaining({ general: expect.objectContaining({ uiScale: 125 }) }));
+    expect(popup().value).toBe("125");
+  });
+
+  it("shows a scale from a file written by hand as the nearest it keeps, and one from before the setting as 100 %", () => {
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, uiScale: 300 } } });
+    const { unmount } = render(<GeneralPane />);
+    expect(popup().value).toBe("125");
+    unmount();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, general: { ...DEFAULT_SETTINGS.general, uiScale: undefined } } });
+    render(<GeneralPane />);
+    expect(popup().value).toBe("100");
+  });
+
+  it("names the keys of the system it is on", () => {
+    const { unmount } = render(<GeneralPane />);
+    expect(screen.getByText(/⇧⌘\+ and ⇧⌘− change it from the keyboard, ⇧⌘0 puts it back/)).toBeInTheDocument();
+    unmount();
+    useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "windows" } } });
+    render(<GeneralPane />);
+    expect(screen.getByText(/Ctrl\+Shift\+\+ and Ctrl\+Shift\+− change it from the keyboard, Ctrl\+Shift\+0 puts it back/)).toBeInTheDocument();
+  });
+
+  it("is not offered on a phone, which follows the system's text size, nor are the shortcuts", () => {
+    useStore.setState({ info: { ...info, capabilities: { ...info.capabilities, os: "ios" } } });
+    render(<GeneralPane />);
+    expect(screen.queryByRole("combobox", { name: "Interface size" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keyboard Shortcuts…" })).toBeNull();
+  });
+
+  it("speaks Russian", () => {
+    applyLanguageSetting("ru");
+    render(<GeneralPane />);
+    const russian = screen.getByRole("combobox", { name: "Масштаб интерфейса" }) as HTMLSelectElement;
+    expect(russian.options[4].textContent).toBe("110 %");
+    expect(screen.getByRole("button", { name: "Сочетания клавиш…" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings › General › Keyboard", () => {
+  it("opens the Keyboard Shortcuts window", () => {
+    render(<GeneralPane />);
+    expect(useCommands.getState().shortcutsOpen).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard Shortcuts…" }));
+    expect(useCommands.getState().shortcutsOpen).toBe(true);
+    useCommands.setState({ shortcutsOpen: false });
   });
 });
 

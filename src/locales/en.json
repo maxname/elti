@@ -1506,7 +1506,12 @@
       "installing": "Installing version {{version}}; Elti will start again…",
       "checkFailed": "Could not check for updates: {{reason}}",
       "updateNotice": "Elti {{version}} is out.",
-      "updateShow": "Show in Settings"
+      "updateShow": "Show in Settings",
+      "uiScale": "Interface size",
+      "uiScalePercent": "{{percent}} %",
+      "uiScaleNote": "{{bigger}} and {{smaller}} change it from the keyboard, {{reset}} puts it back. The terminal’s text has its own size.",
+      "keyboard": "Keyboard",
+      "showShortcuts": "Keyboard Shortcuts…"
     },
     "terminal": {
       "gallery": {
@@ -2871,6 +2876,9 @@
     "moveTabLeft": "Move the tab left",
     "moveTabRight": "Move the tab right",
     "searchList": "Search the list in front (Hosts, Snippets, …)",
+    "zoomIn": "Make the whole interface bigger",
+    "zoomOut": "Make the whole interface smaller",
+    "zoomReset": "Put the interface back to its usual size",
     "closeSettings": "Close the Settings window",
     "listMove": "Move the selection",
     "listOpen": "Open the selected item: connect to a host, run a snippet, start or stop a rule",
@@ -3518,5 +3526,39 @@
     "forgetRemove": "Forget and Delete Hosts",
     "forgetConfirm": "Forget Source",
     "openSource": "Show source {{name}} in Host Sources"
+  },
+  "commands": {
+    "menu": {
+      "view": "View",
+      "help": "Help"
+    },
+    "splitRight": "Split Right",
+    "splitDown": "Split Down",
+    "nextTab": "Show Next Tab",
+    "previousTab": "Show Previous Tab",
+    "allTabs": "Show All Tabs",
+    "find": "Find…",
+    "clearTerminal": "Clear Terminal",
+    "palette": "Command Palette…",
+    "fontBigger": "Bigger Terminal Text",
+    "fontSmaller": "Smaller Terminal Text",
+    "fontReset": "Default Terminal Text Size",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "zoomReset": "Actual Size",
+    "fullScreen": "Enter Full Screen",
+    "toggleFullScreen": "Enter or Leave Full Screen",
+    "shortcuts": "Keyboard Shortcuts",
+    "docs": "Elti Documentation",
+    "reportIssue": "Report an Issue…"
+  },
+  "shortcutsWindow": {
+    "title": "Keyboard Shortcuts",
+    "search": "Search shortcuts",
+    "nothing": "No shortcut matches “{{query}}”.",
+    "found_one": "{{count}} shortcut",
+    "found_other": "{{count}} shortcuts",
+    "or": "or",
+    "onSite": "All shortcuts on elti.sh"
   }
 }

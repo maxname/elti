@@ -30,7 +30,7 @@ const root = join(here, "..", "..");
 
 // The default sizes of the windows (src-tauri/tauri.conf.json, settings_window.rs).
 const MAIN = { width: 1280, height: 820 };
-const SETTINGS = { width: 760, height: 640 };
+const SETTINGS = { width: 760, height: 740 };
 // A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
 const PHONE = { width: 390, height: 844, mobile: true };
 // The menu bar item's panel: as wide as its window (src-tauri/src/tray_panel.rs), as tall as it is with the demo's tunnels.
@@ -93,6 +93,8 @@ export const SCENES = {
   kubeDenied: MAIN,
   kubeLogs: MAIN,
   palette: MAIN,
+  paletteCommands: MAIN,
+  shortcuts: MAIN,
   "settings-general": SETTINGS,
   "settings-general-linux": SETTINGS,
   "settings-terminal": SETTINGS,
