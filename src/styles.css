@@ -665,7 +665,7 @@
   .phone-tab {
     display: flex;
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: 44px;
     min-height: 49px;
     flex-direction: column;
     align-items: center;
