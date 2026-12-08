@@ -4,7 +4,7 @@
 //
 // ?scene=<one of SCENES in shoot.mjs and fit.mjs> (hosts, hostEditor, files, settings-vault…)
 // &lang=en|ru|zh-Hans
-// &os=ios|android for the phone's scenes (phone-*): iOS unless the scene is Android's.
+// &os=ios|android for the phone's scenes (phone-*) and the tablet's (tablet-*): iOS unless the scene is Android's.
 // &appearance=light and &renderer=dom|webgl for renderer comparisons.
 
 const params = new URLSearchParams(location.search);
@@ -43,7 +43,7 @@ const lang = params.get("lang") ?? "en";
 // Host-form scenes start from the default, regardless of earlier scenes in this browser.
 localStorage.removeItem("elti.hostEditor.advanced");
 /** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
-const phone = scene.startsWith("phone-") ? (
+const phone = scene.startsWith("phone-") || scene.startsWith("tablet-") ? (
   scene === "phone-environments" || scene.endsWith("-android") ? "android" :
   scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")
 ) : null;
@@ -697,8 +697,8 @@ function pressRow(name: string) {
 function phoneScreen(os: string) {
   // &safe=top,bottom for another device (appstore.mjs: an iPhone 17 Pro Max, an iPad), &tablet for an iPad's status bar.
   const safe = params.get("safe")?.split(",").map(Number);
-  const tablet = params.has("tablet");
-  const [top, bottom] = safe?.length === 2 ? safe : os === "ios" ? [47, 34] : [32, 16];
+  const tablet = params.has("tablet") || scene.startsWith("tablet-");
+  const [top, bottom] = safe?.length === 2 ? safe : tablet ? [24, 20] : os === "ios" ? [47, 34] : [32, 16];
   const style = document.createElement("style");
   style.textContent = `.phone { --safe-top: ${top}px !important; --safe-bottom: ${bottom}px !important; }
     .status-bar { position: fixed; z-index: 100; inset: 0 0 auto; height: ${top}px; display: flex; align-items: center; justify-content: space-between;
@@ -1264,6 +1264,44 @@ async function main() {
       }
       break;
     }
+    // A tablet (an iPad's window, 660 pt and wider): the hosts beside a session, and a session split into panes.
+    case "tablet-hosts":
+      store.openTerminal(HOSTS[1]);
+      store.openTerminal(HOSTS[4]);
+      await wait(700);
+      break;
+    case "tablet-terminal": {
+      store.openTerminal(HOSTS[1]);
+      store.openTerminal(HOSTS[4]);
+      const tab = useStore.getState().tabs.at(-1);
+      if (tab?.kind === "terminal") {
+        store.splitPane(tab.focus, "right", HOSTS[3]);
+        store.splitPane(tab.focus, "down", HOSTS[2]);
+        store.focusPane(tab.focus);
+      }
+      await wait(700);
+      break;
+    }
+    case "tablet-settings":
+      press(t("phone.settings"));
+      await wait(100);
+      pressRow(t("settings.panes.terminal"));
+      await wait(300);
+      break;
+    case "tablet-hostEditor":
+      press(t("phone.hostList.settings", { host: "db-primary" }));
+      await wait(300);
+      break;
+    case "tablet-menu": {
+      // A long press on a host: the menu a computer has, at the finger.
+      store.openTerminal(HOSTS[4]);
+      await wait(500);
+      const row = [...document.querySelectorAll<HTMLElement>(".phone-row")].find((item) => item.textContent?.includes("db-primary"));
+      const box = row?.getBoundingClientRect();
+      if (row && box) row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: box.left + 120, clientY: box.top + 20 }));
+      await wait(200);
+      break;
+    }
     case "phone-journal":
     case "phone-journal-entry":
     case "phone-journal-rerun":
@@ -1343,7 +1381,7 @@ async function main() {
         .find((button) => button.textContent?.trim() === t("phone.settings"));
       await until(() => Boolean(settings()));
       settings()?.click();
-      const terminal = () => [...document.querySelectorAll<HTMLButtonElement>("main [role=listitem] button")]
+      const terminal = () => [...document.querySelectorAll<HTMLButtonElement>(".phone-side [role=listitem] button")]
         .find((button) => button.textContent?.trim() === t("settings.panes.terminal"));
       await until(() => Boolean(terminal()));
       terminal()?.click();

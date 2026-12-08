@@ -3131,6 +3131,12 @@
       "reconnect": "Reconnect",
       "noTransfers": "No transfers yet."
     },
+    "tablet": {
+      "empty": {
+        "title": "No session on screen",
+        "text": "Pick a host, an environment or a snippet on the left, or one of the tabs above."
+      }
+    },
     "sections": "Sections",
     "hosts": "Hosts",
     "environments": "Environments",

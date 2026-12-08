@@ -12,8 +12,8 @@ import { App } from "../../App";
 import { type AppInfo, type CoreError, DEFAULT_SETTINGS, type Vault, type VaultLock } from "../../lib/api";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { useLock } from "../../lib/lock";
-
 import { HOME, type Tab, newPane, showInKnownHosts, singlePaneTab, useStore } from "../../lib/store";
+import { PHONE, resetWindowWidth, setWindowWidth } from "../../test/viewport";
 
 // Android's back button, pressed by the test.
 const backButton = vi.hoisted(() => ({ press: null as null | (() => void) }));
@@ -72,9 +72,10 @@ let answers: Record<string, unknown>;
 let asked: string[];
 
 const initial = useStore.getState();
-const width = window.innerWidth;
 
 beforeEach(() => {
+  // An iPhone upright; a tablet's two columns are in TabletShell.test.tsx.
+  setWindowWidth(PHONE);
   applyLanguageSetting("en");
   answers = {
     app_info: info("ios"),
@@ -101,7 +102,7 @@ afterEach(() => {
   clearMocks();
   useLock.setState({ lock: null });
   applyLanguageSetting("system");
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  resetWindowWidth();
 });
 
 const sections = () => within(screen.getByRole("tablist", { name: "Sections" }));
@@ -398,6 +399,7 @@ describe("the phone shell", () => {
   });
 
   it("is not what a desktop window gets", async () => {
+    resetWindowWidth();
     answers.app_info = info("macos");
     render(<App />);
     await screen.findByText("the hosts");

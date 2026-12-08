@@ -23,6 +23,7 @@ import { PhoneSettings } from "./PhoneSettings";
 import { PhoneSnippets, shownSnippets } from "./PhoneSnippets";
 import { PhoneTerminal } from "./PhoneTerminal";
 import { PhonePageContext } from "./parts";
+import { PHONE, resetWindowWidth, setWindowWidth } from "../../test/viewport";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 
@@ -94,6 +95,7 @@ function info(os: string): AppInfo {
 const initial = useStore.getState();
 
 beforeEach(() => {
+  setWindowWidth(PHONE);
   applyLanguageSetting("en");
   const overlay = document.createElement("div");
   overlay.id = "overlay";
@@ -104,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWindowWidth();
   cleanup();
   document.getElementById("overlay")?.remove();
   vi.restoreAllMocks();

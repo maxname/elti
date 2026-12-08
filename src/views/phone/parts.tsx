@@ -152,6 +152,8 @@ interface PhoneRowProps {
   onLongPress?(at: { x: number; y: number }): void;
   /** A swipe to the left: the actions asked for most, of `name` (src/lib/swipe.ts). */
   swipe?: { name: string; actions: SwipeAction[] };
+  /** On a tablet: the row whose page is open beside the list. */
+  current?: boolean;
 }
 
 /**
@@ -212,7 +214,7 @@ function rowClass({ dimmed, more, onLongPress }: PhoneRowProps) {
 function PlainRow(props: PhoneRowProps) {
   const press = useLongPress(props.onLongPress);
   return (
-    <div role="listitem" className={rowClass(props)} {...press}>
+    <div role="listitem" aria-current={props.current ? "page" : undefined} className={rowClass(props)} {...press}>
       <RowFace {...props} />
     </div>
   );
@@ -279,9 +281,10 @@ function SwipeRow(props: PhoneRowProps & { swipe: { name: string; actions: Swipe
 /** A state with its lamp: "● Connected". */
 export function PhoneState({ tone, hollow, children }: { tone: "good" | "warn" | "bad" | "off"; hollow?: boolean; children: ReactNode }) {
   return (
-    <span className={cx("flex items-center gap-1.5 whitespace-nowrap", tone === "good" ? "text-good" : tone === "warn" ? "text-warn" : tone === "bad" ? "text-bad" : "text-ink3")}>
+    <span title={typeof children === "string" ? children : undefined} className={cx("flex items-center gap-1.5 whitespace-nowrap", tone === "good" ? "text-good" : tone === "warn" ? "text-warn" : tone === "bad" ? "text-bad" : "text-ink3")}>
       <Lamp tone={tone} hollow={hollow} />
-      {children}
+      {/* In a tablet's column the lamp says it alone (styles.css): the name needs the room. */}
+      <span className="phone-state-word">{children}</span>
     </span>
   );
 }
@@ -390,4 +393,15 @@ export function PhoneListPage({
       <PhoneBody label={title}>{children}</PhoneBody>
     </>
   );
+}
+
+/**
+ * On a tablet, where a page opened from the column on the left is drawn: the
+ * room on the right, over the sessions (Settings' pages). Null on a phone,
+ * where such a page takes the place of the one it was opened from.
+ */
+export const TabletDetail = createContext<HTMLElement | null>(null);
+
+export function useTabletDetail(): HTMLElement | null {
+  return useContext(TabletDetail);
 }

@@ -37,6 +37,8 @@ const MAIN = { width: 1280, height: 800 };
 const SETTINGS = { width: 760, height: 740 };
 // A phone: an iPhone 15's screen, in points (the phone's scenes, phone-*).
 const PHONE = { width: 390, height: 844, mobile: true };
+// A tablet: an 11-inch iPad on its side, in points (the tablet's scenes, tablet-*).
+const TABLET = { width: 1180, height: 820, mobile: true };
 // The menu bar item's panel, as tall as it is with the demo's tunnels (fit.mjs).
 const MENU_BAR = { width: 330, height: 449 };
 const SCENES = {
@@ -92,6 +94,7 @@ const SCENES = {
   "phone-environments-ios": PHONE,
   "phone-vault": PHONE,
   "phone-forwards": PHONE,
+  "tablet-terminal": TABLET,
   "settings-terminal": SETTINGS,
   "settings-general": SETTINGS,
   "settings-general-linux": SETTINGS,

@@ -66,6 +66,15 @@ export function onThisMachine<T>(os: Os, texts: { mac: T; windows: T; other: T; 
   return texts.other;
 }
 
+/**
+ * Whether the app's own keys are held with Command: on a Mac, and on an iPad
+ * with a keyboard, which has the same key (src/lib/shortcuts.ts, `mac`).
+ * An iPad has no menu bar to carry any of them: the page hears them all.
+ */
+export function usesCommandKey(os: Os | undefined): boolean {
+  return os === "macos" || os === "ios";
+}
+
 /** Whether `os` is a phone's: iOS or Android. */
 export function isPhone(os: Os | undefined): boolean {
   return os === "ios" || os === "android";

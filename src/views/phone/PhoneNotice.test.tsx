@@ -13,6 +13,7 @@ import { goBack } from "../../lib/back";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { useLock } from "../../lib/lock";
 import { HOME, NOTICE_STAYS_MS, mutate, newPane, notifyError, singlePaneTab, useStore } from "../../lib/store";
+import { PHONE, resetWindowWidth, setWindowWidth } from "../../test/viewport";
 
 vi.mock("@tauri-apps/api/app", () => ({ onBackButtonPress: () => Promise.resolve({ unregister: () => undefined }) }));
 vi.mock("../FilesView", () => ({ FilesView: ({ tab }: { tab: { id: string } }) => <p>files {tab.id}</p> }));
@@ -42,6 +43,7 @@ const LONG = `The export could not be saved: ${"the folder /storage/emulated/0/D
 const initial = useStore.getState();
 
 beforeEach(() => {
+  setWindowWidth(PHONE);
   applyLanguageSetting("en");
   const answers: Record<string, unknown> = {
     app_info: INFO,
@@ -57,6 +59,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWindowWidth();
   cleanup();
   vi.useRealTimers();
   clearMocks();
