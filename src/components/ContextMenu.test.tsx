@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LONG_PRESS_MS, type MenuEntry, SEPARATOR } from "../lib/contextMenu";
 import { useStore } from "../lib/store";
 import { pointOf, useContextMenu, useLongPress } from "./ContextMenu";
+import { PHONE, TABLET_UPRIGHT, resetWindowWidth, setWindowWidth } from "../test/viewport";
 
 const INFO = { version: "0", capabilities: { os: "linux", localTerminal: true, sshAgent: true, sshConfigImport: true }, home: "/home/t", vaultError: null, systemLanguages: ["en-GB"] };
 
@@ -247,7 +248,11 @@ describe("ContextMenu", () => {
 });
 
 describe("ContextMenu on a phone", () => {
-  beforeEach(() => setOs("ios"));
+  beforeEach(() => {
+    setOs("ios");
+    setWindowWidth(PHONE);
+  });
+  afterEach(() => resetWindowWidth());
 
   it("comes up as a sheet after a long press, with Cancel, and the tap that ends the press does nothing", () => {
     vi.useFakeTimers();
@@ -302,5 +307,55 @@ describe("ContextMenu on a phone", () => {
     expect(screen.getAllByRole("menu")).toHaveLength(1);
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
     expect(edit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ContextMenu on a tablet", () => {
+  beforeEach(() => {
+    setOs("ios");
+    setWindowWidth(TABLET_UPRIGHT);
+  });
+  afterEach(() => resetWindowWidth());
+
+  it("is the menu a computer has, at the finger after a long press: no sheet, no Cancel", () => {
+    vi.useFakeTimers();
+    const restore = sized(200, 160);
+    const { entries, connect } = entriesOf();
+    render(<Thing entries={entries} long />);
+    const row = screen.getByRole("button", { name: "row" });
+    fireEvent.pointerDown(row, { clientX: 300, clientY: 200, pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS_MS + 10));
+    const menu = screen.getByRole("menu", { name: "web-01" });
+    expect(menu).not.toHaveClass("menu-sheet");
+    expect(menu.style.left).toBe("300px");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).not.toContain("Cancel");
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    expect(clicked).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Connect/ }));
+    expect(connect).toHaveBeenCalledTimes(1);
+    restore();
+  });
+
+  it("opens at the pointer for a mouse's or a trackpad's right button", () => {
+    const restore = sized(200, 160);
+    const { entries } = entriesOf();
+    render(<Thing entries={entries} long />);
+    fireEvent.contextMenu(screen.getByRole("button", { name: "row" }), { clientX: 420, clientY: 310, button: 2 });
+    const menu = screen.getByRole("menu", { name: "web-01" });
+    expect(menu).not.toHaveClass("menu-sheet");
+    expect(menu.style.left).toBe("420px");
+    restore();
+  });
+
+  it("is a sheet again once the window is as narrow as a phone (Split View, Slide Over)", () => {
+    vi.useFakeTimers();
+    const { entries } = entriesOf();
+    render(<Thing entries={entries} long />);
+    act(() => setWindowWidth(PHONE));
+    const row = screen.getByRole("button", { name: "row" });
+    fireEvent.pointerDown(row, { clientX: 50, clientY: 60, pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(LONG_PRESS_MS + 10));
+    expect(screen.getByRole("menu", { name: "web-01" })).toHaveClass("menu-sheet");
   });
 });

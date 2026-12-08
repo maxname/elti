@@ -196,7 +196,8 @@ export function SessionPane({
             <SquareTerminal size={12} className="flex-none text-ink3" />
           )}
           <span className={cx("max-w-[40%] truncate font-semibold", focused ? "text-ink" : "text-ink2")}>{title}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3" title={where ? nameLines(name, pane.target || title) : undefined}>
+          {/* The user's own (an address, a folder, an image): it ends in an ellipsis in a narrow pane. */}
+          <span data-clip className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink3" title={where ? nameLines(name, pane.target || title) : undefined}>
             {where ||
               (inContainer
                 ? [inContainer.program, inContainer.container?.current?.image, inContainer.groupLabel].filter(Boolean).join(" · ")

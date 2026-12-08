@@ -16,6 +16,7 @@ import { errorText } from "../../lib/errors";
 import { i18n, locale, t } from "../../lib/i18n";
 import { useJournal } from "../../lib/journal";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
+import { usesCommandKey } from "../../lib/platform";
 import { rendererFor, webglFailed } from "../../lib/renderer";
 import { pasteKey, terminalKey } from "./keys";
 import { listenToShell, patchPane } from "./shellReports";
@@ -203,7 +204,8 @@ export function Screen({
   useEffect(() => {
     const element = mount.current;
     if (!element) return;
-    const mac = useStore.getState().info?.capabilities.os === "macos";
+    // An iPad's keyboard has a Mac's keys: ⌘C and ⌘V are the web view's own there too.
+    const mac = usesCommandKey(useStore.getState().info?.capabilities.os);
 
     const term = new Terminal({
       ...lookOf(useStore.getState().settings, useTheme.getState().scheme,pane.hostId,pane.profileId),

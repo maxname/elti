@@ -4,6 +4,7 @@ description: "What Elti does on a phone today, what it does not, how it keeps se
 ---
 
 import PhoneShots from "../../../components/PhoneShots.astro";
+import TabletShot from "../../../components/TabletShot.astro";
 
 Elti for iOS and Android shares its SSH and vault code with the desktop app. The signed Android APK is on the [download page](/download/). The iOS app can be built from source for iPhone or iPad. A public iOS build and a Google Play release are unavailable.
 
@@ -43,9 +44,24 @@ The current mobile interface and remote containers described here were added aft
 - **Every sheet is a page** on a phone: the host's settings, a new key, a snippet, a port forwarding rule, the vault's password take the whole screen, with their labels above their fields.
 - **Back** is the system's own as well: Android's back button or gesture, and on an iPhone a swipe in from the left edge, close the sheet or page on top (a host's settings, a session's files, a Settings page) as their **‹** or **Cancel** would; a form with a change in it first asks **Discard changes?**, and **Keep editing** (also another Back) keeps it. From a session Back goes to Hosts, the session still open. From another section, Port Forwarding included, Back goes to Hosts. From Hosts, Android puts Elti in the background, as it does other apps, and sessions and tunnels stay open; an iPhone has nothing further back.
 
+## On an iPad or an Android tablet
+
+<TabletShot lang="en" name="tablet-terminal" alt="Elti on an iPad held sideways: the hosts in a column on the left with the bar of sections under it; on the right the tabs web-01 and staging-api, and the session split into three panes, staging-api, db-primary and web-02, with the row of keys centred under them." />
+
+In a window 660 points wide or more, the same pages stand in two columns. Narrower than that (Slide Over, a third of the screen in Split View, half of an 11-inch iPad) the window gets the phone's layout described above, and a phone held sideways stays a phone. Turning the tablet, or resizing the window in Split View or Stage Manager, goes from one layout to the other with every session still connected.
+
+- **The column on the left** has the section (Hosts, Environments, Snippets, Forwarding or Settings) with the bar of sections under it. Tap a host and its session opens on the right; the list stays where it is. The button at the left end of the tab strip puts the column away, so a session has the whole screen, and brings it back.
+- **Open sessions are tabs** in a strip over the session, each with its host's colour and a close button. Tabs that do not fit scroll sideways.
+- **A split shows every pane.** **Split right** and **Split down** in the session's bar ask where the new pane connects and put it beside the pane with the keyboard. The panes stand side by side as on the desktop, each with its name and a close button; drag the line between two to resize them. **Send typing to several panes** types into all of them at once. Narrowed to a phone's width, the same shells become the tabs **Terminal 1**, **Terminal 2**, and stand side by side again when the window widens.
+- **The row of keys** keeps its keys a finger wide, in the middle, instead of stretching them across the screen. Type on a hardware keyboard (a Magic Keyboard, any Bluetooth one) and the row hides; it returns when the on-screen keyboard does.
+- **Keyboard shortcuts** are the desktop's, with <kbd>⌘</kbd> on an iPad and <kbd>Ctrl</kbd> <kbd>Shift</kbd> on Android: <kbd>⌘</kbd> <kbd>D</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd> split right and down, <kbd>⌥</kbd> <kbd>⌘</kbd> with an arrow moves between panes, <kbd>⌘</kbd> <kbd>2</kbd>…<kbd>9</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> / <kbd>]</kbd> switch tabs, <kbd>⌘</kbd> <kbd>W</kbd> closes the tab, <kbd>⌘</kbd> <kbd>K</kbd> opens the palette. The [full list](/docs/shortcuts/) applies.
+- **Menus open where you press.** Touch and hold a host, a snippet, an environment or a forwarding rule, or click it with the right button of a mouse or trackpad, and its actions open as a menu at that spot, as on the desktop; the terminal has its own menu with **Copy**, **Paste**, **Select All** and **Clear**. The sheet from the bottom is the phone's.
+- **Sheets are sheets.** A host's settings, a new key or a question open over the two columns instead of taking the whole screen. A page of **Settings** opens on the right with the list beside it; **‹ Settings** or a tap on a session's tab puts it away.
+- **How the last action went** is said in a strip under the session, where the desktop has its status bar.
+
 ## What there is
 
-- **Hosts, sessions and snippets**, as above. In the **Snippets** list, tap the row for details or ⓘ to edit. Touch and hold a host, a snippet, an environment or a forwarding rule for its actions in a sheet at the bottom: **Connect**, **Open Files**, **Edit…**, **Copy Address** and **Delete…** for a host; the run button, **Edit…**, **Duplicate** and **Delete…** for a snippet.
+- **Hosts, sessions and snippets**, as above. In the **Snippets** list, tap the row for details or ⓘ to edit. Touch and hold a host, a snippet, an environment or a forwarding rule for its actions in a sheet at the bottom (on a tablet, in a menu where you press): **Connect**, **Open Files**, **Edit…**, **Copy Address** and **Delete…** for a host; the run button, **Edit…**, **Duplicate** and **Delete…** for a snippet.
 - **Swipe a row to the left** in Hosts, Environments, Snippets or Port Forwarding for the actions used most: **Edit**, **Files** (a host reached over SSH) and **Delete**, which asks first; a found environment has **Hide** instead of Delete. A tap on the row, a touch elsewhere or scrolling closes it. The same actions are in the touch-and-hold sheet, and VoiceOver and TalkBack read them as buttons after the row.
 - **The sections** are in a bar at the bottom: **Hosts**, **Environments**, **Snippets**, **Forwarding** and **Settings**.
 - **Port forwarding** is the **Forwarding** section: the rules with a switch each, as on the desktop. A local forward listens on the phone itself, for other apps on it. Tap the switch next to a port forwarding rule to start or stop its tunnel.

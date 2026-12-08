@@ -30,6 +30,7 @@ export function PaneDividers({
   layout,
   panes,
   room,
+  grip = GRIP,
   onPreview,
 }: {
   tabId: string;
@@ -38,6 +39,8 @@ export function PaneDividers({
   panes: readonly TerminalPane[];
   /** The element the panes are laid out in. */
   room: RefObject<HTMLElement | null>;
+  /** How wide a line is to the pointer, in px: wider where the pointer is a finger (a tablet). */
+  grip?: number;
   /** The layout to draw while a line is being dragged; `null` once it is let go. */
   onPreview(layout: PaneLayout | null): void;
 }) {
@@ -227,14 +230,14 @@ export function PaneDividers({
             style={
               across
                 ? {
-                    left: `calc(${share(divider.at)} - ${(GRIP - 1) / 2}px)`,
-                    width: GRIP,
+                    left: `calc(${share(divider.at)} - ${(grip - 1) / 2}px)`,
+                    width: grip,
                     top: share(divider.room.top),
                     height: share(divider.room.bottom - divider.room.top),
                   }
                 : {
-                    top: `calc(${share(divider.at)} - ${(GRIP - 1) / 2}px)`,
-                    height: GRIP,
+                    top: `calc(${share(divider.at)} - ${(grip - 1) / 2}px)`,
+                    height: grip,
                     left: share(divider.room.left),
                     width: share(divider.room.right - divider.room.left),
                   }
@@ -252,8 +255,9 @@ export function PaneDividers({
               aria-hidden
               className={cx(
                 "pointer-events-none absolute bg-accent opacity-0 group-focus-visible:opacity-100 group-data-[dragging]:opacity-100",
-                across ? "inset-y-0 left-[2.5px] w-[2px]" : "inset-x-0 top-[2.5px] h-[2px]",
+                across ? "inset-y-0 w-[2px]" : "inset-x-0 h-[2px]",
               )}
+              style={across ? { left: (grip - 2) / 2 } : { top: (grip - 2) / 2 }}
             />
           </div>
         );

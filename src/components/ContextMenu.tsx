@@ -1,7 +1,8 @@
 // The context menu: what a right click on a row, a tab or the terminal
 // opens, and what the menu key and Shift+F10 open at the selected row. One
 // component for all of them (docs/ui-rules.md, section 9). On a phone the
-// same actions come up from the bottom as a sheet, after a long press.
+// same actions come up from the bottom as a sheet, after a long press; on a
+// tablet a long press (or a mouse's right button) opens the menu itself.
 //
 // The actions are the view's own: the ones its inspector and toolbar call
 // (src/lib/contextMenu.ts). Choosing one closes the menu, gives the keyboard
@@ -26,7 +27,8 @@ import {
   placeMenu,
 } from "../lib/contextMenu";
 import { useBack } from "../lib/back";
-import { isPhone, useOs } from "../lib/platform";
+import { isMobileOs, useIsPhoneLayout } from "../lib/layout";
+import { useOs } from "../lib/platform";
 import { cx } from "./ui";
 
 /** How long the window may be away before the menu takes it as Elti going to the back (as ProfileMenu). */
@@ -44,7 +46,11 @@ export interface ContextMenuProps {
 
 export function ContextMenu({ label, at, entries, keyboard, onClose }: ContextMenuProps) {
   const { t } = useTranslation();
-  const sheet = isPhone(useOs());
+  // A tablet has the menu a computer has, at the finger or the pointer; the sheet is a phone's.
+  const os = useOs();
+  const sheet = useIsPhoneLayout(os);
+  // There its rows are a finger tall (docs/ui-rules.md, section 13).
+  const touch = isMobileOs(os) && !sheet;
   const items = useMemo(() => menuItems(entries), [entries]);
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; height: number } | null>(null);
@@ -148,7 +154,7 @@ export function ContextMenu({ label, at, entries, keyboard, onClose }: ContextMe
         tabIndex={-1}
         aria-disabled={item.disabled || undefined}
         className={cx(
-          sheet ? "menu-sheet-row" : "palette-row !mx-1 !h-6 flex-none !gap-4 !px-2 outline-0",
+          sheet ? "menu-sheet-row" : cx("palette-row !mx-1 flex-none !gap-4 outline-0", touch ? "!h-11 !px-3" : "!h-6 !px-2"),
           !sheet && index === on && "palette-row-on",
           item.disabled ? "text-ink3" : item.danger && "text-bad",
         )}
@@ -195,7 +201,11 @@ export function ContextMenu({ label, at, entries, keyboard, onClose }: ContextMe
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      className="fixed z-50 flex max-w-[min(320px,calc(100vw-8px))] min-w-[180px] flex-col overflow-y-auto rounded-[8px] bg-float py-1 text-[13px] text-ink shadow-[var(--float-bezel-small)] outline-0"
+      data-touch={touch || undefined}
+      className={cx(
+        "fixed z-50 flex flex-col overflow-y-auto bg-float py-1 text-ink shadow-[var(--float-bezel-small)] outline-0",
+        touch ? "max-w-[min(360px,calc(100vw-8px))] min-w-[240px] rounded-[12px] text-[16px]" : "max-w-[min(320px,calc(100vw-8px))] min-w-[180px] rounded-[8px] text-[13px]",
+      )}
       style={place ? { left: place.left, top: place.top, maxHeight: place.height } : { left: 0, top: 0, visibility: "hidden" }}
       onKeyDown={onKeyDown}
       // A right click inside the menu is the menu's, not the system's.

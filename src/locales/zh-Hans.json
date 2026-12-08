@@ -2989,6 +2989,12 @@
       "reconnect": "重新连接",
       "noTransfers": "暂无传输。"
     },
+    "tablet": {
+      "empty": {
+        "title": "屏幕上没有会话",
+        "text": "在左侧选择主机、环境或代码片段，或点按上方的标签页。"
+      }
+    },
     "sections": "分区",
     "hosts": "主机",
     "environments": "环境",

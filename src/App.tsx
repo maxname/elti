@@ -26,7 +26,7 @@ import { i18n } from "./lib/i18n";
 import { useShell } from "./lib/layout";
 import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
-import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
+import { currentOs, hasTray, isPhone, showOs, useOs, usesCommandKey } from "./lib/platform";
 import { commandOf, menuSpec, runCommand } from "./lib/commands";
 import { isShellKey, isShortcut, whichShortcut } from "./lib/shortcuts";
 import { tabKey } from "./lib/tabKeys";
@@ -60,8 +60,9 @@ function showEnvironments() {
 
 /** Closes the tab in front; on the vault, which cannot be closed, the window. */
 function closeFront() {
-  const { activeTab, requestCloseTab } = useStore.getState();
-  if (activeTab === HOME) void getCurrentWindow().close();
+  const { activeTab, requestCloseTab, info } = useStore.getState();
+  // A phone or a tablet has no window to close: with no tab in front the key does nothing.
+  if (activeTab === HOME) void (isPhone(info?.capabilities.os) || getCurrentWindow().close());
   else requestCloseTab(activeTab);
 }
 
@@ -290,7 +291,10 @@ export function App() {
   // Tab shortcuts. They are caught before a terminal sees the keys.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const mac = useStore.getState().info?.capabilities.os === "macos";
+      const system = useStore.getState().info?.capabilities.os;
+      // An iPad's keyboard has a Mac's keys (⌘), and no menu bar to carry any of them.
+      const mac = usesCommandKey(system);
+      const menuBar = system === "macos";
       // Keys the menu bar carries on a Mac (src/lib/shortcuts.ts, `menu`) are
       // caught here only elsewhere: on a Mac the menu acts on them.
       // Lock Now: ⌃⌘L comes from the menu bar on a Mac, Ctrl+Shift+L elsewhere.
@@ -324,14 +328,14 @@ export function App() {
         return;
       }
       // Settings: Ctrl+, elsewhere, as in other Windows apps; on a Mac Cmd+, is in the menu bar.
-      if (!mac && isShortcut(event, "settings", mac)) {
+      if (!menuBar && isShortcut(event, "settings", mac)) {
         event.preventDefault();
         event.stopPropagation();
         void api.settingsOpen();
         return;
       }
       // Environments: ⇧⌘E comes from the menu bar on a Mac, Ctrl+Shift+M elsewhere.
-      if (!mac && isShortcut(event, "showEnvironments", mac)) {
+      if (!menuBar && isShortcut(event, "showEnvironments", mac)) {
         event.preventDefault();
         event.stopPropagation();
         showEnvironments();
@@ -341,8 +345,8 @@ export function App() {
       let handled = true;
       if (tabKey(event, mac)) handled = true;
       // On macOS these come from the menu bar instead.
-      else if (!mac && isShortcut(event, "newLocalTerminal", mac)) newLocalTerminal();
-      else if (!mac && isShortcut(event, "closeTab", mac)) closeFront();
+      else if (!menuBar && isShortcut(event, "newLocalTerminal", mac)) newLocalTerminal();
+      else if (!menuBar && isShortcut(event, "closeTab", mac)) closeFront();
       else handled = false;
 
       if (handled) {
@@ -386,9 +390,11 @@ export function App() {
     </>
   );
 
-  if (shell === "phone") {
+  // A phone and a tablet are one shell, in one column or two: going between them keeps every session open.
+  if (shell !== "desktop") {
     return (
       <PhoneShell
+        tablet={shell === "tablet"}
         ready={!!info}
         locked={locked}
         lockScreen={<PhoneLock />}

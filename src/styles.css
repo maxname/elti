@@ -745,6 +745,173 @@
   .phone-key[data-locked] {
     background: var(--ember);
   }
+  /* ---- the phone shell on a tablet (src/views/phone/PhoneShell.tsx, `tablet`) ----
+
+     One tree for both: the column of a section and the room of the sessions.
+     On a phone they lie over one another, and the one in front is shown. On a
+     tablet (660 pt and wider, src/lib/layout.ts) they stand side by side: the
+     section with its bar on the left, the room under a strip of tabs on the
+     right. Nothing is drawn again between the two, so a tablet turned or
+     taken into Split View keeps its sessions. */
+  .phone-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+  .phone-side,
+  .phone-main {
+    position: relative;
+    grid-row: 1;
+    grid-column: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .phone-main {
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-room {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .tablet-detail {
+    display: none;
+  }
+  /* The column is a third of the window, between 280 pt (the room keeps a phone's width in the narrowest window) and 340. */
+  .tablet .phone-stage {
+    grid-template-columns: clamp(280px, 34%, 340px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .tablet .phone-side {
+    --safe-right: 0px;
+    box-shadow: inset -1px 0 0 var(--color-edge);
+  }
+  .tablet .phone-tabs {
+    --safe-right: 0px;
+    grid-row: 2;
+    grid-column: 1;
+    box-shadow:
+      inset 0 1px 0 var(--color-edge),
+      inset -1px 0 0 var(--color-edge);
+  }
+  .tablet .phone-main {
+    --safe-left: 0px;
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
+  /* The column put away: the room has the whole screen. */
+  .tablet .phone-stage[data-side="hidden"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tablet .phone-stage[data-side="hidden"] > .phone-side,
+  .tablet .phone-stage[data-side="hidden"] > .phone-tabs {
+    display: none;
+  }
+  .tablet .phone-stage[data-side="hidden"] > .phone-main {
+    --safe-left: env(safe-area-inset-left, 0px);
+    grid-column: 1;
+  }
+  /* The strip of tabs over the room: it alone is under the status bar there. */
+  .tablet-tabs {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    min-height: calc(44px + var(--safe-top));
+    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+    box-sizing: border-box;
+    box-shadow: inset 0 -1px 0 var(--color-edge);
+  }
+  .tablet .phone-room,
+  .tablet .phone-room + .phone-notice {
+    --safe-top: 0px;
+  }
+  .tablet .phone-room:has(+ .phone-notice-edge) {
+    --safe-bottom: 0px;
+  }
+  .tablet-tool {
+    display: flex;
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-ink2);
+  }
+  .tablet-tool[aria-pressed="true"] {
+    color: var(--color-accent-ink);
+  }
+  .tablet-tab {
+    display: flex;
+    flex: 0 1 220px;
+    min-width: 136px;
+    align-items: center;
+    box-shadow: inset -1px 0 0 var(--color-hair);
+    color: var(--color-ink2);
+    font-size: 14px;
+  }
+  .tablet-tab[data-selected] {
+    background: var(--color-idle);
+    box-shadow:
+      inset 0 -2px 0 var(--color-accent),
+      inset -1px 0 0 var(--color-hair);
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+  /* A session's own bar on a tablet: whose it is on the left, its tools on the right. */
+  .tablet-session {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 0 max(4px, var(--safe-right)) 0 max(14px, var(--safe-left));
+    box-sizing: border-box;
+    box-shadow: inset 0 -1px 0 var(--color-edge);
+  }
+  /* A page of the column's that opens in the room (Settings). */
+  .tablet .tablet-detail {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-base-bottom);
+  }
+  .tablet .tablet-detail:empty {
+    display: none;
+  }
+  .tablet-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .phone-row[aria-current="page"] {
+    background: var(--color-idle);
+  }
+  /* The column is narrower than a phone: the search gives way to it, and a row's state is its lamp alone, so that the name keeps the room. */
+  .tablet .phone-side .phone-search,
+  .tablet .phone-side .phone-search > input {
+    min-width: 0;
+  }
+  .tablet .phone-side .phone-state-word {
+    display: none;
+  }
+  /* The row of keys is the phone's (KeyRow.tsx: 44 pt keys, a page of eight), in the
+     middle of the room instead of at its left edge; with a keyboard of its own in
+     use the row goes (src/lib/layout.ts, useHardwareKeyboard). */
+  .tablet .phone-keys-scroll {
+    margin-right: auto;
+    margin-left: auto;
+  }
+  .tablet .phone-key-pages {
+    justify-content: center;
+  }
+  .tablet[data-hardware-keyboard] .phone-keys {
+    display: none;
+  }
   /* The header of a pane of a split terminal; the pane with the keyboard has a raised one. */
   .pane-head {
     background: var(--bar);
@@ -2463,6 +2630,64 @@
   to {
     opacity: 0;
     transform: translateY(24px);
+  }
+}
+
+/*
+  A tablet's take on the above: a sheet is a sheet again, in the middle over
+  what it was opened from, with the phone's fields and buttons in it.
+*/
+.phone.tablet .scrim {
+  display: block;
+}
+.phone.tablet .sheet-pos {
+  inset: auto;
+  top: calc(40px + var(--safe-top));
+  left: 50%;
+  width: min(580px, calc(100% - 48px)) !important;
+  max-height: calc(100% - 64px - var(--safe-top));
+  transform: translateX(-50%);
+  animation: sheet-in var(--t-arrive) var(--ease-arrive);
+}
+.phone.tablet .sheet {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
+  height: auto;
+  border-radius: 14px;
+  box-shadow: var(--float-bezel);
+  padding-top: 0;
+  background: var(--color-float);
+}
+/* The head of a pane of a tablet's split: tall enough to read, its Close a finger wide and, with the room it borrows above and below, a finger tall. */
+.tablet .pane-head {
+  height: 36px;
+  font-size: 13px;
+}
+.tablet .pane-head .tool {
+  position: relative;
+  width: 44px !important;
+  height: 36px !important;
+}
+.tablet .pane-head .tool::after {
+  position: absolute;
+  inset: -4px 0;
+  content: "";
+}
+/* Four sections share 280 pt at the least: their names take the whole of each share. */
+.tablet .phone-tab > span {
+  padding-right: 0;
+  padding-left: 0;
+}
+/* A page of Settings in the room: its fields in a column a line can be read in. */
+.tablet-page .phone-settings {
+  padding-right: max(16px, calc((100% - 640px) / 2));
+  padding-left: max(16px, calc((100% - 640px) / 2));
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone.tablet .sheet-pos {
+    animation: fade-in 100ms linear;
   }
 }
 
