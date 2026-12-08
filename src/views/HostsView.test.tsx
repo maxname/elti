@@ -438,7 +438,7 @@ describe("HostsView: the context menu of a host", () => {
     expect(fireEvent.contextMenu(rowOf("db-primary"), { clientX: 300, clientY: 200 })).toBe(false);
     expect(rowOf("db-primary")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("menu", { name: "db-primary" })).toBeInTheDocument();
-    expect(items()).toEqual(["Connect↵", "Open Files", "Edit…", "Copy Address", "Delete…"]);
+    expect(items()).toEqual(["Connect↵", "Open Files", "Edit…", "Duplicate", "Copy Address", "Delete…"]);
     // The inspector shows the same host.
     expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "db-primary" })).toBeInTheDocument();
   });
@@ -533,7 +533,7 @@ describe("HostsView: the context menu of a host", () => {
     setVault({ hosts: [{ ...host("switch", null), transport: { kind: "telnet" } } as Host] });
     renderHosts();
     fireEvent.contextMenu(rowOf("switch"));
-    expect(items()).toEqual(["Connect↵", "Edit…", "Copy Address", "Delete…"]);
+    expect(items()).toEqual(["Connect↵", "Edit…", "Duplicate", "Copy Address", "Delete…"]);
   });
 
   it("shows a very long name whole to a screen reader, and speaks the language", async () => {
@@ -543,7 +543,7 @@ describe("HostsView: the context menu of a host", () => {
     renderHosts();
     fireEvent.contextMenu(rowOf(long));
     expect(screen.getByRole("menu", { name: long })).toBeInTheDocument();
-    expect(items()).toEqual(["Подключиться↵", "Открыть файлы", "Изменить…", "Скопировать адрес", "Удалить…"]);
+    expect(items()).toEqual(["Подключиться↵", "Открыть файлы", "Изменить…", "Дублировать", "Скопировать адрес", "Удалить…"]);
     await i18n.changeLanguage("en");
   });
 });
