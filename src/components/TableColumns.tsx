@@ -91,10 +91,13 @@ export function TableColumns({ table, columns, children }: { table: string; colu
     },
     toggleColumn(column) {
       save((current) => {
+        const { width, hidden: wasHidden } = current[column.label] ?? {};
+        if (!wasHidden && !columns.some((other) => other !== column && !current[other.label]?.hidden)) {
+          return current;
+        }
         const next = { ...current };
-        const width = current[column.label]?.width;
-        if (hidden(column) && width === undefined) delete next[column.label];
-        else next[column.label] = { width, hidden: !hidden(column) };
+        if (wasHidden && width === undefined) delete next[column.label];
+        else next[column.label] = { width, hidden: !wasHidden };
         return next;
       });
     },

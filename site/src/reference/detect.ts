@@ -81,6 +81,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   shortcutsWindow: ["shortcuts"],
   // The menus of rows, tabs and the terminal: each page says what its own offers.
   contextMenu: ["hosts", "files", "terminal", "mobile"],
+  tableColumns: ["hosts", "files", "keys", "snippets", "port-forwarding", "environments"],
   closing: ["terminal", "settings"],
   environments: ["environments"],
   phone: ["mobile"],
