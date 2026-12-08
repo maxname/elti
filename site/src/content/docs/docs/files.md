@@ -20,7 +20,7 @@ For table resizing and visibility, see [Columns](/docs/hosts/#columns).
 ## Copying
 
 - **Upload** copies what is selected on this Mac into the folder the server pane shows; **Download** copies what is selected on the server into the folder the left pane shows. Folders are copied with everything inside.
-- Drag files and folders from one pane onto the other to copy them: it is the same transfer as **Upload** and **Download**, into the folder the other pane shows, with the same question when a name is taken. Dragging one of several selected items takes them all. <kbd>Esc</kbd>, or letting go outside the other pane, starts nothing.
+- Drag files and folders from one pane onto the other to copy them: it is the same transfer as **Upload** and **Download**, into the folder the other pane shows, with the same question when a name is taken. Dropping onto a folder in the other pane does not put them inside it: open that folder first. Dragging one of several selected items takes them all. <kbd>Esc</kbd>, or letting go outside the other pane, starts nothing.
 - Files dragged in from Finder are uploaded to the folder the server pane shows. Dragging out of Elti into Finder is not there yet.
 - The **Transfers** list shows each copy with its progress, size and speed. Several transfers wait their turn; **Clear Finished** tidies the list.
 
