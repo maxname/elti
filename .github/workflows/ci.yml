@@ -109,7 +109,8 @@ jobs:
   label-fit:
     name: Labels fit
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The check itself takes about nine minutes and grows with every screen.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -124,12 +125,32 @@ jobs:
 
       # The Chinese screens need a CJK face (Noto Sans CJK SC is in the
       # interface's font stack); the runner has none of its own.
+      # apt is the slow and uneven part (15 seconds to 15 minutes for the
+      # same package), so the font files are kept in the cache and apt is
+      # asked only when they are not there. ~/.local/share/fonts is where
+      # fontconfig looks for a user's fonts.
+      - name: Restore the CJK font
+        id: cjk-font
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/fonts/noto-cjk
+          key: fonts-noto-cjk-ubuntu-24.04-v1
+
       - name: Install a CJK font
-        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends fonts-noto-cjk
+        if: steps.cjk-font.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends fonts-noto-cjk
+          mkdir -p ~/.local/share/fonts/noto-cjk
+          cp /usr/share/fonts/opentype/noto/NotoSansCJK-*.ttc /usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc ~/.local/share/fonts/noto-cjk/
+
+      - name: Check the CJK font is found
+        run: fc-cache -f && fc-match "Noto Sans CJK SC" | grep -i "Noto Sans CJK"
 
       # Chrome comes with the runner (google-chrome on the PATH).
       - run: pnpm fit
-        timeout-minutes: 10
+        timeout-minutes: 20
 
   # The site (elti.sh): Astro + Starlight in site/, static files only. Built
   # the way Cloudflare Pages builds it, with no Rust and no system libraries.
