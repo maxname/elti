@@ -84,6 +84,8 @@ const SCENES = {
   "phone-hostEditor": PHONE,
   "phone-snippets": PHONE,
   "phone-terminal": PHONE,
+  "phone-terminal-symbols": PHONE,
+  "phone-terminal-key-settings": PHONE,
   "phone-journal": PHONE,
   "phone-files": PHONE,
   "phone-environments": PHONE,

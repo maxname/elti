@@ -3,11 +3,43 @@
 // for the next key, from the row or the keyboard; tapped twice, they stay
 // on until tapped again (PhoneTerminal.dc.html).
 
-/** The keys of the row that send something by themselves. */
-export type RowKey = "esc" | "tab" | "left" | "down" | "up" | "right";
+export const ARROW_LETTER = { up: "A", down: "B", right: "C", left: "D" } as const;
 
-/** The keys of the row that change the next one. */
+export const SYMBOLS = ["|", "/", "~", "-", "_", ":"] as const;
+export type RowKey = "esc" | "tab" | keyof typeof ARROW_LETTER | (typeof SYMBOLS)[number];
 export type Modifier = "ctrl" | "alt";
+export type KeyId = RowKey | Modifier | "paste";
+
+export const DEFAULT_KEYS: readonly KeyId[] = [
+  "esc", "tab", "ctrl", "alt", "left", "down", "up", "right", ...SYMBOLS, "paste",
+];
+
+export const KEY_WIDTH = 44;
+export const KEY_GAP = 4;
+const PAGE_SIZE = 8;
+
+/** Keep the preference bounded and ordered, including a deliberately empty row. */
+export function configuredKeys(value: unknown): readonly KeyId[] {
+  if (!Array.isArray(value)) return DEFAULT_KEYS;
+  const keys = new Set<KeyId>();
+  for (const key of value) {
+    if (DEFAULT_KEYS.includes(key)) keys.add(key);
+    if (keys.size === DEFAULT_KEYS.length) break;
+  }
+  return [...keys];
+}
+
+/** Each page fits without shrinking a touch target, even on a narrow phone. */
+export function keyPages(keys: readonly KeyId[], width: number): KeyId[][] {
+  const capacity = Math.max(1, Math.min(PAGE_SIZE, Math.floor((width + KEY_GAP) / (KEY_WIDTH + KEY_GAP))));
+  return Array.from({ length: Math.ceil(keys.length / capacity) }, (_, index) =>
+    keys.slice(index * capacity, (index + 1) * capacity),
+  );
+}
+
+export function isArrow(key: KeyId): key is keyof typeof ARROW_LETTER {
+  return Object.hasOwn(ARROW_LETTER, key);
+}
 
 /** Off; on for the next key (`once`); on until tapped again (`locked`). */
 export type Stick = "off" | "once" | "locked";
@@ -37,8 +69,6 @@ export function anyHeld(modifiers: Modifiers): boolean {
   return modifiers.ctrl !== "off" || modifiers.alt !== "off";
 }
 
-const ARROW_LETTER: Record<"up" | "down" | "right" | "left", string> = { up: "A", down: "B", right: "C", left: "D" };
-
 /**
  * What a key of the row sends, with the modifiers held, as xterm would send
  * the same keys from a hardware keyboard: the arrows in their application
@@ -46,6 +76,7 @@ const ARROW_LETTER: Record<"up" | "down" | "right" | "left", string> = { up: "A"
  * `ESC [ 1 ; m A` (m: 3 Alt, 5 Ctrl, 7 both).
  */
 export function rowKeyText(key: RowKey, modifiers: Modifiers, applicationCursor: boolean): string {
+  if (key !== "esc" && key !== "tab" && !isArrow(key)) return typedText(key, modifiers);
   const ctrl = modifiers.ctrl !== "off";
   const alt = modifiers.alt !== "off";
   switch (key) {

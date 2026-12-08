@@ -307,6 +307,12 @@ impl Palette {
     }
 }
 
+/// The identifiers shown by the mobile terminal, in their initial order.
+const DEFAULT_MOBILE_KEYS: [&str; 15] = [
+    "esc", "tab", "ctrl", "alt", "left", "down", "up", "right", "|", "/", "~", "-", "_", ":",
+    "paste",
+];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TerminalSettings {
@@ -330,6 +336,8 @@ pub struct TerminalSettings {
     /// Several lines pasted into a shell that would run each one as it
     /// arrives wait for a yes.
     pub ask_before_multiline_paste: bool,
+    /// Visible keys, in order, in the row above the mobile keyboard.
+    pub mobile_keys: Vec<String>,
     pub copy_on_select: bool,
     /// Sequences such as `->` and `!=` drawn as the font joins them, for a
     /// font that has them.
@@ -383,6 +391,7 @@ impl Default for TerminalSettings {
             scrollback: 10_000,
             option_is_meta: false,
             ask_before_multiline_paste: true,
+            mobile_keys: DEFAULT_MOBILE_KEYS.map(String::from).to_vec(),
             copy_on_select: false,
             ligatures: false,
             bell: Bell::Flash,
@@ -642,6 +651,13 @@ impl Settings {
         let t = &mut self.terminal;
         t.themes
             .retain(|id, p| id.starts_with("custom:") && p.valid());
+        let mut seen = std::collections::HashSet::new();
+        t.mobile_keys.retain(|key| {
+            DEFAULT_MOBILE_KEYS
+                .iter()
+                .find(|&&known| known == key)
+                .is_some_and(|known| seen.insert(*known))
+        });
         t.font_size = t.font_size.clamp(9, 28);
         t.scrollback = t.scrollback.min(100_000);
         if t.font.trim().is_empty() {
@@ -806,6 +822,34 @@ mod tests {
         // A file from before the setting reads as 100 %.
         let old: Settings = serde_json::from_str(r#"{"general":{"menuBar":false}}"#).unwrap();
         assert_eq!(old.general.ui_scale, 100);
+    }
+
+    #[test]
+    fn mobile_keys_preserve_order_and_drop_unknown_and_duplicate_entries() {
+        let dir = scratch();
+        let store = SettingsStore::open(&dir);
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"terminal":{"fontSize":18}}"#).unwrap();
+        assert_eq!(settings.terminal.mobile_keys, DEFAULT_MOBILE_KEYS);
+
+        settings.terminal.mobile_keys = ["paste", "/", "future", "paste", "ctrl"]
+            .map(String::from)
+            .to_vec();
+        let saved = store.set(settings).unwrap();
+        assert_eq!(saved.terminal.mobile_keys, ["paste", "/", "ctrl"]);
+        assert_eq!(SettingsStore::open(&dir).get(), saved);
+
+        let mut empty = saved;
+        empty.terminal.mobile_keys.clear();
+        assert!(store.set(empty).unwrap().terminal.mobile_keys.is_empty());
+        assert!(
+            SettingsStore::open(&dir)
+                .get()
+                .terminal
+                .mobile_keys
+                .is_empty()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

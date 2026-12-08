@@ -17,6 +17,7 @@ import { KeysView } from "../KeysView";
 import { KnownHostsView } from "../KnownHostsView";
 import { ConnectionsPane, GeneralPane, TerminalPane, VaultPane } from "../SettingsWindow";
 import { SyncPane } from "../SyncPane";
+import { PhoneKeySettings } from "./PhoneKeySettings";
 import { PhoneBody, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhonePageContext, PhoneRow } from "./parts";
 
 export type SettingsPage = "general" | "terminal" | "connections" | "vault" | "sync" | "account" | "keys" | "knownHosts";
@@ -65,7 +66,12 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         <PhoneNav back={t("phone.settings")} onBack={back} title={<PhoneNavTitle>{label(page)}</PhoneNavTitle>} />
         <div className="phone-settings selectable min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-[calc(24px+var(--safe-bottom))]">
           {page === "general" && <GeneralPane />}
-          {page === "terminal" && <TerminalPane />}
+          {page === "terminal" && (
+            <>
+              <PhoneKeySettings />
+              <TerminalPane />
+            </>
+          )}
           {page === "connections" && <ConnectionsPane />}
           {page === "vault" && <VaultPane />}
           {page === "sync" && <SyncPane />}

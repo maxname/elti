@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppInfo, DEFAULT_SETTINGS, api } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
+import { DEFAULT_KEYS } from "./phone/keys";
+import { PhoneKeySettings } from "./phone/PhoneKeySettings";
 import { TerminalPane } from "./SettingsWindow";
 
 const info: AppInfo = {
@@ -70,4 +72,25 @@ describe("Settings › Terminal › Colours", () => {
     render(<TerminalPane />);
     expect(tiles()[0].textContent).toMatch(/Как оформление$/);
   });
+});
+
+
+it("saves the mobile row's order and visibility, restores them on reopen, and resets", async () => {
+  const view = render(<PhoneKeySettings />);
+  fireEvent.click(screen.getByText("Terminal key row"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "esc" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move tab down" }));
+  await settle();
+  const saved = vi.mocked(api.settingsSave).mock.calls.at(-1)?.[0];
+  expect(saved?.terminal.mobileKeys).toEqual(["ctrl", "tab", ...DEFAULT_KEYS.slice(3)]);
+
+  view.unmount();
+  useStore.setState({ settings: saved! });
+  render(<PhoneKeySettings />);
+  fireEvent.click(screen.getByText("Terminal key row"));
+  expect(screen.getAllByRole("checkbox").slice(0, 2).map((checkbox) => checkbox.parentElement?.textContent)).toEqual(["ctrl", "tab"]);
+  expect(screen.getByRole("checkbox", { name: "esc" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Reset Key Row" }));
+  await settle();
+  expect(vi.mocked(api.settingsSave).mock.calls.at(-1)?.[0].terminal.mobileKeys).toEqual(DEFAULT_KEYS);
 });

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { NO_MODIFIERS, afterKey, anyHeld, rowKeyText, tapModifier, typedText } from "./keys";
+import { DEFAULT_KEYS, NO_MODIFIERS, configuredKeys, keyPages, afterKey, anyHeld, rowKeyText, tapModifier, typedText } from "./keys";
 
 const ctrl = { ctrl: "once", alt: "off" } as const;
 const alt = { ctrl: "off", alt: "once" } as const;
@@ -80,5 +80,36 @@ describe("typed text", () => {
     expect(typedText("x", both)).toBe("\x1b\x18");
     // A keyboard may give a whole word at once.
     expect(typedText("cat", ctrl)).toBe("\x03at");
+  });
+});
+
+
+describe("key pages", () => {
+  it("keeps the normal keys and symbols on two pages at 390 pt and on a tablet", () => {
+    for (const width of [380, 810, 1170]) {
+      expect(keyPages(DEFAULT_KEYS, width)).toEqual([
+        ["esc", "tab", "ctrl", "alt", "left", "down", "up", "right"],
+        ["|", "/", "~", "-", "_", ":", "paste"],
+      ]);
+    }
+  });
+
+  it("gives a narrow phone extra pages with the same keys in the same order", () => {
+    const pages = keyPages(DEFAULT_KEYS, 310);
+    expect(pages.map((page) => page.length)).toEqual([6, 6, 3]);
+    expect(pages.flat()).toEqual(DEFAULT_KEYS);
+    expect(keyPages([], 310)).toEqual([]);
+  });
+
+  it("handles old settings, invalid keys, duplicates and a deliberately empty row", () => {
+    expect(configuredKeys(undefined)).toEqual(DEFAULT_KEYS);
+    expect(configuredKeys(["paste", 7, "constructor", "|", "paste", null])).toEqual(["paste", "|"]);
+    expect(configuredKeys([])).toEqual([]);
+  });
+
+  it("types the symbols using the same modifiers as the keyboard", () => {
+    expect(rowKeyText("|", NO_MODIFIERS, false)).toBe("|");
+    expect(rowKeyText("_", ctrl, false)).toBe("\x1f");
+    expect(rowKeyText(":", alt, false)).toBe("\x1b:");
   });
 });

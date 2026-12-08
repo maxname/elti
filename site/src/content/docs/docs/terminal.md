@@ -62,6 +62,8 @@ A right click on a tab opens its menu: **Close Tab**, **Close Other Tabs**, **Cl
 
 A paste of two or more lines into a shell that would run each line as it arrives asks first, and shows the lines that are on the clipboard. A shell that takes a paste as text (bracketed paste) is never asked about. The question can be turned off in **Settings › Terminal › Ask before pasting several lines**.
 
+On phones and tablets, swipe across the keys above the keyboard and tap **Paste** (the clipboard icon). The same rules for asking before pasting apply. To choose which keys are shown and in what order, open **Settings › Terminal › Terminal key row**.
+
 Paste with <kbd>⌘</kbd> <kbd>V</kbd>, on Windows and Linux with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd>. Either way the paste is asked about in the same cases.
 
 ## Selecting, copying and links

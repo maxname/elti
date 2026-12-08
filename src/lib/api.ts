@@ -101,6 +101,7 @@ export interface Settings {
     scrollback: number;
     optionIsMeta: boolean;
     askBeforeMultilinePaste: boolean;
+    mobileKeys?: string[];
     copyOnSelect: boolean;
     /** Sequences such as `->` drawn joined, where the font has them. */
     ligatures: boolean;

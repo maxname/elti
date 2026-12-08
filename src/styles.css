@@ -680,25 +680,51 @@
   }
   /* The keys a phone's keyboard lacks, in a row above it. */
   .phone-keys {
-    display: flex;
     flex: none;
-    gap: 5px;
     padding: 5px max(5px, var(--safe-right)) calc(5px + var(--safe-bottom)) max(5px, var(--safe-left));
     background: var(--bar);
     box-shadow:
       inset 0 1px 0 var(--color-edge),
       inset 0 2px 0 var(--color-lit);
-    overflow-x: auto;
-    scrollbar-width: none;
   }
-  /* As wide as the screen shares out, down to 30 px: all eight keys on a 320 pt phone. */
+  .phone-keys-scroll {
+    display: flex;
+    max-width: 380px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+  .phone-key-page {
+    display: flex;
+    flex: 0 0 100%;
+    gap: 4px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  .phone-key-pages {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 10px;
+  }
+  .phone-key-pages span {
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--color-ink3);
+  }
+  .phone-key-pages span[data-current="true"] {
+    width: 16px;
+    background: var(--color-ink);
+  }
   .phone-key {
     display: flex;
-    flex: 1 1 40px;
-    min-width: 30px;
+    flex: 0 0 44px;
     align-items: center;
     justify-content: center;
-    height: 40px;
+    height: 44px;
     border-radius: 7px;
     background: var(--raise);
     box-shadow: var(--bezel);
