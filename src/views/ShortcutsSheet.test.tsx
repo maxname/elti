@@ -89,6 +89,24 @@ describe("the list of shortcuts", () => {
     expect(ids(true, "no such thing at all")).toEqual([]);
   });
 
+  it("says where Ctrl+Shift+− is the shell's, on the systems where it is", () => {
+    const row = (mac: boolean) =>
+      shortcutRows(t, mac)
+        .flatMap((group) => group.rows)
+        .find((found) => found.id === "zoomOut");
+    expect(row(false)?.note).toBe("Outside a terminal. In one, these keys are the shell’s undo (Ctrl+_).");
+    expect(row(true)?.note).toBeUndefined();
+    expect(
+      shortcutRows(t, false)
+        .flatMap((group) => group.rows)
+        .filter((found) => found.note)
+        .map((found) => found.id),
+    ).toEqual(["zoomOut"]);
+    // Found by what the note says.
+    expect(ids(false, "undo")).toContain("zoomOut");
+    expect(ids(true, "undo")).not.toContain("zoomOut");
+  });
+
   it("is searched by the name of a group", () => {
     expect(ids(true, "snippets")).toContain("snippetSave");
     expect(shortcutRows(t, true, "files").map((group) => group.group)).toContain("files");
@@ -140,6 +158,7 @@ describe("the Keyboard Shortcuts window", () => {
     const sheet = show("linux");
     expect(keysShown(sheet, "Open or close the command palette")).toEqual(["Ctrl", "Shift", "P"]);
     expect(keysShown(sheet, "Make the whole interface smaller")).toEqual(["Ctrl", "Shift", "−"]);
+    expect(within(sheet).getByText("Outside a terminal. In one, these keys are the shell’s undo (Ctrl+_).").tagName).toBe("DD");
     expect(rowsShown(sheet)).not.toContain("Quit Elti, asking first while sessions are open");
   });
 

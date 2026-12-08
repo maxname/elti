@@ -28,7 +28,7 @@ import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
 import { commandOf, menuSpec, runCommand } from "./lib/commands";
-import { isShortcut, whichShortcut } from "./lib/shortcuts";
+import { isShellKey, isShortcut, whichShortcut } from "./lib/shortcuts";
 import { tabKey } from "./lib/tabKeys";
 import { HOME, type Section, notifyError, openSince, tabColor, useStore } from "./lib/store";
 import { watchForUpdates } from "./lib/updates";
@@ -303,7 +303,9 @@ export function App() {
       }
       // The size of the interface, locked or not: ⇧⌘+ ⇧⌘− ⇧⌘0 come from the View menu on a
       // Mac once it is up, Ctrl+Shift elsewhere. Not on a phone, where the key is not Elti's.
-      const zoom = whichShortcut(event, ["zoomIn", "zoomOut", "zoomReset"], mac);
+      // Ctrl+_ in a terminal is the shell's undo, and goes on to it.
+      const shells = isShellKey(event, mac) && event.target instanceof Element && event.target.closest(".xterm") !== null;
+      const zoom = shells ? null : whichShortcut(event, ["zoomIn", "zoomOut", "zoomReset"], mac);
       if (zoom && runCommand(zoom)) {
         event.preventDefault();
         event.stopPropagation();

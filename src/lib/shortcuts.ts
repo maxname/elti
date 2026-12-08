@@ -35,6 +35,8 @@ export interface Shortcut {
   readonly other: readonly Chord[];
   /** On a Mac the menu bar carries it, with this accelerator (src-tauri/src/menu.rs). */
   readonly menu?: string;
+  /** On Windows and Linux its keys are the shell's while a terminal has them (`isShellKey`): Elti acts on them only outside one. */
+  readonly shellsInTerminal?: true;
 }
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["everywhere", "lists", "files", "terminal", "palette", "snippets"];
@@ -87,7 +89,9 @@ export const SHORTCUTS = {
   // The size of the whole interface (Settings › General). The keys of the terminal's text
   // (`fontBigger` and the two after it) with Shift: the plain ones stay the terminal's.
   zoomIn: { group: "everywhere", mac: [{ keys: ["Equal"], meta: true, shift: true }], other: [{ keys: ["Equal"], ctrl: true, shift: true }] },
-  zoomOut: { group: "everywhere", mac: [{ keys: ["Minus"], meta: true, shift: true }], other: [{ keys: ["Minus"], ctrl: true, shift: true }] },
+  // Ctrl+Shift+− is Ctrl+_ on a US keyboard, the undo of readline, emacs and nano: in a terminal
+  // it stays the shell's, and the interface is made smaller from the palette or Settings.
+  zoomOut: { group: "everywhere", mac: [{ keys: ["Minus"], meta: true, shift: true }], other: [{ keys: ["Minus"], ctrl: true, shift: true }], shellsInTerminal: true },
   zoomReset: { group: "everywhere", mac: [{ keys: ["Digit0"], meta: true, shift: true }], other: [{ keys: ["Digit0"], ctrl: true, shift: true }] },
   closeSettings: { group: "everywhere", mac: [], other: [{ keys: ["KeyW"], ctrl: true }] },
 
@@ -193,6 +197,16 @@ export function chordsOf(id: ShortcutId, mac: boolean): readonly Chord[] {
 /** Whether the event is the shortcut, on this platform. */
 export function isShortcut(event: KeyLike, id: ShortcutId, mac: boolean): boolean {
   return chordsOf(id, mac).some((chord) => isChord(event, chord));
+}
+
+/**
+ * Whether the keys are Ctrl+_ on Windows or Linux: the undo of readline, emacs and nano, which a
+ * terminal sends on (0x1F). By what the key types on any layout, and by its place on a US
+ * keyboard (Ctrl+Shift+−), where `zoomOut` has it. A Mac's shortcuts hold ⌘, which no shell is sent.
+ */
+export function isShellKey(event: KeyLike, mac: boolean): boolean {
+  if (mac || !event.ctrlKey || event.metaKey || event.altKey) return false;
+  return event.key === "_" || (event.shiftKey && event.code === "Minus");
 }
 
 /** The first of `ids` the event is, or null. */
