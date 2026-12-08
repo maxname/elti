@@ -231,7 +231,9 @@ pub fn run() {
     }));
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        // The clipboard's text, read and written for the terminal (src/lib/clipboard.ts).
+        .plugin(tauri_plugin_clipboard_manager::init());
     #[cfg(desktop)]
     let builder = builder.plugin(login_item::plugin());
     // Elti's own native half first: Android's key store is in it, and the

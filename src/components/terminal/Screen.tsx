@@ -10,6 +10,7 @@ import { type IMarker, type ITerminalAddon, type ITerminalOptions, Terminal } fr
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Channel, type ConnectEvent, type CoreError, type Id, type RendererSetting, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
+import { readClipboardText, writeClipboardText } from "../../lib/clipboard";
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { i18n, locale, t } from "../../lib/i18n";
@@ -90,20 +91,6 @@ export function lookOf(settings: Settings, scheme: Scheme, host?:string|null, pr
     scrollback: look.scrollback,
     macOptionIsMeta: look.optionIsMeta,
   };
-}
-
-/**
- * Asks the web view to paste into what has the keyboard, as its own Paste
- * would. Where it does (WebKitGTK, which lets a page do this but not read the
- * clipboard), a paste event follows; where it does not, nothing happens and
- * the caller's wait runs out.
- */
-function askToPaste(): void {
-  try {
-    document.execCommand?.("paste");
-  } catch {
-    // Refused: the same as not pasting.
-  }
 }
 
 /** A line of Elti's own in the output, set apart from the shell's in yellow. */
@@ -370,16 +357,15 @@ export function Screen({
       lastError = "";
     };
     // The paste key leaves pasting to the web view and sees that it pasted, once (./keys.ts).
-    const pasting = pasteKey({
-      // The way of any paste: asked about first when it would run several
-      // lines, into every pane typing goes to, otherwise into this shell.
-      paste: (text) => {
-        if (!disposed && !callbacks.current.onPaste(text, pastedLines(text))) term.paste(text);
-      },
-      failed: () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error"),
-    });
+    // The way of any paste: asked about first when it would run several
+    // lines, into every pane typing goes to, otherwise into this shell.
+    const pasteText = (text: string) => {
+      if (!disposed && !callbacks.current.onPaste(text, pastedLines(text))) term.paste(text);
+    };
+    const pasteFailed = () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error");
+    const pasting = pasteKey({ paste: pasteText, failed: pasteFailed });
     const copy = () => {
-      if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+      if (term.hasSelection()) void writeClipboardText(term.getSelection()).catch(() => undefined);
     };
     term.attachCustomKeyEventHandler((event) => terminalKey(event, mac, { clear, copy, paste: pasting.pressed }));
 
@@ -398,7 +384,7 @@ export function Screen({
     // What is selected goes to the clipboard as it is selected, when the settings say so.
     const onSelection = term.onSelectionChange(() => {
       if (!useStore.getState().settings.terminal.copyOnSelect || !term.hasSelection()) return;
-      void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+      void writeClipboardText(term.getSelection()).catch(() => undefined);
     });
 
     // Settings changed in their window apply to the screens already open, and
@@ -512,12 +498,15 @@ export function Screen({
       clear,
       copy,
       pasteClipboard: () => {
-        // The keyboard is in the screen, so that the web view pastes into it;
-        // from there on this is the paste key: the web view's paste event is
-        // waited for, and the clipboard read only if none comes (./keys.ts).
+        // Paste from the menu. No key went down, so the web view pastes
+        // nothing by itself, and a page may not read the clipboard
+        // (../../lib/clipboard.ts): the shell reads it, and its text goes
+        // the way of any paste.
         term.focus();
-        pasting.pressed();
-        askToPaste();
+        void readClipboardText().then((text) => {
+          if (text === null) pasteFailed();
+          else if (text) pasteText(text);
+        });
       },
       selectAll: () => term.selectAll(),
       get hasSelection() {

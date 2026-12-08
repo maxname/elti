@@ -21,6 +21,9 @@ sshterm-core = { path = "../crates/sshterm-core" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# The clipboard as text, for the terminal's Paste and Copy: a web view will
+# not let a page read it (WebKitGTK refuses navigator.clipboard.readText).
+tauri-plugin-clipboard-manager = "2"
 tokio = { workspace = true, features = ["signal", "process"] }
 serde.workspace = true
 serde_json.workspace = true

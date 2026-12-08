@@ -1,6 +1,6 @@
 // The terminal's context menu on a stand-in screen: a right click opens it,
 // and each action goes the way its key goes — copying what is selected,
-// pasting through the web view's own paste (and so through the question
+// pasting what the shell reads from the clipboard (through the question
 // before several lines), the find bar, clearing, selecting everything.
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -225,40 +225,43 @@ describe("the terminal's context menu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("pastes through the web view's own paste: its paste event goes on to the screen, once", async () => {
-    await openOn(DB);
-    // A web view that pastes when asked (WebKitGTK): the paste event comes at once,
-    // and is left to xterm.js like any paste of one line (true: not held back).
-    let handedOn: boolean | null = null;
-    const asked = vi.fn(() => {
-      handedOn = fireEvent.paste(theScreen().element!, { clipboardData: { getData: () => "uptime" } });
-      return true;
-    });
+  it("pastes what the clipboard holds, read once, into the screen that has the keyboard", async () => {
+    readText.mockResolvedValue("uptime");
+    // The web view is not asked to paste: it refuses a page that asks (WebKitGTK, in a real build).
+    const asked = vi.fn(() => false);
     (document as { execCommand?: unknown }).execCommand = asked;
+    await openOn(DB);
     rightClick();
     fireEvent.click(item("Paste"));
-    expect(asked).toHaveBeenCalledWith("paste");
-    expect(handedOn).toBe(true);
     // The keyboard is in the screen, where the paste lands.
     expect(theScreen().focused).toBeGreaterThan(0);
     await tick(PASTE_WAIT_MS + 60);
-    // The clipboard is not read as well: the text is pasted once.
-    expect(readText).not.toHaveBeenCalled();
-    expect(writes).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+    expect(readText).toHaveBeenCalledTimes(1);
+    expect(writes).toEqual(["uptime"]);
   });
 
-  it("reads the clipboard where the web view does not paste when asked, and asks before several lines", async () => {
+  it("asks before several lines, as any paste does", async () => {
     fake.bracketed = false;
     readText.mockResolvedValue("make\nmake install\n");
-    (document as { execCommand?: unknown }).execCommand = vi.fn(() => false);
     await openOn(DB);
     rightClick();
     fireEvent.click(item("Paste"));
-    await tick(PASTE_WAIT_MS + 60);
+    await tick(60);
     expect(readText).toHaveBeenCalledTimes(1);
     // The same question as for any paste of several lines; nothing has reached the shell yet.
     expect(screen.getByRole("dialog")).toHaveTextContent("make install");
     expect(writes).toEqual([]);
+  });
+
+  it("pastes nothing, and says nothing, when the clipboard holds no text", async () => {
+    readText.mockResolvedValue("");
+    await openOn(DB);
+    rightClick();
+    fireEvent.click(item("Paste"));
+    await tick(60);
+    expect(writes).toEqual([]);
+    expect(useStore.getState().notice).toBeNull();
   });
 
   it("says so when the clipboard cannot be read at all", async () => {
