@@ -76,6 +76,9 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   lock: ["vault"],
   snippetRun: ["snippets"],
   shortcuts: ["shortcuts"],
+  // The View and Help menus and the Keyboard Shortcuts window, which the Keyboard shortcuts page describes.
+  commands: ["shortcuts"],
+  shortcutsWindow: ["shortcuts"],
   closing: ["terminal", "settings"],
   environments: ["environments"],
   phone: ["mobile"],

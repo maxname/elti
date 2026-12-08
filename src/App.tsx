@@ -27,7 +27,8 @@ import { useShell } from "./lib/layout";
 import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
-import { isShortcut } from "./lib/shortcuts";
+import { commandOf, menuSpec, runCommand } from "./lib/commands";
+import { isShortcut, whichShortcut } from "./lib/shortcuts";
 import { tabKey } from "./lib/tabKeys";
 import { HOME, type Section, notifyError, openSince, tabColor, useStore } from "./lib/store";
 import { watchForUpdates } from "./lib/updates";
@@ -42,6 +43,7 @@ import { PhoneLock } from "./views/phone/PhoneLock";
 import { HostSources } from "./views/SourcesSheet";
 import { PhoneShell } from "./views/phone/PhoneShell";
 import { PendingSnippetRun, SnippetsView } from "./views/SnippetsView";
+import { ShortcutsSheet } from "./views/ShortcutsSheet";
 import { SnippetRunView } from "./views/SnippetRunView";
 import { TerminalView } from "./views/TerminalView";
 
@@ -106,7 +108,7 @@ export function App() {
   const locked = useLock((s) => s.lock?.locked ?? false);
   useDiscoveryRefresh(!!info && !locked);
   const [startError, setStartError] = useState<string | null>(null);
-  useTranslation();
+  const { t: said, i18n: shown } = useTranslation();
 
   useEffect(() => {
     let cancelled = false;
@@ -205,6 +207,12 @@ export function App() {
           useStore.getState().requestQuit();
           return;
         }
+        // A command of the View or Help menu (src/lib/commands.ts): locked, only what shows nothing of the vault.
+        const command = commandOf(event.payload);
+        if (command) {
+          runCommand(command.id);
+          return;
+        }
         // Locked, Close Tab closes the window (there is no tab in sight), and nothing opens.
         if (isLocked()) {
           if (event.payload === "close-tab" && document.hasFocus()) void getCurrentWindow().close();
@@ -293,6 +301,14 @@ export function App() {
         lockNow();
         return;
       }
+      // The size of the interface, locked or not: ⇧⌘+ ⇧⌘− ⇧⌘0 come from the View menu on a
+      // Mac once it is up, Ctrl+Shift elsewhere. Not on a phone, where the key is not Elti's.
+      const zoom = whichShortcut(event, ["zoomIn", "zoomOut", "zoomReset"], mac);
+      if (zoom && runCommand(zoom)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       // A locked vault takes no shortcuts: there is nothing to go to.
       if (isLocked()) return;
       // The palette: Cmd+K on a Mac; Ctrl+Shift+P elsewhere, as in Windows
@@ -336,6 +352,17 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // The View and Help menus of a Mac's menu bar are made from the commands here, in the
+  // language shown: handed to the shell once the core has answered, and again in another language.
+  const onMac = info?.capabilities.os === "macos";
+  const language = shown.language;
+  useEffect(() => {
+    if (!onMac) return;
+    // Without them the bar keeps its four menus, and every key still reaches the page.
+    void api.menuCommands(menuSpec(said)).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onMac, language]);
+
   const failure = startError ?? (info?.vaultError ? errorText(info.vaultError) : null);
   // Until the core has answered, the bar is laid out for the platform the web view says it is on.
   const os = currentOs(info);
@@ -350,6 +377,7 @@ export function App() {
       <CloseQuestionSheet />
       <CliInstall />
       <Palette />
+      <ShortcutsSheet />
       <HostSources />
       <PendingSnippetRun />
       <MessageHistory locked={locked} />

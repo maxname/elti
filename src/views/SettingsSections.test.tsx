@@ -41,7 +41,7 @@ describe("Settings › General", () => {
   it("has the rows of the mockup, in its order", async () => {
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "Menu bar", "Closing", "Updates"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "Interface size", "Keyboard", "When Elti starts", "New local terminal", "Menu bar", "Closing", "Updates"]);
     expect(screen.getByRole("combobox", { name: "When Elti starts" })).toHaveValue("tabs");
     expect(screen.getByRole("checkbox", { name: "Open Elti when I log in" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Ask before closing a tab with a running session" })).toBeChecked();
@@ -98,7 +98,7 @@ describe("Settings › General", () => {
     useStore.setState({ info: infoFor("windows") });
     const { container } = render(<GeneralPane />);
     await settle();
-    expect(labels(container)).toEqual(["Appearance", "Language", "When Elti starts", "New local terminal", "System tray", "Closing", "Updates"]);
+    expect(labels(container)).toEqual(["Appearance", "Language", "Interface size", "Keyboard", "When Elti starts", "New local terminal", "System tray", "Closing", "Updates"]);
     const tray = screen.getByRole("checkbox", { name: "Show the tunnels in the system tray" });
     const keep = screen.getByRole("checkbox", { name: "Keep the tunnels running after the window is closed" });
     expect(tray).toBeChecked();

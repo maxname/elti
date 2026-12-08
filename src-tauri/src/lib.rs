@@ -27,6 +27,10 @@ mod mac_quit;
 // The menus' handler everywhere there is a tray; the menu bar only on a Mac.
 #[cfg(desktop)]
 mod menu;
+// The View and Help menus, as the frontend says them.
+#[cfg(desktop)]
+mod menu_commands;
+// The interface drawn larger or smaller, and a window on the whole screen.
 mod menu_text;
 #[cfg(mobile)]
 mod mobile;
@@ -36,6 +40,8 @@ mod prompts;
 mod quit;
 mod settings_window;
 mod sync;
+#[cfg(desktop)]
+mod ui_scale;
 // The menu bar item on a Mac, the icon in the system tray on Windows.
 #[cfg(desktop)]
 mod tray;
@@ -387,6 +393,12 @@ pub fn run() {
             commands::terminal_open_kube,
             commands::docker_desktop_open,
             commands::tray_update,
+            #[cfg(desktop)]
+            menu_commands::menu_commands,
+            #[cfg(desktop)]
+            ui_scale::window_scale,
+            #[cfg(desktop)]
+            ui_scale::window_full_screen,
             commands::tray_sessions,
             commands::tray_panel_act,
             commands::tray_panel_hide,

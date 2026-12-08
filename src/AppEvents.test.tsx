@@ -504,3 +504,92 @@ describe("closing and quitting while sessions are open", () => {
   });
 });
 
+
+describe("the View and Help menus", () => {
+  const menuSpecs = () => sent.filter((s) => s.cmd === "menu_commands").map((s) => s.args.spec as { view: { title: string; items: { id?: string; accelerator?: string }[] }; help: { title: string } });
+  const scale = () => useStore.getState().settings.general.uiScale;
+
+  beforeEach(() => {
+    // The core keeps what it is given.
+    answers.settings_set = (args: { settings: unknown }) => args.settings;
+    act(() => useStore.getState().setSettings(DEFAULT_SETTINGS));
+  });
+
+  it("are handed to the shell on a Mac, with their keys, and again in another language", async () => {
+    await start();
+    const [first] = menuSpecs();
+    expect(first.view.title).toBe("View");
+    expect(first.help.title).toBe("Help");
+    expect(first.view.items.find((item) => item.id === "cmd:splitRight")?.accelerator).toBe("Cmd+KeyD");
+    expect(menuSpecs()).toHaveLength(1);
+    act(() => void applyLanguageSetting("ru"));
+    await waitFor(() => expect(menuSpecs().at(-1)?.view.title).toBe("Вид"));
+    expect(menuSpecs().at(-1)?.help.title).toBe("Справка");
+  });
+
+  it("are not made where there is no menu bar", async () => {
+    answers.app_info = LINUX;
+    await start();
+    expect(menuSpecs()).toEqual([]);
+  });
+
+  it("run their commands when the menu bar sends an item's id", async () => {
+    await start();
+    const [web, db] = twoTabs();
+    await act(() => emit("menu", "cmd:previousTab"));
+    expect(front()).toBe(web);
+    await act(() => emit("menu", "cmd:nextTab"));
+    expect(front()).toBe(db);
+    await act(() => emit("menu", "cmd:palette"));
+    expect(useStore.getState().paletteOpen).toBe(true);
+    await act(() => emit("menu", "cmd:palette"));
+    await act(() => emit("menu", "cmd:fontBigger"));
+    expect(useStore.getState().settings.terminal.fontSize).toBe(14);
+    await act(() => emit("menu", "cmd:zoomIn"));
+    expect(scale()).toBe(105);
+    // An id that is no command's does nothing.
+    await act(() => emit("menu", "cmd:nothing"));
+    expect(front()).toBe(db);
+  });
+
+  it("open the Keyboard Shortcuts window from Help, which Escape closes", async () => {
+    await start();
+    await act(() => emit("menu", "cmd:shortcuts"));
+    const sheet = screen.getByRole("dialog", { name: "Keyboard Shortcuts" });
+    expect(sheet).toBeInTheDocument();
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull());
+  });
+
+  it("size the interface from the keyboard: Shift with the keys of the terminal's text", async () => {
+    answers.app_info = LINUX;
+    await start();
+    twoTabs();
+    key("Equal", { ctrlKey: true, shiftKey: true });
+    key("Equal", { ctrlKey: true, shiftKey: true });
+    expect(scale()).toBe(110);
+    expect(useStore.getState().settings.terminal.fontSize).toBe(13);
+    key("Minus", { ctrlKey: true, shiftKey: true });
+    expect(scale()).toBe(105);
+    key("Equal", { ctrlKey: true });
+    expect(useStore.getState().settings.terminal.fontSize).toBe(14);
+    expect(scale()).toBe(105);
+    key("Digit0", { ctrlKey: true, shiftKey: true });
+    expect(scale()).toBe(100);
+    expect(useStore.getState().settings.terminal.fontSize).toBe(14);
+    await waitFor(() => expect(commands()).toContain("settings_set"));
+  });
+
+  it("size the interface while the vault is locked, and do nothing else then", async () => {
+    answers.vault_lock_status = LOCKED;
+    await start();
+    key("Equal", { metaKey: true, shiftKey: true });
+    expect(scale()).toBe(105);
+    await act(() => emit("menu", "cmd:zoomReset"));
+    expect(scale()).toBe(100);
+    await act(() => emit("menu", "cmd:palette"));
+    await act(() => emit("menu", "cmd:shortcuts"));
+    expect(useStore.getState().paletteOpen).toBe(false);
+    expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull();
+  });
+});

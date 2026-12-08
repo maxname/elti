@@ -29,6 +29,7 @@ import { createRoot } from "react-dom/client";
 import "../../src/styles.css";
 import { App } from "../../src/App";
 import { DEFAULT_SETTINGS, type FileEntry, type Host, type Snippet, type Vault } from "../../src/lib/api";
+import { useCommands } from "../../src/lib/commands";
 import { useJournal } from "../../src/lib/journal";
 import { notifyError, useStore } from "../../src/lib/store";
 import { MenuBarPanel } from "../../src/views/MenuBarPanel";
@@ -1255,8 +1256,15 @@ async function main() {
       if (scene === "phone-knownHosts") pressRow(t("sidebar.knownHosts"));
       if (scene === "phone-forwards") pressRow(t("sidebar.forwards"));
       break;
+    // Help › Keyboard Shortcuts, over a session.
+    case "shortcuts":
+      store.openTerminal(HOSTS[4]);
+      await wait(350);
+      useCommands.getState().setShortcutsOpen(true);
+      break;
     case "quickSession":
     case "quickConnect":
+    case "paletteCommands":
     case "palette": {
       store.openTerminal(HOSTS[4]);
       await vaultScene("hosts");
@@ -1264,6 +1272,18 @@ async function main() {
       useStore.getState().setPaletteOpen(true);
       await wait(200);
       const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      // The commands of the View and Help menus, as the palette offers them with a terminal in front.
+      if (scene === "paletteCommands") {
+        useStore.getState().setPaletteOpen(false);
+        useStore.getState().activate(useStore.getState().tabs[0].id);
+        await wait(200);
+        useStore.getState().setPaletteOpen(true);
+        await wait(200);
+        const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+        // "Zoom", «Увел», 放大: the sizes of the interface and of the terminal's text.
+        if (field) type(field, t("commands.zoomIn").slice(0, 4));
+        break;
+      }
       if (input) type(input, scene === "palette" ? "web" : "ssh deploy@203.0.113.10 -p 2222");
       if (scene === "quickSession") {
         await until(() => !!document.getElementById("palette-quick"));

@@ -33,7 +33,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title(title())
-        .inner_size(760.0, 640.0)
+        .inner_size(760.0, 740.0)
         .min_inner_size(640.0, 520.0)
         .minimizable(false)
         .maximizable(false);

@@ -7,6 +7,14 @@ import Shortcuts from "../../../../components/reference/Shortcuts.astro";
 
 这些表格来自应用的快捷键清单。在 Windows 和 Linux 上，Elti 的大部分终端操作使用 Ctrl+Shift，单独按 Ctrl 时按键会传给 Shell。
 
+应用内也有同一份列表：Mac 上的 **帮助 → 键盘快捷键**、任何系统上命令面板中的 **键盘快捷键**，或 **设置 → 通用 → 键盘快捷键…**。它显示当前系统的按键，搜索既可按功能（“分屏”“锁定保管库”），也可按按键（`⌘K`、`cmd shift d`、`ctrl+shift+p`）。
+
+![会话之上的“键盘快捷键”窗口：搜索栏和按组列出的快捷键。](../../../../assets/screens/zh/shortcuts.webp)
+
+在 Mac 上，**显示** 菜单包含分屏、标签页、查找、清除终端、命令面板、终端文字大小、界面大小和进入全屏幕，每项都标有按键；**帮助** 菜单包含“键盘快捷键”“Elti 文档”和“报告问题”，“帮助”菜单的搜索栏可按名称找到任何一项。Windows 和 Linux 没有菜单栏：同样的命令在命令面板中，旁边标有按键。
+
+加号、减号和零键调整两种大小：只按 <kbd>⌘</kbd>（或 <kbd>Ctrl</kbd>）时调整终端文字，同时按 <kbd>Shift</kbd> 时调整整个界面。在 Windows 和 Linux 上，<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>−</kbd> 因此不再传给 Shell（在 readline 中它是撤销，`Ctrl+_`）；<kbd>Ctrl</kbd> <kbd>X</kbd> <kbd>Ctrl</kbd> <kbd>U</kbd> 同样可以撤销。
+
 ## 任何位置
 
 <Shortcuts lang="zh" group="everywhere" />

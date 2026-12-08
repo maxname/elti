@@ -115,8 +115,11 @@ describe("the font size keys", () => {
     useStore.getState().activate("a");
     expect(tabKey(key("Equal", { metaKey: true }), true)).toBe(true);
     expect(size()).toBe(usual + 1);
-    // Plus is Shift+= on most keyboards.
-    expect(tabKey(key("Equal", { ctrlKey: true, shiftKey: true }), false)).toBe(true);
+    expect(tabKey(key("Equal", { ctrlKey: true }), false)).toBe(true);
+    expect(size()).toBe(usual + 2);
+    // With Shift the key sizes the whole interface (src/lib/uiScale.ts), and is not one of these.
+    expect(tabKey(key("Equal", { ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(tabKey(key("Equal", { metaKey: true, shiftKey: true }), true)).toBe(false);
     expect(size()).toBe(usual + 2);
     expect(tabKey(key("Minus", { ctrlKey: true }), false)).toBe(true);
     expect(size()).toBe(usual + 1);
