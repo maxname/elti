@@ -7,6 +7,7 @@ import {
   Folder,
   KeyRound,
   Lock,
+  Plus,
   Search,
   Server,
   ShieldCheck,
@@ -30,10 +31,10 @@ import { GROUP_ORDER, groupLabel, hostOfEngine } from "../lib/environments";
 import { t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
-import { type Section, allPanes, useStore } from "../lib/store";
+import { type Section, allPanes, mutate, useStore } from "../lib/store";
 import { StatusItem } from "./panes";
 import { ProfileMark } from "./ProfileMenu";
-import { HostMark, Lamp, cx, useLayerActive } from "./ui";
+import { HostMark, Lamp, TextPrompt, cx, useLayerActive } from "./ui";
 
 // The tab strip has a file of its own; it is still part of the window's chrome.
 export { TabStrip, tabLabel } from "./TabStrip";
@@ -387,8 +388,14 @@ export function PaletteButton() {
 
 // ---- source list -------------------------------------------------------------
 
-function SideHeader({ children }: { children: ReactNode }) {
-  return <h2 className="flex-none px-2 pt-3.5 pb-[5px] text-[11px] leading-[14px] font-semibold text-ink3">{children}</h2>;
+function SideHeader({ action, children }: { /** A small button at the far end: what adds to the list under the header. */ action?: ReactNode; children: ReactNode }) {
+  if (!action) return <h2 className="flex-none px-2 pt-3.5 pb-[5px] text-[11px] leading-[14px] font-semibold text-ink3">{children}</h2>;
+  return (
+    <div className="flex flex-none items-center pt-3.5 pr-1 pb-[5px] pl-2">
+      <h2 className="min-w-0 flex-1 truncate text-[11px] leading-[14px] font-semibold text-ink3">{children}</h2>
+      {action}
+    </div>
+  );
 }
 
 function SideItem({
@@ -399,11 +406,14 @@ function SideItem({
   warn,
   warnTone = "warn",
   active,
+  drop,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
   count: number;
+  /** What can be dropped on the item, and what the drop is told it landed on (src/lib/rowDrag.ts). */
+  drop?: { kind: string; id: string };
   /** Says what is running, when something is. */
   lamp?: string | false;
   /** Says what is wrong, when something is: an engine that does not answer. */
@@ -414,7 +424,7 @@ function SideItem({
   onClick(): void;
 }) {
   return (
-    <button type="button" aria-current={active ? "page" : undefined} className="side-item" onClick={onClick}>
+    <button type="button" aria-current={active ? "page" : undefined} className="side-item" data-drop={drop?.kind} data-drop-id={drop?.id} onClick={onClick}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {warn && (
@@ -467,6 +477,7 @@ export function Sidebar() {
     [vault],
   );
   const tags = useMemo(() => tagsByUse(vault.hosts), [vault]);
+  const [namingGroup, setNamingGroup] = useState(false);
   // Within Environments: where the profiles come from, one filter each (Visual Studio installations as one).
   const sources = useMemo(
     () =>
@@ -597,15 +608,25 @@ export function Sidebar() {
         active={section === "hosts" && filter.kind === "team"}
         onClick={() => setHostFilter({ kind: "team" })}
       />}
-      {section !== "environments" && groups.length > 0 && (
+      {/* The header stays while there are hosts to put into a group, so that the first group can be made here. */}
+      {section !== "environments" && (groups.length > 0 || vault.hosts.length > 0) && (
         <>
-          <SideHeader>{t("sidebar.groups")}</SideHeader>
+          <SideHeader
+            action={
+              <button type="button" aria-label={t("sidebar.newGroup")} title={t("sidebar.newGroup")} className="side-add" onClick={() => setNamingGroup(true)}>
+                <Plus size={12} style={{ strokeWidth: 2.2 }} />
+              </button>
+            }
+          >
+            {t("sidebar.groups")}
+          </SideHeader>
           {groups.map(({ group, count }) => (
             <SideItem
               key={group.id}
               icon={<Folder size={15} />}
               label={group.name}
               count={count}
+              drop={{ kind: "hosts", id: group.id }}
               active={section === "hosts" && filter.kind === "group" && filter.id === group.id}
               onClick={() => setHostFilter({ kind: "group", id: group.id })}
             />
@@ -626,6 +647,15 @@ export function Sidebar() {
             />
           ))}
         </>
+      )}
+      {namingGroup && (
+        <TextPrompt
+          title={t("sidebar.newGroup")}
+          label={t("hosts.renameGroup.label")}
+          confirm={t("sidebar.createGroup")}
+          onSubmit={(name, refuse) => mutate(() => api.groupSave({ name }), refuse)}
+          onClose={() => setNamingGroup(false)}
+        />
       )}
     </nav>
   );

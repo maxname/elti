@@ -729,10 +729,22 @@ function type(input: HTMLInputElement | HTMLTextAreaElement, text: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function rowNamed(text: string) {
+function rowNamed(text: string, keys: { shiftKey?: boolean; metaKey?: boolean } = {}) {
   const rows = [...document.querySelectorAll<HTMLElement>("[data-row]")];
   const row = rows.find((r) => r.textContent?.includes(text));
-  row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, ...keys }));
+}
+
+/** Presses the row with `text` and drags it over `place`, where the pointer stays: the picture is of a drag under way. */
+function dragRow(text: string, place: HTMLElement) {
+  const row = [...document.querySelectorAll<HTMLElement>("[data-row]")].find((r) => r.textContent?.includes(text));
+  if (!row) return;
+  const from = row.getBoundingClientRect();
+  const to = place.getBoundingClientRect();
+  const pointer = { bubbles: true, pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse" };
+  row.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: from.left + 60, clientY: from.top + 12 }));
+  row.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: from.left + 80, clientY: from.top + 20 }));
+  place.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: to.left + Math.min(110, to.width / 2), clientY: to.top + Math.min(60, to.height / 2) }));
 }
 
 /** A morning's work on staging-api, as its journal kept it; the last command still running. */
@@ -847,6 +859,20 @@ async function main() {
       press(t("hosts.details.sessions.show"));
       await wait(100);
       break;
+    case "hostsSelection":
+    case "hostsMove":
+    case "hostsTags":
+    case "hostsDrag": {
+      // Three hosts of Production selected: web-01 to db-primary, with Shift.
+      await vaultScene("hosts", "web-01");
+      rowNamed("db-primary", { shiftKey: true });
+      await wait(100);
+      if (scene === "hostsMove") press(t("hosts.selection.move"));
+      if (scene === "hostsTags") press(t("hosts.selection.tags"));
+      if (scene === "hostsDrag") dragRow("web-02", [...document.querySelectorAll<HTMLElement>(".side-item")].find((item) => item.dataset.dropId === "g-stg")!);
+      await wait(100);
+      break;
+    }
     case "serialEditor": {
       await vaultScene("hosts");
       store.requestVaultSheet("newHost");
@@ -1015,6 +1041,7 @@ async function main() {
       ask({ kind: "auth", id: "q3", prompt: { question: "q3", target: "pi@192.168.1.40", host: "raspberry", user: "pi", kind: "passwordAgain", triesLeft: 2, afterKey: null, title: "", instructions: "", fields: [{ label: "Password", secret: true }] } as never });
       break;
     case "files":
+    case "filesDrag":
     case "fileEditConflict":
     case "fileEditClose":
     case "fileComparePicker":
@@ -1032,6 +1059,14 @@ async function main() {
       s.addTransfer({ id: "t2", tabId: tab.id, direction: "download", name: "dump-2026-12-01.sql.gz", source: `${REMOTE_HOME}/dump-2026-12-01.sql.gz`, from: REMOTE_HOME, to: `${LOCAL_HOME}/Downloads`, progress: { id: "t2", state: "failed", transferred: 512_000_000, total: 1_420_000_000, current: "dump-2026-12-01.sql.gz", error: { code: "connectionLost", args: { target: "deploy@10.0.4.21" }, message: "" }, partial: `${LOCAL_HOME}/Downloads/dump-2026-12-01.sql.gz.part` } });
       s.addTransfer({ id: "t3", tabId: tab.id, direction: "download", name: "orders.env", source: `${REMOTE_HOME}/orders.env`, from: REMOTE_HOME, to: LOCAL_HOME, progress: { id: "t3", state: "done", transferred: 612, total: 612, current: "orders.env", error: null, partial: null } });
       rowNamed(scene.startsWith("fileCompare") ? "nginx.conf" : "deploy.sh");
+      if (scene === "filesDrag") {
+        // Two files of this Mac on their way to the host's pane.
+        rowNamed("release-1.8.2.tar.gz");
+        await wait(50);
+        rowNamed("nginx.local.conf", { metaKey: true });
+        await wait(50);
+        dragRow("nginx.local.conf", document.querySelector<HTMLElement>('[data-drop="files-local"]')!);
+      }
       if (scene === "permissions") {
         await wait(150);
         press(t("files.permissions"));

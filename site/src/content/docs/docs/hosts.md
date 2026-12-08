@@ -78,6 +78,8 @@ In the list, the **Jump host** column shows the way, and connecting shows each h
 - The sidebar lists **Groups** and **Tags**; clicking one narrows the list. Groups keep the order you made them in.
 - Hosts are listed in the order you made them. Click a column's header to sort by it: once for A to Z (or oldest first), again for the other way round, a third time for the order you made them in. Hosts are sorted within their group, numbers in names count as numbers (web-2 before web-10), and the list keeps its order the next time. The same goes for every list in Elti, which are by name until you click.
 - A group's row in the list folds away, and has **Rename…** and **Delete…**. Deleting a group keeps its hosts; they become ungrouped.
+- The **+** by **Groups** in the sidebar makes a new group. It is there as soon as you have a host.
+- Drag a host onto a group, in the sidebar or onto the group's row in the list, to move it there; onto **Ungrouped** to take it out of its group. Dragging one of several selected hosts moves them all. The group is outlined while the pointer is over it; <kbd>Esc</kbd>, or letting go anywhere else, changes nothing.
 - <kbd>⌘</kbd> <kbd>F</kbd> puts the keyboard in the search field, which narrows whatever list is in front.
 
 ## Columns
@@ -92,7 +94,22 @@ Selecting a host shows its connection, how it signs in (key, password, the finge
 
 ### The menu of a host
 
-A right click on a host opens a menu with what the details offer: **Connect**, **Open Files**, **Edit…**, **Copy Address** (the `user@address` you would give to `ssh`) and **Delete…**. The click selects the host first, so the details and the menu are always of the same one. From the keyboard, <kbd>⇧</kbd> <kbd>F10</kbd> opens the menu at the selected host, and so does the menu key on Windows and Linux; the arrows move in it, <kbd>Return</kbd> chooses, <kbd>Esc</kbd> closes it. Every list in Elti has such a menu: snippets, keys, port forwarding rules, environments and files.
+A right click on a host opens a menu with what the details offer: **Connect**, **Open Files**, **Edit…**, **Duplicate**, **Copy Address** (the `user@address` you would give to `ssh`) and **Delete…**. The click selects the host first, so the details and the menu are always of the same one. From the keyboard, <kbd>⇧</kbd> <kbd>F10</kbd> opens the menu at the selected host, and so does the menu key on Windows and Linux; the arrows move in it, <kbd>Return</kbd> chooses, <kbd>Esc</kbd> closes it. Every list in Elti has such a menu: snippets, keys, port forwarding rules, environments and files.
+
+**Duplicate** adds a host like this one, named “web-01 copy”: the same address, user, key, jump host, group, tags and settings. The saved password is not copied, and the copy is not shared with agents until you say so.
+
+### Several hosts at once
+
+![Three hosts of Production selected in the Hosts list; the details on the right offer Connect to All, Move to Group…, Tags… and Delete….](../../../assets/screens/en/hostsSelection.webp)
+
+Click with <kbd>⇧</kbd> to select a range, with <kbd>⌘</kbd> (<kbd>Ctrl</kbd> on Windows and Linux) to add a host or take it out; <kbd>⌘</kbd> <kbd>A</kbd> selects all that are shown. From the keyboard, <kbd>⇧</kbd> with the arrows grows and shrinks the selection, and <kbd>Esc</kbd> leaves one host selected. The details then list what can be done with them all, and so does a right click on any of them:
+
+- **Connect to All** opens a tab for each. Elti asks first when there are more than 5, and does not open more than 20 at once. <kbd>Return</kbd> does the same.
+- **Move to Group…** puts them into a group you choose, a new one, or none.
+- **Tags…** adds the tags you type, apart by commas, and removes the ones you tick.
+- **Delete…** asks once, with the number of hosts.
+
+If the vault refuses a host part of the way through, Elti stops there and says how many were changed.
 
 ## Deleting a host
 

@@ -601,7 +601,8 @@
     "none": "无",
     "oneOfSelected": "已选择 {{count}} 项中的 1 项",
     "save": "保存",
-    "cannotBeUndone": "此操作无法撤销。"
+    "cannotBeUndone": "此操作无法撤销。",
+    "someOfSelected": "已选择 {{count}} 项中的 {{picked}} 项"
   },
   "units": {
     "bytes": "{{value}} B",
@@ -806,7 +807,9 @@
     "groups": "分组",
     "tags": "标签",
     "environments": "环境",
-    "sources": "来源"
+    "sources": "来源",
+    "newGroup": "新建分组",
+    "createGroup": "创建"
   },
   "status": {
     "vaultEncryptedMac": "保管库已在这台 Mac 上加密",
@@ -1178,6 +1181,47 @@
         "open": "打开",
         "openSession": "打开会话 {{name}}"
       }
+    },
+    "duplicate": "复制",
+    "copyName": "{{name}} 副本",
+    "copyNameNumbered": "{{name}} 副本 {{number}}",
+    "duplicated": "已添加“{{name}}”。",
+    "duplicatedNoPassword": "密码未复制。",
+    "selection": {
+      "title_other": "已选择 {{count}} 台主机",
+      "selected": "已选择",
+      "more_other": "以及另外 {{count}} 台",
+      "connectAll": "全部连接",
+      "connectAllLimit": "全部连接（最多 {{limit}} 台）",
+      "connectLimit": "Elti 一次最多打开 {{limit}} 个会话。请少选一些主机。",
+      "move": "移至分组…",
+      "tags": "标签…",
+      "partial": "已更改 {{done}}/{{total}} 台主机",
+      "moved_other": "已将 {{count}} 台主机移至“{{group}}”。",
+      "ungrouped_other": "已将 {{count}} 台主机移出分组。",
+      "tagged_other": "已更改 {{count}} 台主机的标签。",
+      "deleted_other": "已删除 {{count}} 台主机。"
+    },
+    "moveSheet": {
+      "title_other": "将 {{count}} 台主机移至分组",
+      "confirm": "移动"
+    },
+    "tagsSheet": {
+      "title_other": "{{count}} 台主机的标签",
+      "add": "添加",
+      "addHint": "多个标签用逗号分隔。",
+      "remove": "移除",
+      "onHosts": "{{on}}/{{total}} 台",
+      "confirm": "应用"
+    },
+    "connectAll": {
+      "title_other": "连接到 {{count}} 台主机？",
+      "text": "每台主机都会在各自的标签页中打开，并分别登录。"
+    },
+    "deleteMany": {
+      "title_other": "删除 {{count}} 台主机？",
+      "confirm_other": "删除 {{count}} 台主机",
+      "text": "这些主机、其保存的密码及端口转发规则将从保管库中移除。密钥会保留。"
     }
   },
   "colors": {
@@ -2766,6 +2810,10 @@
     "listOpen": "打开所选项：连接到主机、运行代码片段、启动或停止规则",
     "listDelete": "询问后删除所选项",
     "listMenu": "打开所选项的菜单，与右键点按相同",
+    "hostsSelectRange": "主机：选择一个范围",
+    "hostsToggle": "主机：添加到所选内容，或从中移除",
+    "hostsSelectAll": "主机：选择显示的全部主机",
+    "hostsSelectOne": "主机：在多个所选项中只保留一个",
     "filesOpen": "打开所选文件夹",
     "filesUp": "前往上一级文件夹",
     "filesSelectRange": "选择一个范围",

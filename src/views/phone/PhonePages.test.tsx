@@ -165,7 +165,7 @@ describe("hosts on a phone", () => {
 
     const sheet = screen.getByRole("menu", { name: "db-prod" });
     expect(sheet).toHaveClass("menu-sheet");
-    expect(within(sheet).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Connect", "Open Files", "Edit…", "Copy Address", "Delete…", "Cancel"]);
+    expect(within(sheet).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Connect", "Open Files", "Edit…", "Duplicate", "Copy Address", "Delete…", "Cancel"]);
     fireEvent.click(within(sheet).getByRole("menuitem", { name: "Open Files" }));
     expect(openFiles).toHaveBeenCalledWith(HOSTS[1]);
     expect(screen.queryByRole("menu")).toBeNull();

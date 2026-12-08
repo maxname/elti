@@ -1363,6 +1363,69 @@
   .side-item:focus-visible {
     box-shadow: inset 0 0 0 1px var(--color-accent);
   }
+  /* The small + at the end of a header of the source list: it adds to the list under it. */
+  .side-add {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 14px;
+    border-radius: 4px;
+    color: var(--color-ink2);
+  }
+  .side-add:hover {
+    color: var(--color-ink);
+  }
+  .side-add:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+
+  /*
+    Rows dragged with the pointer (src/lib/rowDrag.ts): a small label by the
+    pointer says what is carried, and what can take it is ringed in the
+    accent, as the focus is, while the pointer is over it. Nothing moves but
+    the label, and that with the pointer: there is nothing to slow down for
+    "Reduce motion".
+  */
+  .drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    max-width: 240px;
+    padding: 3px 8px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--color-float);
+    box-shadow: var(--float-bezel-small);
+    color: var(--color-ink);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  [data-dragging],
+  [data-dragging] * {
+    cursor: grabbing !important;
+    user-select: none !important;
+  }
+  [data-drop-over] {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+  /* A pane that takes the drop: the ring goes over its rows, which paint their own grounds. */
+  section[data-drop-over] {
+    position: relative;
+  }
+  section[data-drop-over]::after {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+    content: "";
+    pointer-events: none;
+  }
 
   /* ---- window chrome --------------------------------------------------- */
 

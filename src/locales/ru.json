@@ -619,7 +619,8 @@
     "none": "Нет",
     "oneOfSelected": "Выбран 1 из {{count}}",
     "save": "Сохранить",
-    "cannotBeUndone": "Это действие нельзя отменить."
+    "cannotBeUndone": "Это действие нельзя отменить.",
+    "someOfSelected": "Выбрано {{picked}} из {{count}}"
   },
   "units": {
     "bytes": "{{value}} Б",
@@ -857,7 +858,9 @@
     "groups": "Группы",
     "tags": "Теги",
     "environments": "Окружения",
-    "sources": "Источники"
+    "sources": "Источники",
+    "newGroup": "Новая группа",
+    "createGroup": "Создать"
   },
   "status": {
     "vaultEncryptedMac": "Хранилище зашифровано на этом Mac",
@@ -1286,6 +1289,80 @@
         "open": "Открыть",
         "openSession": "Открыть сессию {{name}}"
       }
+    },
+    "duplicate": "Дублировать",
+    "copyName": "{{name}} копия",
+    "copyNameNumbered": "{{name}} копия {{number}}",
+    "duplicated": "Добавлен хост «{{name}}».",
+    "duplicatedNoPassword": "Пароль не скопирован.",
+    "selection": {
+      "title_one": "Выбран {{count}} хост",
+      "title_few": "Выбрано {{count}} хоста",
+      "title_many": "Выбрано {{count}} хостов",
+      "title_other": "Выбрано {{count}} хоста",
+      "selected": "Выбранные",
+      "more_one": "и ещё {{count}}",
+      "more_few": "и ещё {{count}}",
+      "more_many": "и ещё {{count}}",
+      "more_other": "и ещё {{count}}",
+      "connectAll": "Подключиться ко всем",
+      "connectAllLimit": "Подключиться ко всем (до {{limit}})",
+      "connectLimit": "Elti открывает не больше {{limit}} сеансов за раз. Выберите меньше хостов.",
+      "move": "В группу…",
+      "tags": "Теги…",
+      "partial": "Изменено хостов: {{done}} из {{total}}",
+      "moved_one": "{{count}} хост перемещён в группу «{{group}}».",
+      "moved_few": "{{count}} хоста перемещены в группу «{{group}}».",
+      "moved_many": "{{count}} хостов перемещено в группу «{{group}}».",
+      "moved_other": "{{count}} хоста перемещены в группу «{{group}}».",
+      "ungrouped_one": "{{count}} хост убран из группы.",
+      "ungrouped_few": "{{count}} хоста убраны из групп.",
+      "ungrouped_many": "{{count}} хостов убрано из групп.",
+      "ungrouped_other": "{{count}} хоста убраны из групп.",
+      "tagged_one": "Теги изменены у {{count}} хоста.",
+      "tagged_few": "Теги изменены у {{count}} хостов.",
+      "tagged_many": "Теги изменены у {{count}} хостов.",
+      "tagged_other": "Теги изменены у {{count}} хостов.",
+      "deleted_one": "{{count}} хост удалён.",
+      "deleted_few": "{{count}} хоста удалены.",
+      "deleted_many": "{{count}} хостов удалено.",
+      "deleted_other": "{{count}} хоста удалены."
+    },
+    "moveSheet": {
+      "title_one": "Переместить {{count}} хост в группу",
+      "title_few": "Переместить {{count}} хоста в группу",
+      "title_many": "Переместить {{count}} хостов в группу",
+      "title_other": "Переместить {{count}} хоста в группу",
+      "confirm": "Переместить"
+    },
+    "tagsSheet": {
+      "title_one": "Теги {{count}} хоста",
+      "title_few": "Теги {{count}} хостов",
+      "title_many": "Теги {{count}} хостов",
+      "title_other": "Теги {{count}} хостов",
+      "add": "Добавить",
+      "addHint": "Несколько тегов — через запятую.",
+      "remove": "Убрать",
+      "onHosts": "у {{on}} из {{total}}",
+      "confirm": "Применить"
+    },
+    "connectAll": {
+      "title_one": "Подключиться к {{count}} хосту?",
+      "title_few": "Подключиться к {{count}} хостам?",
+      "title_many": "Подключиться к {{count}} хостам?",
+      "title_other": "Подключиться к {{count}} хостам?",
+      "text": "Каждый хост откроется в своей вкладке, и вход на каждый будет отдельным."
+    },
+    "deleteMany": {
+      "title_one": "Удалить {{count}} хост?",
+      "title_few": "Удалить {{count}} хоста?",
+      "title_many": "Удалить {{count}} хостов?",
+      "title_other": "Удалить {{count}} хоста?",
+      "confirm_one": "Удалить {{count}} хост",
+      "confirm_few": "Удалить {{count}} хоста",
+      "confirm_many": "Удалить {{count}} хостов",
+      "confirm_other": "Удалить {{count}} хоста",
+      "text": "Хосты, их сохранённые пароли и их правила проброса портов будут удалены из хранилища. Ключи останутся."
     }
   },
   "colors": {
@@ -3135,6 +3212,10 @@
     "listOpen": "Открыть выбранное: подключиться к хосту, выполнить сниппет, запустить или остановить правило",
     "listDelete": "Удалить выбранное, спросив сначала",
     "listMenu": "Открыть меню выбранного, как правый щелчок",
+    "hostsSelectRange": "Хосты: выделить диапазон",
+    "hostsToggle": "Хосты: добавить к выделению или убрать из него",
+    "hostsSelectAll": "Хосты: выделить все показанные",
+    "hostsSelectOne": "Хосты: оставить выделенным один из нескольких",
     "filesOpen": "Открыть выбранную папку",
     "filesUp": "Перейти в папку уровнем выше",
     "filesSelectRange": "Выделить диапазон",

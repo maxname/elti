@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { WindowChrome } from "../components/chrome";
 import type { AppInfo, BatchClash, Channel, EditEvent, FileEntry, Host } from "../lib/api";
 import { applyLanguageSetting } from "../lib/i18n";
+import { cancelRowDrag } from "../lib/rowDrag";
 import { type FilesTab, type Transfer, useStore } from "../lib/store";
 import { clickHeader, columnText, pressHeader, sortState } from "../test/sorting";
 import { FilesView, newestFirst } from "./FilesView";
@@ -1229,5 +1230,124 @@ describe("the context menu of files", () => {
     // The header opens the columns menu instead of the folder's.
     expect(fireEvent.contextMenu(within(remote).getAllByRole("columnheader")[0])).toBe(false);
     expect(screen.getByRole("menu", { name: "Columns" })).toBeInTheDocument();
+  });
+});
+
+describe("rows dragged to the other pane", () => {
+  const rowOf = (grid: HTMLElement, name: string) => within(grid).getByText(name).closest("[data-row]") as HTMLElement;
+  const picked = (grid: HTMLElement) => [...grid.querySelectorAll('[aria-selected="true"]')].map((row) => row.getAttribute("data-row")?.split("/").pop());
+  const paneOf = (grid: HTMLElement) => grid.closest("section") as HTMLElement;
+  const ghost = () => document.querySelector(".drag-ghost");
+
+  /** A press on `row` as a mouse makes it, then the pointer goes to `place`. */
+  function dragTo(row: HTMLElement, place: Element) {
+    fireEvent.pointerDown(row, { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse", clientX: 200, clientY: 100 });
+    fireEvent.mouseDown(row);
+    fireEvent.pointerMove(row, { pointerId: 1, clientX: 220, clientY: 110 });
+    fireEvent.pointerMove(place, { pointerId: 1, clientX: 700, clientY: 200 });
+  }
+  const drop = (place: Element) => fireEvent.pointerUp(place, { pointerId: 1, clientX: 700, clientY: 200 });
+
+  afterEach(() => cancelRowDrag());
+
+  it("uploads a file dropped on the host's pane, as Upload does", async () => {
+    const { local, remote } = await open();
+    dragTo(rowOf(local, "README.md"), rowOf(remote, "RELEASE"));
+    expect(ghost()).toHaveTextContent("README.md");
+    expect(paneOf(remote)).toHaveAttribute("data-drop-over");
+    expect(paneOf(local)).not.toHaveAttribute("data-drop-over");
+    drop(rowOf(remote, "RELEASE"));
+    await waitFor(() => expect(uploads.map((u) => [u.localPath, u.remoteDir])).toEqual([[`${LOCAL}/README.md`, REMOTE]]));
+    expect(ghost()).toBeNull();
+  });
+
+  it("downloads what is dropped on this computer's pane, as Download does", async () => {
+    const { local, remote } = await open();
+    dragTo(rowOf(remote, "RELEASE"), local);
+    expect(paneOf(local)).toHaveAttribute("data-drop-over");
+    drop(local);
+    await waitFor(() => expect(downloads.map((d) => [d.remotePath, d.localDir])).toEqual([[`${REMOTE}/RELEASE`, LOCAL]]));
+  });
+
+  it("carries all the selected, files and folders alike, when one of them is dragged, and asks about the names that are taken", async () => {
+    const { local, remote } = await open();
+    fireEvent.mouseDown(rowOf(local, "assets"));
+    fireEvent.mouseDown(rowOf(local, "README.md"), { shiftKey: true });
+    expect(picked(local)).toHaveLength(5);
+    dragTo(rowOf(local, "CHANGELOG.md"), remote);
+    expect(ghost()).toHaveTextContent("5 items");
+    // The press did not undo the selection.
+    expect(picked(local)).toHaveLength(5);
+    drop(remote);
+    // The same question the button asks: three names are taken on the host.
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveTextContent("db-primary");
+    expect(uploads.map((u) => u.localPath).sort()).toEqual([`${LOCAL}/CHANGELOG.md`, `${LOCAL}/README.md`]);
+  });
+
+  it("a row outside the selection is dragged alone", async () => {
+    const { local, remote } = await open();
+    fireEvent.mouseDown(rowOf(local, "assets"));
+    dragTo(rowOf(local, "README.md"), remote);
+    expect(ghost()).toHaveTextContent("README.md");
+    drop(remote);
+    await waitFor(() => expect(uploads.map((u) => u.localPath)).toEqual([`${LOCAL}/README.md`]));
+  });
+
+  it("a click on one of several selected rows, without dragging, chooses it alone", async () => {
+    const { local } = await open();
+    fireEvent.mouseDown(rowOf(local, "assets"));
+    fireEvent.mouseDown(rowOf(local, "README.md"), { shiftKey: true });
+    const row = rowOf(local, "CHANGELOG.md");
+    fireEvent.pointerDown(row, { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse", clientX: 200, clientY: 100 });
+    fireEvent.mouseDown(row);
+    expect(picked(local)).toHaveLength(5);
+    fireEvent.pointerUp(row, { pointerId: 1, clientX: 200, clientY: 100 });
+    expect(picked(local)).toEqual(["CHANGELOG.md"]);
+  });
+
+  it("starts nothing when dropped on the pane it came from, outside both, or cancelled with Esc", async () => {
+    const { local, remote } = await open();
+    dragTo(rowOf(local, "README.md"), rowOf(local, "assets"));
+    expect(paneOf(local)).not.toHaveAttribute("data-drop-over");
+    drop(rowOf(local, "assets"));
+
+    dragTo(rowOf(local, "README.md"), document.body);
+    drop(document.body);
+
+    dragTo(rowOf(local, "README.md"), remote);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(ghost()).toBeNull();
+    expect(paneOf(remote)).not.toHaveAttribute("data-drop-over");
+    drop(remote);
+
+    await act(async () => {});
+    expect(uploads).toEqual([]);
+    expect(downloads).toEqual([]);
+    expect(useStore.getState().transfers).toEqual([]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("is not taken by a host that is not connected", async () => {
+    remoteFailure = null;
+    mockIPC((cmd, args) => {
+      const a = args as Record<string, unknown>;
+      if (cmd === "sftp_open") throw { code: "connectionLost", args: {}, message: "lost" };
+      if (cmd === "local_list") return a.path === LOCAL ? localFiles : [];
+      return null;
+    });
+    render(
+      <WindowChrome mac>
+        <FilesView tab={TAB} active />
+      </WindowChrome>,
+    );
+    const local = await screen.findByRole("grid", { name: "Files on this Mac" });
+    await within(local).findByText("README.md");
+    const other = screen.getByRole("region", { name: "Files on db-primary" });
+    dragTo(rowOf(local, "README.md"), other);
+    expect(other).not.toHaveAttribute("data-drop-over");
+    drop(other);
+    await act(async () => {});
+    expect(useStore.getState().transfers).toEqual([]);
   });
 });

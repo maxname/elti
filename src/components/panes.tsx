@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -181,6 +182,7 @@ export function Row({
   height,
   className,
   onSelect,
+  onPress,
   onActivate,
   children,
 }: {
@@ -191,6 +193,8 @@ export function Row({
   height?: number;
   className?: string;
   onSelect(event: MouseEvent): void;
+  /** The pointer went down on the row, before it is selected: where a drag of it starts (src/lib/rowDrag.ts). */
+  onPress?(event: PointerEvent): void;
   /** The row's main action: a double click, or Enter. */
   onActivate?(): void;
   children: ReactNode;
@@ -202,6 +206,12 @@ export function Row({
       aria-selected={selected}
       className={cx("tr", alt && "tr-alt", className)}
       style={height ? { height } : undefined}
+      onPointerDown={
+        onPress &&
+        ((event) => {
+          if (!onControl(event)) onPress(event);
+        })
+      }
       onMouseDown={(event) => {
         if (!onControl(event) && event.button === 0) onSelect(event);
       }}
@@ -223,7 +233,10 @@ export function List<K extends string>({
   label,
   ids,
   selected,
+  picked,
   onSelect,
+  onExtend,
+  onSelectAll,
   onActivate,
   onDelete,
   onMenu,
@@ -239,7 +252,16 @@ export function List<K extends string>({
   /** Row ids in the order they are shown. */
   ids: string[];
   selected: string | null;
+  /**
+   * In a list that takes several rows at once: all the selected ones.
+   * `selected` is then the row the keyboard is on (src/lib/selection.ts).
+   */
+  picked?: ReadonlySet<string>;
   onSelect(id: string | null): void;
+  /** Shift with an arrow, Home or End: the selection reaches to row `id`. */
+  onExtend?(id: string): void;
+  /** Cmd+A or Ctrl+A. */
+  onSelectAll?(): void;
   onActivate?(id: string): void;
   onDelete?(id: string): void;
   /**
@@ -268,6 +290,18 @@ export function List<K extends string>({
     if (event.target !== event.currentTarget) return;
     const at = selected ? ids.indexOf(selected) : -1;
     let next = at;
+    if (onSelectAll && event.key.toLowerCase() === "a" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      onSelectAll();
+      return;
+    }
+    // Esc leaves one row of several selected: the one the keyboard is on.
+    if (event.key === "Escape" && picked && picked.size > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(selected);
+      return;
+    }
     if (event.key === "ArrowDown") next = Math.min(ids.length - 1, at + 1);
     else if (event.key === "ArrowUp") next = at < 0 ? ids.length - 1 : Math.max(0, at - 1);
     else if (event.key === "Home") next = 0;
@@ -290,7 +324,8 @@ export function List<K extends string>({
     } else return;
     event.preventDefault();
     if (ids.length === 0 || next === at) return;
-    onSelect(ids[next]);
+    if (event.shiftKey && onExtend) onExtend(ids[next]);
+    else onSelect(ids[next]);
     node.current?.querySelector(`[data-row="${CSS.escape(ids[next])}"]`)?.scrollIntoView({ block: "nearest" });
   };
 
@@ -301,7 +336,8 @@ export function List<K extends string>({
     if (!onMenu || !row || !id || !ids.includes(id) || (event.target as Element).closest("input, textarea")) return;
     event.preventDefault();
     node.current?.focus({ preventScroll: true });
-    if (id !== selected) onSelect(id);
+    // A right click on one of several selected rows keeps them: the menu is of them all.
+    if (picked ? !picked.has(id) : id !== selected) onSelect(id);
     onMenu(id, { x: event.clientX, y: event.clientY }, false);
   };
 
@@ -310,6 +346,7 @@ export function List<K extends string>({
       ref={node}
       role="table"
       aria-label={label}
+      data-multi={picked ? "" : undefined}
       tabIndex={0}
       onKeyDown={keyDown}
       onContextMenu={onMenu ? contextMenu : undefined}
@@ -338,9 +375,12 @@ export function GroupRow({
   onToggle,
   mark,
   note,
+  drop,
   children,
 }: {
   name: string;
+  /** What can be dropped on the group, and what the drop is told it landed on (src/lib/rowDrag.ts). */
+  drop?: { kind: string; id: string };
   /** Left out where there is nothing to count: an engine that did not answer. */
   count?: number;
   open: boolean;
@@ -387,7 +427,7 @@ export function GroupRow({
   };
 
   return (
-    <div ref={row} role="row" className="gr group/gr">
+    <div ref={row} role="row" className="gr group/gr" data-drop={drop?.kind} data-drop-id={drop?.id}>
       <button type="button" aria-expanded={open} onClick={toggle} className="flex min-w-0 items-center gap-1.5">
         <span aria-hidden className={cx("gr-tri", !open && "gr-tri-closed")}>
           <svg width="9" height="9" viewBox="0 0 10 10" className="block fill-ink3">

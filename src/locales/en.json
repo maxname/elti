@@ -607,7 +607,8 @@
     "none": "None",
     "oneOfSelected": "1 of {{count}} selected",
     "save": "Save",
-    "cannotBeUndone": "This cannot be undone."
+    "cannotBeUndone": "This cannot be undone.",
+    "someOfSelected": "{{picked}} of {{count}} selected"
   },
   "units": {
     "bytes": "{{value}} B",
@@ -823,7 +824,9 @@
     "groups": "Groups",
     "tags": "Tags",
     "environments": "Environments",
-    "sources": "Sources"
+    "sources": "Sources",
+    "newGroup": "New Group",
+    "createGroup": "Create"
   },
   "status": {
     "vaultEncryptedMac": "Vault encrypted on this Mac",
@@ -1214,6 +1217,58 @@
         "open": "Open",
         "openSession": "Open the session {{name}}"
       }
+    },
+    "duplicate": "Duplicate",
+    "copyName": "{{name}} copy",
+    "copyNameNumbered": "{{name}} copy {{number}}",
+    "duplicated": "“{{name}}” added.",
+    "duplicatedNoPassword": "The password was not copied.",
+    "selection": {
+      "title_one": "{{count}} host selected",
+      "title_other": "{{count}} hosts selected",
+      "selected": "Selected",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "connectAll": "Connect to All",
+      "connectAllLimit": "Connect to All (up to {{limit}})",
+      "connectLimit": "Elti opens at most {{limit}} sessions at once. Select fewer hosts.",
+      "move": "Move to Group…",
+      "tags": "Tags…",
+      "partial": "Changed {{done}} of {{total}} hosts",
+      "moved_one": "{{count}} host moved to “{{group}}”.",
+      "moved_other": "{{count}} hosts moved to “{{group}}”.",
+      "ungrouped_one": "{{count}} host taken out of its group.",
+      "ungrouped_other": "{{count}} hosts taken out of their groups.",
+      "tagged_one": "Tags changed on {{count}} host.",
+      "tagged_other": "Tags changed on {{count}} hosts.",
+      "deleted_one": "{{count}} host deleted.",
+      "deleted_other": "{{count}} hosts deleted."
+    },
+    "moveSheet": {
+      "title_one": "Move {{count}} Host to a Group",
+      "title_other": "Move {{count}} Hosts to a Group",
+      "confirm": "Move"
+    },
+    "tagsSheet": {
+      "title_one": "Tags of {{count}} Host",
+      "title_other": "Tags of {{count}} Hosts",
+      "add": "Add",
+      "addHint": "Several tags are separated by commas.",
+      "remove": "Remove",
+      "onHosts": "on {{on}} of {{total}}",
+      "confirm": "Apply"
+    },
+    "connectAll": {
+      "title_one": "Connect to {{count}} host?",
+      "title_other": "Connect to {{count}} hosts?",
+      "text": "Each host opens in a tab of its own and signs in separately."
+    },
+    "deleteMany": {
+      "title_one": "Delete {{count}} host?",
+      "title_other": "Delete {{count}} hosts?",
+      "confirm_one": "Delete {{count}} Host",
+      "confirm_other": "Delete {{count}} Hosts",
+      "text": "The hosts, their saved passwords and their port forwarding rules are removed from the vault. Keys stay."
     }
   },
   "colors": {
@@ -2889,6 +2944,10 @@
     "listOpen": "Open the selected item: connect to a host, run a snippet, start or stop a rule",
     "listDelete": "Delete the selected item, after asking",
     "listMenu": "Open the menu of the selected item, as a right click does",
+    "hostsSelectRange": "Hosts: select a range",
+    "hostsToggle": "Hosts: add to the selection, or take out of it",
+    "hostsSelectAll": "Hosts: select all that are shown",
+    "hostsSelectOne": "Hosts: leave one of several selected",
     "filesOpen": "Open the selected folder",
     "filesUp": "Go up to the enclosing folder",
     "filesSelectRange": "Select a range",

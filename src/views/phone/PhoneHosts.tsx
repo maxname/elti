@@ -16,7 +16,7 @@ import { hostTarget } from "../../lib/format";
 import { allPanes, mutate, useStore } from "../../lib/store";
 import { MonitorLine, useHostMonitor } from "../hostMonitor";
 import { HostEditor } from "../HostEditor";
-import { hostActions, hostMenu } from "../hostActions";
+import { duplicateHost, hostActions, hostMenu } from "../hostActions";
 import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneRow, PhoneSearch, PhoneState, matches } from "./parts";
 
 /** Hosts outside every group come last, under "Ungrouped". */
@@ -84,7 +84,7 @@ export function PhoneHosts() {
       () => useStore.getState().notify(t("contextMenu.notCopied"), "error"),
     );
   const actionsOf = (host: Host) =>
-    hostActions(host, { connect, files: (h) => useStore.getState().openFiles(h), edit: setEditing, remove: setDeleting, copyAddress });
+    hostActions(host, { connect, files: (h) => useStore.getState().openFiles(h), edit: setEditing, duplicate: (h) => void duplicateHost(h), remove: setDeleting, copyAddress });
 
   return (
     <>

@@ -84,6 +84,7 @@ import {
   tildePath,
 } from "../lib/format";
 import { type MenuAction, type MenuEntry, type MenuPlace, SEPARATOR, isMenuKey } from "../lib/contextMenu";
+import { startRowDrag } from "../lib/rowDrag";
 import { clauses, punctuation, sentence, sentences, t } from "../lib/i18n";
 import { useContextMenu } from "../components/ContextMenu";
 import { errorText } from "../lib/errors";
@@ -697,6 +698,7 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
           pane={local}
           home={home}
           onFocus={() => setFront("local")}
+          drag={{ kind: DRAG.local, takes: DRAG.remote, transfer: (entries) => actionsOf("local", entries).transfer }}
           onMenu={(at, picked, keyboard) => openMenu("local", at, picked, keyboard)}
           action={
             <Button
@@ -721,6 +723,7 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
           available={space}
           divided
           onFocus={() => setFront("remote")}
+          drag={{ kind: DRAG.remote, takes: DRAG.local, transfer: (entries) => actionsOf("remote", entries).transfer }}
           onDelete={remoteActions.remove.run}
           onMenu={(at, picked, keyboard) => openMenu("remote", at, picked, keyboard)}
           placeholder={connection}
@@ -1061,6 +1064,9 @@ export function fileMenu(side: Side, picked: FileEntry[], actions: ReturnType<ty
 }
 
 /** The folders that lead to `path`, with the home folder written as "~" and a long way shortened. */
+/** What a drag of rows from each side is called: the other side takes it (src/lib/rowDrag.ts). */
+const DRAG = { local: "files-local", remote: "files-remote" } as const;
+
 function crumbsOf(path: string, home: string | null): { name: string; path: string | null }[] {
   let crumbs: { name: string; path: string | null }[] = pathCrumbs(path);
   if (home && home.length > 1) {
@@ -1083,6 +1089,7 @@ function FilePane({
   divided,
   placeholder,
   action,
+  drag,
   onFocus,
   onDelete,
   onMenu,
@@ -1104,6 +1111,12 @@ function FilePane({
   placeholder?: ReactNode;
   /** The transfer this pane starts, at the right of its footer. */
   action: ReactNode;
+  /**
+   * Rows are dragged to the other pane: `kind` is what a drag from here is
+   * called, `takes` what this pane takes, and `transfer` the action a drop
+   * runs, the one the button under the pane runs for the same rows.
+   */
+  drag?: { kind: string; takes: string; transfer(entries: FileEntry[]): MenuAction };
   onFocus(): void;
   /** Asks to delete what is selected, where that can be done. */
   onDelete?(): void;
@@ -1141,15 +1154,43 @@ function FilePane({
       pane.select(range(anchor.current, entry.path));
       return;
     }
+    const toggle = event.metaKey || event.ctrlKey;
+    // A press on one of several selected rows may start dragging them all: it chooses that row only once released.
+    if (pressed.current === entry.path && !toggle && pane.selected.size > 1 && pane.selected.has(entry.path)) return;
     anchor.current = entry.path;
     cursor.current = entry.path;
-    if (event.metaKey || event.ctrlKey) {
+    if (toggle) {
       const next = new Set(pane.selected);
       if (!next.delete(entry.path)) next.add(entry.path);
       pane.select(next);
     } else {
       pane.select(new Set([entry.path]));
     }
+  };
+
+  // Rows go to the other pane by dragging: the pressed one, or all the selected when it is one of them.
+  /** The row a press that may become a drag went down on: its release, not its press, chooses it. */
+  const pressed = useRef<string | null>(null);
+  const dragFrom = (entry: FileEntry, event: React.PointerEvent) => {
+    pressed.current = null;
+    if (!drag || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    const dragged = pane.selected.has(entry.path) ? picked : [entry];
+    const taken = startRowDrag(event, {
+      kind: drag.kind,
+      label: dragged.length === 1 ? dragged[0].name : t("files.items", { count: dragged.length }),
+      // Where the button under the pane is grey (no connection), the other pane takes nothing.
+      accepts: () => !drag.transfer(dragged).disabled,
+      onDrop: () => {
+        const transfer = drag.transfer(dragged);
+        if (!transfer.disabled) transfer.run();
+      },
+      onTap: () => {
+        anchor.current = entry.path;
+        cursor.current = entry.path;
+        pane.select(new Set([entry.path]));
+      },
+    });
+    if (taken) pressed.current = entry.path;
   };
 
   const open = (entry: FileEntry) => {
@@ -1235,6 +1276,7 @@ function FilePane({
     <section
       aria-label={label}
       className={cx("flex min-w-0 flex-1 basis-0 flex-col", divided && "border-l border-edge")}
+      data-drop={drag?.takes}
       onFocus={onFocus}
     >
       <div className="bar flex h-[30px] flex-none items-center gap-2 pr-1 pl-2.5 text-[12px]">
@@ -1335,6 +1377,7 @@ function FilePane({
                   alt={index % 2 === 1}
                   height={24}
                   onSelect={(event) => click(entry, event)}
+                  onPress={drag && ((event) => dragFrom(entry, event))}
                   onActivate={() => open(entry)}
                 >
                   <Cell column={NAME} role="gridcell" title={entry.name} row>

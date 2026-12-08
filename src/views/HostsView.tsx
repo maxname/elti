@@ -2,7 +2,7 @@
 // A table in the middle, facts about the selected host on the right.
 
 import { CornerDownRight, Download, PanelRight, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Panes, SearchField, StatusRow, Title, TitleTools, VaultNote, sessionsItem, tunnelsItem, useActivity } from "../components/chrome";
@@ -27,14 +27,28 @@ import {
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
 import { useContextMenu } from "../components/ContextMenu";
-import { hostActions, hostMenu, overSsh } from "./hostActions";
+import {
+  CONNECT_ALL_ASK,
+  CONNECT_ALL_LIMIT,
+  deleteHosts,
+  duplicateHost,
+  hostActions,
+  hostMenu,
+  hostsActions,
+  hostsMenu,
+  moveHosts,
+  overSsh,
+} from "./hostActions";
+import { ConnectAllSheet, MoveHostsSheet, TagHostsSheet } from "./HostsBulkSheets";
+import { startRowDrag } from "../lib/rowDrag";
+import { NO_SELECTION, type Selection, keepShown, selectAll, selectOne, selectRange, toggleRow } from "../lib/selection";
 import { useClock } from "../components/terminal/SessionPane";
 import { type ClientImportReport, type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { hostColor } from "../lib/colors";
 import { formatWhen, hostTarget, shortFingerprint } from "../lib/format";
 import { clauses, sentence, sentences, t } from "../lib/i18n";
-import { type Os, onThisMachine } from "../lib/platform";
+import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, mutate, useStore } from "../lib/store";
 import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
@@ -57,6 +71,11 @@ const COLUMNS = {
 
 type HostColumn = keyof typeof COLUMNS;
 const SORTABLE: HostColumn[] = ["name", "address", "jump", "tags", "last"];
+
+/** What a drag of hosts is called: a group's row takes it (src/lib/rowDrag.ts). */
+export const HOSTS_DRAG = "hosts";
+/** How many of the selected hosts the inspector names before it counts the rest. */
+const NAMED = 10;
 
 /** Hosts outside every group are listed under this pseudo-group. */
 const LOOSE = "__ungrouped__";
@@ -82,12 +101,20 @@ export function HostsView() {
   const { t } = useTranslation();
   const menu = useContextMenu();
 
-  const [selected, setSelected] = useState<Id | null>(null);
+  // Several rows can be selected at once; `selected` is the one the keyboard is on.
+  const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const selected = selection.cursor;
+  const setSelected = (id: Id | null) => setSelection(selectOne(id));
+  const os = useOs();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<Host | "new" | null>(null);
   const [deleting, setDeleting] = useState<Host | null>(null);
   const [renaming, setRenaming] = useState<Group | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
+  const [moving, setMoving] = useState<readonly Host[] | null>(null);
+  const [tagging, setTagging] = useState<readonly Host[] | null>(null);
+  const [deletingMany, setDeletingMany] = useState<readonly Host[] | null>(null);
+  const [connecting, setConnecting] = useState<readonly Host[] | null>(null);
   const [importing, setImporting] = useState<"source" | "config" | false>(false);
 
   const connected = useMemo(
@@ -139,12 +166,15 @@ export function HostsView() {
   const visible = sections.flatMap((section) => (grouped && collapsed.has(section.key) ? [] : section.hosts));
   const samples = useHostMonitor(visible.filter(h => connected.has(h.id) && (!h.transport || h.transport.kind==="ssh") && !h.monitorOff).map(h => h.id));
   const ids = visible.map((host) => host.id);
-  const host = vault.hosts.find((h) => h.id === selected) ?? null;
+  const pickedHosts = visible.filter((h) => selection.picked.has(h.id));
+  const many = pickedHosts.length > 1;
+  // The inspector is of one host; of several it lists what can be done with them all.
+  const host = pickedHosts.length === 1 ? pickedHosts[0] : null;
 
-  // A selection that scrolled out of the list (filtered away, deleted) is no selection.
+  // A selection that scrolled out of the list (filtered away, folded, deleted) is no selection.
   useEffect(() => {
-    if (selected && !ids.includes(selected)) setSelected(null);
-  }, [selected, ids]);
+    setSelection((previous) => keepShown(previous, ids));
+  }, [selection, ids]);
 
   // The command palette asks for these sheets from any tab.
   const vaultRequest = useStore((s) => s.vaultRequest);
@@ -187,10 +217,44 @@ export function HostsView() {
       () => notify(t("contextMenu.addressCopied")),
       () => notify(t("contextMenu.notCopied"), "error"),
     );
+  const duplicate = (target: Host) => void duplicateHost(target).then((copy) => copy && setSelected(copy.id));
   const actionsOf = (target: Host) =>
-    hostActions(target, { connect: openTerminal, files: openFiles, edit: setEditing, remove: setDeleting, copyAddress });
+    hostActions(target, { connect: openTerminal, files: openFiles, edit: setEditing, duplicate, remove: setDeleting, copyAddress });
   const byId = (id: Id) => vault.hosts.find((h) => h.id === id);
   const actions = host ? actionsOf(host) : null;
+  // Past a few, Elti asks before opening a session to each.
+  const connectAll = (targets: readonly Host[]) => (targets.length > CONNECT_ALL_ASK ? setConnecting(targets) : targets.forEach((each) => openTerminal(each)));
+  const manyActions = many ? hostsActions(pickedHosts, { connect: connectAll, move: setMoving, tags: setTagging, remove: setDeletingMany }) : null;
+
+  // A click with Shift takes the range, with Cmd (Ctrl on Windows and Linux) one row more or less.
+  const draggable = vault.groups.length > 0;
+  const press = (id: Id, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    if (event.shiftKey) setSelection((previous) => selectRange(previous, ids, id));
+    else if (os === "macos" ? event.metaKey : event.ctrlKey) setSelection((previous) => toggleRow(previous, id));
+    // A press on one of several selected rows may start dragging them all: it chooses that row only once released.
+    else if (!(pressed.current === id && many && selection.picked.has(id))) setSelected(id);
+  };
+  /** The row a press that may become a drag went down on: its release, not its press, chooses it. */
+  const pressed = useRef<Id | null>(null);
+  // Hosts are dragged onto a group, in the sidebar or in the list: the pressed one, or all the selected when it is one of them.
+  const dragFrom = (target: Host, event: React.PointerEvent) => {
+    pressed.current = null;
+    if (!draggable || event.shiftKey || event.metaKey || event.ctrlKey) return;
+    const dragged = selection.picked.has(target.id) ? pickedHosts : [target];
+    const taken = startRowDrag(event, {
+      kind: HOSTS_DRAG,
+      label: dragged.length === 1 ? dragged[0].label : t("hosts.count", { count: dragged.length }),
+      // A group all of them are in already has nothing to take.
+      accepts: (place) => dragged.some((each) => (each.groupId ?? "") !== (place.dataset.dropId ?? "")),
+      onDrop: (place) => {
+        const id = place.dataset.dropId ?? "";
+        const group = useStore.getState().vault.groups.find((each) => each.id === id);
+        if (!id || group) void moveHosts(dragged, group ?? null);
+      },
+      onTap: () => setSelected(target.id),
+    });
+    if (taken) pressed.current = target.id;
+  };
 
   let index = 0;
 
@@ -225,18 +289,26 @@ export function HostsView() {
             label={t("hosts.title")}
             ids={ids}
             selected={selected}
+            picked={selection.picked}
             onSelect={setSelected}
+            onExtend={(id) => setSelection((previous) => selectRange(previous, ids, id))}
+            onSelectAll={() => setSelection((previous) => selectAll(previous, ids))}
             onActivate={(id) => {
               const target = byId(id);
-              if (target) actionsOf(target).connect.run();
+              if (manyActions) {
+                if (!manyActions.connect.disabled) manyActions.connect.run();
+              } else if (target) actionsOf(target).connect.run();
             }}
             onDelete={(id) => {
               const target = byId(id);
-              if (target) actionsOf(target).remove.run();
+              if (manyActions) manyActions.remove.run();
+              else if (target) actionsOf(target).remove.run();
             }}
             onMenu={(id, at, keyboard) => {
               const target = byId(id);
-              if (target) menu.open(target.label, at, hostMenu(actionsOf(target)), keyboard);
+              // On one of several selected rows the menu is of them all.
+              if (manyActions && selection.picked.has(id)) menu.open(t("hosts.count", { count: pickedHosts.length }), at, hostsMenu(manyActions), keyboard);
+              else if (target) menu.open(target.label, at, hostMenu(actionsOf(target)), keyboard);
             }}
             table="hosts"
             columns={Object.values(COLUMNS)}
@@ -269,6 +341,7 @@ export function HostsView() {
                       count={section.hosts.length}
                       open={open}
                       onToggle={() => toggle(section.key)}
+                      drop={{ kind: HOSTS_DRAG, id: section.group?.id ?? "" }}
                     >
                       {section.group && (
                         <>
@@ -288,11 +361,12 @@ export function HostsView() {
                         key={h.id}
                         host={h}
                         alt={index++ % 2 === 1}
-                        selected={h.id === selected}
+                        selected={selection.picked.has(h.id)}
                         connected={connected.has(h.id)}
                         sample={connected.has(h.id) && (!h.transport || h.transport.kind==="ssh") && !h.monitorOff ? samples[h.id] : null}
                         jump={vault.hosts.find((other) => other.id === h.jumpHostId)}
-                        onSelect={() => setSelected(h.id)}
+                        onSelect={(event) => press(h.id, event)}
+                        onPress={(event) => dragFrom(h, event)}
                         onConnect={actionsOf(h).connect.run}
                       />
                     ))}
@@ -305,10 +379,10 @@ export function HostsView() {
               addLabel={t("hosts.addLabel")}
               removeLabel={t("hosts.removeLabel")}
               onAdd={() => setEditing("new")}
-              onRemove={actions?.remove.run}
+              onRemove={manyActions?.remove.run ?? actions?.remove.run}
             />
             <span className="flex-1" />
-            <span>{footerText(vault.hosts.length, shown, sections.filter((s) => s.group).length, host !== null)}</span>
+            <span>{footerText(vault.hosts.length, shown, sections.filter((s) => s.group).length, pickedHosts.length)}</span>
           </PaneFooter>
         </main>
 
@@ -324,6 +398,8 @@ export function HostsView() {
                 onFiles={actions.files.run}
                 onEdit={actions.edit.run}
               />
+            ) : manyActions ? (
+              <HostsDetails hosts={pickedHosts} actions={manyActions} />
             ) : filterGroup ? (
               <InspectorHead
                 title={filterGroup.name}
@@ -375,6 +451,19 @@ export function HostsView() {
           onClose={() => setDeleting(null)}
         >
           {t("hosts.delete.text")}
+        </Confirm>
+      )}
+      {moving && <MoveHostsSheet hosts={moving} groups={vault.groups} onClose={() => setMoving(null)} />}
+      {tagging && <TagHostsSheet hosts={tagging} onClose={() => setTagging(null)} />}
+      {connecting && <ConnectAllSheet count={connecting.length} onConnect={() => connecting.forEach((each) => openTerminal(each))} onClose={() => setConnecting(null)} />}
+      {deletingMany && (
+        <Confirm
+          title={t("hosts.deleteMany.title", { count: deletingMany.length })}
+          confirm={t("hosts.deleteMany.confirm", { count: deletingMany.length })}
+          onConfirm={() => deleteHosts(deletingMany)}
+          onClose={() => setDeletingMany(null)}
+        >
+          {t("hosts.deleteMany.text")}
         </Confirm>
       )}
       {renaming && (
@@ -501,9 +590,10 @@ function FirstLaunch({
   );
 }
 
-function footerText(total: number, shown: number, groups: number, selected: boolean): string {
+function footerText(total: number, shown: number, groups: number, selected: number): string {
   if (total === 0) return t("hosts.none");
-  if (selected) return t("common.oneOfSelected", { count: shown });
+  if (selected > 1) return t("common.someOfSelected", { picked: selected, count: shown });
+  if (selected === 1) return t("common.oneOfSelected", { count: shown });
   if (shown !== total) return t("hosts.shownOf", { shown, count: total });
   const hosts = t("hosts.count", { count: total });
   return groups > 0 ? t("hosts.inGroups", { hosts, count: groups }) : hosts;
@@ -517,6 +607,7 @@ function HostRow({
   connected,
   jump,
   onSelect,
+  onPress,
   onConnect,
 }: {
   host: Host;
@@ -525,12 +616,13 @@ function HostRow({
   selected: boolean;
   connected: boolean;
   jump: Host | undefined;
-  onSelect(): void;
+  onSelect(event: React.MouseEvent): void;
+  onPress(event: React.PointerEvent): void;
   onConnect(): void;
 }) {
   const { t } = useTranslation();
   return (
-    <Row height={sample ? 48 : undefined} className={sample ? "relative !pb-4" : undefined} id={host.id} selected={selected} alt={alt} onSelect={onSelect} onActivate={onConnect}>
+    <Row height={sample ? 48 : undefined} className={sample ? "relative !pb-4" : undefined} id={host.id} selected={selected} alt={alt} onSelect={onSelect} onPress={onPress} onActivate={onConnect}>
       <Cell column={COLUMNS.name} title={host.label} row>
         <HostMark color={hostColor(host)} />
         <span data-clip className="truncate font-medium">{host.label}</span>
@@ -565,6 +657,41 @@ function HostRow({
       )}
       {sample && <div role="cell" className="absolute inset-x-0 bottom-0.5"><MonitorLine sample={sample} /></div>}
     </Row>
+  );
+}
+
+/** The inspector of several selected hosts: what can be done with them all, and which they are. */
+function HostsDetails({ hosts, actions }: { hosts: readonly Host[]; actions: ReturnType<typeof hostsActions> }) {
+  const { t } = useTranslation();
+  const rest = hosts.length - NAMED;
+  return (
+    <>
+      <InspectorHead title={t("hosts.selection.title", { count: hosts.length })}>
+        <Button kind="primary" size="lg" className="basis-full" keys={actions.connect.keys} disabled={actions.connect.disabled} onClick={actions.connect.run}>
+          {t("hosts.selection.connectAll")}
+        </Button>
+        {actions.connect.disabled && <p className="basis-full text-[11px] leading-[14px] text-ink3">{t("hosts.selection.connectLimit", { limit: CONNECT_ALL_LIMIT })}</p>}
+        <Button size="lg" className="flex-1" onClick={actions.move.run}>
+          {actions.move.label}
+        </Button>
+        <Button size="lg" className="flex-1" onClick={actions.tags.run}>
+          {actions.tags.label}
+        </Button>
+        <Button size="lg" kind="danger" className="flex-1" onClick={actions.remove.run}>
+          {actions.remove.label}
+        </Button>
+      </InspectorHead>
+      <InspectorSection title={t("hosts.selection.selected")}>
+        {hosts.slice(0, NAMED).map((each) => (
+          <div key={each.id} className="flex items-center gap-2 px-3.5 py-[3px] text-[12px] leading-[18px]">
+            <HostMark color={hostColor(each)} size={8} />
+            <span className="truncate font-medium">{each.label}</span>
+            <span className="min-w-0 flex-1 truncate text-right font-mono text-[11.5px] text-ink3">{hostTarget(each)}</span>
+          </div>
+        ))}
+        {rest > 0 && <p className="px-3.5 pt-[3px] text-[12px] leading-[18px] text-ink3">{t("hosts.selection.more", { count: rest })}</p>}
+      </InspectorSection>
+    </>
   );
 }
 
