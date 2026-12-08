@@ -101,26 +101,26 @@ function Shell({
 
   // A section asked for from elsewhere (the palette's Go to Port Forwarding,
   // an error's Show in Known Hosts, a rule saved from a pod): it comes in
-  // front. Keys and Known Hosts are pages of Settings here.
-  const asked = useStore((s) => s.section);
-  const heard = useRef(asked);
+  // front, each time it is asked for, also when the store already had it
+  // (Settings is not a section of the store's, so the one before it stays
+  // there). Keys and Known Hosts are pages of Settings here.
+  const askedTimes = useStore((s) => s.sectionAsked);
+  const heard = useRef(askedTimes);
   useEffect(() => {
-    if (heard.current === asked) return;
-    heard.current = asked;
+    if (heard.current === askedTimes) return;
+    heard.current = askedTimes;
+    const asked = useStore.getState().section;
     if (asked === "keys" || asked === "knownHosts") {
       setChosen("settings");
       setSettingsPage(asked);
       setSettingsKey((key) => key + 1);
     } else setChosen(asked);
-  }, [asked]);
+  }, [askedTimes]);
 
   // The store's section follows, for what the views read of it.
   useEffect(() => {
     const store = useStore.getState();
-    if (section !== "settings" && store.section !== section) {
-      heard.current = section;
-      store.setSection(section);
-    }
+    if (section !== "settings" && store.section !== section) store.setSection(section);
   }, [section]);
 
   const choose = (next: PhoneSection) => {

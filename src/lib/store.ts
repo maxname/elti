@@ -465,6 +465,8 @@ interface State {
   settings: Settings;
   vault: Vault;
   section: Section;
+  /** How many times a section was asked for, the one in front included: the phone's shell comes to it each time (PhoneShell.tsx). */
+  sectionAsked: number;
   hostFilter: HostFilter;
   environmentFilter: EnvironmentFilter;
   /** The environment profiles as last listed by the core; `null` until they are. */
@@ -632,6 +634,7 @@ export const useStore = create<State>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   vault: EMPTY_VAULT,
   section: "hosts",
+  sectionAsked: 0,
   hostFilter: { kind: "all" },
   environmentFilter: "all",
   environments: null,
@@ -703,12 +706,14 @@ export const useStore = create<State>((set, get) => ({
   setSection: (section) =>
     set((state) => ({
       section,
+      sectionAsked: state.sectionAsked + 1,
       activeTab: HOME,
       hostFilter: { kind: "all" },
       environmentFilter: "all",
       query: state.section === section && state.hostFilter.kind === "all" && state.environmentFilter === "all" ? state.query : "",
     })),
-  setEnvironmentFilter: (environmentFilter) => set({ section: "environments", environmentFilter, activeTab: HOME, query: "" }),
+  setEnvironmentFilter: (environmentFilter) =>
+    set((state) => ({ section: "environments", sectionAsked: state.sectionAsked + 1, environmentFilter, activeTab: HOME, query: "" })),
   refreshEnvironments: async (again = false) => {
     if (!get().info?.capabilities.environments) return;
     if (again) set({ lookingForEnvironments: true });

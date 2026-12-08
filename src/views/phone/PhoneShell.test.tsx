@@ -202,6 +202,12 @@ describe("the phone shell", () => {
     expect(sections().getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("the known hosts")).toBeInTheDocument();
 
+    // Asked for again from the list of Settings: the store's section did not change, and it still comes.
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    expect(screen.queryByText("the known hosts")).toBeNull();
+    act(() => showInKnownHosts({ code: "hostKeyChanged", args: { host: "web-01" } } as unknown as CoreError));
+    expect(screen.getByText("the known hosts")).toBeInTheDocument();
+
     // And back to a section by its tab; what was searched for does not follow.
     fireEvent.click(sections().getByRole("tab", { name: "Forwarding" }));
     expect(screen.getByText("the rules")).toBeInTheDocument();
@@ -210,6 +216,17 @@ describe("the phone shell", () => {
     fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByText("the known hosts")).toBeNull();
+  });
+
+  it("comes to a section asked for again while Settings is in front, though the store had it all along", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    fireEvent.click(sections().getByRole("tab", { name: "Forwarding" }));
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    expect(useStore.getState().section).toBe("forwards");
+    act(() => useStore.getState().setSection("forwards"));
+    expect(screen.getByText("the rules")).toBeInTheDocument();
+    expect(sections().getByRole("tab", { name: "Forwarding" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("goes back from Port Forwarding to Hosts with Android's Back, and a session opened from it comes back to it", async () => {
