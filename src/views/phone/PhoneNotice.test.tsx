@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../App";
 import { type AppInfo, DEFAULT_SETTINGS, type Vault, type VaultLock } from "../../lib/api";
+import { goBack } from "../../lib/back";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { useLock } from "../../lib/lock";
 import { HOME, NOTICE_STAYS_MS, mutate, newPane, notifyError, singlePaneTab, useStore } from "../../lib/store";
@@ -169,13 +170,35 @@ describe("the phone's strip", () => {
     expect(within(sheet).getByRole("alert")).toHaveTextContent("The connection was refused");
     // Its buttons are plain buttons: none of them submits the sheet's form.
     for (const button of within(within(sheet).getByRole("alert")).getAllByRole("button")) expect(button).toHaveAttribute("type", "button");
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "All Messages" }));
+    const history = screen.getByRole("dialog", { name: "Message History" });
+    expect(within(history).getByRole("listitem")).toHaveTextContent("The connection was refused");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Message History" })).not.toBeInTheDocument();
+    expect(sheet).toBeInTheDocument();
+  });
+
+  it("opens from Settings after the banner has been dismissed and returns there on Back", async () => {
+    await phone();
+    act(() => notifyError(refused));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(bar()).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Message History (1 unread error)" }));
+    expect(screen.getByRole("dialog", { name: "Message History" })).toHaveTextContent("The connection was refused");
+    act(() => { expect(goBack()).toBe(true); });
+    expect(screen.queryByRole("dialog", { name: "Message History" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Message History" })).toBeInTheDocument();
   });
 
   it("is not shown over the lock screen, and is still there after it", async () => {
     await phone();
     act(() => notifyError(refused));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "All Messages" }));
     act(() => useLock.setState({ lock: { ...UNLOCKED, locked: true } }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Message History" })).not.toBeInTheDocument();
     act(() => useLock.setState({ lock: UNLOCKED }));
     expect(screen.getByRole("alert")).toHaveTextContent("The connection was refused");
   });

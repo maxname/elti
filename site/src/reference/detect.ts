@@ -43,6 +43,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   errorActions: ["errors"],
   // How the last action went: the status bar's line, and the phone's strip.
   notice: ["errors", "mobile"],
+  messageHistory: ["errors"],
   tabs: ["terminal"],
   keys: ["keys"],
   sidebar: ["hosts"],

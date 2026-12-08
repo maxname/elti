@@ -28,6 +28,7 @@ import { hostColor } from "./colors";
 import { type ErrorHandlers, type OfferedAction, errorHost, errorText, offeredActions } from "./errors";
 import { hostTarget } from "./format";
 import { applyLanguageSetting, setSystemLanguages, t } from "./i18n";
+import { noticeText } from "./noticeText";
 import { type Os, onThisMachine } from "./platform";
 import { applyAppearanceSetting } from "./theme";
 import { moved } from "./tabStrip";
@@ -391,8 +392,11 @@ export interface Notice {
   tone: "info" | "error";
   text: string;
   /** What to do about it, beside the words: `Try Again`, `Show in Known Hosts`. */
-  action?: Pick<OfferedAction, "label" | "run">;
+  action?: Pick<OfferedAction, "label" | "run"> & { availableInHistory?(): boolean };
 }
+
+/** An entry in the in-memory history. Callbacks stay on live notices only. */
+export type MessageEntry = Pick<Notice, "id" | "tone" | "text"> & { receivedAt: number };
 
 export interface Transfer {
   id: Id;
@@ -480,6 +484,9 @@ interface State {
   notice: Notice | null;
   /** Errors said before the notice on show and not closed yet, oldest first: each comes back when what is over it goes. */
   noticesWaiting: Notice[];
+  messageHistory: MessageEntry[];
+  messageHistoryOpen: boolean;
+  messagesReadThrough: number;
   transfers: Transfer[];
   /** The command palette is open. */
   paletteOpen: boolean;
@@ -547,6 +554,10 @@ interface State {
   notify(text: string, tone?: Notice["tone"], action?: Notice["action"]): void;
   /** Closes the notice on show (or the one with `id`, on show or waiting); the last error waiting takes its place. */
   dismissNotice(id?: number): void;
+  openMessageHistory(): void;
+  closeMessageHistory(): void;
+  clearMessageHistory(): void;
+  runMessageAction(id: number): void;
   addTransfer(transfer: Transfer): void;
   updateTransfer(progress: TransferProgress): void;
   removeTransfer(id: Id): void;
@@ -605,6 +616,16 @@ let noticeCounter = 0;
 export const NOTICE_STAYS_MS = 6000;
 /** How many errors wait behind the one on show; the oldest goes first. */
 const NOTICES_WAITING = 20;
+const MESSAGE_HISTORY_LIMIT = 20;
+
+export function unreadMessageErrors(state: State): number {
+  return state.messageHistory.filter((entry) => entry.tone === "error" && entry.id > state.messagesReadThrough).length;
+}
+
+export function messageAction(state: State, id: number): Notice["action"] {
+  const notice = state.notice?.id === id ? state.notice : state.noticesWaiting.find((waiting) => waiting.id === id);
+  return notice?.action?.availableInHistory?.() ? notice.action : undefined;
+}
 
 export const useStore = create<State>((set, get) => ({
   info: null,
@@ -625,6 +646,9 @@ export const useStore = create<State>((set, get) => ({
   declined: [],
   notice: null,
   noticesWaiting: [],
+  messageHistory: [],
+  messageHistoryOpen: false,
+  messagesReadThrough: 0,
   transfers: [],
   paletteOpen: false,
   vaultRequest: null,
@@ -671,7 +695,8 @@ export const useStore = create<State>((set, get) => ({
     try {
       set({ vault: await api.vault() });
     } catch (error) {
-      notifyError(error, { tryAgain: () => void get().refreshVault() });
+      const { vault } = get();
+      notifyError(error, { tryAgain: () => void get().refreshVault() }, undefined, () => get().vault === vault);
     }
   },
 
@@ -690,7 +715,13 @@ export const useStore = create<State>((set, get) => ({
     try {
       set({ environments: await api.environments(again) });
     } catch (error) {
-      notifyError(error, { tryAgain: () => void get().refreshEnvironments(again) });
+      const { environments } = get();
+      notifyError(
+        error,
+        { tryAgain: () => void get().refreshEnvironments(again) },
+        undefined,
+        () => get().environments === environments && !get().lookingForEnvironments && Boolean(get().info?.capabilities.environments),
+      );
     } finally {
       if (again) set({ lookingForEnvironments: false });
     }
@@ -891,14 +922,22 @@ export const useStore = create<State>((set, get) => ({
       declined: [...state.declined.slice(-15), id],
     })),
 
-  notify: (text, tone = "info", action) => {
+  notify: (message, tone = "info", action) => {
+    const text = noticeText(message);
+    if (!text.trim()) return;
     const id = ++noticeCounter;
     const next: Notice = action ? { id, tone, text, action } : { id, tone, text };
+    const entry: MessageEntry = { id, tone, text, receivedAt: Date.now() };
     set((state) => {
       // An error nobody closed waits behind what is said next; said again, it takes its own place.
       const behind = state.notice?.tone === "error" ? [...state.noticesWaiting, state.notice] : state.noticesWaiting;
       const waiting = tone === "error" ? behind.filter((notice) => notice.text !== text) : behind;
-      return { notice: next, noticesWaiting: waiting.slice(-NOTICES_WAITING) };
+      return {
+        notice: next,
+        noticesWaiting: waiting.slice(-NOTICES_WAITING),
+        messageHistory: [...state.messageHistory, entry].slice(-MESSAGE_HISTORY_LIMIT),
+        messagesReadThrough: state.messageHistoryOpen ? id : state.messagesReadThrough,
+      };
     });
     // An error is not taken away by a timer: it may come while the person looks elsewhere.
     if (tone !== "error") setTimeout(() => get().dismissNotice(id), NOTICE_STAYS_MS);
@@ -911,6 +950,18 @@ export const useStore = create<State>((set, get) => ({
       }
       return { notice: state.noticesWaiting.at(-1) ?? null, noticesWaiting: state.noticesWaiting.slice(0, -1) };
     }),
+  openMessageHistory: () => set({ messageHistoryOpen: true, messagesReadThrough: noticeCounter }),
+  closeMessageHistory: () => set({ messageHistoryOpen: false }),
+  clearMessageHistory: () => set({ messageHistory: [], messagesReadThrough: noticeCounter }),
+  runMessageAction: (id) => {
+    const state = get();
+    if (!state.messageHistory.some((entry) => entry.id === id)) return;
+    const action = messageAction(state, id);
+    if (!action) return;
+    state.closeMessageHistory();
+    state.dismissNotice(id);
+    action.run();
+  },
 
   addTransfer: (transfer) => set((state) => ({ transfers: [...state.transfers, transfer] })),
   updateTransfer: (progress) =>
@@ -1064,9 +1115,12 @@ export function showInKnownHosts(error: CoreError): void {
  * Says an error in the status bar with the first of its actions that `handlers`
  * (or any window) can carry out beside it. `text` says it another way, when the
  * screen has its own words around the reason.
+ * A retry can opt in to the history with a check that it still applies.
  */
-export function notifyError(error: unknown, handlers: ErrorHandlers = {}, text?: string): void {
+export function notifyError(error: unknown, handlers: ErrorHandlers = {}, text?: string, retryInHistory?: () => boolean): void {
   const [first] = offeredActions(error, { ...everywhere, ...handlers });
-  const action = first ? { label: first.label, run: first.run } : undefined;
+  const action = first
+    ? { label: first.label, run: first.run, availableInHistory: first.action === "tryAgain" ? retryInHistory : undefined }
+    : undefined;
   useStore.getState().notify(text ?? errorText(error), "error", action);
 }

@@ -559,6 +559,15 @@
     "unlock": "Unlock…",
     "editRule": "Edit Rule…"
   },
+  "messageHistory": {
+    "title": "Message History",
+    "all": "All Messages",
+    "empty": "No messages yet.",
+    "error": "Error",
+    "clear": "Clear History",
+    "unread_one": "Message History ({{count}} unread error)",
+    "unread_other": "Message History ({{count}} unread errors)"
+  },
   "notice": {
     "showAll": "Show the whole message",
     "showLess": "Show less",

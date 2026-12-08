@@ -98,6 +98,7 @@ function NoticeBody({ notice, waiting, phone, edge }: { notice: Notice; waiting:
           {error && <TriangleAlert size={17} className="mt-[13px] mr-2 flex-none text-bad" style={{ strokeWidth: 2 }} />}
           <span
             ref={words}
+            data-clip={!expanded || undefined}
             className={cx("selectable min-w-0 flex-1 py-3 break-words", expanded ? "max-h-[40vh] overflow-y-auto whitespace-pre-wrap" : "line-clamp-2")}
             onClick={open}
           >
@@ -108,14 +109,15 @@ function NoticeBody({ notice, waiting, phone, edge }: { notice: Notice; waiting:
             <X size={19} style={{ strokeWidth: 2 }} />
           </button>
         </div>
-        {(more || copyButton || action) && (
-          <div className="flex flex-wrap items-center justify-end gap-2 pr-3 pb-2 text-[13px] leading-[18px]">
-            {more}
-            <span className="flex-1" />
-            {copyButton}
-            {action}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-end gap-2 pr-3 pb-2 text-[13px] leading-[18px]">
+          {more}
+          <span className="flex-1" />
+          {copyButton}
+          {action}
+          <Button size="xs" className="message-history-button flex-none" aria-haspopup="dialog" onClick={useStore.getState().openMessageHistory}>
+            {t("messageHistory.all")}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -125,6 +127,7 @@ function NoticeBody({ notice, waiting, phone, edge }: { notice: Notice; waiting:
       {error && <TriangleAlert size={12} className={cx("flex-none", expanded && "mt-px")} style={{ strokeWidth: 2 }} />}
       <span
         ref={words}
+        data-clip={!expanded || undefined}
         className={cx("selectable min-w-0", expanded ? "max-h-28 overflow-y-auto break-words whitespace-pre-wrap" : "truncate", open && "cursor-pointer")}
         onClick={open}
       >

@@ -555,6 +555,14 @@
     "unlock": "解锁…",
     "editRule": "编辑规则…"
   },
+  "messageHistory": {
+    "title": "消息记录",
+    "all": "所有消息",
+    "empty": "暂无消息。",
+    "error": "错误",
+    "clear": "清空记录",
+    "unread_other": "消息记录（{{count}} 条未读错误）"
+  },
   "notice": {
     "showAll": "显示完整信息",
     "showLess": "收起",

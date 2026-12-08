@@ -3,13 +3,13 @@
 // their own, and the vault's other sections the desktop has in its sidebar:
 // Keys, Known Hosts and Port Forwarding, drawn as lists with Back.
 
-import { ArrowLeftRight, KeyRound, Lock, Network, RefreshCw, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound, CloudDownload } from "lucide-react";
+import { ArrowLeftRight, KeyRound, List, Lock, Network, RefreshCw, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound, CloudDownload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ACCOUNT } from "../../lib/features";
 import { lockLine, useLock } from "../../lib/lock";
-import { useStore } from "../../lib/store";
+import { unreadMessageErrors, useStore } from "../../lib/store";
 import { AccountPane } from "../AccountPane";
 import { ForwardsView } from "../ForwardsView";
 import { KeysView } from "../KeysView";
@@ -37,6 +37,7 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
   const [page, setPage] = useState<SettingsPage | null>(initial === "account" && !ACCOUNT ? null : initial);
   const vault = useStore((s) => s.vault);
   const os = useStore((s) => s.info?.capabilities.os);
+  const unread = useStore(unreadMessageErrors);
   const lock = useLock((s) => s.lock);
   const { t } = useTranslation();
 
@@ -89,6 +90,13 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         {row("general")}
         {row("terminal")}
         {row("connections")}
+        <PhoneRow
+          lead={<List size={19} className="text-ink2" />}
+          title={t("messageHistory.title")}
+          label={unread ? t("messageHistory.unread", { count: unread }) : undefined}
+          trail={unread > 0 && <span aria-hidden className="size-[7px] rounded-full bg-bad" />}
+          onClick={useStore.getState().openMessageHistory}
+        />
         {ACCOUNT && row("account")}
         <PhoneGroup name={t("phone.settingsList.vault")} />
         {row("vault", lock ? <span className="font-sans">{lockLine(lock, Date.now(), os ?? "")}</span> : undefined)}
