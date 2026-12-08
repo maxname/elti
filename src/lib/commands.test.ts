@@ -65,7 +65,8 @@ describe("the commands of the View and Help menus", () => {
     const spec = `${JSON.stringify(menuSpec(t), null, 2)}\n`;
     // `UPDATE_MENU_FIXTURE=1 pnpm test src/lib/commands.test.ts` writes it anew after a change to the commands.
     if (env.UPDATE_MENU_FIXTURE) writeFileSync(FIXTURE, spec);
-    expect(readFileSync(FIXTURE, "utf8")).toBe(spec);
+    // A Windows checkout ends the lines its own way.
+    expect(readFileSync(FIXTURE, "utf8").replace(/\r\n/g, "\n")).toBe(spec);
   });
 
   it("make a View menu with every command and its Mac keys", () => {
