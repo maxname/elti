@@ -2660,7 +2660,7 @@
   padding-top: 0;
   background: var(--color-float);
 }
-/* Four sections share 280 pt at the least: their names take the whole of each share. */
+/* Five sections share 280 pt at the least: their names take the whole of each share. */
 .tablet .phone-tab > span {
   padding-right: 0;
   padding-left: 0;

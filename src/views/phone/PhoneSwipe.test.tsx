@@ -13,6 +13,7 @@ import type { MenuAction } from "../../lib/contextMenu";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { HOME, useStore } from "../../lib/store";
 import { SWIPE_ACTION_WIDTH } from "../../lib/swipe";
+import { PHONE as PHONE_WIDTH, resetWindowWidth, setWindowWidth } from "../../test/viewport";
 import { ForwardsView } from "../ForwardsView";
 import { PhoneHosts } from "./PhoneHosts";
 import { PhoneSnippets } from "./PhoneSnippets";
@@ -80,6 +81,7 @@ const PHONE: AppInfo = {
 const EMPTY: Vault = { groups: [], hosts: [], keys: [], snippets: [], forwards: [], knownHosts: [] };
 
 beforeEach(() => {
+  setWindowWidth(PHONE_WIDTH);
   applyLanguageSetting("en");
   const overlay = document.createElement("div");
   overlay.id = "overlay";
@@ -88,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWindowWidth();
   cleanup();
   document.getElementById("overlay")?.remove();
   vi.useRealTimers();

@@ -130,7 +130,7 @@ describe("the tablet's two columns", () => {
     render(<App />);
     await screen.findByText("the hosts");
     expect(shell().dataset.shell).toBe("tablet");
-    expect(sections().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Hosts", "Environments", "Snippets", "Settings"]);
+    expect(sections().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Hosts", "Environments", "Snippets", "Forwarding", "Settings"]);
     // Nothing open yet: the room says what goes there.
     expect(screen.getByRole("heading", { name: "No session on screen" })).toBeInTheDocument();
     expect(strip().queryAllByRole("tab")).toHaveLength(0);
