@@ -1252,11 +1252,16 @@ async function main() {
       type(document.querySelector<HTMLInputElement>(".phone-search input")!, "web");
       await until(() => !!document.querySelector(".phone-search button"));
       break;
-    case "phone-terminal": {
+    case "phone-terminal":
+    case "phone-terminal-symbols": {
       store.openTerminal(HOSTS[4]);
       const tab = useStore.getState().tabs.at(-1);
       if (tab?.kind === "terminal") store.splitPane(tab.focus, "right", HOSTS[4]);
       await wait(700);
+      if (scene === "phone-terminal-symbols") {
+        const row = document.querySelector<HTMLElement>("[data-key-pages]:not([inert] *)");
+        if (row) row.scrollLeft = row.clientWidth;
+      }
       break;
     }
     case "phone-journal":
@@ -1333,6 +1338,19 @@ async function main() {
         press(t("forwards.addLabel"));
       }
       break;
+    case "phone-terminal-key-settings": {
+      const settings = () => [...document.querySelectorAll<HTMLButtonElement>(".phone-tabs button")]
+        .find((button) => button.textContent?.trim() === t("phone.settings"));
+      await until(() => Boolean(settings()));
+      settings()?.click();
+      const terminal = () => [...document.querySelectorAll<HTMLButtonElement>("main [role=listitem] button")]
+        .find((button) => button.textContent?.trim() === t("settings.panes.terminal"));
+      await until(() => Boolean(terminal()));
+      terminal()?.click();
+      await until(() => Boolean(document.querySelector(".phone-settings summary")));
+      document.querySelector<HTMLElement>(".phone-settings summary")?.click();
+      break;
+    }
     case "phone-settings":
     case "phone-general":
     case "phone-terminal-settings":

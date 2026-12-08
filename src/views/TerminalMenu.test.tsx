@@ -3,6 +3,7 @@
 // pasting what the shell reads from the clipboard (through the question
 // before several lines), the find bar, clearing, selecting everything.
 
+import { invoke } from "@tauri-apps/api/core";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +12,7 @@ import { PASTE_WAIT_MS } from "../components/terminal/keys";
 import { type AppInfo, DEFAULT_SETTINGS, type Host, api } from "../lib/api";
 import { i18n } from "../lib/i18n";
 import { type TerminalTab, useStore } from "../lib/store";
+import { PhoneTerminal } from "./phone/PhoneTerminal";
 import { TerminalView } from "./TerminalView";
 
 interface FakeScreen {
@@ -151,16 +153,17 @@ const item = (name: string) => screen.getByRole("menuitem", { name });
 /** A right click on the screen. */
 const rightClick = (init: MouseEventInit = {}) => fireEvent.contextMenu(theScreen().element!, { clientX: 300, clientY: 200, ...init });
 
-function Live() {
+function Live({ phone }: { phone: boolean }) {
   const now = useStore((s) => s.tabs.find((t) => t.kind === "terminal")) as TerminalTab | undefined;
-  return now ? <TerminalView tab={now} active /> : null;
+  const View = phone ? PhoneTerminal : TerminalView;
+  return now ? <View tab={now} active /> : null;
 }
 
-async function openOn(host: Host | null) {
+async function openOn(host: Host | null, phone = false) {
   useStore.getState().openTerminal(host);
   render(
     <WindowChrome mac={false}>
-      <Live />
+      <Live phone={phone} />
       <div id="overlay" />
     </WindowChrome>,
   );
@@ -309,5 +312,67 @@ describe("the terminal's context menu", () => {
     // While connecting the screen is hidden under the steps; the menu is of the screen alone.
     rightClick();
     expect(item("Paste")).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("the mobile key row", () => {
+  it("reads the Tauri clipboard and uses the same confirmation and drops a pending read across reconnects", async () => {
+    fake.bracketed = false;
+    const clipboardInvoke = vi.fn().mockResolvedValue("make\nmake install\n");
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke: clipboardInvoke });
+    vi.mocked(invoke).mockImplementation((command) =>
+      command === "plugin:clipboard-manager|read_text"
+        ? clipboardInvoke(command)
+        : new Promise(() => {}),
+    );
+    try {
+      await openOn(DB, true);
+      const paste = screen.getByRole("button", { name: "Paste" });
+      fireEvent.click(paste);
+      await tick();
+      expect(clipboardInvoke.mock.calls[0]?.[0]).toBe("plugin:clipboard-manager|read_text");
+      expect(screen.getByRole("dialog")).toHaveTextContent("make install");
+      expect(writes).toEqual([]);
+
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      expect(writes).toEqual([]);
+      fireEvent.click(paste);
+      await tick();
+      fireEvent.click(screen.getByRole("button", { name: /Paste 2 Lines/i }));
+      expect(writes).toEqual(["make\nmake install\n"]);
+
+      const reads = clipboardInvoke.mock.calls.length;
+      let finishRead: (text: string) => void = () => undefined;
+      clipboardInvoke.mockImplementationOnce(() => new Promise<string>((resolve) => { finishRead = resolve; }));
+      fireEvent.click(paste);
+      fireEvent.click(paste);
+      expect(clipboardInvoke).toHaveBeenCalledTimes(reads + 1);
+      const tab = useStore.getState().tabs.find((item) => item.kind === "terminal")!;
+      act(() => useStore.getState().reconnect(tab.focus));
+      await tick();
+      finishRead("stale clipboard");
+      await tick();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(writes).toEqual(["make\nmake install\n"]);
+    } finally {
+      vi.mocked(invoke).mockReset();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends a one-shot modifier with just the first symbol, and locks and releases on taps", async () => {
+    await openOn(DB, true);
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    press("ctrl");
+    press("_");
+    press("_");
+    press("alt");
+    press("alt");
+    press("|");
+    press("/");
+    press("alt, locked");
+    press("/");
+    await tick(60);
+    expect(writes.join("")).toBe("\x1f_\x1b|\x1b//");
   });
 });

@@ -46,9 +46,8 @@ export interface ScreenControl {
   /** Copies what is selected, as the copy key does; nothing when nothing is. */
   copy(): void;
   /**
-   * Pastes what the clipboard holds, as the paste key does: the web view is
-   * asked to paste, and its paste goes the way of any other (asked about
-   * first when it would run several lines).
+   * Reads the clipboard through the app and follows the usual paste path,
+   * including confirmation when several lines could run one by one.
    */
   pasteClipboard(): void;
   /** Selects everything: the screen and the scrollback. */
@@ -454,6 +453,7 @@ export function Screen({
     // only the options do: those are cleared by hand.
     let lastOptions = "";
 
+    let readingClipboard = false;
     control.current = {
       send: (text) => wire.current?.send(text),
       focus: () => term.focus(),
@@ -498,12 +498,18 @@ export function Screen({
       clear,
       copy,
       pasteClipboard: () => {
-        // Paste from the menu. No key went down, so the web view pastes
+        // Paste from the menu or key row. No keyboard shortcut ran, so the web view pastes
         // nothing by itself, and a page may not read the clipboard
         // (../../lib/clipboard.ts): the shell reads it, and its text goes
         // the way of any paste.
+        const target = wire.current;
+        if (!target?.open || readingClipboard) return;
+        const wasActive = isActive.current;
+        readingClipboard = true;
         term.focus();
         void readClipboardText().then((text) => {
+          readingClipboard = false;
+          if (disposed || wire.current !== target || !target.open || (wasActive && !isActive.current)) return;
           if (text === null) pasteFailed();
           else if (text) pasteText(text);
         });

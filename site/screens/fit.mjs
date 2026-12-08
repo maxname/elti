@@ -118,6 +118,8 @@ export const SCENES = {
   "phone-host-search": PHONE,
   "phone-hosts-swipe": PHONE,
   "phone-terminal": PHONE,
+  "phone-terminal-symbols": PHONE,
+  "phone-terminal-key-settings": PHONE,
   "phone-journal": PHONE,
   "phone-journal-entry": PHONE,
   "phone-journal-rerun": PHONE,

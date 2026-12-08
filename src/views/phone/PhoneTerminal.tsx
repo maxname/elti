@@ -4,7 +4,7 @@
 // the keys it lacks. A dropped connection says so over the screen and comes
 // back by itself, as on the desktop (SessionPane).
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Braces, Circle, Folder, History, Plus, SquareTerminal, X } from "lucide-react";
+import { Braces, Circle, Folder, History, Plus, SquareTerminal, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -20,7 +20,8 @@ import { type TerminalPane, type TerminalTab, HOME, focusedPane, paneTitle, pane
 import { onTerminalRequest } from "../../lib/terminalRequests";
 import { PasteSheet } from "../TerminalView";
 import { CastSheet } from "../CastSheet";
-import { type Modifier, type Modifiers, NO_MODIFIERS, type RowKey, afterKey, anyHeld, rowKeyText, tapModifier, typedText } from "./keys";
+import { type Modifiers, NO_MODIFIERS, type RowKey, afterKey, anyHeld, configuredKeys, rowKeyText, tapModifier, typedText } from "./keys";
+import { KeyRow } from "./KeyRow";
 import { PhoneNav } from "./parts";
 import { PhoneJournal } from "./PhoneJournal";
 import { PhoneSnippetPicker } from "./PhoneSnippets";
@@ -97,6 +98,8 @@ export function PhoneTerminal({ tab, active }: { tab: TerminalTab; active: boole
 function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal, swipe }: { tabId: string; pane: TerminalPane; active: boolean; strip: ReactNode; journal: boolean; onCloseJournal(): void; swipe: { start(x: number, y: number): void; end(x: number, y: number): void } }) {
   const delays = reconnectDelays(useStore((s) => s.settings));
   const activate = useStore((s) => s.activate);
+  const keyPreference = useStore((s) => s.settings.terminal.mobileKeys);
+  const keys = configuredKeys(keyPreference);
   const { t } = useTranslation();
 
   const control = useRef<ScreenControl | null>(null);
@@ -106,9 +109,8 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
   const [recordings, setRecordings] = useState(false);
   // The recording opened at a moment of the journal.
   const [castAt, setCastAt] = useState<CastMoment | null>(null);
-  const [pasting, setPasting] = useState<{ text: string; lines: string[] } | null>(null);
+  const [pasting, setPasting] = useState<{ text: string; lines: string[]; attempt: number } | null>(null);
   const held = useRef(modifiers);
-  held.current = modifiers;
 
   const state = sessionState(pane, delays);
   const open = pane.status === "open";
@@ -126,25 +128,36 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
     [active, tabId],
   );
 
+  const keepModifiers = (next: Modifiers) => {
+    held.current = next;
+    setModifiers(next);
+  };
+  useEffect(() => {
+    if (!open || !active) {
+      keepModifiers(NO_MODIFIERS);
+      setPasting(null);
+    }
+  }, [open, active]);
+
   /** What the keyboard types, with Ctrl or Alt from the row on it. */
   const onTyped = (data: string) => {
     const now = held.current;
     control.current?.send(typedText(data, now));
-    if (anyHeld(now)) setModifiers(afterKey(now));
+    if (data && anyHeld(now)) keepModifiers(afterKey(now));
   };
 
   const pressKey = (key: RowKey) => {
     const screen = control.current;
     if (!screen?.open) return;
     screen.send(rowKeyText(key, held.current, screen.applicationCursor));
-    setModifiers(afterKey(held.current));
+    if (anyHeld(held.current)) keepModifiers(afterKey(held.current));
   };
 
   const onPaste = (text: string, lines: string[]) => {
     const screen = control.current;
     const ask = useStore.getState().settings.terminal.askBeforeMultilinePaste;
     if (!screen || pasteAction(lines.length, [screen], ask) !== "ask") return false;
-    setPasting({ text, lines });
+    setPasting({ text, lines, attempt: pane.attempt });
     return true;
   };
 
@@ -213,7 +226,16 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
       </div>
 
       <NoticeSlot active={active} />
-      <KeyRow modifiers={modifiers} enabled={open} onKey={pressKey} onModifier={(which) => setModifiers((now) => tapModifier(now, which))} />
+      {keys.length > 0 && (
+        <KeyRow
+          keys={keys}
+          modifiers={modifiers}
+          enabled={open && active}
+          onKey={pressKey}
+          onModifier={(which) => keepModifiers(tapModifier(held.current, which))}
+          onPaste={() => control.current?.pasteClipboard()}
+        />
+      )}
 
       {picking && <PhoneSnippetPicker tabId={tabId} enabled={open} onClose={() => setPicking(false)} />}
       {journal && (
@@ -246,7 +268,7 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
           }}
         />
       )}
-      {pasting && (
+      {pasting && active && open && pasting.attempt === pane.attempt && (
         <PasteSheet
           lines={pasting.lines}
           target={state.remote ? title : t("terminal.paste.thisShell")}
@@ -257,75 +279,6 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
           }}
         />
       )}
-    </div>
-  );
-}
-
-const ARROWS: { key: RowKey; Icon: typeof ArrowLeft }[] = [
-  { key: "left", Icon: ArrowLeft },
-  { key: "down", Icon: ArrowDown },
-  { key: "up", Icon: ArrowUp },
-  { key: "right", Icon: ArrowRight },
-];
-
-/**
- * Esc, Tab, Ctrl, Alt and the arrows, in a row over the keyboard. They never
- * take the keyboard away from the screen: a tap on them does not move the
- * focus, so the keyboard stays up.
- */
-export function KeyRow({
-  modifiers,
-  enabled,
-  onKey,
-  onModifier,
-}: {
-  modifiers: Modifiers;
-  enabled: boolean;
-  onKey(key: RowKey): void;
-  onModifier(which: Modifier): void;
-}) {
-  const { t } = useTranslation();
-  const arrowLabel: Record<RowKey, string> = {
-    left: t("phone.keys.left"),
-    down: t("phone.keys.down"),
-    up: t("phone.keys.up"),
-    right: t("phone.keys.right"),
-    esc: "esc",
-    tab: "tab",
-  };
-  const keep = { onPointerDown: (event: { preventDefault(): void }) => event.preventDefault(), onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() };
-  const modifier = (which: Modifier) => {
-    const stick = modifiers[which];
-    return (
-      <button
-        type="button"
-        className="phone-key"
-        aria-pressed={stick !== "off"}
-        aria-label={t(stick === "locked" ? "phone.keys.locked" : "phone.keys.held", { key: which })}
-        data-locked={stick === "locked" || undefined}
-        disabled={!enabled}
-        {...keep}
-        onClick={() => onModifier(which)}
-      >
-        {which}
-      </button>
-    );
-  };
-  return (
-    <div role="toolbar" aria-label={t("phone.keys.label")} className="phone-keys">
-      <button type="button" className="phone-key" disabled={!enabled} {...keep} onClick={() => onKey("esc")}>
-        esc
-      </button>
-      <button type="button" className="phone-key" disabled={!enabled} {...keep} onClick={() => onKey("tab")}>
-        tab
-      </button>
-      {modifier("ctrl")}
-      {modifier("alt")}
-      {ARROWS.map(({ key, Icon }) => (
-        <button key={key} type="button" className="phone-key" aria-label={arrowLabel[key]} disabled={!enabled} {...keep} onClick={() => onKey(key)}>
-          <Icon size={19} />
-        </button>
-      ))}
     </div>
   );
 }
