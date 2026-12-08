@@ -419,10 +419,11 @@
   .phone-search {
     display: flex;
     flex: 1;
+    min-width: 0;
     align-items: center;
     gap: 7px;
     box-sizing: border-box;
-    height: 36px;
+    height: 44px;
     padding: 0 9px;
     border-radius: 9px;
     background: var(--color-well);
@@ -433,16 +434,20 @@
   .phone-search:focus-within {
     box-shadow: var(--focus);
   }
-  .phone-search > input {
+  .phone-search input {
     flex: 1;
     min-width: 0;
-    height: 34px;
+    height: 44px;
     padding: 0;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--color-ink);
     font-size: 16px;
+  }
+  /* The search row supplies its own full-size Clear button. */
+  .phone-search input::-webkit-search-cancel-button {
+    appearance: none;
   }
   /* A pushed page's bar: Back on the left, the name in the middle, tools on the right. */
   .phone-nav {
@@ -2176,12 +2181,8 @@
   padding: 10px max(16px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(16px, var(--safe-left));
 }
 .phone .sheet .btn {
-  min-height: 40px;
-  padding: 0 16px;
+  padding-inline: 16px;
   font-size: 15px;
-}
-.phone .btn.message-history-button {
-  min-height: 44px;
 }
 /* A page's rows keep their height and the page scrolls, where a sheet's would squeeze. */
 .phone .sheet-form {
@@ -2190,6 +2191,120 @@
 .phone .sheet-form > * {
   flex-shrink: 0;
 }
+/* Shared desktop controls use larger targets throughout the phone shell. */
+.phone .btn {
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding-block: 6px;
+  white-space: normal;
+}
+.phone .btn > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.phone label:has(> .check) {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  gap: 10px;
+}
+.phone .check {
+  width: 22px;
+  height: 22px;
+}
+.phone .check:checked {
+  background-size: 18px 18px, auto;
+}
+.phone .seg {
+  max-width: 100%;
+}
+.phone .seg > button {
+  flex-basis: auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 6px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.phone .seg-thumb {
+  height: auto;
+  bottom: 1px;
+}
+.phone-settings button.link {
+  min-width: 44px;
+  min-height: 44px;
+}
+.phone-settings .terminal-settings-sample {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.switch[data-mobile] {
+  --track-width: 51px;
+  --track-height: 31px;
+  --thumb-inset: 2px;
+  --thumb-on-inset: 2px;
+  --thumb-size: 27px;
+  --thumb-on-size: 27px;
+  position: relative;
+  width: var(--track-width);
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+}
+.switch[data-mobile="android"] {
+  --track-width: 52px;
+  --track-height: 32px;
+  --thumb-inset: 8px;
+  --thumb-on-inset: 4px;
+  --thumb-size: 16px;
+  --thumb-on-size: 24px;
+}
+.switch[data-mobile]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: var(--track-height);
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--color-well);
+  box-shadow: var(--sunk);
+}
+.switch[data-mobile="android"]::after {
+  border: 2px solid var(--color-ink3);
+}
+.switch[data-mobile][aria-checked="true"]::after {
+  background: var(--accent-fill);
+  border-color: transparent;
+  box-shadow: var(--switch-sink);
+}
+.switch[data-mobile]::before {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: var(--thumb-inset);
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  transform: translateY(-50%);
+}
+.switch[data-mobile][aria-checked="true"]::before {
+  width: var(--thumb-on-size);
+  height: var(--thumb-on-size);
+  transform: translate(calc(var(--track-width) - var(--thumb-inset) - var(--thumb-on-size) - var(--thumb-on-inset)), -50%);
+}
+.switch[data-mobile="android"][aria-checked="false"]::before {
+  background: var(--color-ink3);
+}
+.switch[data-mobile]:focus-visible {
+  box-shadow: var(--ring);
+}
+
 /* The buttons share the bottom of the page; no keys to show without a keyboard. */
 .phone .sheet-foot > .btn {
   flex: 1 1 auto;
@@ -2214,11 +2329,11 @@
 }
 .phone .field,
 .phone .popup > select {
-  height: 40px;
+  height: 44px;
   font-size: 16px;
 }
 .phone .popup > span {
-  top: 11px;
+  top: 13px;
   right: 8px;
 }
 /* A page's name, where a sheet has its title. */
@@ -2230,6 +2345,7 @@
   line-height: 22px;
 }
 .phone textarea.field {
+  min-height: 44px;
   height: auto;
   font-size: 16px;
   line-height: 22px;
@@ -2239,7 +2355,6 @@
   padding: 8px max(12px, var(--safe-right)) 8px max(12px, var(--safe-left));
 }
 .phone .banner .btn {
-  min-height: 36px;
   font-size: 14px;
 }
 

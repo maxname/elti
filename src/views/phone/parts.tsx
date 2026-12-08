@@ -43,25 +43,27 @@ export function PhoneSearch({ value, label, onChange }: { value: string; label: 
   const { t } = useTranslation();
   return (
     <div className="flex h-11 items-center">
-      <label className="phone-search">
-        <Search size={16} style={{ strokeWidth: 2 }} />
-        <input
-          type="search"
-          value={value}
-          aria-label={label}
-          placeholder={t("phone.search")}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          enterKeyHint="search"
-          onChange={(event) => onChange(event.target.value)}
-        />
+      <div className="phone-search">
+        <label className="flex min-w-0 flex-1 items-center gap-[7px]">
+          <Search aria-hidden size={16} style={{ strokeWidth: 2 }} />
+          <input
+            type="search"
+            value={value}
+            aria-label={label}
+            placeholder={t("phone.search")}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            enterKeyHint="search"
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </label>
         {value && (
-          <button type="button" aria-label={t("chrome.clearSearch")} className="-mr-2 flex size-9 flex-none items-center justify-center" onClick={() => onChange("")}>
+          <button type="button" aria-label={t("chrome.clearSearch")} className="-mr-2 flex size-11 flex-none items-center justify-center" onClick={() => onChange("")}>
             <X size={16} style={{ strokeWidth: 2 }} />
           </button>
         )}
-      </label>
+      </div>
     </div>
   );
 }

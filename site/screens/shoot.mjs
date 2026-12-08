@@ -88,6 +88,7 @@ const SCENES = {
   "phone-environments": PHONE,
   "phone-environments-ios": PHONE,
   "phone-vault": PHONE,
+  "phone-forwards": PHONE,
   "settings-terminal": SETTINGS,
   "settings-general": SETTINGS,
   "settings-general-linux": SETTINGS,

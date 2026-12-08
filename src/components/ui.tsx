@@ -241,12 +241,14 @@ export function Switch({
   on,
   onChange,
   disabled,
+  mobile,
   ...rest
 }: {
   label: string;
   on: boolean;
   onChange(on: boolean): void;
   disabled?: boolean;
+  mobile?: "ios" | "android";
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onChange" | "role" | "type" | "className">) {
   return (
     <button
@@ -257,6 +259,7 @@ export function Switch({
       aria-label={label}
       title={label}
       disabled={disabled}
+      data-mobile={mobile}
       className="switch"
       onClick={() => onChange(!on)}
     />
@@ -436,6 +439,7 @@ export function Sheet({
   onSubmit,
   dirty,
   discardFreely = false,
+  initialFocus = "field",
   showNotice = true,
   children,
 }: {
@@ -449,6 +453,8 @@ export function Sheet({
   dirty?: boolean;
   /** Closes without asking, whatever was typed: a question, not a form. */
   discardFreely?: boolean;
+  /** Focus the dialog itself when opening a form should leave the soft keyboard closed. */
+  initialFocus?: "field" | "dialog";
   showNotice?: boolean;
   children: ReactNode;
 }) {
@@ -486,14 +492,15 @@ export function Sheet({
     if (!active) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const node = panel.current;
-    const target =
+    const target = initialFocus === "dialog" ? node : (
       node?.querySelector<HTMLElement>("[data-autofocus]") ??
       node?.querySelector<HTMLElement>("input:not([type=checkbox]):not(:disabled), textarea, select") ??
-      node?.querySelector<HTMLElement>('button[type="submit"]');
+      node?.querySelector<HTMLElement>('button[type="submit"]')
+    );
     target?.focus();
     if (target instanceof HTMLInputElement && target.dataset.autofocus === "select") target.select();
     return () => previous?.focus();
-  }, [active]);
+  }, [active, initialFocus]);
 
   useEffect(() => {
     if (!active) return;
@@ -562,6 +569,7 @@ export function Sheet({
           role="dialog"
           aria-modal
           aria-label={label}
+          tabIndex={initialFocus === "dialog" ? -1 : undefined}
           className="sheet"
           onInput={noteEdit}
           onChange={noteEdit}

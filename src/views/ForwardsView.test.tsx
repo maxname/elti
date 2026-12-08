@@ -10,6 +10,7 @@ import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { clickHeader, columnText, hasArrow, header, pressHeader, sortState } from "../test/sorting";
 import { ForwardsView, forwardAddressParts } from "./ForwardsView";
+import { PhonePageContext } from "./phone/parts";
 
 it.each([
   ["192.0.2.42", 8443, "192.0.2.42", ":8443"],
@@ -302,6 +303,33 @@ describe("sorted by a header", () => {
     render(<ForwardsView />);
     expect(within(header("On")).queryByRole("button")).toBeNull();
   });
+});
+
+it.each(["ios", "android"] as const)("uses the %s switch to retry or stop a tunnel", (os) => {
+  const calls: string[] = [];
+  mockIPC((command) => {
+    calls.push(command);
+    return null;
+  });
+  useStore.setState({
+    info: { ...INFO, capabilities: { ...INFO.capabilities, os } },
+    forwardStatus: { [RULE.id]: { state: "failed", error: LOST } },
+  });
+  render(
+    <PhonePageContext.Provider value={{ back: "Settings", onBack: vi.fn() }}>
+      <ForwardsView />
+    </PhonePageContext.Provider>,
+  );
+  const toggle = screen.getByRole("switch", { name: new RegExp(RULE.label) });
+  expect(toggle).toHaveAttribute("data-mobile", os);
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  fireEvent.click(toggle);
+  expect(calls).toContain("forward_start");
+
+  setStatus({ state: "active", since: today2114() });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(toggle);
+  expect(calls).toContain("forward_stop");
 });
 
 describe("the context menu of a rule", () => {

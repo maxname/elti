@@ -43,7 +43,10 @@ const lang = params.get("lang") ?? "en";
 // Host-form scenes start from the default, regardless of earlier scenes in this browser.
 localStorage.removeItem("elti.hostEditor.advanced");
 /** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
-const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "android" : scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")) : null;
+const phone = scene.startsWith("phone-") ? (
+  scene === "phone-environments" || scene.endsWith("-android") ? "android" :
+  scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")
+) : null;
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -1226,6 +1229,11 @@ async function main() {
       await wait(150);
       store.activate("home");
       break;
+    case "phone-host-search":
+      await until(() => !!document.querySelector(".phone-search input"));
+      type(document.querySelector<HTMLInputElement>(".phone-search input")!, "web");
+      await until(() => !!document.querySelector(".phone-search button"));
+      break;
     case "phone-terminal": {
       store.openTerminal(HOSTS[4]);
       const tab = useStore.getState().tabs.at(-1);
@@ -1264,7 +1272,19 @@ async function main() {
       press(t("phone.environments"));
       break;
     case "phone-hostEditor":
+    case "phone-hostEditor-colours": {
       press(t("phone.hostList.settings", { host: "db-primary" }));
+      if (scene === "phone-hostEditor-colours") {
+        await until(() => !!document.querySelector(".host-advanced-toggle"));
+        document.querySelector<HTMLButtonElement>(".host-advanced-toggle")!.click();
+        await until(() => !!document.querySelector(".host-swatches"));
+        document.querySelector(".host-swatches")!.scrollIntoView({ block: "center" });
+      }
+      break;
+    }
+    case "phone-newHost":
+      press(t("hosts.addLabel"));
+      await until(() => !!document.querySelector("#host-address"));
       break;
     case "phone-discard": {
       // The host's settings with a change typed in, and Escape (a phone's Back): Discard changes?
@@ -1280,16 +1300,37 @@ async function main() {
       press(t("phone.snippets"));
       break;
     case "phone-settings":
+    case "phone-general":
+    case "phone-terminal-settings":
+    case "phone-connections":
+    case "phone-sync":
+    case "phone-account":
     case "phone-vault":
     case "phone-keys":
     case "phone-knownHosts":
     case "phone-forwards":
+    case "phone-forwards-android":
+    case "phone-forward-details":
+    case "phone-forward-editor":
       press(t("phone.settings"));
       await wait(100);
+      if (scene === "phone-general") pressRow(t("settings.panes.general"));
+      if (scene === "phone-terminal-settings") pressRow(t("settings.panes.terminal"));
+      if (scene === "phone-connections") pressRow(t("settings.panes.connections"));
+      if (scene === "phone-sync") pressRow(t("settings.panes.sync"));
+      if (scene === "phone-account") pressRow(t("settings.panes.account"));
       if (scene === "phone-vault") pressRow(t("settings.panes.vault"));
       if (scene === "phone-keys") pressRow(t("sidebar.keys"));
       if (scene === "phone-knownHosts") pressRow(t("sidebar.knownHosts"));
-      if (scene === "phone-forwards") pressRow(t("sidebar.forwards"));
+      if (scene === "phone-forwards" || scene === "phone-forwards-android" || scene === "phone-forward-details" || scene === "phone-forward-editor") pressRow(t("sidebar.forwards"));
+      if (scene === "phone-forward-details") {
+        await until(() => !!document.querySelector(".switch"));
+        press(t("forwards.theRule", { name: "Grafana" }));
+      }
+      if (scene === "phone-forward-editor") {
+        await until(() => !!document.querySelector(".switch"));
+        press(t("forwards.addLabel"));
+      }
       break;
     // Help › Keyboard Shortcuts, over a session.
     case "shortcuts":
