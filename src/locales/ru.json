@@ -1294,6 +1294,12 @@
     "grey": "Серый"
   },
   "hostEditor": {
+    "advanced": "Дополнительно",
+    "advancedChanged_one": "Изменена {{count}} настройка",
+    "advancedChanged_few": "Изменены {{count}} настройки",
+    "advancedChanged_many": "Изменено {{count}} настроек",
+    "advancedChanged_other": "Изменено {{count}} настройки",
+    "advancedError": "Проверьте настройки",
     "saveAndConnect": "Сохранить и подключиться",
     "addressRequired": "Укажите имя хоста или IP-адрес.",
     "deviceRequired": "Укажите путь к последовательному устройству.",

@@ -1186,6 +1186,9 @@
     "grey": "灰色"
   },
   "hostEditor": {
+    "advanced": "高级",
+    "advancedChanged_other": "{{count}} 项非默认设置",
+    "advancedError": "请检查设置",
     "saveAndConnect": "保存并连接",
     "addressRequired": "请输入主机名或 IP 地址。",
     "deviceRequired": "请输入串口设备路径。",

@@ -1222,6 +1222,10 @@
     "grey": "Grey"
   },
   "hostEditor": {
+    "advanced": "Advanced",
+    "advancedChanged_one": "{{count}} non-default setting",
+    "advancedChanged_other": "{{count}} non-default settings",
+    "advancedError": "Check settings",
     "saveAndConnect": "Save and Connect",
     "addressRequired": "Enter a host name or IP address.",
     "deviceRequired": "Enter a serial device path.",

@@ -39,6 +39,8 @@ import { t } from "../../src/lib/i18n";
 
 const scene = params.get("scene") ?? "hosts";
 const lang = params.get("lang") ?? "en";
+// Host-form scenes start from the default, regardless of earlier scenes in this browser.
+localStorage.removeItem("elti.hostEditor.advanced");
 /** The phone the scene is on, or null on a Mac: Environments on Android (the phone's own shell) and on an iPhone (the hosts' containers alone). */
 const phone = scene.startsWith("phone-") ? (scene === "phone-environments" ? "android" : scene === "phone-environments-ios" ? "ios" : (params.get("os") ?? "ios")) : null;
 
@@ -854,6 +856,7 @@ async function main() {
       await wait(100);
       type(document.querySelector<HTMLInputElement>("#host-label")!, "Console");
       type(document.querySelector<HTMLInputElement>("#host-address")!, "/dev/cu.usbserial-110");
+      document.getElementById("host-advanced")?.click();
       break;
     }
     case "hostEditor":
@@ -861,8 +864,10 @@ async function main() {
       await vaultScene("hosts", "db-primary");
       press(t("common.editEllipsis"));
       if (scene === "hostEditorAgents") {
+        await until(() => !!document.getElementById("host-advanced"));
+        document.getElementById("host-advanced")?.click();
         await until(() => !!document.getElementById("host-agent-socket"));
-        document.getElementById("host-agent-socket")?.scrollIntoView({ block: "center" });
+        document.getElementById("host-advanced")?.scrollIntoView({ block: "start" });
       }
       break;
     case "timed-access":
@@ -873,6 +878,8 @@ async function main() {
         await vaultScene("hosts", "db-primary");
         press(t("common.editEllipsis"));
       }
+      await until(() => !!document.getElementById("host-advanced"));
+      document.getElementById("host-advanced")?.click();
       const action = () => [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === t("timedAccess.open"));
       await until(() => !!action());
       action()?.click();

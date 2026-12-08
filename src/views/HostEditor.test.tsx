@@ -59,6 +59,7 @@ let onDelete: ReturnType<typeof vi.fn<(host: Host) => void>>;
 let onClose: ReturnType<typeof vi.fn<() => void>>;
 
 beforeEach(() => {
+  localStorage.clear();
   const overlay = document.createElement("div");
   overlay.id = "overlay";
   document.body.append(overlay);
@@ -89,6 +90,65 @@ const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 const save = () => screen.getByRole("button", { name: /^Save(?! and Connect)/ });
 const submit = () => act(async () => fireEvent.submit(screen.getByRole("dialog")));
+
+const advanced = () => screen.getByRole("button", { name: /^Advanced/ });
+function expandAdvanced() {
+  if (advanced().getAttribute("aria-expanded") === "false") fireEvent.click(advanced());
+}
+
+describe("advanced host settings", () => {
+  it("remembers whether the section was opened or closed across editors", () => {
+    const props = { onSaved, onClose };
+    let editor = render(<HostEditor {...props} host={null} />);
+    expect(advanced()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Jump host")).toBeNull();
+    expect(field("Key")).toBeVisible();
+    expect(field("Group")).toBeVisible();
+
+    fireEvent.click(advanced());
+    editor.unmount();
+    editor = render(<HostEditor {...props} host={DB} />);
+    expect(advanced()).toHaveAttribute("aria-expanded", "true");
+    expect(field("Jump host")).toBeVisible();
+
+    fireEvent.click(advanced());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    editor.unmount();
+    open();
+    expect(advanced()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("counts non-default settings on a saved host, including changes while editing", async () => {
+    open(DB);
+    expect(advanced()).toHaveAccessibleName("Advanced 3 non-default settings");
+    expandAdvanced();
+    fireEvent.change(field("Jump host"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
+    expect(advanced()).toHaveAccessibleName("Advanced 1 non-default setting");
+    fireEvent.click(advanced());
+    expect(advanced()).toHaveAccessibleName("Advanced 1 non-default setting");
+    await submit();
+    expect(saved[0]).toMatchObject({ jumpHostId: null, color: null, tags: ["postgres"] });
+  });
+
+  it("marks invalid socket paths and preserves the draft when the section is closed", async () => {
+    open(BASTION);
+    expandAdvanced();
+    type("Agent socket", "relative/path");
+    expect(field("Agent socket")).toHaveAccessibleDescription("Enter an absolute path to the agent socket.");
+    expect(save()).toBeDisabled();
+    fireEvent.click(advanced());
+    expect(advanced()).toHaveAccessibleName(/Check settings/);
+    await submit();
+    expect(saved).toHaveLength(0);
+    expect(advanced()).toHaveAttribute("aria-expanded", "true");
+    expect(field("Agent socket")).toHaveValue("relative/path");
+    type("Agent socket", "/tmp/custom-agent.sock");
+    await submit();
+    expect(saved[0]?.agentSocket).toBe("/tmp/custom-agent.sock");
+  });
+});
 
 describe("a new host", () => {
   it("splits a typed destination on blur and leaves a custom label alone", () => {
@@ -141,6 +201,7 @@ describe("a new host", () => {
     expect(field("User").value).toBe("admin");
     expect(field("Port").value).toBe("2222");
     expect(field("Key").value).toBe("k1");
+    expandAdvanced();
     expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAttribute("aria-checked", "true");
   });
 
@@ -186,6 +247,7 @@ describe("a new host", () => {
     open();
     type("Address", "10.0.4.30");
     type("User", "deploy");
+    expandAdvanced();
     fireEvent.change(field("Jump host"), { target: { value: "h-bastion" } });
     fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Share this host with agents" }));
@@ -269,6 +331,7 @@ describe("a new host", () => {
 
   it("asks before dropping a change made without a text field: the colour", () => {
     open();
+    expandAdvanced();
     fireEvent.click(screen.getAllByRole("radio")[1]);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeInTheDocument();
@@ -299,6 +362,8 @@ describe("the core's refusal", () => {
     open(DB);
     type("Address", "db.internal");
     await submit();
+    expect(advanced()).toHaveAttribute("aria-expanded", "true");
+    expect(field("Jump host")).toHaveAccessibleDescription(/jump hosts of this host form a loop/i);
     expect(screen.getByRole("alert")).toHaveTextContent(/jump hosts of this host form a loop/i);
     expect(onClose).not.toHaveBeenCalled();
     expect(field("Address").value).toBe("db.internal");
@@ -316,6 +381,7 @@ describe("editing a host", () => {
     // The keyboard goes to Address here too, not to the label.
     expect(field("Address")).toHaveFocus();
     expect(field("Label").value).toBe("db-primary");
+    expandAdvanced();
     expect(field("Jump host").value).toBe("h-bastion");
     expect([...field("Jump host").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["None", "bastion"]);
     expect(field("Password")).toHaveAttribute("placeholder", "Saved. Type a new one to replace it");
@@ -354,6 +420,7 @@ describe("editing a host", () => {
 describe("tags", () => {
   it("are added on Return, a comma or leaving the field, once each, and taken off the end with Backspace", async () => {
     open(DB);
+    expandAdvanced();
     const tags = field("Tags");
     fireEvent.change(tags, { target: { value: "primary" } });
     fireEvent.keyDown(tags, { key: "Enter" });
@@ -374,6 +441,7 @@ describe("tags", () => {
 
   it("keeps a tag still being typed when the host is saved", async () => {
     open(DB);
+    expandAdvanced();
     fireEvent.change(field("Tags"), { target: { value: "replica" } });
     await submit();
     expect(saved[0].tags).toEqual(["postgres", "replica"]);
@@ -441,6 +509,7 @@ describe("the host editor in Russian", () => {
 describe("agent forwarding", () => {
   it("is off until turned on for the host, says what it lets the host do, and is saved", async () => {
     open(BASTION);
+    expandAdvanced();
     const agent = screen.getByRole("group", { name: "SSH agent" });
     const forward = within(agent).getByRole("checkbox", { name: "Forward my SSH agent to this host" });
     expect(within(agent).getByLabelText("Agent socket")).toBeInTheDocument();
@@ -455,6 +524,7 @@ describe("agent forwarding", () => {
   it("says when the settings turn it off for every host", () => {
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, connections: { ...DEFAULT_SETTINGS.connections, agentForwarding: "never" } } });
     open({ ...BASTION, forwardAgent: true });
+    expandAdvanced();
     expect(screen.getByRole("checkbox", { name: "Forward my SSH agent to this host" })).toBeChecked();
     expect(screen.getByText("Agent forwarding is off for every host in Settings, Connections.")).toBeInTheDocument();
   });
@@ -463,6 +533,7 @@ describe("agent forwarding", () => {
 describe("sudo for containers", () => {
   it("is off until turned on for the host, says who it is for, and is saved", async () => {
     open(BASTION);
+    expandAdvanced();
     const sudo = screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" });
     expect(sudo).not.toBeChecked();
     expect(screen.getByText(/For a user on bastion who is not in the docker group/)).toBeInTheDocument();
@@ -473,6 +544,7 @@ describe("sudo for containers", () => {
 
   it("shows what the host has", () => {
     open({ ...BASTION, containersSudo: true });
+    expandAdvanced();
     expect(screen.getByRole("checkbox", { name: "Run docker and podman with sudo -n" })).toBeChecked();
   });
 });
@@ -480,6 +552,7 @@ describe("sudo for containers", () => {
 describe("the command journal", () => {
   it("is off until turned on for the host, says what it keeps and what never, and is saved", async () => {
     open(BASTION);
+    expandAdvanced();
     const journal = screen.getByRole("checkbox", { name: "Keep a command journal" });
     expect(journal).not.toBeChecked();
     expect(screen.getByText(/Each command run on bastion is kept .* never what you type/)).toBeInTheDocument();
@@ -490,6 +563,7 @@ describe("the command journal", () => {
 
   it("shows what the host has, and says it needs shell integration where that is off", async () => {
     open({ ...BASTION, journal: true });
+    expandAdvanced();
     expect(screen.getByRole("checkbox", { name: "Keep a command journal" })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "Shell integration" }));
     expect(screen.getByText(/The journal needs shell integration/)).toBeInTheDocument();
@@ -500,6 +574,7 @@ describe("the command journal", () => {
   it("says so when the settings turn shell integration off for every host", () => {
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, terminal: { ...DEFAULT_SETTINGS.terminal, shellIntegration: false } } });
     open({ ...BASTION, journal: true });
+    expandAdvanced();
     expect(screen.getByText(/The journal needs shell integration/)).toBeInTheDocument();
   });
 });
@@ -520,7 +595,9 @@ describe("transport settings", () => {
     await act(async () => {type("Protocol", "serial");});
     expect(screen.getByLabelText("Device")).toHaveAttribute("list", "serial-ports");
     type("Device", "/dev/ttyUSB0");
-    type("Baud rate", "9600");type("Parity", "even");type("Stop bits", "2");type("Flow control", "hardware");
+    type("Baud rate", "9600");
+    expandAdvanced();
+    type("Parity", "even");type("Stop bits", "2");type("Flow control", "hardware");
     await submit();
     expect(saved[0]).toMatchObject({ address:"/dev/ttyUSB0", transport:{kind:"serial",baud:9600,parity:"even",stopBits:2,flow:"hardware"} });
   });
@@ -534,6 +611,7 @@ describe("the persistent session", () => {
   it("is a plain shell until chosen, and says what each kind does on this host", async () => {
     tools({ mosh: true, et: true });
     open(BASTION);
+    expandAdvanced();
     expect(choice().value).toBe("off");
     expect([...choice().options].map((o) => o.text)).toEqual(["Plain shell", "tmux", "screen", "Mosh", "Eternal Terminal"]);
     expect(screen.getByText(/A lost connection ends what runs in the shell/)).toBeInTheDocument();
@@ -548,6 +626,7 @@ describe("the persistent session", () => {
   it("is saved as off when turned off again, not left as it was", async () => {
     tools({ mosh: true, et: true });
     open({ ...BASTION, persistentSession: "tmux" });
+    expandAdvanced();
     expect(choice().value).toBe("tmux");
     fireEvent.change(choice(), { target: { value: "off" } });
     await submit();
@@ -557,6 +636,7 @@ describe("the persistent session", () => {
   it("says when this Mac has no mosh-client or et, and how to get it", async () => {
     tools({ mosh: false, et: false });
     open({ ...BASTION, persistentSession: "mosh" });
+    expandAdvanced();
     expect(await screen.findByText("mosh-client is not installed on this Mac: install Mosh with Homebrew (brew install mosh) or from mosh.org.")).toBeInTheDocument();
     fireEvent.change(choice(), { target: { value: "eternalTerminal" } });
     expect(screen.getByText(/et is not installed on this Mac: install Eternal Terminal with Homebrew/)).toBeInTheDocument();
@@ -566,6 +646,7 @@ describe("the persistent session", () => {
   it("says nothing is missing while it does not know, or when the client is there", async () => {
     tools({ mosh: true, et: true });
     open({ ...BASTION, persistentSession: "mosh" });
+    expandAdvanced();
     await act(async () => {});
     expect(screen.queryByText(/is not installed/)).not.toBeInTheDocument();
   });
@@ -573,6 +654,7 @@ describe("the persistent session", () => {
   it("says Mosh and ET cannot go through a jump host", async () => {
     tools({ mosh: true, et: true });
     open({ ...DB, persistentSession: "mosh" });
+    expandAdvanced();
     expect(screen.getByText("Mosh cannot go through a jump host: it connects to the host directly.")).toBeInTheDocument();
   });
 
@@ -580,9 +662,11 @@ describe("the persistent session", () => {
     tools({ mosh: false, et: false, supported: false });
     useStore.setState({ info: { ...INFO, capabilities: { ...INFO.capabilities, os: "ios" } } });
     open(BASTION);
+    expandAdvanced();
     expect([...choice().options].map((o) => o.value)).toEqual(["off", "tmux", "screen"]);
     cleanup();
     open({ ...BASTION, persistentSession: "mosh" });
+    expandAdvanced();
     expect([...choice().options].map((o) => o.value)).toEqual(["off", "tmux", "screen", "mosh"]);
     expect(screen.getByText("Mosh runs only in Elti on a computer: on this phone a terminal on this host does not open.")).toBeInTheDocument();
   });
@@ -590,6 +674,7 @@ describe("the persistent session", () => {
   it("is not offered for Telnet, and saved as off there", async () => {
     tools({ mosh: true, et: true });
     open({ ...BASTION, persistentSession: "tmux" });
+    expandAdvanced();
     type("Protocol", "telnet");
     expect(screen.queryByLabelText("Session")).toBeNull();
     await submit();
@@ -600,6 +685,7 @@ describe("the persistent session", () => {
     tools({ mosh: true, et: true });
     applyLanguageSetting("ru");
     open({ ...BASTION, persistentSession: "tmux" });
+    fireEvent.click(screen.getByRole("button", { name: /^Дополнительно/ }));
     expect(screen.getByLabelText<HTMLSelectElement>("Сеанс").value).toBe("tmux");
     expect(screen.getByText(/Каждый терминал на bastion открывает свою сессию tmux/)).toBeInTheDocument();
   });
