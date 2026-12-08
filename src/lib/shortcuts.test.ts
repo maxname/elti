@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import en from "../locales/en.json";
-import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, ariaShortcut, chordKeys, chordsOf, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
+import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, ariaShortcut, ariaShortcutText, chordKeys, chordsOf, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
 
 // node:fs by a computed name, as in csp.test.ts: the app's types know no Node.
 const { readFileSync } = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
@@ -18,6 +18,18 @@ const key = (code: string, held: Partial<Record<"metaKey" | "ctrlKey" | "altKey"
   altKey: false,
   shiftKey: false,
   ...held,
+});
+
+describe("icon tooltip shortcuts", () => {
+  it("uses Mac symbols and key names", () => {
+    expect(ariaShortcutText("Meta+D Shift+Meta+D", true)).toBe("⌘D / ⇧⌘D");
+    expect(ariaShortcutText("Control+Alt+ArrowLeft", true)).toBe("⌃⌥←");
+  });
+
+  it("shows modifiers with plus signs elsewhere", () => {
+    expect(ariaShortcutText(" Control+Shift+P   Alt+Enter ", false)).toBe("Ctrl+Shift+P / Alt+Enter");
+    expect(ariaShortcutText("", false)).toBe("");
+  });
 });
 
 describe("the shortcuts", () => {

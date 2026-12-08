@@ -3,7 +3,18 @@ import type { ReactNode } from "react";
 import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GroupRow } from "./panes";
-import { Button, LayerProvider, Lamp, Meter, Segmented, Sheet, SheetFooter, Switch } from "./ui";
+import { Button, LayerProvider, Lamp, Meter, Segmented, Sheet, SheetFooter, Switch, ToolButton } from "./ui";
+
+it("adds aria-keyshortcuts to the icon tooltip and keeps the button name", () => {
+  const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
+  const { rerender } = render(<ToolButton label="Split" aria-keyshortcuts="Meta+D" />);
+  const button = screen.getByRole("button", { name: "Split" });
+  expect(button).toHaveAttribute("title", "Split (⌘D)");
+  expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+D");
+  rerender(<ToolButton label="Split" title="Split this pane" />);
+  expect(button).toHaveAttribute("title", "Split this pane");
+  agent.mockRestore();
+});
 
 describe("Segmented", () => {
   const options = [

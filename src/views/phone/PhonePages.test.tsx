@@ -19,7 +19,7 @@ import { PhoneEnvironments } from "./PhoneEnvironments";
 import { PhoneHosts, hostGroups } from "./PhoneHosts";
 import { unlockWay } from "./PhoneLock";
 import { PhoneSettings } from "./PhoneSettings";
-import { shownSnippets } from "./PhoneSnippets";
+import { PhoneSnippets, shownSnippets } from "./PhoneSnippets";
 import { PhoneTerminal } from "./PhoneTerminal";
 import { PhonePageContext } from "./parts";
 
@@ -156,6 +156,22 @@ describe("snippets on a phone", () => {
     const all = [s("tail logs", "journalctl -f"), s("disk", "df -h"), s("Backup", "restic backup")];
     expect(shownSnippets(all, "").map((x) => x.name)).toEqual(["Backup", "disk", "tail logs"]);
     expect(shownSnippets(all, "DF").map((x) => x.name)).toEqual(["disk"]);
+  });
+
+  it("opens the editor from the row's separate info button", () => {
+    const snippet = { id: "s1", name: "Disk", script: "df -h", askBeforeRunning: false } as Snippet;
+    useStore.setState(({ vault }) => ({ vault: { ...vault, snippets: [snippet] } }));
+    render(<PhoneSnippets />);
+
+    const edit = screen.getByRole("button", { name: "Edit Disk" });
+    expect(edit.querySelector(".lucide-info")).toBeInTheDocument();
+    fireEvent.click(edit);
+    const editor = screen.getByRole("dialog", { name: "Edit Disk" });
+    expect(within(editor).getByDisplayValue("df -h")).toBeInTheDocument();
+
+    fireEvent.click(within(editor).getByRole("button", { name: /Cancel/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /details.*Disk/i })).toBeInTheDocument();
   });
 });
 

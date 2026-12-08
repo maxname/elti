@@ -23,6 +23,8 @@ import { useTranslation } from "react-i18next";
 
 import { useBack } from "../lib/back";
 import { leaveAsGhost, replay } from "../lib/motion";
+import { useOs } from "../lib/platform";
+import { ariaShortcutText } from "../lib/shortcuts";
 import { NoticeSlot } from "./Notice";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
@@ -69,10 +71,15 @@ export function ToolButton({
   pressed,
   className,
   children,
+  title = label,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; pressed?: boolean }) {
+  const mac = useOs() === "macos";
+  const { t } = useTranslation();
+  const shortcut = rest["aria-keyshortcuts"]?.trim();
+  const tooltip = shortcut ? t("common.shortcutTooltip", { title, shortcut: ariaShortcutText(shortcut, mac) }) : title;
   return (
-    <button type="button" aria-label={label} title={label} aria-pressed={pressed} className={cx("tool", className)} {...rest}>
+    <button type="button" aria-label={label} title={tooltip} aria-pressed={pressed} className={cx("tool", className)} {...rest}>
       {children}
     </button>
   );

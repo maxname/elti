@@ -7,6 +7,8 @@ A port forwarding rule tunnels a port through one of your hosts: reach a databas
 
 ![Port Forwarding with four rules; Postgres runs through bastion from 127.0.0.1:15432 to 10.0.4.12:5432, and its route is drawn on the right.](../../../assets/screens/en/forwards.webp)
 
+In the desktop table, **Listens on** and **Forwards to** leave the port visible when a long address is shortened. Hover over the cell to see the full endpoint.
+
 ## Kinds of rule
 
 | Type | What it does |

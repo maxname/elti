@@ -21,6 +21,8 @@ description: "Files over SFTP in two panes, names that are taken, and transfers 
 - Files dragged in from Finder are uploaded to the folder the server pane shows.
 - The **Transfers** list shows each copy with its progress, size and speed. Several transfers wait their turn; **Clear Finished** tidies the list.
 
+Only the stopped count is red in the transfer summary.
+
 ### Copies that pick up where they stopped
 
 A file is copied into `name.part` next to where it goes and renamed only when it is whole, so a half-copied file never takes the place of a whole one.

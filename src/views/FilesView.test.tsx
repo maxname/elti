@@ -871,6 +871,20 @@ describe("a transfer that stopped", () => {
     expect(table.closest("section")).toHaveTextContent("1 stopped");
   });
 
+  it("colours only failed transfers in a mixed summary", async () => {
+    const failed = stopped("failed");
+    const going = { ...failed, id: "going", progress: null };
+    const done = { ...failed, id: "done", progress: { ...failed.progress!, state: "done" as const, error: null } };
+    const cancelled = { ...failed, id: "cancelled", progress: { ...failed.progress!, state: "cancelled" as const, error: null } };
+    useStore.setState({ transfers: [going, failed, cancelled, done] });
+    await open();
+    const section = screen.getByRole("table", { name: "Transfers" }).closest("section")!;
+    const summary = within(section).getByText("1 stopped").parentElement!;
+    expect(summary).toHaveTextContent("1 in progress, 1 stopped, 1 cancelled, 1 done");
+    expect(summary.querySelectorAll(".text-bad")).toHaveLength(1);
+    expect(summary.querySelector(".text-bad")).toHaveTextContent("1 stopped");
+  });
+
   it("is tried again from where it stopped, the way it was asked for, in a new row", async () => {
     useStore.setState({ transfers: [stopped("t1")] });
     await open();

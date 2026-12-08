@@ -752,8 +752,8 @@ function MatchTile({ on, onPick }: { on: boolean; onPick(): void }) {
   );
 }
 
-function TileLabel({ on, children }: { on: boolean; children: ReactNode }) {
-  return <span className={cx("max-w-20 break-all text-center text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{children}</span>;
+function TileLabel({ on, children }: { on: boolean; children: string }) {
+  return <span title={children} className={cx("line-clamp-2 min-h-7 w-full max-w-20 wrap-break-word text-center text-[11px] leading-[14px]", on ? "font-semibold text-ink" : "text-ink2")}>{children}</span>;
 }
 
 /** A few lines of output in the chosen face, size, colours and cursor. */

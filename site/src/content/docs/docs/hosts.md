@@ -9,6 +9,8 @@ A host is a server you connect to: an address with the user, port and way of sig
 
 ## A new host
 
+![Host editor with AI agents on its own row and the socket and forwarding controls grouped under SSH agent.](../../../assets/screens/en/hostEditorAgents.webp)
+
 **New Host** opens the host editor:
 
 | Field | What it is |
@@ -22,8 +24,8 @@ A host is a server you connect to: an address with the user, port and way of sig
 | Group | One group, or none. **New Group…** makes one on the spot. |
 | Tags | Any number of words to narrow the list by. |
 | Colour | A mark beside the host in lists and tabs. **Automatic** picks one. |
-| Agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
-| SSH agent | **Forward my SSH agent to this host**: programs on the host can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Off by default; Settings › Connections can turn it off for every host. |
+| AI agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
+| SSH agent | **Agent socket** selects a local SSH agent for this host. **Forward my SSH agent to this host**: programs on the host can then sign in to other servers with your keys while you are connected, and so can anyone with root access there. Off by default; Settings › Connections can turn it off for every host. |
 | Session | **Plain shell**, or a session that outlives a lost connection: **tmux** or **screen** on the host, **Mosh** or **Eternal Terminal**. See [Sessions that outlive the connection](/docs/terminal/#sessions-that-outlive-the-connection). |
 | Containers | **Run docker and podman with sudo -n**: for a user on the host who is not in the `docker` group but may use sudo without a password. Elti never types a password for sudo. Off by default. See [Containers on your hosts](/docs/environments/#containers-on-your-hosts). |
 | Shell | **Shell integration**: bash, zsh and fish on the host tell Elti the folder, the command and the Git branch for the tab. Nothing on the host is changed. On by default; Settings › Terminal can turn it off for every host. See [What a tab is called](/docs/terminal/#what-a-tab-is-called). |
@@ -80,7 +82,7 @@ Clear the checkboxes for entries you wish to leave behind. A host with the same 
 
 ## Monitoring an open session
 
-While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name; select the row to see the mount point and a warning when usage exceeds 90%. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in Edit Host.
+While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name. When disk usage exceeds 90%, the disk reading is highlighted. Select the row to see the mount point. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in Edit Host.
 
 ## Serial and Telnet
 
@@ -125,7 +127,7 @@ API tokens stay in the encrypted vault. The optional 15-minute check runs while 
 
 ![The saved host shows the end of temporary agent access, its recording requirement and the last grant in the audit trail.](../../../assets/screens/en/timed-access.webp)
 
-Open **Edit Host → Agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
+Open **Edit Host → AI agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
 
 To require an asciinema recording of command output, select **Require recording** and choose a folder on this device before granting access. File operations and port forwarding are unavailable with a recording requirement. See [CLI and MCP](/docs/cli/) for the scope of local access. Temporary access for colleagues needs Teams and is currently unavailable.
 

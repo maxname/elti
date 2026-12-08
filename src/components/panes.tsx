@@ -517,7 +517,7 @@ export function Fact({
     <div className="flex items-baseline gap-2.5 px-3.5 py-0.5 text-[12px] leading-[18px]">
       {/* One line, in a column as wide as the language's longest name of a fact needs (--fact-label in styles.css). */}
       <span className="w-(--fact-label) flex-none text-right whitespace-nowrap text-ink3">{label}</span>
-      <span className={cx("selectable min-w-0 flex-1 break-all", mono && "font-mono text-[11.5px]", faint ? "text-ink3" : "text-ink")}>
+      <span className={cx("selectable min-w-0 flex-1 wrap-break-word", mono && "font-mono text-[11.5px]", faint ? "text-ink3" : "text-ink")}>
         {children}
       </span>
     </div>

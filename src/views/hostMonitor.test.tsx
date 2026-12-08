@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, type HostSample } from "../lib/api";
-import { MonitorDetails, useHostMonitor } from "./hostMonitor";
+import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
 
 const sample: HostSample = { load: 0.25, memoryPercent: 68, disk: { percent: 91, mount: "/vol" }, uptimeSeconds: 123456 };
 afterEach(() => {
@@ -50,4 +50,20 @@ it("reports missing fields and warns only above 90%", () => {
   expect(screen.getByText("—")).toBeInTheDocument();
   rerender(<MonitorDetails sample={null} />);
   expect(screen.getByText(/Readings unavailable/)).toBeInTheDocument();
+});
+
+it("colours only the disk reading when disk usage exceeds 90 percent", () => {
+  const { container, rerender } = render(<MonitorLine sample={sample} />);
+  expect(container.firstElementChild).toHaveTextContent("Load 0.25 · RAM 68% · ⚠ Disk 91% · Up 1 day");
+  expect(container.querySelectorAll(".text-warn")).toHaveLength(1);
+  expect(container.querySelector(".text-warn")).toHaveTextContent("Disk 91%");
+  expect(screen.getByRole("img", { name: "Disk usage is above 90%." })).toBeInTheDocument();
+
+  rerender(<MonitorLine sample={{ ...sample, disk: { mount: "/", percent: 90 } }} />);
+  expect(container.firstElementChild).toHaveTextContent("Disk 90%");
+  expect(container.querySelector(".text-warn")).toBeNull();
+
+  rerender(<MonitorLine sample={{ ...sample, disk: null }} />);
+  expect(container.firstElementChild).toHaveTextContent("Disk —");
+  expect(container.querySelector(".text-warn")).toBeNull();
 });

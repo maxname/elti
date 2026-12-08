@@ -365,20 +365,25 @@ export function HostEditor({
             {host && <Button size="sm" onClick={() => setTimedAccess(true)}>{t("timedAccess.open")}</Button>}
           </FormRow>
         </div>
-        {agent && <FormRow label={t("hostEditor.agentSocket")} htmlFor="host-agent-socket">
-          <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
-            placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
-            onFocus={() => { void api.knownAgentSockets().then(setKnownSockets).catch(() => setKnownSockets([])); }}
-            onChange={(event) => setAgentSocket(event.target.value)} />
-          <datalist id="host-agent-sockets">{knownSockets.map((path) => <option key={path} value={path} />)}</datalist>
-        </FormRow>}
         <FormRow label={t("hostEditor.agentForwarding")} top>
-          <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
-          <Hint>
-            {forwardingAllowed
-              ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
-              : t("hostEditor.forwardAgentOff")}
-          </Hint>
+          <div role="group" aria-label={t("hostEditor.agentForwarding")} className="flex min-w-0 flex-1 flex-col items-start gap-2">
+            {agent && (
+              <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                <label htmlFor="host-agent-socket" className="text-[13px] text-ink2">{t("hostEditor.agentSocket")}</label>
+                <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
+                  className="min-w-32 flex-1" placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
+                  onFocus={() => { void api.knownAgentSockets().then(setKnownSockets).catch(() => setKnownSockets([])); }}
+                  onChange={(event) => setAgentSocket(event.target.value)} />
+                <datalist id="host-agent-sockets">{knownSockets.map((path) => <option key={path} value={path} />)}</datalist>
+              </div>
+            )}
+            <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
+            <Hint>
+              {forwardingAllowed
+                ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+                : t("hostEditor.forwardAgentOff")}
+            </Hint>
+          </div>
         </FormRow>
         </>}
         <FormRow label={t("terminal.cast.label")} top>

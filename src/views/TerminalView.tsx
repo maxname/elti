@@ -2,7 +2,7 @@
 // xterm.js screen wired to a shell in the core. The title bar says whose it
 // is, the status bar how it is doing.
 
-import { Activity, ArrowDown, ArrowUp, Box, Braces, Columns2, Folder, History, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Box, Braces, Circle, Columns2, Folder, History, Laptop, Plus, Radio, Rows2, Search, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -399,7 +399,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         )}
         <AssistantButton key={`${focused.id}:${focused.attempt}`} screen={() => screenOf(focused.id)} host={focused.hostId}
           note={focused.note} open={focused.status === "open"} active={active} />
-        <ToolButton label={t("terminal.cast.title")} onClick={()=>setCastOpen(true)}><Radio size={16}/></ToolButton>
+        <ToolButton label={t("terminal.cast.title")} onClick={() => setCastOpen(true)}><Circle size={16} /></ToolButton>
         <PaletteButton />
       </TitleTools>
 

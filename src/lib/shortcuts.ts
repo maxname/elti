@@ -222,3 +222,12 @@ export function ariaShortcut(id: ShortcutId, mac: boolean): string {
   const key = chord.keys[0];
   return [...held, /^(Key|Digit)./.test(key) ? keyName(key, false) : (NAMED[key]?.[1] ?? key)].join("+");
 }
+
+/** Format the chords declared on an icon button for its tooltip. */
+export function ariaShortcutText(shortcuts: string, mac: boolean): string {
+  const held = new Map((mac ? MAC_HELD : OTHER_HELD).map(([name, sign]) => [name === "ctrl" ? "control" : name, sign]));
+  return shortcuts.trim().split(/\s+/).map((chord) => {
+    const keys = chord.split("+").map((key) => held.get(key.toLowerCase()) ?? keyName(key, mac));
+    return keys.join(mac ? "" : "+");
+  }).join(" / ");
+}
