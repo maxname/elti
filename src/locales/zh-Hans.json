@@ -1,4 +1,9 @@
 {
+  "tableColumns": {
+    "title": "列",
+    "resize": "调整「{{column}}」列宽",
+    "reset": "重置列设置"
+  },
   "native": {
     "menu": {
       "app": {

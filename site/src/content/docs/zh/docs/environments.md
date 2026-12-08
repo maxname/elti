@@ -5,6 +5,8 @@ description: "Elti 在你的电脑和主机上找到的 shell 和容器、你自
 
 **环境** 以配置文件的形式列出 Elti 能在这台电脑上打开的每个 shell，以及这台电脑上和你已保存主机上的 Docker 和 Podman 容器。它位于边栏中 **所有主机** 下方；按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> 可以显示它（在 Windows 和 Linux 上为 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd>）。
 
+要调整列宽或选择要显示的列，请参阅[列设置](/zh/docs/hosts/#列设置)。
+
 ## Elti 会找到什么
 
 第一次显示“环境”时，以及点按 **重新查找 shell**（标题栏中的圆形箭头）时，Elti 会查找 shell。查找时它从不运行任何繁重的操作：只读取常见的位置，并询问每个 shell 的版本；两秒内没有回应的 shell 会被跳过。

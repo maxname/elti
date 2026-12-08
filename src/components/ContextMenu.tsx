@@ -8,6 +8,7 @@
 // back to where it was, and only then runs it, so that a sheet the action
 // opens returns the keyboard to the list when it closes.
 
+import { Check } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -141,7 +142,8 @@ export function ContextMenu({ label, at, entries, keyboard, onClose }: ContextMe
     ) : (
       <div
         key={item.id}
-        role="menuitem"
+        role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+        aria-checked={item.checked}
         data-item={index}
         tabIndex={-1}
         aria-disabled={item.disabled || undefined}
@@ -155,6 +157,7 @@ export function ContextMenu({ label, at, entries, keyboard, onClose }: ContextMe
         onClick={() => choose(item)}
       >
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {item.checked !== undefined && <Check size={14} aria-hidden className={cx("flex-none", !item.checked && "invisible")} />}
         {item.keys && !sheet && <kbd aria-hidden className={cx("kbd flex-none", item.disabled && "opacity-50")}>{item.keys}</kbd>}
       </div>
     ),

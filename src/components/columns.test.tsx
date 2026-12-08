@@ -1,9 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useTranslation } from "react-i18next";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { applyLanguageSetting } from "../lib/i18n";
-import { Cell, type Column, TableHeader } from "./panes";
+import { Cell, type Column, List, Row, TableHeader } from "./panes";
 
 // A fixed column may be wider in a language whose words need it (R2-17): the
 // header and the cells under it take the same width, so they stay aligned.
@@ -112,5 +112,71 @@ describe("a header that sorts", () => {
 
     rerender(<TableHeader columns={[NAME, ADDRESS]} sort={sortBy(null)} />);
     expect(screen.getAllByRole("columnheader").some((cell) => cell.hasAttribute("aria-sort") || cell.querySelector("svg"))).toBe(false);
+  });
+});
+
+describe("adjustable table columns", () => {
+  const NAME: Column = { label: "hosts.columns.name", flex: "1 1 175px", min: 105 };
+  const ADDRESS: Column = { label: "hosts.columns.address", width: 200, min: 120 };
+  const last = "deploy@really-long.example.test";
+  const toggle = vi.fn();
+
+  function Adjustable({ table }: { table: string }) {
+    return (
+      <List
+        label="Hosts"
+        table={table}
+        columns={[NAME, ADDRESS]}
+        sort={{ order: null, keyOf: (column) => column === NAME ? "name" : undefined, toggle }}
+        ids={["one"]}
+        selected="one"
+        onSelect={() => {}}
+      >
+        <Row id="one" selected onSelect={() => {}}>
+          <Cell column={NAME}>Production</Cell>
+          <Cell column={ADDRESS}>{last}</Cell>
+        </Row>
+      </List>
+    );
+  }
+
+  it("resizes header and cells together without sorting and persists the setting", () => {
+    const { unmount } = render(<Adjustable table="keyboard-table" />);
+    const header = screen.getByRole("columnheader", { name: /Address/ });
+    const grip = within(header).getByRole("separator", { name: "Resize Address column" });
+    Object.defineProperty(header, "offsetWidth", { value: 200 });
+    grip.focus();
+    fireEvent.keyDown(grip, { key: "ArrowRight", shiftKey: true });
+    expect(flexOf(header)).toBe("0 0 240px");
+    expect(flexOf(screen.getByTitle(last))).toBe("0 0 240px");
+    expect(grip).toHaveAttribute("aria-valuenow", "240");
+    expect(toggle).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem("elti.columns.keyboard-table") ?? "{}")).toEqual({
+      "hosts.columns.address": { width: 240 },
+    });
+
+    unmount();
+    render(<Adjustable table="keyboard-table" />);
+    expect(flexOf(screen.getByTitle(last))).toBe("0 0 240px");
+  });
+
+  it("hides and restores columns from the same keyboard menu, keeping at least one visible", () => {
+    render(<Adjustable table="visibility-table" />);
+    const heading = screen.getByRole("button", { name: "Name" });
+    heading.focus();
+    fireEvent.keyDown(heading, { key: "F10", shiftKey: true });
+    const menu = screen.getByRole("menu", { name: "Columns" });
+    const address = within(menu).getByRole("menuitemcheckbox", { name: "Address" });
+    expect(address).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(address);
+    expect(screen.queryByTitle(last)).toBeNull();
+    expect(heading).toHaveFocus();
+
+    fireEvent.keyDown(heading, { key: "ContextMenu" });
+    expect(screen.getByRole("menuitemcheckbox", { name: "Name" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Address" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Reset Columns" }));
+    expect(screen.getByTitle(last)).toBeInTheDocument();
+    expect(localStorage.getItem("elti.columns.visibility-table")).toBeNull();
   });
 });

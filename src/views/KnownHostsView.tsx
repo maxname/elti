@@ -21,7 +21,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, ToolButton, cx } from "../components/ui";
@@ -320,8 +319,9 @@ export function KnownHostsView() {
             selected={selected}
             onSelect={setSelected}
             onDelete={(id) => setRemoving(vault.knownHosts.find((known) => known.id === id) ?? null)}
-            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
-            minWidth={860}
+            table="knownHosts"
+            columns={Object.values(COLUMNS)}
+            sort={sort}
             focusOnMount
             empty={
               total === 0 ? (

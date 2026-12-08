@@ -25,7 +25,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import { EngineNote, EnvironmentSheet } from "../components/EnvironmentSheet";
@@ -343,13 +342,9 @@ function ProfileEnvironmentsView() {
               const target = profiles.find((p) => p.id === id);
               if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target)), keyboard);
             }}
-            header={
-              boxes ? (
-                <TableHeader columns={Object.values(BOX_COLUMNS)} sort={boxSort} />
-              ) : (
-                <TableHeader columns={Object.values(COLUMNS)} sort={profileSort} />
-              )
-            }
+            table={boxes ? "containers" : "environments"}
+            columns={Object.values(boxes ? BOX_COLUMNS : COLUMNS)}
+            sort={boxes ? boxSort : profileSort}
             focusOnMount
             empty={
               empty && boxes ? (

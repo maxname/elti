@@ -3,6 +3,8 @@ title: "Keys and known hosts"
 description: "Make, import, install and export SSH keys; check a server's host key the first time and refuse it when it changes."
 ---
 
+For table resizing and visibility, see [Columns](/docs/hosts/#columns).
+
 ## Keys
 
 **Keys** lists the private keys in the vault, with their type, fingerprint, where each is kept and which hosts sign in with it.

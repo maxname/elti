@@ -7,6 +7,8 @@ A snippet is a command, or several lines of them, that you keep retyping. It run
 
 ![Snippets: “Reload nginx” runs on web-01 and web-02 and asks before running.](../../../assets/screens/en/snippets.webp)
 
+For table resizing and visibility, see [Columns](/docs/hosts/#columns).
+
 ## A new snippet
 
 **New Snippet** asks for:

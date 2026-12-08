@@ -7,6 +7,8 @@ description: "Files over SFTP in two panes, names that are taken, and transfers 
 
 ![The Files tab of web-01: this Mac on the left, the server on the right, and the transfers below, one stopped with what arrived kept as .part.](../../../assets/screens/en/files.webp)
 
+For table resizing and visibility, see [Columns](/docs/hosts/#columns).
+
 ## Moving around
 
 - Double-click a folder to open it. The path above each pane goes back up; **Type a path** goes straight to one. The house button goes to the home folder.

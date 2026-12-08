@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { PaletteButton, Panes, SearchField, StatusRow, Title, TitleTools } from "../components/chrome";
 import { EngineNote, EnvironmentSheet } from "../components/EnvironmentSheet";
-import { Cell, type Column, List, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
+import { Cell, type Column, List, Row, StatusBar, StatusItem } from "../components/panes";
 import { Button, FormRow, Lamp, Popup, SheetFooter, SheetForm, TextField, ToolButton, useLayerActive } from "../components/ui";
 import { Channel, api, isCancelled, type KubeChange, type KubeContext, type KubeEvent, type KubePod, type KubeTarget } from "../lib/api";
 import { errorText } from "../lib/errors";
@@ -180,7 +180,7 @@ export function KubernetesView() {
             </div>
           )}
           <List label={t("kubernetes.pods")} ids={pods.map((item) => item.name)} selected={picked || null} onSelect={(id) => setPicked(id ?? "")} onActivate={(id) => { setPicked(id); setSheet("pod"); }}
-            header={<TableHeader columns={[POD, CONTAINERS, PORTS, PHASE]} />}>
+            table="pods" columns={[POD, CONTAINERS, PORTS, PHASE]}>
             {issue && <EngineNote tone="bad" title={t("kubernetes.problem")} text={issue} actions={retry} />}
             {!issue && state.issue.namespaces && <EngineNote tone="warn" title={t("kubernetes.namespaceProblem")} text={state.issue.namespaces} />}
             {!issue && loading && <EngineNote tone="wait" title={t("kubernetes.loading")} />}

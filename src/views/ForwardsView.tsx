@@ -21,7 +21,6 @@ import {
   Row,
   StatusBar,
   StatusItem,
-  TableHeader,
   useInspector,
 } from "../components/panes";
 import {
@@ -60,11 +59,11 @@ import { KubeForwardSheet } from "./KubeForwardSheet";
 
 const COLUMNS = {
   on: { label: "forwards.columns.on", width: 52 },
-  name: { label: "forwards.columns.name", flex: "0.65 2 124px" },
+  name: { label: "forwards.columns.name", flex: "1 1 124px", min: 96 },
   type: { label: "forwards.columns.type", width: 80, widths: { ru: 120 } },
-  listen: { label: "forwards.columns.listen", flex: "2 1 146px" },
-  through: { label: "forwards.columns.through", width: 100, widths: { ru: 120 } },
-  to: { label: "forwards.columns.to", flex: "2 1 146px" },
+  listen: { label: "forwards.columns.listen", flex: "1.8 1 146px", min: 100 },
+  through: { label: "forwards.columns.through", flex: "0 1 90px", min: 72 },
+  to: { label: "forwards.columns.to", flex: "1.8 1 146px", min: 100 },
   status: { label: "forwards.columns.status", width: 104 },
 } satisfies Record<string, Column>;
 
@@ -384,8 +383,9 @@ export function ForwardsView() {
               const rule = rules.find((r) => r.forward.id === id);
               if (rule) menu.open(rule.forward.label, at, forwardMenu(actionsOf(rule)), keyboard);
             }}
-            header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
-            minWidth={760}
+            table="forwards"
+            columns={Object.values(COLUMNS)}
+            sort={sort}
             focusOnMount
             empty={
               total === 0 ? (
@@ -444,7 +444,7 @@ export function ForwardsView() {
                         <span data-clip className="truncate" title={forward.kubernetes.context}>{forward.kubernetes.context}</span>
                       </Cell>
                     ) : host ? (
-                      <Cell column={COLUMNS.through} row>
+                      <Cell column={COLUMNS.through} title={host.label} row>
                         <HostMark color={hostColor(host)} />
                         <span data-clip className="truncate">{host.label}</span>
                       </Cell>

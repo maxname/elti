@@ -80,6 +80,12 @@ In the list, the **Jump host** column shows the way, and connecting shows each h
 - A group's row in the list folds away, and has **Rename…** and **Delete…**. Deleting a group keeps its hosts; they become ungrouped.
 - <kbd>⌘</kbd> <kbd>F</kbd> puts the keyboard in the search field, which narrows whatever list is in front.
 
+## Columns
+
+On desktop, drag a divider in the table header to change the width of the column on its left. Double-click the divider to fit the heading and the rows currently in the list. With the keyboard, press <kbd>Tab</kbd> to focus a divider, then use <kbd>←</kbd> or <kbd>→</kbd> to resize, <kbd>Shift</kbd> with an arrow for a larger step, or <kbd>Enter</kbd> to fit. Press <kbd>Esc</kbd> during a drag to cancel it.
+
+Right-click the header, or press <kbd>Shift</kbd> <kbd>F10</kbd> or the menu key while a heading or divider has focus, to choose which columns to show. Elti remembers widths and visibility for each table. **Reset Columns** restores the defaults. Hover over a cell to see the full value. In a narrow window, scroll the table sideways to reach the remaining columns.
+
 ## The details on the right
 
 Selecting a host shows its connection, how it signs in (key, password, the fingerprint of its trusted host key), its group, tags and whether agents may use it, its port forwarding rules, its tmux or screen sessions when it has them, and when it was last connected. **Connect**, **Files** and **Edit…** are at the top.

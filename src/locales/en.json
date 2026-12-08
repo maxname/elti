@@ -1,4 +1,9 @@
 {
+  "tableColumns": {
+    "title": "Columns",
+    "resize": "Resize {{column}} column",
+    "reset": "Reset Columns"
+  },
   "native": {
     "menu": {
       "app": {

@@ -9,7 +9,7 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, u
 import { useTranslation } from "react-i18next";
 
 import { PaletteButton, StatusRow, Title, TitleTools } from "../components/chrome";
-import { Cell, type Column, List, Row, StatusBar, StatusItem, TableHeader } from "../components/panes";
+import { Cell, type Column, List, Row, StatusBar, StatusItem } from "../components/panes";
 import { Button, HostMark, Lamp, Popup, Refusal, ToolButton, cx } from "../components/ui";
 import { hostColor } from "../lib/colors";
 import { errorText, offeredActions } from "../lib/errors";
@@ -172,8 +172,9 @@ export function SnippetRunView({ tab }: { tab: RunTab }) {
             const row = rows.find((r) => r.host.id === id);
             if (row) openTerminal(row);
           }}
-          header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
-          minWidth={860}
+          table="snippetRun"
+          columns={Object.values(COLUMNS)}
+          sort={sort}
           focusOnMount
         >
           {rows.map((row, index) => (
