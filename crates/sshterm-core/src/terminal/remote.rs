@@ -10,7 +10,7 @@ use super::{
     TerminalSize, integration,
 };
 use crate::error::{Described, Error, Result};
-use crate::model::Id;
+use crate::model::{Id, QuickSshTarget};
 use crate::ssh::{SshClient, SshContext};
 
 /// What runs in the terminal: the login shell, or a command.
@@ -42,7 +42,29 @@ pub(super) async fn spawn(
     sink: TerminalSink,
     run: Run,
 ) -> Result<TerminalId> {
-    let client = Arc::new(SshClient::connect(ctx, host_id).await?);
+    spawn_target(manager, ctx, Target::Saved(host_id), size, sink, run).await
+}
+
+pub(super) enum Target<'a> {
+    Saved(Id),
+    Quick(&'a QuickSshTarget, Option<Id>),
+}
+
+pub(super) async fn spawn_target(
+    manager: &Arc<TerminalManager>,
+    ctx: &SshContext,
+    target: Target<'_>,
+    size: TerminalSize,
+    sink: TerminalSink,
+    run: Run,
+) -> Result<TerminalId> {
+    let (client, host_id) = match target {
+        Target::Saved(id) => (SshClient::connect(ctx, id).await?, Some(id)),
+        Target::Quick(target, key_id) => {
+            (SshClient::connect_quick(ctx, target, key_id).await?, None)
+        }
+    };
+    let client = Arc::new(client);
     if let Some(program) = run.needs
         && let Err(error) = super::persistent::check_on_host(&client, program).await
     {
@@ -71,7 +93,7 @@ pub(super) async fn spawn(
     // The host's server ran a command of its own in place of Elti's once:
     // it does so for every session (ForceCommand), and every command Elti
     // runs there would run it again.
-    let forced = manager.plain_on(host_id);
+    let forced = host_id.is_some_and(|id| manager.plain_on(id));
     // The login shell with Elti's hooks: one command in its place, on a
     // server with a Unix shell behind it. Nothing else is run for it.
     let integrate = shell
@@ -95,7 +117,11 @@ pub(super) async fn spawn(
     let (id, mut commands) = manager.register();
     // The command journal, where the host keeps one: only with the hooks,
     // which say the commands.
-    if integrate && let Some(host) = ctx.vault.host(host_id).filter(|h| h.journal) {
+    if integrate
+        && let Some(host) = host_id
+            .and_then(|id| ctx.vault.host(id))
+            .filter(|h| h.journal)
+    {
         manager.start_journal(id, &token, &host.label);
     }
     if let Some(folder) = run.record_folder
@@ -109,7 +135,9 @@ pub(super) async fn spawn(
     // of the session, once it shows it runs Elti's command: a server that
     // runs one of its own in place of every session's would run that again
     // for each of them. Never for a host known to do so.
-    manager.connected(id, host_id, client.clone(), shell, !integrate && !forced);
+    if let Some(host_id) = host_id {
+        manager.connected(id, host_id, client.clone(), shell, !integrate && !forced);
+    }
     let check = run.check;
     let manager = manager.clone();
     let (mut reader, writer) = channel.split();
@@ -137,7 +165,9 @@ pub(super) async fn spawn(
                             if head.windows(integration::STARTED.len()).any(|w| w == integration::STARTED) {
                                 started = true;
                                 head = Vec::new();
-                                manager.known_shell(id, host_id);
+                                if let Some(host_id) = host_id {
+                                    manager.known_shell(id, host_id);
+                                }
                             } else {
                                 let keep = head.len().saturating_sub(integration::STARTED.len());
                                 head.drain(..keep);
@@ -195,7 +225,9 @@ pub(super) async fn spawn(
         // the host opens the plain shell; this one is not tried again, as
         // that would run the server's command once more.
         if !started && !closed_by_user {
-            manager.mark_plain(host_id);
+            if let Some(host_id) = host_id {
+                manager.mark_plain(host_id);
+            }
             if exit_code.is_some_and(|code| code != 0) {
                 sink(TerminalEvent::Note(
                     Error::coded(

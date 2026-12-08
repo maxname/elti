@@ -17,6 +17,7 @@ import {
   type KubeTarget,
   type OnExisting,
   type Question,
+  type QuickSshTarget,
   type Settings,
   type TransferProgress,
   type Vault,
@@ -65,8 +66,10 @@ export interface TerminalPane {
   sessionId?: Id;
   recording?: boolean;
   id: string;
-  /** `null` for a shell on this machine. */
+  /** A saved host, if the pane has one. */
   hostId: Id | null;
+  /** A direct SSH target, kept until the pane reconnects using a saved host. */
+  quickTarget?: QuickSshTarget;
   /**
    * For a shell on this machine, the environment profile it runs; `null`
    * for the one new local tabs open (as it was when the pane opened).
@@ -368,6 +371,10 @@ export function newPane(
   };
 }
 
+export function unsavedHost(pane: TerminalPane): boolean {
+  return !!pane.quickTarget && pane.hostId === null;
+}
+
 /** A terminal tab of one pane, which takes the tab's id. */
 export function singlePaneTab(pane: TerminalPane): TerminalTab {
   return { id: pane.id, kind: "terminal", panes: [pane], layout: { pane: pane.id }, focus: pane.id, broadcast: null };
@@ -505,6 +512,7 @@ interface State {
   activate(tabId: string): void;
   /** `session`: the tmux or screen session on the host to attach to (the inspector's list). */
   openTerminal(host: Host | null, initialInput?: string, localProfile?: EnvironmentProfile, session?: string): void;
+  openQuickSsh(target: QuickSshTarget): void;
   openKubernetes(target: KubeTarget, mode: "shell" | "logs"): void;
   openFiles(host: Host, returnTo?: string): void;
   /** Opens a run tab under `id` in front, or brings it up to date and to the front when it is there. */
@@ -707,6 +715,11 @@ export const useStore = create<State>((set, get) => ({
     const tab = singlePaneTab(pane);
     set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
   },
+  openQuickSsh: (quickTarget) => {
+    const pane = newPane(crypto.randomUUID(), null, null);
+    const tab = singlePaneTab({ ...pane, quickTarget, title: quickTarget.address, target: hostTarget(quickTarget) });
+    set((state) => ({ tabs: [...state.tabs, tab], activeTab: tab.id }));
+  },
   openKubernetes: (kubernetes, mode) => {
     const id = crypto.randomUUID();
     const { context, namespace, pod, container } = kubernetes;
@@ -824,6 +837,7 @@ export const useStore = create<State>((set, get) => ({
     set((state) => ({
       tabs: withPane(state.tabs, paneId, (pane) => ({
         ...pane,
+        ...(pane.quickTarget && pane.hostId ? { quickTarget: undefined } : {}),
         status: "connecting",
         held: false,
         note: null,

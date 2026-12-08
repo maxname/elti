@@ -320,6 +320,8 @@
     "commandRefused": "{{target}} 拒绝运行该命令",
     "commandConnectionLost": "命令完成前与 {{target}} 的连接已断开",
     "jumpLoop": "此主机的跳板机构成了循环",
+    "quickSshAddress": "请输入主机名或 IP 地址",
+    "quickSshUser": "请输入有效的 SSH 用户名",
     "portRange": "端口必须介于 1 到 65535 之间",
     "castFolder": "请选择已有的录制文件夹。",
     "serialSettings": "请选择有效的波特率、数据位和停止位。",
@@ -967,6 +969,7 @@
     }
   },
   "palette": {
+    "connectTo": "连接到 {{target}}",
     "deletedHost": "已删除的主机",
     "via": "{{target}}，经由 {{jump}}",
     "files": "文件",
@@ -990,6 +993,7 @@
     "results": "结果",
     "nothingMatches": "没有与“{{query}}”匹配的内容。",
     "groups": {
+      "quick": "快速连接",
       "hosts": "主机",
       "snippets": "代码片段",
       "forwards": "端口转发",
@@ -1156,6 +1160,16 @@
     "grey": "灰色"
   },
   "hostEditor": {
+    "saveAndConnect": "保存并连接",
+    "addressRequired": "请输入主机名或 IP 地址。",
+    "deviceRequired": "请输入串口设备路径。",
+    "addressInvalid": "请输入主机名、IP 地址或 SSH 目标。",
+    "addressPortInvalid": "请在地址中指定一个 1 到 65535 之间的端口。",
+    "userRequired": "请输入登录时使用的用户名。",
+    "groupRequired": "请输入分组名称。",
+    "baudInvalid": "请输入 1 到 4,000,000 之间的波特率。",
+    "cannotSave": "请完善表单后保存。{{reason}}",
+    "saving": "正在保存主机…",
     "line": {
       "protocol": "协议",
       "serial": "串口",
@@ -2379,6 +2393,11 @@
       "reopen": "重新打开"
     },
     "gitBranch": "Git 分支",
+    "quick": {
+      "unsaved": "未保存",
+      "hostUnsaved": "此主机尚未保存。",
+      "saveHost": "保存主机…"
+    },
     "journal": {
       "title": "日志",
       "show": "显示日志",
@@ -2404,6 +2423,8 @@
       "recordingGone": "录制的这一部分已不存在：只保留最新的几部分。",
       "private": "只保存 Shell 运行的命令：不保存任何输入，关闭回显时的输入更不会保存。",
       "empty": {
+        "unsaved": "此主机尚未保存。保存主机并在设置中启用日志，下次连接时即可记录命令。",
+        "reconnect": "重新连接后即可开始记录命令。",
         "waiting": "此会话中运行的命令会在开始和结束时显示在这里。",
         "local": "日志记录在 SSH 主机上运行的命令。",
         "notSsh": "日志只记录 SSH 主机上的命令，不记录 Telnet 或串口上的命令。",
@@ -2423,6 +2444,7 @@
     "steps": "连接步骤",
     "logTitle": "日志",
     "log": {
+      "quickUnsaved": "此主机尚未保存。",
       "connecting": "正在连接 {{address}}:{{port}}",
       "connectingVia": "正在请求 {{via}} 打开到 {{address}}:{{port}} 的通道",
       "hostKeyMatches": "主机密钥 {{type}} {{fingerprint}} 与已知主机一致",

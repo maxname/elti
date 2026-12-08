@@ -114,7 +114,7 @@ export function CastSheet({
 }) {
   const { t } = useTranslation();
   const os = useStore((s) => s.info?.capabilities.os);
-  const local = !pane.hostId && (os === "linux" || os === "macos" || os === "android");
+  const local = !pane.hostId && !pane.quickTarget && (os === "linux" || os === "macos" || os === "android");
   const [input, setInput] = useState(false);
   const [file, setFile] = useState<{ path: string; cast: CastData; start?: number } | null>(null);
   const [error, setError] = useState("");

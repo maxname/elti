@@ -15,7 +15,7 @@ import { formatSeconds, hostTarget } from "../../lib/format";
 import { punctuation, t } from "../../lib/i18n";
 import { plannedSteps } from "../../lib/lastTabs";
 import { onThisMachine, useOs } from "../../lib/platform";
-import { type TerminalPane, allPanes, mutate, notifyError, paneTitle, reconnectDelays, showInKnownHosts, useStore } from "../../lib/store";
+import { type TerminalPane, allPanes, mutate, notifyError, paneTitle, reconnectDelays, showInKnownHosts, unsavedHost, useStore } from "../../lib/store";
 import { chosenTheme, terminalColours, terminalGround } from "../../lib/terminalLook";
 import { useTheme } from "../../lib/theme";
 import { HostEditor } from "../../views/HostEditor";
@@ -96,6 +96,7 @@ export function SessionPane({
   const [size, setSize] = useState<{ cols: number; rows: number } | null>(null);
   const [heard, setHeard] = useState<Heard>(NOTHING_HEARD);
   const [editing, setEditing] = useState(false);
+  const [savingHost, setSavingHost] = useState(false);
   const [deleting, setDeleting] = useState<Host | null>(null);
 
   // The steps of the attempt the pane is on, and why it stopped if it did.
@@ -318,6 +319,13 @@ export function SessionPane({
         </div>
       )}
 
+      {unsavedHost(pane) && (
+        <div className="bar flex flex-none items-center justify-between gap-2 px-3 py-1 text-[12px] text-ink2">
+          <span>{t("terminal.quick.hostUnsaved")}</span>
+          <Button size="sm" onClick={() => setSavingHost(true)}>{t("terminal.quick.saveHost")}</Button>
+        </div>
+      )}
+
       <div className="relative min-h-0 flex-1 overflow-hidden bg-term" style={ground ? { background: ground } : undefined}>
         {/* A pane your typing does not reach is a shade dimmer; the change is instant, like the switch. */}
         <div className={cx("h-full", quiet && "opacity-90")}>
@@ -361,6 +369,16 @@ export function SessionPane({
         )}
       </div>
 
+      {savingHost && pane.quickTarget && unsavedHost(pane) && (
+        <HostEditor
+          host={null}
+          quickTarget={pane.quickTarget}
+          onSaved={(saved) => useStore.getState().updateTerminal(pane.id, {
+            hostId: saved.id, title: saved.label, target: hostTarget(saved), color: hostColor(saved),
+          })}
+          onClose={() => setSavingHost(false)}
+        />
+      )}
       {editing && host && (
         <HostEditor
           host={host}

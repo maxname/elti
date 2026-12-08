@@ -47,7 +47,7 @@ export interface SessionState {
 
 /** How `pane` is doing, given the waits between attempts after a lost connection (`reconnectDelays`). */
 export function sessionState(pane: TerminalPane, delays: readonly number[]): SessionState {
-  const remote = pane.hostId !== null || !!pane.kubernetes;
+  const remote = pane.hostId !== null || !!pane.quickTarget || !!pane.kubernetes;
   const connecting = pane.status === "connecting" && remote && !pane.opened;
   const stopped = pane.status === "failed" && remote && !pane.opened;
   const lost = remote && pane.lostAt !== null && pane.status !== "open";

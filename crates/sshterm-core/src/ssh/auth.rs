@@ -47,6 +47,7 @@ pub(super) async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     host: &Host,
     ctx: &SshContext,
+    saved_host: bool,
 ) -> Result<SignedIn> {
     let user = host.username.as_str();
     let who = Who {
@@ -185,7 +186,8 @@ pub(super) async fn authenticate(
     }
 
     if allows(&methods, MethodKind::Password) {
-        let mut question = PasswordQuestion::new(&*ctx.interaction, &who, saved_refused);
+        let mut question =
+            PasswordQuestion::new(&*ctx.interaction, &who, saved_refused, saved_host);
         while let Some(reply) = question.ask().await? {
             let password = reply.values.into_iter().next().unwrap_or_default();
             match handle
@@ -193,7 +195,8 @@ pub(super) async fn authenticate(
                 .await?
             {
                 AuthResult::Success => {
-                    if reply.remember
+                    if saved_host
+                        && reply.remember
                         && let Err(e) = ctx.vault.set_host_password(host.id, Some(password))
                     {
                         log::warn!("could not save the password: {e}");
@@ -291,14 +294,14 @@ struct PasswordQuestion<'a> {
 
 impl<'a> PasswordQuestion<'a> {
     /// `refused`: a password was turned down already (the saved one).
-    fn new(interaction: &'a dyn Interaction, who: &Who, refused: bool) -> Self {
+    fn new(interaction: &'a dyn Interaction, who: &Who, refused: bool, can_remember: bool) -> Self {
         let asking = Asking::new(interaction);
         let mut prompt = who.prompt(asking.id, AuthPromptKind::Password);
         prompt.fields = vec![PromptField {
             label: "Password".into(),
             secret: true,
         }];
-        prompt.can_remember = true;
+        prompt.can_remember = can_remember;
         Self {
             asking,
             prompt,
@@ -844,7 +847,7 @@ mod tests {
         right: &str,
         takes_passwords: impl Fn(usize) -> bool,
     ) -> Result<bool> {
-        let mut question = PasswordQuestion::new(person, &who(), saved_refused);
+        let mut question = PasswordQuestion::new(person, &who(), saved_refused, true);
         let mut tried = 0;
         while let Some(reply) = question.ask().await? {
             if reply.values[0] == right {
@@ -949,8 +952,16 @@ mod tests {
     #[tokio::test]
     async fn a_question_never_asked_is_never_closed() {
         let person = Person::default();
-        drop(PasswordQuestion::new(&person, &who(), false));
+        drop(PasswordQuestion::new(&person, &who(), false, true));
         assert!(person.closed.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_quick_connection_does_not_offer_to_remember_a_password() {
+        let person = Person::default();
+        let mut question = PasswordQuestion::new(&person, &who(), false, false);
+        assert!(matches!(question.ask().await, Err(Error::Cancelled)));
+        assert!(!person.asked.lock().unwrap()[0].can_remember);
     }
 
     #[test]

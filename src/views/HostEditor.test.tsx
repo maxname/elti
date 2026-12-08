@@ -63,7 +63,7 @@ beforeEach(() => {
   overlay.id = "overlay";
   document.body.append(overlay);
   applyLanguageSetting("en");
-  useStore.setState({ info: INFO, vault: vault(), settings: DEFAULT_SETTINGS });
+  useStore.setState({ info: INFO, vault: vault(), settings: DEFAULT_SETTINGS, tabs: [] });
   saved = [];
   onSaved = vi.fn<(host: Host) => void>();
   onDelete = vi.fn<(host: Host) => void>();
@@ -87,10 +87,53 @@ function open(editing: Host | null = null, groupId: string | null = null) {
 
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
-const save = () => screen.getByRole("button", { name: /^Save/ });
+const save = () => screen.getByRole("button", { name: /^Save(?! and Connect)/ });
 const submit = () => act(async () => fireEvent.submit(screen.getByRole("dialog")));
 
 describe("a new host", () => {
+  it("splits a typed destination on blur and leaves a custom label alone", () => {
+    open();
+    type("Label", "My host");
+    type("Address", "ssh -p 2222 deploy@server.example.com");
+    fireEvent.blur(field("Address"));
+    expect(field("Address")).toHaveValue("server.example.com");
+    expect(field("User")).toHaveValue("deploy");
+    expect(field("Port")).toHaveValue("2222");
+    expect(field("Label")).toHaveValue("My host");
+  });
+
+  it("splits a pasted destination without waiting for blur and saves without connecting", async () => {
+    open();
+    fireEvent.paste(field("Address"), { clipboardData: { getData: () => "deploy@[2001:db8::1]:2222" } });
+    expect(field("Address")).toHaveValue("2001:db8::1");
+    expect(field("Label")).toHaveAttribute("placeholder", "2001:db8::1");
+    expect(field("User")).toHaveValue("deploy");
+    expect(field("Port")).toHaveValue("2222");
+    await act(async () => fireEvent.click(save()));
+    expect(saved).toEqual([expect.objectContaining({ address: "2001:db8::1", port: 2222, username: "deploy" })]);
+    expect(useStore.getState().tabs).toHaveLength(0);
+  });
+
+  it("submits a destination typed into Address and connects to the saved host", async () => {
+    open();
+    const primary = screen.getByRole("button", { name: /Save and Connect/ });
+    expect(field("Address")).toHaveAccessibleDescription("Enter a host name or IP address.");
+    expect(field("User")).toHaveAccessibleDescription("Enter the user name you sign in with.");
+    expect(field("User")).not.toHaveAttribute("placeholder");
+    expect(primary).toBeDisabled();
+    expect(primary).toHaveAccessibleDescription(/To save, complete the form/);
+    type("Address", "user@server.example.com:65536");
+    expect(primary).toBeDisabled();
+    expect(field("Address")).toHaveAccessibleDescription(/1 to 65535/);
+    type("Address", "user@server.example.com:2222");
+    expect(primary).toBeEnabled();
+    await submit();
+    expect(saved).toEqual([expect.objectContaining({ address: "server.example.com", port: 2222, username: "user" })]);
+    expect(useStore.getState().tabs).toEqual([
+      expect.objectContaining({ kind: "terminal", panes: [expect.objectContaining({ hostId: "h-new" })] }),
+    ]);
+  });
+
   it("starts with the user, port and key Settings give, and the address in focus", () => {
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, newHost: { user: "admin", port: 2222, keyId: "k1" } } });
     open();

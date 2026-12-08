@@ -387,7 +387,7 @@ export function Screen({
     // The bell flashes the tab, as the settings say.
     const onBell = term.onBell(() => useStore.getState().ring(pane.id));
     // What the shell says of itself (folder, command, branch, title) names the tab.
-    const offShell = listenToShell(term, pane.id, pane.hostId !== null || !!pane.kubernetes);
+    const offShell = listenToShell(term, pane.id, pane.hostId !== null || !!pane.quickTarget || !!pane.kubernetes);
     // A failed command's output, for the assistant. Registered after the
     // tab's handlers: xterm asks the newest first, and this one passes each
     // mark on to them.
@@ -521,7 +521,7 @@ export function Screen({
     // A pane reopened from last time on a host that would ask something waits for Connect.
     if (!term || pane.held) return;
     const { updateTerminal, closePane } = useStore.getState();
-    const remote = pane.hostId !== null || !!pane.kubernetes;
+    const remote = pane.hostId !== null || !!pane.quickTarget || !!pane.kubernetes;
     // A shell that comes back says so, under the output of the one before.
     const again = pane.opened;
     // A new shell has said nothing of itself yet: what the one before said goes with it. A host's
@@ -671,7 +671,9 @@ export function Screen({
       ? api.terminalOpenKube(pane.kubernetes, requested.cols, requested.rows, events, attemptId)
       : pane.hostId
         ? api.terminalOpenSsh(pane.hostId, requested.cols, requested.rows, events, attemptId, folder ?? undefined, attachTo)
-        : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
+        : pane.quickTarget
+          ? api.terminalOpenQuickSsh(pane.quickTarget, requested.cols, requested.rows, events, attemptId)
+          : api.terminalOpenLocal(pane.profileId ?? null, requested.cols, requested.rows, events);
     opening.then(
       (id) => {
         if (disposed) {
@@ -689,7 +691,7 @@ export function Screen({
         const openedAt = pane.lostAt !== null && pane.openedAt ? pane.openedAt : Date.now();
         updateTerminal(pane.id, { sessionId:id, recording:!!folder, status: "open", note: null, opened: true, openedAt, lostAt: null, failedAt: null, retries: 0, withoutStatus: false });
         // Connecting may have added a known host and stamped the host's last use.
-        if (pane.hostId) void useStore.getState().refreshVault();
+        if (pane.hostId || pane.quickTarget) void useStore.getState().refreshVault();
         // The window may have been resized while the connection was being made.
         if (term.cols !== requested.cols || term.rows !== requested.rows) {
           void api.terminalResize(id, term.cols, term.rows);

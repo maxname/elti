@@ -153,6 +153,34 @@ impl TerminalManager {
             .await
     }
 
+    /// Opens a direct SSH session without a host record or per-host hooks.
+    pub async fn open_quick_ssh(
+        self: &Arc<Self>,
+        ctx: &SshContext,
+        target: &crate::model::QuickSshTarget,
+        key_id: Option<Id>,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let run = remote::Run {
+            command: None,
+            integrate: false,
+            record_folder: None,
+            check: None,
+            login: true,
+            needs: None,
+        };
+        remote::spawn_target(
+            self,
+            ctx,
+            remote::Target::Quick(target, key_id),
+            size,
+            sink,
+            run,
+        )
+        .await
+    }
+
     /// As [`Self::open_ssh`], recorded to an asciinema file in
     /// `record_folder` from the first byte.
     pub async fn open_ssh_recorded(

@@ -486,6 +486,13 @@ mockIPC(
       case "source_preview": return {nonce:"preview",preview:{rows:[{host:{key:"i-2",name:"web-03",address:"10.0.4.23",username:"deploy",port:22,group:"Production",tags:["role=web"]},status:"new"}],vanished:[["old-1","web-old"]]}};
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
       case "cast_active": return true;
+      case "terminal_open_quick_ssh": {
+        const id = `s${++sessions}`;
+        const events = a.events as { onmessage(m: unknown): void };
+        const target = a.target as { address: string; username: string };
+        setTimeout(() => events.onmessage(new TextEncoder().encode(prompt(target.username, target.address))), 60);
+        return id;
+      }
       case "terminal_open_ssh": {
         const id = `s${++sessions}`;
         const events = a.events as { onmessage(m: unknown): void };
@@ -836,9 +843,16 @@ async function main() {
       events?.scrollIntoView({ block: "end" });
       break;
     }
+    case "newHostAddress":
     case "newHost":
       await vaultScene("hosts");
       store.requestVaultSheet("newHost");
+      if (scene === "newHostAddress") {
+        await until(() => !!document.querySelector("#host-address"));
+        const address = document.querySelector<HTMLInputElement>("#host-address")!;
+        type(address, "deploy@203.0.113.10:2222");
+        address.blur();
+      }
       break;
     case "importConfig":
       await vaultScene("hosts");
@@ -1154,6 +1168,8 @@ async function main() {
       if (scene === "phone-knownHosts") pressRow(t("sidebar.knownHosts"));
       if (scene === "phone-forwards") pressRow(t("sidebar.forwards"));
       break;
+    case "quickSession":
+    case "quickConnect":
     case "palette": {
       store.openTerminal(HOSTS[4]);
       await vaultScene("hosts");
@@ -1161,7 +1177,13 @@ async function main() {
       useStore.getState().setPaletteOpen(true);
       await wait(200);
       const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
-      if (input) type(input, "web");
+      if (input) type(input, scene === "palette" ? "web" : "ssh deploy@203.0.113.10 -p 2222");
+      if (scene === "quickSession") {
+        await until(() => !!document.getElementById("palette-quick"));
+        document.getElementById("palette-quick")?.click();
+        await until(() => !!document.querySelector(`[aria-label="${t("terminal.journal.show")}"]`));
+        press(t("terminal.journal.show"));
+      }
       break;
     }
   }

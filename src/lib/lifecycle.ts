@@ -13,7 +13,7 @@ import { type TerminalPane, type Tab, useStore } from "./store";
 export function lostPanes(tabs: Tab[]): TerminalPane[] {
   return tabs
     .flatMap((tab) => (tab.kind === "terminal" ? tab.panes : []))
-    .filter((pane) => pane.hostId !== null && pane.lostAt !== null && pane.status === "failed");
+    .filter((pane) => (pane.hostId !== null || pane.quickTarget) && pane.lostAt !== null && pane.status === "failed");
 }
 
 /** Elti is on the screen again: the lost sessions reconnect. */

@@ -2,7 +2,7 @@ import { errorText } from "../lib/errors";
 import { open as choosePath } from "@tauri-apps/plugin-dialog";
 // Creating and editing a host: a form sheet over the host list.
 
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -21,11 +21,12 @@ import {
   Tag,
   TextField,
 } from "../components/ui";
-import { type Host, type HostInput, type Id, type PersistentSession, type PersistentTools, api } from "../lib/api";
+import { type Host, type HostInput, type Id, type PersistentSession, type PersistentTools, type QuickSshTarget, api } from "../lib/api";
 import { HOST_COLORS, colorKey, hostColor } from "../lib/colors";
 import { sentence, t } from "../lib/i18n";
 import { PERSISTENT_KINDS, kindLabel, roams } from "../lib/persistent";
 import { type Os, isPhone, useOs } from "../lib/platform";
+import { type SshAddress, parseSshAddress, sshPort } from "../lib/sshTarget";
 import { mutate, useStore } from "../lib/store";
 
 import {SerialFields,DEFAULT_SERIAL} from "./SerialFields";
@@ -36,17 +37,20 @@ const NEW_GROUP = "__new__";
 
 export function HostEditor({
   host,
+  quickTarget,
   groupId: initialGroup = null,
   onSaved,
   onDelete,
   onClose,
 }: {
   host: Host | null;
+  /** Prefills a new record for a terminal that is already open. */
+  quickTarget?: QuickSshTarget;
   /** The group a new host starts in. */
   groupId?: Id | null;
   onSaved(host: Host): void;
   /** Asks to delete the host; the question is another sheet, so this one closes first. */
-  onDelete(host: Host): void;
+  onDelete?(host: Host): void;
   onClose(): void;
 }) {
   const vault = useStore((s) => s.vault);
@@ -59,13 +63,13 @@ export function HostEditor({
   const fallback = agent ? t("hostEditor.fallbackAgent") : t("hostEditor.fallbackServer");
 
   const [label, setLabel] = useState(host?.label ?? "");
-  const [address, setAddress] = useState(host?.address ?? "");
+  const [address, setAddress] = useState(host?.address ?? quickTarget?.address ?? "");
   const [kind,setKind]=useState<HostTransport["kind"]>(host?.transport?.kind ?? "ssh");
   const [serial,setSerial]=useState(host?.transport?.kind === "serial" ? host.transport : DEFAULT_SERIAL);
   const [devices,setDevices]=useState<string[]>([]);
   const serialSupported=useStore(s=>["macos","windows","linux"].includes(s.info?.capabilities.os ?? ""));
-  const [port, setPort] = useState(String(host?.port ?? fresh.port));
-  const [username, setUsername] = useState(host?.username ?? fresh.user);
+  const [port, setPort] = useState(String(host?.port ?? quickTarget?.port ?? fresh.port));
+  const [username, setUsername] = useState(host?.username ?? quickTarget?.username ?? fresh.user);
   const [password, setPassword] = useState("");
   const [forgetPassword, setForgetPassword] = useState(false);
   const [keyId, setKeyId] = useState<Id | null>(host ? host.keyId : freshKey);
@@ -108,10 +112,30 @@ export function HostEditor({
   const dirty = now !== opened;
   const [saving, setSaving] = useState(false);
 
-  const portNumber = Number(port);
-  const portValid = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
-  const valid =
-    address.trim() !== "" && (kind !== "ssh" || username.trim() !== "") && (kind === "serial" ? Number.isInteger(serial.baud) && serial.baud > 0 && serial.baud <= 4000000 : portValid) && (newGroup === null || newGroup.trim() !== "");
+  const writing = useRef(false);
+  const connectByDefault = !host && !quickTarget;
+  const parsed = kind === "ssh" && address !== host?.address ? parseSshAddress(address) : { address: address.trim() };
+  const addressProblem = !address.trim()
+    ? t(kind === "serial" ? "hostEditor.deviceRequired" : "hostEditor.addressRequired")
+    : "error" in parsed
+      ? t(parsed.error === "port" ? "hostEditor.addressPortInvalid" : "hostEditor.addressInvalid")
+      : null;
+  const portNumber = ("port" in parsed ? parsed.port : undefined) ?? sshPort(port.trim());
+  const usernameValue = ("username" in parsed ? parsed.username : undefined) ?? username.trim();
+  const userProblem = kind === "ssh" && !usernameValue ? t("hostEditor.userRequired") : null;
+  const portProblem = kind !== "serial" && portNumber === undefined ? t("hostEditor.portInvalid") : null;
+  const baudProblem = kind === "serial" && (!Number.isInteger(serial.baud) || serial.baud < 1 || serial.baud > 4000000)
+    ? t("hostEditor.baudInvalid")
+    : null;
+  const groupProblem = newGroup !== null && !newGroup.trim() ? t("hostEditor.groupRequired") : null;
+  const problem = addressProblem ?? portProblem ?? userProblem ?? baudProblem ?? groupProblem;
+
+  const applyAddress = (draft: SshAddress) => {
+    if ("error" in draft) return;
+    setAddress(draft.address);
+    if (draft.username !== undefined) setUsername(draft.username);
+    if (draft.port !== undefined) setPort(String(draft.port));
+  };
 
   const addTag = (text: string) => {
     const tag = text.trim().replace(/,+$/, "").trim();
@@ -128,8 +152,9 @@ export function HostEditor({
     }
   };
 
-  const save = async () => {
-    if (!valid || saving) return;
+  const save = async (connect: boolean) => {
+    if (problem || writing.current || "error" in parsed) return;
+    writing.current = true;
     setSaving(true);
     setRefusal(null);
 
@@ -137,6 +162,7 @@ export function HostEditor({
     if (newGroup !== null) {
       const created = await mutate(() => api.groupSave({ name: newGroup.trim() }), setRefusal);
       if (!created) {
+        writing.current = false;
         setSaving(false);
         return;
       }
@@ -149,10 +175,10 @@ export function HostEditor({
     const input: HostInput = {
       id: host?.id,
       label,
-      address,
-      port: kind === "serial" ? 1 : portNumber,
+      address: parsed.address,
+      port: kind === "serial" ? 1 : portNumber ?? 22,
       ...(kind !== "ssh" || host?.transport?.kind && host.transport.kind !== "ssh" ? {transport:kind === "serial" ? serial : {kind}} : {}),
-      username: kind === "ssh" ? username : "",
+      username: kind === "ssh" ? usernameValue : "",
       password: forgetPassword ? { action: "clear" } : password ? { action: "set", value: password } : { action: "keep" },
       keyId: kind === "ssh" ? keyId : null,
       groupId: group,
@@ -170,11 +196,13 @@ export function HostEditor({
       persistentSession: kind === "ssh" ? persistentSession : "off",
     };
     const saved = await mutate(() => api.hostSave(input), setRefusal);
+    writing.current = false;
     setSaving(false);
     if (!saved) return;
     onClose();
     if(castFolder) localStorage.setItem(`elti.cast.host.${saved.id}`,castFolder); else localStorage.removeItem(`elti.cast.host.${saved.id}`);
     onSaved(saved);
+    if (connect) useStore.getState().openTerminal(saved);
   };
 
   const title = host ? t("hostEditor.editTitle", { name: host.label }) : t("hostEditor.newTitle");
@@ -189,46 +217,72 @@ export function HostEditor({
   }
 
   return (
-    <Sheet label={title} refusal={refusal} dirty={dirty} onClose={onClose} onSubmit={save}>
+    <Sheet label={title} refusal={refusal} dirty={dirty && !saving} onClose={() => { if (!writing.current) onClose(); }} onSubmit={() => void save(connectByDefault)}>
       <SheetTitle mark={<HostMark color={markColor} size={11} />}>{title}</SheetTitle>
       <SheetForm>
         <FormRow label={t("hostEditor.label")} htmlFor="host-label">
           <TextField
             id="host-label"
             value={label}
-            placeholder={address.trim() || t("hostEditor.labelPlaceholder")}
+            data-autofocus={quickTarget ? true : undefined}
+            placeholder={("address" in parsed && parsed.address) || t("hostEditor.labelPlaceholder")}
             onChange={(event) => setLabel(event.target.value)}
           />
         </FormRow>
-        <FormRow label={t("hostEditor.line.protocol")} htmlFor="host-protocol"><Popup id="host-protocol" value={kind} onChange={e=>{const next=e.target.value as HostTransport["kind"];setKind(next);if(next!=="serial")setPort(next==="telnet"?"23":"22");if(next==="serial")void api.serialPorts().then(setDevices).catch(error=>setRefusal(errorText(error)));}}>
+        <FormRow label={t("hostEditor.line.protocol")} htmlFor="host-protocol"><Popup id="host-protocol" disabled={!!quickTarget} value={kind} onChange={e=>{const next=e.target.value as HostTransport["kind"];setKind(next);if(next!=="serial")setPort(next==="telnet"?"23":"22");if(next==="serial")void api.serialPorts().then(setDevices).catch(error=>setRefusal(errorText(error)));}}>
           <option value="ssh">SSH</option><option value="telnet">Telnet</option>{(serialSupported || kind==="serial") && <option value="serial">{t("hostEditor.line.serial")}</option>}</Popup></FormRow>
         {kind === "telnet" && <Hint>{t("hostEditor.line.insecure")}</Hint>}
         <FormRow label={t(kind === "serial" ? "hostEditor.line.device" : "hostEditor.address")} htmlFor="host-address">
           <TextField
             id="host-address"
+            readOnly={!!quickTarget}
             mono
-            data-autofocus
+            data-autofocus={quickTarget ? undefined : true}
             className="min-w-[160px] flex-1"
             style={{ width: "auto" }}
             value={address}
             list={kind === "serial" ? "serial-ports" : undefined}
             onFocus={()=>{if(kind === "serial")void api.serialPorts().then(setDevices).catch(e=>setRefusal(errorText(e)));}}
             placeholder={kind === "serial" ? undefined : "server.example.com"}
+            aria-describedby={addressProblem ? "host-address-hint" : undefined}
+            aria-invalid={!!address.trim() && !!addressProblem}
             onChange={(event) => setAddress(event.target.value)}
+            onBlur={() => { if (kind === "ssh" && address !== host?.address) applyAddress(parsed); }}
+            onPaste={(event) => {
+              if (quickTarget || kind !== "ssh") return;
+              const { value, selectionStart, selectionEnd } = event.currentTarget;
+              const pasted = value.slice(0, selectionStart ?? 0)
+                + event.clipboardData.getData("text")
+                + value.slice(selectionEnd ?? value.length);
+              const draft = parseSshAddress(pasted);
+              if ("error" in draft) {
+                if (/[\r\n]/.test(pasted)) {
+                  event.preventDefault();
+                  setAddress(pasted.replace(/[\r\n]+/g, " "));
+                }
+                return;
+              }
+              event.preventDefault();
+              applyAddress(draft);
+            }}
           />
           {kind === "serial" ? <datalist id="serial-ports">{devices.map(d=><option key={d} value={d}/>)}</datalist> : <><label htmlFor="host-port" className="text-[13px] text-ink2">
             {t("hostEditor.port")}
           </label>
           <TextField
             id="host-port"
+            readOnly={!!quickTarget}
             mono
             inputMode="numeric"
             style={{ width: 64 }}
             value={port}
-            aria-invalid={portValid ? undefined : true}
+            aria-invalid={!!portProblem}
+            aria-describedby={portProblem ? "host-port-hint" : undefined}
             onChange={(event) => setPort(event.target.value)}
           />
-          {!portValid && <Refusal>{t("hostEditor.portInvalid")}</Refusal>}</>}
+          </>}
+          {addressProblem && <Hint><span id="host-address-hint">{addressProblem}</span></Hint>}
+          {portProblem && <Refusal><span id="host-port-hint">{portProblem}</span></Refusal>}
         </FormRow>
 
         <SheetRule />
@@ -237,11 +291,13 @@ export function HostEditor({
         {kind === "ssh" && <><FormRow label={t("hostEditor.user")} htmlFor="host-user">
           <TextField
             id="host-user"
+            readOnly={!!quickTarget}
             mono
             value={username}
-            placeholder="root"
+            aria-describedby={userProblem ? "host-user-hint" : undefined}
             onChange={(event) => setUsername(event.target.value)}
           />
+          {userProblem && <Hint><span id="host-user-hint">{userProblem}</span></Hint>}
         </FormRow>
         <FormRow label={t("hostEditor.key")} htmlFor="host-key">
           <Popup id="host-key" value={keyId ?? ""} onChange={(event) => setKeyId(event.target.value || null)}>
@@ -314,9 +370,11 @@ export function HostEditor({
               value={newGroup}
               placeholder={t("hostEditor.newGroupName")}
               aria-label={t("hostEditor.newGroupName")}
+              aria-describedby={groupProblem ? "host-group-hint" : undefined}
               onChange={(event) => setNewGroup(event.target.value)}
             />
           )}
+          {groupProblem && <Hint><span id="host-group-hint">{groupProblem}</span></Hint>}
         </FormRow>
         <FormRow label={t("hostEditor.tags")} htmlFor="host-tags">
           <div className="field flex h-auto min-h-6 flex-1 flex-wrap items-center gap-1 px-1.5 py-[3px]">
@@ -440,9 +498,10 @@ export function HostEditor({
       </SheetForm>
       <SheetFooter
         danger={
-          host && (
+          host && onDelete && (
             <Button
               kind="danger"
+              disabled={saving}
               size="lg"
               onClick={() => {
                 onClose();
@@ -454,12 +513,20 @@ export function HostEditor({
           )
         }
       >
-        <Button size="lg" keys="esc" onClick={onClose}>
+        <Button size="lg" keys="esc" onClick={onClose} disabled={saving}>
           {t("common.cancel")}
         </Button>
-        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!valid || saving}>
-          {t("common.save")}
+        {connectByDefault && (
+          <Button size="lg" disabled={!!problem || saving} aria-describedby={problem || saving ? "host-save-hint" : undefined} onClick={() => void save(false)}>
+            {t("common.save")}
+          </Button>
+        )}
+        <Button kind="primary" size="lg" type="submit" keys="↵" disabled={!!problem || saving} aria-describedby={problem || saving ? "host-save-hint" : undefined}>
+          {connectByDefault ? t("hostEditor.saveAndConnect") : t("common.save")}
         </Button>
+        <p id="host-save-hint" aria-live="polite" className="basis-full text-right text-[11px] leading-[14px] text-ink2 empty:hidden">
+          {saving ? t("hostEditor.saving") : problem ? t("hostEditor.cannotSave", { reason: problem }) : null}
+        </p>
       </SheetFooter>
     </Sheet>
   );

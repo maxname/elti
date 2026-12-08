@@ -879,6 +879,35 @@ pub async fn terminal_open_ssh(
         .map_err(message)
 }
 
+/// Opens a terminal on a direct SSH target that has no vault host record.
+#[tauri::command]
+pub async fn terminal_open_quick_ssh(
+    state: State<'_, AppState>,
+    target: sshterm_core::model::QuickSshTarget,
+    cols: u16,
+    rows: u16,
+    events: Channel<InvokeResponseBody>,
+    attempt: Uuid,
+) -> Cmd<TerminalId> {
+    let core = core(&state)?;
+    let progress = terminal_progress(events.clone());
+    let _attempt = attempts().begin(attempt, &progress);
+    let ctx = core.ssh().with_progress(progress.clone());
+    let terminals = core.terminals.clone();
+    let key_id = core.settings.get().new_host.key_id;
+    let opening = terminals.open_quick_ssh(
+        &ctx,
+        &target,
+        key_id,
+        TerminalSize { cols, rows },
+        terminal_sink(events),
+    );
+    progress
+        .watch_or(opening, |id| terminals.close(id))
+        .await
+        .map_err(message)
+}
+
 /// The tmux or screen sessions on a host (Host › Persistent session), for
 /// the inspector.
 #[tauri::command]

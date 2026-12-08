@@ -15,7 +15,7 @@ import { type CastMoment, type Host, type JournalEntry, api } from "../lib/api";
 import { formatDateCompact } from "../lib/format";
 import { locale } from "../lib/i18n";
 import { formatDuration, journalFileName, journalMatches, useJournal } from "../lib/journal";
-import { type TerminalPane, notifyError, paneTitle, useStore } from "../lib/store";
+import { type TerminalPane, notifyError, paneTitle, unsavedHost, useStore } from "../lib/store";
 
 /** The name of a tab's journal pane: unique among the panes on screen (see usePaneToggle). */
 export function journalPaneOf(tabId: string): string {
@@ -25,16 +25,17 @@ export function journalPaneOf(tabId: string): string {
 const NO_ENTRIES: JournalEntry[] = [];
 
 /** Why a pane has no journal, when it has none. */
-export type JournalAbsence = "local" | "notSsh" | "off" | "noIntegration" | "persistent" | null;
+export type JournalAbsence = "unsaved" | "reconnect" | "local" | "notSsh" | "off" | "noIntegration" | "persistent" | null;
 
 export function journalAbsence(pane: TerminalPane, host: Host | undefined, integrationAllowed: boolean): JournalAbsence {
+  if (unsavedHost(pane)) return "unsaved";
   if (!pane.hostId || !host) return "local";
   if (host.transport && host.transport.kind !== "ssh") return "notSsh";
   if (!host.journal) return "off";
   if (!integrationAllowed || host.shellIntegration === false) return "noIntegration";
   // tmux and screen run the shell without the hooks; Mosh and ET run here, not over Elti's SSH.
   if (host.persistentSession && host.persistentSession !== "off") return "persistent";
-  return null;
+  return pane.quickTarget ? "reconnect" : null;
 }
 
 /** When a command started: the time with seconds, and the date before it when it was not today. */

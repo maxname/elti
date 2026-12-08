@@ -215,7 +215,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const pane = focusedPane(latest.current.tab);
     const on = useStore.getState().vault.hosts.find((h) => h.id === pane.hostId) ?? null;
     // A host deleted since cannot be connected to again: then it asks.
-    if (ask || (pane.hostId !== null && !on)) setSplitting(direction);
+    if (ask || ((pane.hostId !== null || pane.quickTarget) && !on)) setSplitting(direction);
     else splitPane(pane.id, direction, on);
   };
 
@@ -385,7 +385,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         >
           <Braces size={16} />
         </ToolButton>
-        {(journalOpen || (host && (!host.transport || host.transport.kind === "ssh"))) && (
+        {(journalOpen || focused.quickTarget || (host && (!host.transport || host.transport.kind === "ssh"))) && (
           <ToolButton
             label={journalOpen ? t("terminal.journal.hide") : t("terminal.journal.show")}
             pressed={journalOpen}

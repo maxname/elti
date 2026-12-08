@@ -32,7 +32,7 @@ import { GROUP_ORDER, groupLabel, hostOfEngine } from "../lib/environments";
 import { enumerate, t } from "../lib/i18n";
 import { type Os, drawsWindowButtons, onThisMachine, useOs } from "../lib/platform";
 import { ariaShortcut, isShortcut, shortcutText } from "../lib/shortcuts";
-import { HOME, type Section, type Tab, type TerminalTab, allPanes, focusedPane, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, useStore } from "../lib/store";
+import { HOME, type Section, type Tab, type TerminalTab, allPanes, focusedPane, paneTitle, panesInOrder, tabColor, tabTarget, tabTitle, unsavedHost, useStore } from "../lib/store";
 import { type ProgramKind, SEPARATOR } from "../lib/tabName";
 import { ProgramIcon, TabName, nameLines, usePaneName } from "./terminal/paneName";
 import { StatusItem } from "./panes";
@@ -451,13 +451,15 @@ function TabItem({ tab, active, label, title, children }: { tab: Tab; active: bo
   const closeTab = useStore((s) => s.requestCloseTab);
   const bell = useStore((s) => s.bells[tab.id] !== undefined);
   const { t } = useTranslation();
+  const unsaved = tab.kind === "terminal" && tab.panes.some(unsavedHost);
+  const status = unsaved ? t("terminal.quick.unsaved") : undefined;
   return (
     <div className={cx("tab", active && "tab-active", bell && "tab-bell")}>
       <button
         type="button"
         aria-current={active ? "page" : undefined}
-        aria-label={label}
-        title={title}
+        aria-label={status ? `${label} · ${status}` : label}
+        title={status ? `${title}\n${status}` : title}
         className="flex min-w-0 flex-1 items-center justify-center gap-[7px] px-[26px]"
         onClick={() => activate(tab.id)}
         onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
@@ -468,6 +470,7 @@ function TabItem({ tab, active, label, title, children }: { tab: Tab; active: bo
           </span>
         )}
         {children}
+        {status && <span className="shrink-0 text-[11px] text-ink2">{status}</span>}
       </button>
       <button type="button" aria-label={t("tabs.close", { label })} className="tab-close" onClick={() => closeTab(tab.id)}>
         <X size={12} style={{ strokeWidth: 2 }} />
