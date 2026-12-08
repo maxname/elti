@@ -72,6 +72,43 @@ describe("the shortcuts", () => {
     expect(isShortcut(key("KeyK", { metaKey: true, altKey: true }), "clearTerminal", true)).toBe(true);
   });
 
+  it("go between tabs with Ctrl+Tab on every system, beside the bracket keys", () => {
+    for (const mac of [true, false]) {
+      expect(isShortcut(key("Tab", { ctrlKey: true }, "Tab"), "nextTab", mac)).toBe(true);
+      expect(isShortcut(key("Tab", { ctrlKey: true, shiftKey: true }, "Tab"), "previousTab", mac)).toBe(true);
+      expect(isShortcut(key("Tab", {}, "Tab"), "nextTab", mac)).toBe(false);
+    }
+    expect(isShortcut(key("BracketRight", { metaKey: true, shiftKey: true }, "}"), "nextTab", true)).toBe(true);
+    expect(isShortcut(key("BracketLeft", { ctrlKey: true, shiftKey: true }, "{"), "previousTab", false)).toBe(true);
+    // What the app shows beside a control is the first.
+    expect(shortcutText("nextTab", true)).toBe("⇧⌘]");
+    expect(shortcutText("nextTab", false)).toBe("Ctrl+Tab");
+    expect(shortcutText("moveTabLeft", false)).toBe("Ctrl+Shift+Page Up");
+  });
+
+  it("copy and paste in a terminal with Ctrl+Shift, leaving Ctrl+C to the shell", () => {
+    expect(isShortcut(key("KeyC", { ctrlKey: true, shiftKey: true }), "copySelection", false)).toBe(true);
+    expect(isShortcut(key("KeyV", { ctrlKey: true, shiftKey: true }), "pasteClipboard", false)).toBe(true);
+    expect(isShortcut(key("KeyC", { ctrlKey: true }), "copySelection", false)).toBe(false);
+    expect(isShortcut(key("KeyV", { ctrlKey: true }), "pasteClipboard", false)).toBe(false);
+    expect(shortcutText("copySelection", true)).toBe("⌘C");
+    expect(shortcutText("pasteClipboard", false)).toBe("Ctrl+Shift+V");
+  });
+
+  it("size the terminal's text with plus, minus and zero", () => {
+    expect(isShortcut(key("Equal", { metaKey: true }, "="), "fontBigger", true)).toBe(true);
+    expect(isShortcut(key("Equal", { metaKey: true, shiftKey: true }, "+"), "fontBigger", true)).toBe(true);
+    expect(isShortcut(key("NumpadAdd", { ctrlKey: true }, "+"), "fontBigger", false)).toBe(true);
+    expect(isShortcut(key("Minus", { ctrlKey: true }, "-"), "fontSmaller", false)).toBe(true);
+    expect(isShortcut(key("Digit0", { ctrlKey: true }), "fontReset", false)).toBe(true);
+    // Ctrl+Shift+digit goes to a tab, and there is no tab 0.
+    expect(isShortcut(key("Digit0", { ctrlKey: true, shiftKey: true }), "fontReset", false)).toBe(false);
+    expect(whichShortcut(key("Digit0", { metaKey: true }), ["goToTab", "fontReset"], true)).toBe("fontReset");
+    expect(shortcutText("fontBigger", true)).toBe("⌘+");
+    expect(shortcutText("fontSmaller", false)).toBe("Ctrl+−");
+    expect(chordKeys(chordsOf("fontReset", false)[0], false)).toEqual(["Ctrl", "0"]);
+  });
+
   it("match a letter by what it types, too", () => {
     // A layout that puts F elsewhere: the key typed decides as well as where it is.
     expect(isShortcut(key("KeyY", { metaKey: true }, "f"), "searchList", true)).toBe(true);

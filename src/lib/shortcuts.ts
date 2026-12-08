@@ -66,8 +66,20 @@ export const SHORTCUTS = {
   },
   closeTab: { group: "everywhere", mac: [{ keys: ["KeyW"], meta: true }], other: [{ keys: ["KeyW"], ctrl: true, shift: true }], menu: "CmdOrCtrl+W" },
   goToTab: { group: "everywhere", mac: [{ keys: DIGITS, meta: true }], other: [{ keys: DIGITS, ctrl: true, shift: true }] },
-  nextTab: { group: "everywhere", mac: [{ keys: ["BracketRight"], meta: true, shift: true }], other: [{ keys: ["BracketRight"], ctrl: true, shift: true }] },
-  previousTab: { group: "everywhere", mac: [{ keys: ["BracketLeft"], meta: true, shift: true }], other: [{ keys: ["BracketLeft"], ctrl: true, shift: true }] },
+  // Ctrl+Tab on every system, as in a browser; the bracket keys beside it, as in Terminal and iTerm.
+  nextTab: {
+    group: "everywhere",
+    mac: [{ keys: ["BracketRight"], meta: true, shift: true }, { keys: ["Tab"], ctrl: true }],
+    other: [{ keys: ["Tab"], ctrl: true }, { keys: ["BracketRight"], ctrl: true, shift: true }],
+  },
+  previousTab: {
+    group: "everywhere",
+    mac: [{ keys: ["BracketLeft"], meta: true, shift: true }, { keys: ["Tab"], ctrl: true, shift: true }],
+    other: [{ keys: ["Tab"], ctrl: true, shift: true }, { keys: ["BracketLeft"], ctrl: true, shift: true }],
+  },
+  // As in Firefox, Chrome and GNOME Terminal; the same keys on a Mac, where ⇧⌘← selects text in a field.
+  moveTabLeft: { group: "everywhere", mac: [{ keys: ["PageUp"], ctrl: true, shift: true }], other: [{ keys: ["PageUp"], ctrl: true, shift: true }] },
+  moveTabRight: { group: "everywhere", mac: [{ keys: ["PageDown"], ctrl: true, shift: true }], other: [{ keys: ["PageDown"], ctrl: true, shift: true }] },
   searchList: { group: "everywhere", mac: [{ keys: ["KeyF"], meta: true }], other: [{ keys: ["KeyF"], ctrl: true }] },
   closeSettings: { group: "everywhere", mac: [], other: [{ keys: ["KeyW"], ctrl: true }] },
 
@@ -107,6 +119,27 @@ export const SHORTCUTS = {
   findNext: { group: "terminal", mac: [{ keys: ["KeyG"], meta: true }], other: [{ keys: ["F3"] }] },
   findPrevious: { group: "terminal", mac: [{ keys: ["KeyG"], meta: true, shift: true }], other: [{ keys: ["F3"], shift: true }] },
   clearTerminal: { group: "terminal", mac: [{ keys: ["KeyK"], meta: true, alt: true }], other: [{ keys: ["KeyK"], ctrl: true, shift: true }] },
+  // On a Mac the Edit menu copies and pastes (its own items, src-tauri/src/menu.rs), and the
+  // web view never sees the keys; elsewhere Ctrl+C is the shell's, so the terminal takes Ctrl+Shift.
+  copySelection: { group: "terminal", mac: [{ keys: ["KeyC"], meta: true }], other: [{ keys: ["KeyC"], ctrl: true, shift: true }] },
+  pasteClipboard: { group: "terminal", mac: [{ keys: ["KeyV"], meta: true }], other: [{ keys: ["KeyV"], ctrl: true, shift: true }] },
+  // The terminal's font size, the one of Settings › Terminal. Plus is Shift+= on most
+  // keyboards, so both are taken; Ctrl+Shift+− is left to the shell (Ctrl+_ undoes in readline).
+  fontBigger: {
+    group: "terminal",
+    mac: [{ keys: ["Equal"], meta: true }, { keys: ["Equal"], meta: true, shift: true }, { keys: ["NumpadAdd"], meta: true }],
+    other: [{ keys: ["Equal"], ctrl: true }, { keys: ["Equal"], ctrl: true, shift: true }, { keys: ["NumpadAdd"], ctrl: true }],
+  },
+  fontSmaller: {
+    group: "terminal",
+    mac: [{ keys: ["Minus"], meta: true }, { keys: ["NumpadSubtract"], meta: true }],
+    other: [{ keys: ["Minus"], ctrl: true }, { keys: ["NumpadSubtract"], ctrl: true }],
+  },
+  fontReset: {
+    group: "terminal",
+    mac: [{ keys: ["Digit0"], meta: true }, { keys: ["Numpad0"], meta: true }],
+    other: [{ keys: ["Digit0"], ctrl: true }, { keys: ["Numpad0"], ctrl: true }],
+  },
   openLink: { group: "terminal", mac: [{ keys: ["Click"], meta: true }], other: [{ keys: ["Click"], ctrl: true }] },
 
   // ---- the command palette ----
@@ -184,6 +217,15 @@ const NAMED: Record<string, [mac: string, other: string]> = {
   BracketLeft: ["[", "["],
   BracketRight: ["]", "]"],
   Click: ["click", "click"],
+  Tab: ["Tab", "Tab"],
+  PageUp: ["Page Up", "Page Up"],
+  PageDown: ["Page Down", "Page Down"],
+  // The plus key: = without Shift on most keyboards, written as every app writes it.
+  Equal: ["+", "+"],
+  Minus: ["−", "−"],
+  NumpadAdd: ["Num +", "Num +"],
+  NumpadSubtract: ["Num −", "Num −"],
+  Numpad0: ["Num 0", "Num 0"],
 };
 
 /** How one key is written: "K", "1", "Return" on a Mac, "Enter" elsewhere. */

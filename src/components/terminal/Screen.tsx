@@ -16,7 +16,7 @@ import { i18n, locale, t } from "../../lib/i18n";
 import { useJournal } from "../../lib/journal";
 import { onPanesSettled, panesMoving } from "../../lib/paneMotion";
 import { rendererFor, webglFailed } from "../../lib/renderer";
-import { isShortcut } from "../../lib/shortcuts";
+import { pasteKey, terminalKey } from "./keys";
 import { listenToShell, patchPane } from "./shellReports";
 import { clientFailed, onHost, sessionFor } from "../../lib/persistent";
 import { type TerminalPane, allPanes, useStore } from "../../lib/store";
@@ -341,22 +341,32 @@ export function Screen({
       commandStart = undefined;
       lastError = "";
     };
-    term.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown") return true;
-      // Option+Cmd+K on a Mac, where Cmd+K opens the palette; Ctrl+Shift+K elsewhere.
-      if (isShortcut(event, "clearTerminal", mac)) {
-        clear();
-        return false;
-      }
-      return true;
+    // The paste key leaves pasting to the web view and sees that it pasted, once (./keys.ts).
+    const pasting = pasteKey({
+      // The way of any paste: asked about first when it would run several
+      // lines, into every pane typing goes to, otherwise into this shell.
+      paste: (text) => {
+        if (!disposed && !callbacks.current.onPaste(text, pastedLines(text))) term.paste(text);
+      },
+      failed: () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error"),
     });
+    term.attachCustomKeyEventHandler((event) =>
+      terminalKey(event, mac, {
+        clear,
+        copy: () => {
+          if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+        },
+        paste: pasting.pressed,
+      }),
+    );
 
     // A paste of several lines into a shell that would run them one by one
     // waits for a yes, and one that goes to several panes is pasted into
     // each. This listener comes before xterm's own, on its textarea.
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text/plain") ?? "";
-      if (!callbacks.current.onPaste(text, pastedLines(text))) return;
+      // Dropped when the paste key already pasted this text itself, or taken care of by the view.
+      if (pasting.pasteEvent(text) && !callbacks.current.onPaste(text, pastedLines(text))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };

@@ -27,6 +27,7 @@ import { onForeground } from "./lib/lifecycle";
 import { applyLock, isLockShortcut, isLocked, lockReason, unlock, useLock, watchUse } from "./lib/lock";
 import { currentOs, hasTray, showOs, useOs } from "./lib/platform";
 import { isShortcut } from "./lib/shortcuts";
+import { tabKey } from "./lib/tabKeys";
 import { HOME, type Section, notifyError, openSince, tabColor, useStore } from "./lib/store";
 import { watchForUpdates } from "./lib/updates";
 import { EnvironmentsView } from "./views/EnvironmentsView";
@@ -78,18 +79,6 @@ function reopenLastTabs(): () => void {
     if (state.tabs === previous.tabs && state.activeTab === previous.activeTab) return;
     last = saveTabs(snapshotTabs(state.tabs, state.activeTab), last);
   });
-}
-
-function showTab(index: number) {
-  const { tabs, activate } = useStore.getState();
-  const ids = [HOME, ...tabs.map((tab) => tab.id)];
-  if (ids[index]) activate(ids[index]);
-}
-
-function stepTab(by: number) {
-  const { tabs, activeTab } = useStore.getState();
-  const ids = [HOME, ...tabs.map((tab) => tab.id)];
-  showTab((ids.indexOf(activeTab) + by + ids.length) % ids.length);
 }
 
 /**
@@ -331,9 +320,7 @@ export function App() {
       }
 
       let handled = true;
-      if (isShortcut(event, "goToTab", mac)) showTab(Number(event.code.slice(5)) - 1);
-      else if (isShortcut(event, "nextTab", mac)) stepTab(1);
-      else if (isShortcut(event, "previousTab", mac)) stepTab(-1);
+      if (tabKey(event, mac)) handled = true;
       // On macOS these come from the menu bar instead.
       else if (!mac && isShortcut(event, "newLocalTerminal", mac)) newLocalTerminal();
       else if (!mac && isShortcut(event, "closeTab", mac)) closeFront();
