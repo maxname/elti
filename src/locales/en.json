@@ -3559,6 +3559,7 @@
     "found_one": "{{count}} shortcut",
     "found_other": "{{count}} shortcuts",
     "or": "or",
-    "onSite": "All shortcuts on elti.sh"
+    "onSite": "All shortcuts on elti.sh",
+    "shellsInTerminal": "Outside a terminal. In one, these keys are the shell’s undo (Ctrl+_)."
   }
 }

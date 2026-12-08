@@ -3841,6 +3841,7 @@
     "found_many": "{{count}} сочетаний",
     "found_other": "{{count}} сочетания",
     "or": "или",
-    "onSite": "Все сочетания на elti.sh"
+    "onSite": "Все сочетания на elti.sh",
+    "shellsInTerminal": "Вне терминала. В терминале это отмена в оболочке (Ctrl+_)."
   }
 }

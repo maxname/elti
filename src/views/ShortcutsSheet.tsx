@@ -23,6 +23,8 @@ export interface ShortcutRow {
   text: string;
   /** Each chord that does it, as the keys to show: [["⌘", "K"]]. */
   chords: string[][];
+  /** Where the keys are not Elti's, when there is such a place. */
+  note?: string;
 }
 
 export interface ShortcutRows {
@@ -62,7 +64,11 @@ function hasKeys(chord: string[], asked: string[]): boolean {
  * them ("⌘K", "ctrl+shift+p"; on a Mac "cmd k" too). Groups left with
  * nothing are left out, as are shortcuts this system has no keys for.
  */
-export function shortcutRows(t: (key: `shortcuts.${ShortcutId}` | `shortcuts.groups.${ShortcutGroup}`) => string, mac: boolean, query = ""): ShortcutRows[] {
+export function shortcutRows(
+  t: (key: `shortcuts.${ShortcutId}` | `shortcuts.groups.${ShortcutGroup}` | "shortcutsWindow.shellsInTerminal") => string,
+  mac: boolean,
+  query = "",
+): ShortcutRows[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const asked = keysAsked(query);
   const all = Object.entries(SHORTCUTS) as [ShortcutId, Shortcut][];
@@ -70,11 +76,14 @@ export function shortcutRows(t: (key: `shortcuts.${ShortcutId}` | `shortcuts.gro
     const title = t(`shortcuts.groups.${group}`);
     const rows = all
       .filter(([, shortcut]) => shortcut.group === group)
-      .map(([id, shortcut]) => ({ id, text: t(`shortcuts.${id}`), chords: (mac ? shortcut.mac : shortcut.other).map((chord) => chordKeys(chord, mac)) }))
+      .map(([id, shortcut]): ShortcutRow => {
+        const row = { id, text: t(`shortcuts.${id}`), chords: (mac ? shortcut.mac : shortcut.other).map((chord) => chordKeys(chord, mac)) };
+        return !mac && shortcut.shellsInTerminal ? { ...row, note: t("shortcutsWindow.shellsInTerminal") } : row;
+      })
       .filter((row) => row.chords.length > 0)
       .filter((row) => {
         if (words.length === 0) return true;
-        const said = `${row.text} ${title}`.toLowerCase();
+        const said = `${row.text} ${row.note ?? ""} ${title}`.toLowerCase();
         if (words.every((word) => said.includes(word))) return true;
         return row.chords.some((chord) => hasKeys(chord, asked));
       });
@@ -168,11 +177,13 @@ function ShortcutsPanel() {
             </h3>
             <dl>
               {group.rows.map((row) => (
-                <div key={row.id} className="flex min-h-7 items-center gap-4 border-t border-edge py-1">
+                <div key={row.id} className="flex min-h-7 flex-wrap items-center gap-x-4 border-t border-edge py-1">
                   <dt className="min-w-0 flex-1 text-[13px] leading-[18px] break-words">{row.text}</dt>
                   <dd>
                     <Chords chords={row.chords} or={t("shortcutsWindow.or")} />
                   </dd>
+                  {/* Under the two, the width of the row. */}
+                  {row.note && <dd className="basis-full pb-0.5 text-[11px] leading-[14px] break-words text-ink3">{row.note}</dd>}
                 </div>
               ))}
             </dl>

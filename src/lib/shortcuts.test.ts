@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import en from "../locales/en.json";
-import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, accelerator, ariaShortcut, ariaShortcutText, chordKeys, chordsOf, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
+import { SHORTCUTS, SHORTCUT_GROUPS, type Chord, type ShortcutId, accelerator, ariaShortcut, ariaShortcutText, chordKeys, chordsOf, isShellKey, isShortcut, shortcutText, whichShortcut } from "./shortcuts";
 
 // node:fs by a computed name, as in csp.test.ts: the app's types know no Node.
 const { readFileSync } = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
@@ -18,6 +18,24 @@ const key = (code: string, held: Partial<Record<"metaKey" | "ctrlKey" | "altKey"
   altKey: false,
   shiftKey: false,
   ...held,
+});
+
+describe("the shell's Ctrl+_", () => {
+  it("is Ctrl+Shift+− on a US keyboard and Ctrl with an underscore on any, on Windows and Linux only", () => {
+    const held = { metaKey: false, ctrlKey: true, altKey: false, shiftKey: true };
+    expect(isShellKey({ ...held, code: "Minus", key: "_" }, false)).toBe(true);
+    // A layout whose minus key types something else with Shift.
+    expect(isShellKey({ ...held, code: "Minus", key: "?" }, false)).toBe(true);
+    expect(isShellKey({ ...held, code: "Slash", key: "_" }, false)).toBe(true);
+    expect(isShellKey({ ...held, shiftKey: false, code: "Digit8", key: "_" }, false)).toBe(true);
+    // The terminal's text size, and the other two of the interface's.
+    expect(isShellKey({ ...held, shiftKey: false, code: "Minus", key: "-" }, false)).toBe(false);
+    expect(isShellKey({ ...held, code: "Equal", key: "+" }, false)).toBe(false);
+    expect(isShellKey({ ...held, code: "Digit0", key: ")" }, false)).toBe(false);
+    expect(isShellKey({ ...held, altKey: true, code: "Minus", key: "_" }, false)).toBe(false);
+    expect(isShellKey({ ...held, ctrlKey: false, metaKey: true, code: "Minus", key: "_" }, true)).toBe(false);
+    expect(isShellKey({ ...held, code: "Minus", key: "_" }, true)).toBe(false);
+  });
 });
 
 describe("icon tooltip shortcuts", () => {

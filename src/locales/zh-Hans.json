@@ -3418,6 +3418,7 @@
     "nothing": "没有与“{{query}}”匹配的快捷键。",
     "found_other": "{{count}} 个快捷键",
     "or": "或",
-    "onSite": "elti.sh 上的全部快捷键"
+    "onSite": "elti.sh 上的全部快捷键",
+    "shellsInTerminal": "仅在终端之外有效。在终端中，这组按键是 shell 的撤销（Ctrl+_）。"
   }
 }

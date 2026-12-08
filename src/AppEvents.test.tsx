@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { type AppInfo, DEFAULT_SETTINGS, type ForwardStatus, type Host, type PortForward, type Vault, type VaultLock } from "./lib/api";
+import { runCommand } from "./lib/commands";
 import { applyLanguageSetting } from "./lib/i18n";
 import { useLock } from "./lib/lock";
 import { HOME, useStore } from "./lib/store";
@@ -578,6 +579,56 @@ describe("the View and Help menus", () => {
     expect(scale()).toBe(100);
     expect(useStore.getState().settings.terminal.fontSize).toBe(14);
     await waitFor(() => expect(commands()).toContain("settings_set"));
+  });
+
+  describe("with Ctrl+Shift+− on Windows and Linux", () => {
+    /** A terminal's screen as xterm.js builds it: the field that has the keys, in `.xterm`. */
+    function terminalField() {
+      const screen = document.createElement("div");
+      screen.className = "xterm";
+      const field = screen.appendChild(document.createElement("textarea"));
+      document.body.appendChild(screen);
+      const heard: KeyboardEvent[] = [];
+      field.addEventListener("keydown", (event) => heard.push(event));
+      return { field, heard, remove: () => screen.remove() };
+    }
+    const undo = { code: "Minus", key: "_", ctrlKey: true, shiftKey: true };
+
+    it("leave the keys to the shell in a terminal, and make the interface smaller outside one", async () => {
+      answers.app_info = LINUX;
+      await start();
+      const { field, heard, remove } = terminalField();
+      // Not held back: the event goes on to xterm.js, which sends Ctrl+_ (0x1F).
+      expect(fireEvent.keyDown(field, undo)).toBe(true);
+      expect(heard).toHaveLength(1);
+      expect(scale()).toBe(100);
+      // Ctrl+_ where another layout has the underscore (a German one: Shift and the key beside the right Shift).
+      expect(fireEvent.keyDown(field, { ...undo, code: "Slash" })).toBe(true);
+      expect(heard).toHaveLength(2);
+      expect(scale()).toBe(100);
+      // The other two mean nothing to a shell, and work in a terminal too.
+      fireEvent.keyDown(field, { code: "Equal", key: "+", ctrlKey: true, shiftKey: true });
+      expect(scale()).toBe(105);
+      expect(heard).toHaveLength(2);
+      fireEvent.keyDown(field, { code: "Digit0", key: ")", ctrlKey: true, shiftKey: true });
+      expect(scale()).toBe(100);
+      // Outside a terminal the same keys are Elti's.
+      expect(fireEvent.keyDown(document.body, undo)).toBe(false);
+      expect(scale()).toBe(95);
+      // From a terminal the palette's command does it.
+      act(() => void runCommand("zoomOut"));
+      expect(scale()).toBe(90);
+      remove();
+    });
+
+    it("are not a Mac's: ⇧⌘− makes the interface smaller in a terminal too", async () => {
+      await start();
+      const { field, heard, remove } = terminalField();
+      expect(fireEvent.keyDown(field, { code: "Minus", key: "_", metaKey: true, shiftKey: true })).toBe(false);
+      expect(heard).toHaveLength(0);
+      expect(scale()).toBe(95);
+      remove();
+    });
   });
 
   it("size the interface while the vault is locked, and do nothing else then", async () => {
