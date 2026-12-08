@@ -265,6 +265,8 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   syncGitFailed: ["tryAgain"],
 
   // Shown under a field in a sheet: the sheet's own button tries again.
+  quickSshAddress: [],
+  quickSshUser: [],
   portRange: [],
   listenPortRange: [],
   ownJumpHost: [],

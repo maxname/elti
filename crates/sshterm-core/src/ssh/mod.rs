@@ -26,7 +26,7 @@ use crate::interaction::{
     AuthPrompt, HostKeyChangedDecision, HostKeyChangedRequest, HostKeyDecision, HostKeyRequest,
     Interaction, PromptReply,
 };
-use crate::model::{Host, Id};
+use crate::model::{Host, Id, QuickSshTarget};
 use crate::settings::{AgentForwarding, ConnectionSettings, NewHostKey};
 use crate::vault::Vault;
 
@@ -124,15 +124,38 @@ impl SshClient {
     /// context, every step is reported to it; the last one (the shell,
     /// SFTP) is left running for the caller to finish or fail.
     pub async fn connect(ctx: &SshContext, host_id: Id) -> Result<Self> {
-        let result = Self::connect_reporting(ctx, host_id).await;
+        Self::connect_with_progress(ctx, resolve_chain(&ctx.vault, host_id), true).await
+    }
+
+    pub(crate) async fn connect_quick(
+        ctx: &SshContext,
+        target: &QuickSshTarget,
+        key_id: Option<Id>,
+    ) -> Result<Self> {
+        let chain = ctx
+            .vault
+            .ensure_unlocked()
+            .and_then(|()| quick_host(target, key_id))
+            .map(|host| vec![host]);
+        Self::connect_with_progress(ctx, chain, false).await
+    }
+
+    async fn connect_with_progress(
+        ctx: &SshContext,
+        chain: Result<Vec<Host>>,
+        saved_host: bool,
+    ) -> Result<Self> {
+        let result = match chain {
+            Ok(chain) => Self::connect_chain(ctx, chain, saved_host).await,
+            Err(error) => Err(error),
+        };
         if let (Err(error), Some(progress)) = (&result, &ctx.progress) {
             progress.fail(error);
         }
         result
     }
 
-    async fn connect_reporting(ctx: &SshContext, host_id: Id) -> Result<Self> {
-        let chain = resolve_chain(&ctx.vault, host_id)?;
+    async fn connect_chain(ctx: &SshContext, chain: Vec<Host>, saved_host: bool) -> Result<Self> {
         let progress = ctx.progress.clone();
         let report = |f: &dyn Fn(&Progress)| {
             if let Some(progress) = &progress {
@@ -140,6 +163,9 @@ impl SshClient {
             }
         };
         report(&|p| p.plan(&chain));
+        if !saved_host {
+            report(&|p| p.log("quickUnsaved", []));
+        }
 
         let settings = &ctx.settings;
         let config = Arc::new(client::Config {
@@ -182,7 +208,12 @@ impl SshClient {
         let mut previous_label: Option<String> = None;
 
         for (hop, host) in chain.into_iter().enumerate() {
-            let target = format!("{}@{}:{}", host.username, host.address, host.port);
+            let address = if host.address.contains(':') && !host.address.starts_with('[') {
+                format!("[{}]", host.address)
+            } else {
+                host.address.clone()
+            };
+            let target = format!("{}@{}:{}", host.username, address, host.port);
             let forwards = RemoteForwards::default();
             let mut agent = AgentGate::default();
             agent.1.clone_from(&host.agent_socket);
@@ -277,9 +308,11 @@ impl SshClient {
             report(&|p| p.host_key_passed(hop, &known));
 
             report(&|p| p.begin(hop, StepKind::SignIn));
-            let how = auth::authenticate(&mut handle, &host, &hop_ctx).await?;
+            let how = auth::authenticate(&mut handle, &host, &hop_ctx, saved_host).await?;
             report(&|p| p.signed_in(hop, &host, &how));
-            ctx.vault.mark_connected(host.id);
+            if saved_host {
+                ctx.vault.mark_connected(host.id);
+            }
 
             previous_label = Some(host.label.clone());
             if let Some((previous, _, _, _, _)) =
@@ -412,6 +445,82 @@ impl SshClient {
 trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> Stream for T {}
 
+/// Validate an IPC target and give SSH's authentication and progress code a
+/// host description without inserting it in the vault.
+fn quick_host(target: &QuickSshTarget, key_id: Option<Id>) -> Result<Host> {
+    let QuickSshTarget {
+        address,
+        port,
+        username,
+    } = target;
+    let valid_address = if address.contains(':') {
+        let (ip, scope) = address.split_once('%').unwrap_or((address, ""));
+        ip.parse::<std::net::Ipv6Addr>().is_ok()
+            && (!address.contains('%')
+                || (!scope.is_empty()
+                    && scope
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))))
+    } else {
+        address
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+            && address.chars().any(char::is_alphanumeric)
+            && !address.starts_with(['.', '-'])
+    };
+    if address.len() > 253 || !valid_address {
+        return Err(Error::coded(
+            "quickSshAddress",
+            "enter a host name or IP address",
+            [],
+        ));
+    }
+    if *port == 0 {
+        return Err(Error::coded(
+            "portRange",
+            "port must be between 1 and 65535",
+            [],
+        ));
+    }
+    if username.is_empty()
+        || username.len() > 255
+        || username.starts_with('-')
+        || username
+            .chars()
+            .any(|c| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '+' | '$' | '\\')))
+    {
+        return Err(Error::coded(
+            "quickSshUser",
+            "enter a valid SSH user name",
+            [],
+        ));
+    }
+    Ok(Host {
+        id: Id::new_v4(),
+        label: address.clone(),
+        address: address.clone(),
+        port: *port,
+        username: username.clone(),
+        password: None,
+        key_id,
+        group_id: None,
+        jump_host_id: None,
+        tags: Vec::new(),
+        color: None,
+        agent_access: false,
+        forward_agent: false,
+        agent_socket: None,
+        containers_sudo: false,
+        shell_integration: false,
+        journal: false,
+        persistent_session: Default::default(),
+        monitor_off: true,
+        transport: Default::default(),
+        last_connected_at: None,
+        updated_at: 0,
+    })
+}
+
 /// The hosts to connect through, outermost jump host first, target last.
 fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
     // A locked vault has no hosts to give, and should say why.
@@ -440,4 +549,67 @@ fn resolve_chain(vault: &Vault, host_id: Id) -> Result<Vec<Host>> {
     }
     chain.reverse();
     Ok(chain)
+}
+
+#[cfg(test)]
+mod quick_target_tests {
+    use super::*;
+
+    fn target(address: &str, port: u16, username: &str) -> QuickSshTarget {
+        QuickSshTarget {
+            address: address.into(),
+            port,
+            username: username.into(),
+        }
+    }
+
+    #[test]
+    fn quick_target_has_no_saved_host_behavior() {
+        let key = Id::new_v4();
+        let host = quick_host(&target("fe80::1%eth0", 2222, "DOMAIN\\deploy"), Some(key)).unwrap();
+        assert_eq!(host.address, "fe80::1%eth0");
+        assert_eq!(host.port, 2222);
+        assert_eq!(host.key_id, Some(key));
+        assert!(host.password.is_none() && host.jump_host_id.is_none());
+        assert!(
+            !host.agent_access && !host.forward_agent && !host.shell_integration && !host.journal
+        );
+    }
+
+    #[test]
+    fn invalid_quick_targets_return_error_codes() {
+        for address in [
+            "",
+            "ssh host",
+            "host:invalid",
+            "[::1]",
+            "1::2::3",
+            "host/path",
+            "fe80::1%",
+        ] {
+            assert_eq!(
+                quick_host(&target(address, 22, "user"), None)
+                    .unwrap_err()
+                    .describe()
+                    .code,
+                "quickSshAddress"
+            );
+        }
+        let long_address = "a".repeat(254);
+        assert!(quick_host(&target(&long_address, 22, "user"), None).is_err());
+        assert_eq!(
+            quick_host(&target("host", 0, "user"), None)
+                .unwrap_err()
+                .describe()
+                .code,
+            "portRange"
+        );
+        assert_eq!(
+            quick_host(&target("host", 22, ""), None)
+                .unwrap_err()
+                .describe()
+                .code,
+            "quickSshUser"
+        );
+    }
 }

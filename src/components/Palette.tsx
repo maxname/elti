@@ -25,6 +25,7 @@ import { hostColor } from "../lib/colors";
 import { commandLine, containerShell, homeShort, newTabKeys, offered, openCounts, showEnvironmentsKeys } from "../lib/environments";
 import { hostTarget } from "../lib/format";
 import { t } from "../lib/i18n";
+import { quickSshTarget } from "../lib/sshTarget";
 import { isShortcut, shortcutText } from "../lib/shortcuts";
 import { type Section, allPanes, focusedPane, notifyError, useStore } from "../lib/store";
 import { startSnippet } from "../lib/snippetRun";
@@ -33,10 +34,10 @@ import { askTerminal } from "../lib/terminalRequests";
 import { ProfileMark } from "./ProfileMenu";
 import { HostMark, Lamp, cx, useLeaveAsGhost } from "./ui";
 
-type Group = "environments" | "hosts" | "snippets" | "forwards" | "commands";
+type Group = "quick" | "environments" | "hosts" | "snippets" | "forwards" | "commands";
 const GROUPS: Group[] = ["hosts", "environments", "snippets", "forwards", "commands"];
 /** How many of each group show, so that one long list does not bury the rest. */
-const LIMIT: Record<Group, number> = { hosts: 8, environments: 5, snippets: 5, forwards: 5, commands: 6 };
+const LIMIT: Record<Group, number> = { quick: 1, hosts: 8, environments: 5, snippets: 5, forwards: 5, commands: 6 };
 
 interface Action {
   label: string;
@@ -373,8 +374,24 @@ function PalettePanel() {
     // Once something is typed, the group with the best match comes first, so that the
     // top row, the one Return runs, is the best match there is.
     if (typed) groups.sort((a, b) => (b[0]?.score ?? -Infinity) - (a[0]?.score ?? -Infinity));
-    return groups.flat();
-  }, [items, query]);
+    const matches = groups.flat();
+    const target = quickSshTarget(query);
+    if (target) {
+      matches.unshift({
+        item: {
+          id: "quick",
+          group: "quick",
+          title: t("palette.connectTo", { target: hostTarget(target) }),
+          mark: <Server size={14} className="text-ink2" />,
+          primary: { label: t("common.connect"), run: () => useStore.getState().openQuickSsh(target) },
+          rank: 0,
+        },
+        score: Infinity,
+        marks: [],
+      });
+    }
+    return matches;
+  }, [items, query, t]);
 
   // A new query starts from the top.
   useEffect(() => setSelected(0), [query]);
@@ -393,6 +410,8 @@ function PalettePanel() {
   };
 
   const second = shortcutText("paletteSecond", mac);
+  const typed = query.trim();
+  const shownQuery = typed.length > 256 ? `${typed.slice(0, 256)}…` : typed;
   let lastGroup: Group | null = null;
 
   const root = document.getElementById("overlay");
@@ -415,7 +434,7 @@ function PalettePanel() {
             if (found.length === 0) return;
             const by = event.key === "ArrowDown" ? 1 : -1;
             setSelected((at) => (Math.min(at, found.length - 1) + by + found.length) % found.length);
-          } else if (event.key === "Enter") {
+          } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             runAction(current, isShortcut(event, "paletteSecond", mac));
           }
@@ -445,7 +464,7 @@ function PalettePanel() {
 
         <div ref={list} id="palette-results" role="listbox" aria-label={t("palette.results")} className="min-h-0 flex-1 overflow-y-auto pb-1.5">
           {found.length === 0 && (
-            <p className="px-4 py-6 text-center text-[13px] text-ink3">{t("palette.nothingMatches", { query: query.trim() })}</p>
+            <p className="px-4 py-6 text-center text-[13px] break-words text-ink3">{t("palette.nothingMatches", { query: shownQuery })}</p>
           )}
           {found.map((entry, index) => {
             const header = entry.item.group !== lastGroup ? entry.item.group : null;
@@ -465,7 +484,10 @@ function PalettePanel() {
                   onClick={(event) => runAction(entry, mac ? event.metaKey : event.ctrlKey)}
                 >
                   <span className="flex w-4 flex-none justify-center">{entry.item.mark}</span>
-                  <span className="flex-none text-[13px] font-medium whitespace-nowrap">
+                  <span
+                    className={cx("text-[13px] font-medium whitespace-nowrap", entry.item.group === "quick" ? "min-w-0 truncate" : "flex-none")}
+                    title={entry.item.group === "quick" ? entry.item.title : undefined}
+                  >
                     <Title text={entry.item.title} marks={entry.marks} />
                   </span>
                   <span className={cx("min-w-0 flex-1 truncate text-[12px] text-ink3", entry.item.mono && "font-mono text-[11.5px]")}>

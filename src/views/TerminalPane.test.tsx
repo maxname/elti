@@ -13,6 +13,7 @@ import { type AppInfo, DEFAULT_SETTINGS, type Host, type Settings, type Terminal
 import { assistant } from "../lib/assistant";
 import { i18n } from "../lib/i18n";
 import { useJournal } from "../lib/journal";
+import { snapshotTabs } from "../lib/lastTabs";
 import { dockerList, macList } from "../test/environments";
 import { type TerminalTab, allPanes, useStore } from "../lib/store";
 import { TerminalView } from "./TerminalView";
@@ -231,6 +232,86 @@ beforeEach(async () => {
 afterEach(async () => {
   await tick();
   useStore.setState({ tabs: [], environments: null });
+});
+
+describe("an unsaved SSH terminal", () => {
+  const target = { address: "203.0.113.10", username: "deploy", port: 2222 };
+
+  async function openQuick() {
+    useStore.getState().openQuickSsh(target);
+    render(
+      <WindowChrome mac>
+        <TabStrip />
+        <Live />
+        <div id="overlay" />
+      </WindowChrome>,
+    );
+    await tick();
+  }
+
+  it("uses the SSH attempt ID to cancel an unfinished session", async () => {
+    const opening = vi.spyOn(api, "terminalOpenQuickSsh").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "connectCancel").mockResolvedValue(undefined);
+    await openQuick();
+    expect(opening).toHaveBeenCalledWith(target, expect.any(Number), expect.any(Number), expect.anything(), expect.any(String));
+    expect(api.terminalOpenLocal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+    expect(api.connectCancel).toHaveBeenCalledWith(opening.mock.calls[0][4]);
+    expect(useStore.getState().tabs).toHaveLength(0);
+  });
+
+  it("shows a refused host key and reconnects to the same target after a retry or drop", async () => {
+    const opening = vi.spyOn(api, "terminalOpenQuickSsh").mockImplementation(async (_target, _cols, _rows, events) => {
+      channel = events as unknown as typeof channel;
+      return "quick";
+    });
+    opening.mockRejectedValueOnce({ code: "hostKeyRejected", args: { target: "203.0.113.10" }, message: "refused" });
+    await openQuick();
+    expect(screen.getByRole("heading", { name: "Could not connect to 203.0.113.10" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Try Again/ }));
+    await tick();
+    act(() => channel!.onmessage({ type: "closed", exitCode: null, error: { code: "io", args: {}, message: "reset" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Now" }));
+    await tick();
+    expect(opening.mock.calls.map(([destination]) => destination)).toEqual([target, target, target]);
+  });
+
+  it("marks the tab and journal as unsaved, then saves without reopening its shell", async () => {
+    const opening = vi.spyOn(api, "terminalOpenQuickSsh").mockResolvedValue("quick");
+    const savedHost = { ...DB, ...target, id: "saved-quick", label: "My SSH host" };
+    const save = vi.spyOn(api, "hostSave").mockResolvedValue(savedHost);
+    vi.spyOn(api, "vault").mockImplementation(async () => ({
+      ...useStore.getState().vault,
+      hosts: save.mock.calls.length ? [DB, savedHost] : [DB],
+    }));
+    vi.spyOn(api, "persistentTools").mockResolvedValue({ mosh: false, et: false, supported: true });
+    await openQuick();
+    const store = useStore.getState();
+    const pane = allPanes(store.tabs)[0];
+    expect(snapshotTabs(store.tabs, store.activeTab).tabs).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /203.0.113.10.*Unsaved/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show journal" }));
+    expect(screen.getByRole("complementary", { name: "Journal" })).toHaveTextContent("This host is unsaved.");
+    fireEvent.click(screen.getByRole("button", { name: "Save Host…" }));
+    let editor = screen.getByRole("dialog");
+    expect(within(editor).getByLabelText("Address")).toHaveValue(target.address);
+    expect(within(editor).getByLabelText("Port")).toHaveValue(String(target.port));
+    expect(within(editor).getByLabelText("User")).toHaveValue(target.username);
+    fireEvent.click(within(editor).getByRole("button", { name: /Cancel/ }));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save Host…" }));
+    editor = screen.getByRole("dialog");
+    fireEvent.change(within(editor).getByLabelText("Label"), { target: { value: savedHost.label } });
+    await act(async () => fireEvent.submit(editor));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining(target));
+    expect(opening).toHaveBeenCalledTimes(1);
+    expect(allPanes(useStore.getState().tabs)[0]).toMatchObject({ hostId: savedHost.id, status: "open", id: pane.id });
+    expect(screen.queryByRole("button", { name: "Save Host…" })).toBeNull();
+
+    act(() => useStore.getState().reconnect(pane.id));
+    await tick();
+    expect(api.terminalOpenSsh).toHaveBeenCalledWith(savedHost.id, expect.any(Number), expect.any(Number), expect.anything(), expect.any(String), undefined, null);
+  });
 });
 
 describe("pastedLines", () => {

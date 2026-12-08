@@ -110,6 +110,15 @@ pub struct Host {
     pub updated_at: i64,
 }
 
+/// A direct SSH destination supplied by the user for one terminal.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSshTarget {
+    pub address: String,
+    pub port: u16,
+    pub username: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostView {
