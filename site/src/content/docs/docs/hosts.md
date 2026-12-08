@@ -134,7 +134,7 @@ Clear the checkboxes for entries you wish to leave behind. A host with the same 
 
 ## Monitoring an open session
 
-While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name. When disk usage exceeds 90%, the disk reading is highlighted. Select the row to see the mount point. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in **Edit Host → Advanced**.
+While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name. On a phone they are a line under the host's name and state, without the uptime. When disk usage exceeds 90%, the disk reading is highlighted. Select the row to see the mount point. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in **Edit Host → Advanced**.
 
 ## Serial and Telnet
 

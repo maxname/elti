@@ -3,12 +3,14 @@
 // finger can hit, and for a page opened from another a bar with Back.
 
 import { ChevronLeft, ChevronRight, Info, Plus, Search, TriangleAlert, X } from "lucide-react";
-import { type ReactNode, createContext, useContext, useRef } from "react";
+import { type CSSProperties, type ReactNode, createContext, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useLongPress } from "../../components/ContextMenu";
 import { Lamp, cx } from "../../components/ui";
 import { useBack } from "../../lib/back";
+import type { MenuAction } from "../../lib/contextMenu";
+import { SWIPE_ACTION_WIDTH, useSwipeRow } from "../../lib/swipe";
 import { useStore } from "../../lib/store";
 
 /** A page's own head: its name, large, with its action, and what is under it (the search). */
@@ -120,26 +122,26 @@ export function PhoneGroup({ mark, name, count, detail }: { mark?: ReactNode; na
   );
 }
 
-/**
- * A row with a main action and, optionally, a separate info button.
- * A chevron marks navigation to another page.
- */
-export function PhoneRow({
-  lead,
-  title,
-  detail,
-  trail,
-  dimmed,
-  chevron = true,
-  label,
-  onClick,
-  more,
-  onLongPress,
-}: {
+/** One of the actions a swipe to the left shows: the row's own action, with a picture and a word short enough for its 72 pt. */
+export interface SwipeAction {
+  action: MenuAction;
+  icon: ReactNode;
+  /** One word under the picture: "Edit". A screen reader hears the action's own label, with the row's name. */
+  label: string;
+}
+
+/** The actions a row's swipe shows: those of `entries` that are there and can be done now. */
+export function swipeActions(entries: readonly (SwipeAction | null | undefined | false)[]): SwipeAction[] {
+  return entries.filter((entry): entry is SwipeAction => !!entry && !entry.action.disabled);
+}
+
+interface PhoneRowProps {
   lead?: ReactNode;
   title: ReactNode;
   detail?: ReactNode;
   trail?: ReactNode;
+  /** A line under all of that, as wide as the row: what there is no room for beside the state. */
+  below?: ReactNode;
   dimmed?: boolean;
   chevron?: boolean;
   /** What a screen reader says for the row, when its words do not say it. */
@@ -148,9 +150,21 @@ export function PhoneRow({
   more?: { label: string; onClick(): void; navigation?: boolean };
   /** A finger held on the row: its actions come up as a sheet (src/components/ContextMenu.tsx). */
   onLongPress?(at: { x: number; y: number }): void;
-}) {
-  const press = useLongPress(onLongPress);
-  const body = (
+  /** A swipe to the left: the actions asked for most, of `name` (src/lib/swipe.ts). */
+  swipe?: { name: string; actions: SwipeAction[] };
+}
+
+/**
+ * A row with a main action and, optionally, a separate info button.
+ * A chevron marks navigation to another page.
+ */
+export function PhoneRow(props: PhoneRowProps) {
+  return props.swipe && props.swipe.actions.length > 0 ? <SwipeRow {...props} swipe={props.swipe} /> : <PlainRow {...props} />;
+}
+
+/** What is in a row, whether it slides or not. */
+function RowFace({ lead, title, detail, trail, below, chevron = true, label, onClick, more }: PhoneRowProps) {
+  const line = (
     <>
       {lead && <span className="flex min-w-3 flex-none items-center justify-center">{lead}</span>}
       <span className="flex min-w-0 flex-1 flex-col">
@@ -160,8 +174,20 @@ export function PhoneRow({
       {trail && <span className="flex flex-none items-center gap-1.5 text-[15px]">{trail}</span>}
     </>
   );
+  // Under the name, not under the mark: the mark's place is kept on the line below.
+  const body = below ? (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex items-center gap-3">{line}</span>
+      <span className="flex gap-3">
+        {lead && <span aria-hidden className="invisible flex h-0 min-w-3 flex-none items-center justify-center overflow-hidden">{lead}</span>}
+        <span className="min-w-0 flex-1">{below}</span>
+      </span>
+    </span>
+  ) : (
+    line
+  );
   return (
-    <div role="listitem" className={cx("phone-row", dimmed && "text-ink3", more && "!py-0 !pr-0", onLongPress && "phone-row-press")} {...press}>
+    <>
       {onClick ? (
         <button type="button" aria-label={label} className={cx("flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left", more && "py-1.5")} onClick={onClick}>
           {body}
@@ -175,6 +201,77 @@ export function PhoneRow({
           {more.navigation ? <ChevronRight aria-hidden size={18} /> : <Info aria-hidden size={18} />}
         </button>
       )}
+    </>
+  );
+}
+
+function rowClass({ dimmed, more, onLongPress }: PhoneRowProps) {
+  return cx("phone-row", dimmed && "text-ink3", more && "!py-0 !pr-0", onLongPress && "phone-row-press");
+}
+
+function PlainRow(props: PhoneRowProps) {
+  const press = useLongPress(props.onLongPress);
+  return (
+    <div role="listitem" className={rowClass(props)} {...press}>
+      <RowFace {...props} />
+    </div>
+  );
+}
+
+/**
+ * A row that slides to the left under a finger, with its actions behind its
+ * right edge. They are ordinary buttons after the row's own, covered while
+ * the row is closed and never hidden from a screen reader or the keyboard:
+ * a web view has no way to offer them as the system's custom actions, so
+ * they are read in turn after the row, and the row opens when one of them
+ * has the keyboard.
+ */
+function SwipeRow(props: PhoneRowProps & { swipe: { name: string; actions: SwipeAction[] } }) {
+  const { t } = useTranslation();
+  const { name, actions } = props.swipe;
+  const row = useRef<HTMLDivElement>(null);
+  const behind = useRef<HTMLDivElement>(null);
+  const width = actions.length * SWIPE_ACTION_WIDTH;
+  const swipe = useSwipeRow(width, row, behind);
+  const press = useLongPress(props.onLongPress);
+  return (
+    <div
+      ref={row}
+      role="listitem"
+      className="phone-swipe"
+      data-swipe={swipe.dragging ? "dragging" : swipe.open ? "open" : "closed"}
+      style={{ "--swipe": `${swipe.offset}px`, "--swipe-width": `${width}px` } as CSSProperties}
+      {...swipe.handlers}
+    >
+      <div className={cx(rowClass(props), "phone-swipe-face")} {...press}>
+        <RowFace {...props} />
+      </div>
+      <div
+        ref={behind}
+        className="phone-swipe-actions"
+        onFocus={swipe.reveal}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) swipe.close();
+        }}
+      >
+        {actions.map(({ action, icon, label }) => (
+          <button
+            key={action.id}
+            type="button"
+            className={cx("phone-swipe-action", action.danger && "phone-swipe-danger")}
+            aria-label={t("phone.swipe.of", { action: action.label, name })}
+            onClick={() => {
+              swipe.close();
+              action.run();
+            }}
+          >
+            {icon}
+            <span aria-hidden className="max-w-full truncate">
+              {label}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -223,18 +320,21 @@ export function matches(needle: string, ...texts: (string | null | undefined)[])
 }
 
 /**
- * A view of the desktop's opened as a page of the phone's Settings (Keys,
- * Known Hosts, Port Forwarding): it draws itself as a list, with Back to
- * Settings, instead of a table with an inspector. Null on the desktop.
+ * A view of the desktop's on a phone: a page of its Settings (Keys, Known
+ * Hosts) or a section of the bar (Port Forwarding). It draws itself as a
+ * list instead of a table with an inspector. Null on the desktop.
  */
-export const PhonePageContext = createContext<{ back: string; onBack(): void } | null>(null);
+export const PhonePageContext = createContext<PhonePage | null>(null);
 
-export function usePhonePage(): { back: string; onBack(): void } | null {
+/** Where such a view is: pushed over a page of Settings, with Back to it, or a section of its own (Port Forwarding). */
+export type PhonePage = { back: string; onBack(): void } | { root: true };
+
+export function usePhonePage(): PhonePage | null {
   return useContext(PhonePageContext);
 }
 
 /**
- * Such a view's page: Back, its name and its +, the search (the list's
+ * Such a view's page: Back (or, for a section, its large title), its name and its +, the search (the list's
  * query in the store, as on the desktop), and the rows; or, with one picked,
  * its details on a page of their own with Back to the list.
  */
@@ -246,7 +346,7 @@ export function PhoneListPage({
   detail,
   children,
 }: {
-  page: { back: string; onBack(): void };
+  page: PhonePage;
   title: string;
   action?: { label: string; onClick(): void };
   search?: string;
@@ -260,6 +360,16 @@ export function PhoneListPage({
       <>
         <PhoneNav back={title} onBack={detail.onBack} title={<PhoneNavTitle>{detail.title}</PhoneNavTitle>} />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-(--safe-bottom)">{detail.content}</div>
+      </>
+    );
+  }
+  if ("root" in page) {
+    return (
+      <>
+        <PhoneHead title={title} action={action}>
+          {search && <PhoneSearch value={query} label={search} onChange={setQuery} />}
+        </PhoneHead>
+        <PhoneBody label={title}>{children}</PhoneBody>
       </>
     );
   }

@@ -1,6 +1,9 @@
 // Snippets on a phone: the list, a snippet on a page of its own with Run,
-// and from a session the picker that types one into it.
+// and from a session the picker that types one into it. A long press on a
+// row lists what can be done with the snippet; a swipe to the left shows
+// Edit and Delete.
 
+import { Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,7 +17,7 @@ import { useContextMenu } from "../../components/ContextMenu";
 import { RunSheet, SnippetDetails, SnippetSheet, snippetActions, snippetMenu } from "../SnippetsView";
 import { firstLine } from "../TerminalView";
 import { runPlan } from "../snippets";
-import { PhoneBody, PhoneEmpty, PhoneHead, PhoneNav, PhoneNavTitle, PhoneRow, PhoneSearch, matches } from "./parts";
+import { PhoneBody, PhoneEmpty, PhoneHead, PhoneNav, PhoneNavTitle, PhoneRow, PhoneSearch, matches, swipeActions } from "./parts";
 
 /** The snippets that match `query`, by name. */
 export function shownSnippets(snippets: readonly Snippet[], query: string): Snippet[] {
@@ -136,6 +139,13 @@ export function PhoneSnippets() {
               onClick={() => setOpen(s.id)}
               more={{ label: t("snippets.editTitle", { name: s.name }), onClick: actionsOf(s).edit.run }}
               onLongPress={(at) => menu.open(s.name, at, snippetMenu(actionsOf(s)))}
+              swipe={{
+                name: s.name,
+                actions: swipeActions([
+                  { action: actionsOf(s).edit, icon: <Pencil aria-hidden size={20} />, label: t("phone.swipe.edit") },
+                  { action: actionsOf(s).remove, icon: <Trash2 aria-hidden size={20} />, label: t("phone.swipe.delete") },
+                ]),
+              }}
             />
           ))
         )}

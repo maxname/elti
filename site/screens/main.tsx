@@ -714,6 +714,17 @@ function phoneScreen(os: string) {
   document.body.append(bar);
 }
 
+/** Swipes the phone's row that has `text` in it to the left, as far as its actions are wide (src/lib/swipe.ts). */
+function swipeRow(text: string) {
+  const row = [...document.querySelectorAll<HTMLElement>(".phone-swipe")].find((r) => r.textContent?.includes(text));
+  if (!row) return;
+  const box = row.getBoundingClientRect();
+  const pointer = { bubbles: true, pointerId: 7, isPrimary: true, button: 0, pointerType: "touch", clientY: box.top + box.height / 2 };
+  row.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: box.right - 40 }));
+  for (const dx of [20, 120, 260]) row.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: box.right - 40 - dx }));
+  row.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: box.right - 300 }));
+}
+
 /** Clicks the button that says `name`, or is labelled so. */
 function press(name: string) {
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
@@ -1225,9 +1236,16 @@ async function main() {
       break;
     // ---- the phone (390 × 844) ----
     case "phone-hosts":
+    case "phone-hosts-swipe":
       store.openTerminal(HOSTS[1]);
       await wait(150);
       store.activate("home");
+      // A swipe to the left on a host: Edit, Files and Delete at the row's right edge.
+      if (scene === "phone-hosts-swipe") {
+        await until(() => Boolean(document.querySelector(".phone-swipe")));
+        swipeRow(HOSTS[2].label);
+        await wait(300);
+      }
       break;
     case "phone-host-search":
       await until(() => !!document.querySelector(".phone-search input"));
@@ -1299,6 +1317,22 @@ async function main() {
     case "phone-snippets":
       press(t("phone.snippets"));
       break;
+    // Port Forwarding is a section of the bar.
+    case "phone-forwards":
+    case "phone-forwards-android":
+    case "phone-forward-details":
+    case "phone-forward-editor":
+      press(t("phone.forwards"));
+      await wait(100);
+      if (scene === "phone-forward-details") {
+        await until(() => !!document.querySelector(".switch"));
+        press(t("forwards.theRule", { name: "Grafana" }));
+      }
+      if (scene === "phone-forward-editor") {
+        await until(() => !!document.querySelector(".switch"));
+        press(t("forwards.addLabel"));
+      }
+      break;
     case "phone-settings":
     case "phone-general":
     case "phone-terminal-settings":
@@ -1308,10 +1342,6 @@ async function main() {
     case "phone-vault":
     case "phone-keys":
     case "phone-knownHosts":
-    case "phone-forwards":
-    case "phone-forwards-android":
-    case "phone-forward-details":
-    case "phone-forward-editor":
       press(t("phone.settings"));
       await wait(100);
       if (scene === "phone-general") pressRow(t("settings.panes.general"));
@@ -1322,15 +1352,6 @@ async function main() {
       if (scene === "phone-vault") pressRow(t("settings.panes.vault"));
       if (scene === "phone-keys") pressRow(t("sidebar.keys"));
       if (scene === "phone-knownHosts") pressRow(t("sidebar.knownHosts"));
-      if (scene === "phone-forwards" || scene === "phone-forwards-android" || scene === "phone-forward-details" || scene === "phone-forward-editor") pressRow(t("sidebar.forwards"));
-      if (scene === "phone-forward-details") {
-        await until(() => !!document.querySelector(".switch"));
-        press(t("forwards.theRule", { name: "Grafana" }));
-      }
-      if (scene === "phone-forward-editor") {
-        await until(() => !!document.querySelector(".switch"));
-        press(t("forwards.addLabel"));
-      }
       break;
     // Help › Keyboard Shortcuts, over a session.
     case "shortcuts":

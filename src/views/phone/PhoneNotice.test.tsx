@@ -87,7 +87,7 @@ describe("the phone's strip", () => {
     expect(strip.closest("main")).toBeNull();
     expect(before(strip, bar())).toBe(true);
     expect(before(screen.getByText("the hosts"), strip)).toBe(true);
-    expect(within(bar()).getAllByRole("tab")).toHaveLength(4);
+    expect(within(bar()).getAllByRole("tab")).toHaveLength(5);
   });
 
   it("offers to try again what a change of the vault failed at, and tries it", async () => {

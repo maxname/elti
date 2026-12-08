@@ -3,8 +3,11 @@
 // colour, name, user@address and whether a session to it is open. A tap
 // connects, or goes back to the session already open; the info button
 // opens the host's settings as a page of its own; a long press brings up
-// everything that can be done with the host as a sheet.
+// everything that can be done with the host as a sheet, and a swipe to the
+// left the three asked for most: Edit, Files, Delete. What a connected host's
+// monitor says is a line of its own under all that, as wide as the row.
 
+import { Folder, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -17,7 +20,7 @@ import { allPanes, mutate, useStore } from "../../lib/store";
 import { MonitorLine, useHostMonitor } from "../hostMonitor";
 import { HostEditor } from "../HostEditor";
 import { duplicateHost, hostActions, hostMenu } from "../hostActions";
-import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneRow, PhoneSearch, PhoneState, matches } from "./parts";
+import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneRow, PhoneSearch, PhoneState, matches, swipeActions } from "./parts";
 
 /** Hosts outside every group come last, under "Ungrouped". */
 const LOOSE = "__ungrouped__";
@@ -113,12 +116,14 @@ export function PhoneHosts() {
               {group.hosts.map((host) => {
                 const live = liveness.get(host.id);
                 const sample = live === "connected" && !host.monitorOff && samples[host.id];
+                const actions = actionsOf(host);
                 return (
                   <PhoneRow
                     key={host.id}
                     lead={<HostMark color={hostColor(host)} size={12} />}
                     title={host.label}
-                    detail={<>{hostTarget(host)}{sample && <span className="block whitespace-normal"><MonitorLine sample={sample} /></span>}</>}
+                    detail={hostTarget(host)}
+                    below={sample ? <MonitorLine sample={sample} compact /> : undefined}
                     trail={
                       live === "connected" ? (
                         <PhoneState tone="good">{t("terminal.state.connected")}</PhoneState>
@@ -133,9 +138,17 @@ export function PhoneHosts() {
                       ) : undefined
                     }
                     label={t("phone.hostList.connect", { host: host.label })}
-                    onClick={actionsOf(host).connect.run}
-                    more={{ label: t("phone.hostList.settings", { host: host.label }), onClick: actionsOf(host).edit.run }}
-                    onLongPress={(at) => menu.open(host.label, at, hostMenu(actionsOf(host)))}
+                    onClick={actions.connect.run}
+                    more={{ label: t("phone.hostList.settings", { host: host.label }), onClick: actions.edit.run }}
+                    onLongPress={(at) => menu.open(host.label, at, hostMenu(actions))}
+                    swipe={{
+                      name: host.label,
+                      actions: swipeActions([
+                        { action: actions.edit, icon: <Pencil aria-hidden size={20} />, label: t("phone.swipe.edit") },
+                        { action: actions.files, icon: <Folder aria-hidden size={20} />, label: t("phone.swipe.files") },
+                        { action: actions.remove, icon: <Trash2 aria-hidden size={20} />, label: t("phone.swipe.delete") },
+                      ]),
+                    }}
                   />
                 );
               })}

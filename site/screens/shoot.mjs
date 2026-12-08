@@ -80,6 +80,8 @@ const SCENES = {
   "settings-sync-start": SETTINGS,
   ...(process.env.ELTI_ACCOUNT === "1" ? { "settings-team": SETTINGS, "team-hosts": MAIN } : {}),
   "phone-hosts": PHONE,
+  "phone-hosts-swipe": PHONE,
+  "phone-forwards": PHONE,
   "phone-hostEditor": PHONE,
   "phone-snippets": PHONE,
   "phone-terminal": PHONE,

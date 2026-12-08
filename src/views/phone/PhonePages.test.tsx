@@ -196,6 +196,24 @@ describe("hosts on a phone", () => {
     expect(openTerminal).not.toHaveBeenCalled();
   });
 
+  it("say what a connected host's monitor measured in a line of its own under the name and the state, as wide as the row", async () => {
+    vi.spyOn(api, "hostMonitor").mockResolvedValue({ load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 });
+    const pane = { ...newPane("p-web", HOSTS[0], null), status: "open" as const };
+    useStore.setState({ tabs: [singlePaneTab(pane)] });
+    render(<PhoneHosts />);
+    const disk = await screen.findByText(/Disk 93/);
+    const row = screen.getByRole("button", { name: "Connect to web-prod-1" });
+    const line = disk.closest("[title]")!;
+    expect(row).toContainElement(line as HTMLElement);
+    // Not in the narrow column beside "Connected", where it broke a word at a time.
+    expect(line.closest(".phone-row-detail")).toBeNull();
+    const top = within(row).getByText("Connected").closest(".phone-row-title, .flex.items-center.gap-3");
+    expect(top).not.toContainElement(line as HTMLElement);
+    expect(disk).toHaveClass("whitespace-nowrap", "text-warn");
+    // A host with no session open has no such line.
+    expect(within(screen.getByRole("button", { name: "Connect to db-prod" })).queryByText(/Disk/)).toBeNull();
+  });
+
   it("narrow to the search", () => {
     render(<PhoneHosts />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search hosts" }), { target: { value: "nothing" } });
@@ -326,6 +344,21 @@ describe("environments on Android", () => {
     expect(phone.getByText(/su, apt and sudo are not/)).toBeInTheDocument();
     fireEvent.click(phone.getByRole("button", { name: "Open sh" }));
     expect(openEnvironment).toHaveBeenCalledWith("sh");
+    // A found profile is hidden, not deleted: a swipe to the left shows Edit and Hide, and a long press the rest.
+    const row = phone.getByRole("button", { name: "Open sh" }).closest<HTMLElement>(".phone-swipe")!;
+    expect([...row.querySelectorAll(".phone-swipe-action")].map((button) => button.textContent)).toEqual(["Edit", "Hide"]);
+    const hide = vi.spyOn(api, "profileHide").mockResolvedValue(undefined as never);
+    fireEvent.click(within(row).getByRole("button", { name: "sh: Hide" }));
+    expect(hide).toHaveBeenCalledWith("sh", "android-sh", true);
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row.querySelector(".phone-row")!, { clientX: 100, clientY: 200, pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(row.querySelector(".phone-row")!);
+    fireEvent.click(row.querySelector(".phone-row")!);
+    vi.useRealTimers();
+    // No Split Right on a phone: a session there is a page.
+    expect(within(screen.getByRole("menu", { name: "sh" })).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open", "Edit…", "Hide", "Cancel"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cancel" }));
     // Its details on a page of their own, with Back.
     fireEvent.click(phone.getByRole("button", { name: "Details of sh" }));
     expect(screen.getByRole("button", { name: "Back to Environments" })).toBeInTheDocument();

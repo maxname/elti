@@ -67,3 +67,18 @@ it("colours only the disk reading when disk usage exceeds 90 percent", () => {
   expect(container.firstElementChild).toHaveTextContent("Disk —");
   expect(container.querySelector(".text-warn")).toBeNull();
 });
+
+it("is short on a phone: no uptime, each figure whole, and a break only between figures", () => {
+  const { container } = render(<MonitorLine sample={sample} compact />);
+  const line = container.firstElementChild!;
+  // The uptime is not shown, but the line still says it to whoever asks for all of it.
+  expect(line.textContent).not.toContain("Up ");
+  expect(line.getAttribute("title")).toContain("Up ");
+  // Every figure in a box that does not break, with a plain space between them to break at.
+  const figures = [...line.children];
+  expect(figures.map((figure) => figure.textContent)).toEqual([expect.stringMatching(/^Load .+ ·$/), expect.stringMatching(/^RAM .+ ·$/), expect.stringMatching(/^⚠ Disk /)]);
+  for (const figure of figures) expect(figure).toHaveClass("whitespace-nowrap");
+  expect([...line.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent)).toEqual([" ", " "]);
+  // The disk alone is in the warning's colour.
+  expect(figures.map((figure) => figure.classList.contains("text-warn"))).toEqual([false, false, true]);
+});

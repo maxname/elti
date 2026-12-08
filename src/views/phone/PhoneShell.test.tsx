@@ -9,10 +9,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../App";
-import { type AppInfo, DEFAULT_SETTINGS, type Vault, type VaultLock } from "../../lib/api";
+import { type AppInfo, type CoreError, DEFAULT_SETTINGS, type Vault, type VaultLock } from "../../lib/api";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { useLock } from "../../lib/lock";
-import { HOME, type Tab, newPane, singlePaneTab, useStore } from "../../lib/store";
+
+import { HOME, type Tab, newPane, showInKnownHosts, singlePaneTab, useStore } from "../../lib/store";
 
 // Android's back button, pressed by the test.
 const backButton = vi.hoisted(() => ({ press: null as null | (() => void) }));
@@ -106,14 +107,14 @@ afterEach(() => {
 const sections = () => within(screen.getByRole("tablist", { name: "Sections" }));
 
 describe("the phone shell", () => {
-  it("is what an iPhone gets: the four sections, Environments with the hosts' containers, and no tab strip", async () => {
+  it("is what an iPhone gets: the five sections, Environments with the hosts' containers, and no tab strip", async () => {
     render(<App />);
     await screen.findByText("the hosts");
     expect(
       sections()
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Hosts", "Environments", "Snippets", "Settings"]);
+    ).toEqual(["Hosts", "Environments", "Snippets", "Forwarding", "Settings"]);
     expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     // Nor the desktop's sidebar.
     expect(screen.queryByText("Known Hosts")).toBeNull();
@@ -128,7 +129,7 @@ describe("the phone shell", () => {
       sections()
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Hosts", "Snippets", "Settings"]);
+    ).toEqual(["Hosts", "Snippets", "Forwarding", "Settings"]);
   });
 
   it("has Environments on Android", async () => {
@@ -139,7 +140,7 @@ describe("the phone shell", () => {
       sections()
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Hosts", "Environments", "Snippets", "Settings"]);
+    ).toEqual(["Hosts", "Environments", "Snippets", "Forwarding", "Settings"]);
     fireEvent.click(sections().getByRole("tab", { name: "Environments" }));
     expect(await screen.findByText("the environments")).toBeInTheDocument();
     expect(useStore.getState().section).toBe("environments");
@@ -168,7 +169,63 @@ describe("the phone shell", () => {
     expect(screen.getByText("terminal settings")).toBeInTheDocument();
     fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
     expect(screen.queryByText("terminal settings")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Port Forwarding/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Known Hosts/ })).toBeInTheDocument();
+  });
+
+  it("has Port Forwarding as a section of the bar, and in Settings everything about the vault under Vault", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    fireEvent.click(sections().getByRole("tab", { name: "Forwarding" }));
+    expect(screen.getByText("the rules")).toBeInTheDocument();
+    expect(sections().getByRole("tab", { name: "Forwarding" })).toHaveAttribute("aria-selected", "true");
+    expect(useStore.getState().section).toBe("forwards");
+
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    expect(screen.queryByText("the rules")).toBeNull();
+    // Vault's rows come after its heading, the app's before it; no Port Forwarding among them.
+    const list = screen.getByRole("list", { name: "Settings" });
+    expect(
+      [...list.children].map((child) => (child.getAttribute("role") === "presentation" ? `[${child.textContent}]` : child.querySelector(".phone-row-title")?.textContent)),
+    ).toEqual(["[Elti]", "General", "Terminal", "Connections", "Message History", "[Vault]", "Vault", "Keys", "Known Hosts", "Host Sources", "Sync"]);
+  });
+
+  it("comes to the section asked for from elsewhere: Port Forwarding, and Known Hosts as its page of Settings", async () => {
+    render(<App />);
+    await screen.findByText("the hosts");
+    // The palette's Go to Port Forwarding, a rule saved from a pod.
+    act(() => useStore.getState().setSection("forwards"));
+    expect(screen.getByText("the rules")).toBeInTheDocument();
+    expect(sections().getByRole("tab", { name: "Forwarding" })).toHaveAttribute("aria-selected", "true");
+
+    // An error's Show in Known Hosts: the page of Settings, narrowed to the host.
+    act(() => showInKnownHosts({ code: "hostKeyChanged", args: { host: "web-01" } } as unknown as CoreError));
+    expect(sections().getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("the known hosts")).toBeInTheDocument();
+
+    // And back to a section by its tab; what was searched for does not follow.
+    fireEvent.click(sections().getByRole("tab", { name: "Forwarding" }));
+    expect(screen.getByText("the rules")).toBeInTheDocument();
+    expect(useStore.getState().query).toBe("");
+    // Settings from its tab is its list again, not the page it was sent to.
+    fireEvent.click(sections().getByRole("tab", { name: "Settings" }));
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByText("the known hosts")).toBeNull();
+  });
+
+  it("goes back from Port Forwarding to Hosts with Android's Back, and a session opened from it comes back to it", async () => {
+    answers.app_info = info("android");
+    render(<App />);
+    await screen.findByText("the hosts");
+    await waitFor(() => expect(backButton.press).not.toBeNull());
+    fireEvent.click(sections().getByRole("tab", { name: "Forwarding" }));
+    const tab = singlePaneTab({ ...newPane("t-web", null, null), hostId: "h-web", title: "web-01" });
+    act(() => useStore.setState({ tabs: [tab], activeTab: tab.id }));
+    expect(screen.queryByRole("tablist", { name: "Sections" })).toBeNull();
+    act(() => backButton.press?.());
+    expect(sections().getByRole("tab", { name: "Forwarding" })).toHaveAttribute("aria-selected", "true");
+    act(() => backButton.press?.());
+    expect(sections().getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    expect(asked).not.toContain("phone_to_background");
   });
 
   it("goes to Settings when asked from elsewhere", async () => {
@@ -320,7 +377,7 @@ describe("the phone shell", () => {
     answers.app_info = info("macos");
     render(<App />);
     await screen.findByText("the hosts");
-    expect(sections().getAllByRole("tab")).toHaveLength(4);
+    expect(sections().getAllByRole("tab")).toHaveLength(5);
   });
 
   it("is not what a desktop window gets", async () => {
