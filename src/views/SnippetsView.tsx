@@ -163,8 +163,14 @@ export function SnippetsView() {
             ids={ids}
             selected={selected}
             onSelect={setSelected}
-            onActivate={(id) => start(byId(id))}
-            onDelete={(id) => setDeleting(byId(id))}
+            onActivate={(id) => {
+              const target = byId(id);
+              if (target) actionsOf(target).run.run();
+            }}
+            onDelete={(id) => {
+              const target = byId(id);
+              if (target) actionsOf(target).remove.run();
+            }}
             onMenu={(id, at, keyboard) => {
               const target = byId(id);
               if (target) menu.open(target.name, at, snippetMenu(actionsOf(target)), keyboard);
