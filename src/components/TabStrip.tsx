@@ -21,6 +21,9 @@ import { HOME, type Tab, type TerminalTab, focusedPane, paneTitle, panesInOrder,
 import { onTabMoved } from "../lib/tabKeys";
 import { type ProgramKind, SEPARATOR } from "../lib/tabName";
 import { DRAG_SLOP, TAB_MIN_WIDTH, TAB_SEARCH_FROM, matching, overflowOf, placeAt, scrollPage, scrollToShow } from "../lib/tabStrip";
+import { type MenuPlace, isMenuKey } from "../lib/contextMenu";
+import { tabMenu } from "../lib/tabActions";
+import { pointOf, useContextMenu } from "./ContextMenu";
 import { BLUR_GRACE_MS, ProfileMark, ProfileMenu } from "./ProfileMenu";
 import { ProgramIcon, TabName, nameLines, paneName, usePaneName } from "./terminal/paneName";
 import { AppMark, HostMark, cx } from "./ui";
@@ -100,7 +103,24 @@ interface Dragging {
 }
 
 /** A tab in the strip: its button, and the close button that shows on the active one and under the pointer. */
-function TabItem({ tab, active, label, title, drag, children }: { tab: Tab; active: boolean; label: string; title: string; drag: Dragging; children: ReactNode }) {
+function TabItem({
+  tab,
+  active,
+  label,
+  title,
+  drag,
+  onMenu,
+  children,
+}: {
+  tab: Tab;
+  active: boolean;
+  label: string;
+  title: string;
+  drag: Dragging;
+  /** The tab's context menu is asked for: by a right click, or by the menu key or Shift+F10 on the tab. */
+  onMenu(tab: Tab, label: string, at: MenuPlace, keyboard: boolean): void;
+  children: ReactNode;
+}) {
   const activate = useStore((s) => s.activate);
   const closeTab = useStore((s) => s.requestCloseTab);
   const bell = useStore((s) => s.bells[tab.id] !== undefined);
@@ -108,10 +128,20 @@ function TabItem({ tab, active, label, title, drag, children }: { tab: Tab; acti
   const unsaved = tab.kind === "terminal" && tab.panes.some(unsavedHost);
   const status = unsaved ? t("terminal.quick.unsaved") : undefined;
   return (
-    <div data-tab-id={tab.id} className={cx("tab", active && "tab-active", bell && "tab-bell", drag.id === tab.id && "tab-dragging")}>
+    <div
+      data-tab-id={tab.id}
+      className={cx("tab", active && "tab-active", bell && "tab-bell", drag.id === tab.id && "tab-dragging")}
+      onContextMenu={(event) => onMenu(tab, label, pointOf(event), false)}
+    >
       <button
         type="button"
         aria-current={active ? "page" : undefined}
+        aria-haspopup="menu"
+        onKeyDown={(event) => {
+          if (!isMenuKey(event)) return;
+          event.preventDefault();
+          onMenu(tab, label, event.currentTarget, true);
+        }}
         aria-label={status ? `${label} · ${status}` : label}
         title={status ? `${title}\n${status}` : title}
         className="tab-button"
@@ -135,12 +165,12 @@ function TabItem({ tab, active, label, title, drag, children }: { tab: Tab; acti
 }
 
 /** A terminal tab of one pane: named after what runs in it, where (ui-rules, "Terminal tab names"). */
-function PaneTab({ tab, active, os, drag }: { tab: TerminalTab; active: boolean; os: Os; drag: Dragging }) {
+function PaneTab({ tab, active, os, drag, onMenu }: { tab: TerminalTab; active: boolean; os: Os; drag: Dragging; onMenu(tab: Tab, label: string, at: MenuPlace, keyboard: boolean): void }) {
   const pane = focusedPane(tab);
   const parts = usePaneName(pane);
   const label = [parts.mains[0], ...parts.secondary].join(SEPARATOR);
   return (
-    <TabItem tab={tab} active={active} label={label} title={nameLines(parts, tabTarget(tab, os))} drag={drag}>
+    <TabItem tab={tab} active={active} label={label} title={nameLines(parts, tabTarget(tab, os))} drag={drag} onMenu={onMenu}>
       <TabMark tab={tab} active={active} kind={parts.kind} />
       <TabName parts={parts} />
     </TabItem>
@@ -181,6 +211,9 @@ export function TabStrip() {
   const mac = os === "macos";
   const { t } = useTranslation();
   const count = tabs.length + 1;
+  const tabMenuOf = useContextMenu();
+  const openMenu = (tab: Tab, label: string, at: MenuPlace, keyboard: boolean) =>
+    tabMenuOf.open(t("contextMenu.tab", { name: label }), at, tabMenu(tab.id, mac), keyboard);
 
   useEffect(() => onTabMoved((id) => setSaid(placeSaid(id))), []);
 
@@ -333,10 +366,10 @@ export function TabStrip() {
         </div>
         {tabs.map((tab) => {
           const active = tab.id === activeTab;
-          if (tab.kind === "terminal" && tab.panes.length === 1) return <PaneTab key={tab.id} tab={tab} active={active} os={os} drag={drag} />;
+          if (tab.kind === "terminal" && tab.panes.length === 1) return <PaneTab key={tab.id} tab={tab} active={active} os={os} drag={drag} onMenu={openMenu} />;
           const label = tabLabel(tab);
           return (
-            <TabItem key={tab.id} tab={tab} active={active} label={label} title={`${label} (${tabTarget(tab, os)})`} drag={drag}>
+            <TabItem key={tab.id} tab={tab} active={active} label={label} title={`${label} (${tabTarget(tab, os)})`} drag={drag} onMenu={openMenu}>
               <TabMark tab={tab} active={active} />
               <span className="truncate">{label}</span>
             </TabItem>
@@ -378,6 +411,7 @@ export function TabStrip() {
       )}
       {menu && <ProfileMenu anchor={plus} onClose={closeMenu} />}
       {list && <TabList anchor={all} onClose={closeList} />}
+      {tabMenuOf.element}
       <span id="tabs-reorder-hint" hidden>
         {t("tabs.reorderHint", { keys: moveKeys })}
       </span>

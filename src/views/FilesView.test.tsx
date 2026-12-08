@@ -1134,3 +1134,100 @@ describe("line comparison", () => {
     expect(result.rows.at(-1)?.left?.number).toBe(2600);
   });
 });
+
+describe("the context menu of files", () => {
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+  const rowOf = (grid: HTMLElement, name: string) => within(grid).getByText(name).closest("[data-row]") as HTMLElement;
+  const picked = (grid: HTMLElement) => [...grid.querySelectorAll('[aria-selected="true"]')].map((row) => row.getAttribute("data-row")?.split("/").pop());
+
+  it("of a file on the host: what the toolbar does with it, and a right click selects it", async () => {
+    const { remote } = await open();
+    expect(fireEvent.contextMenu(rowOf(remote, "RELEASE"), { clientX: 700, clientY: 200 })).toBe(false);
+    expect(picked(remote)).toEqual(["RELEASE"]);
+    expect(screen.getByRole("menu", { name: "RELEASE" })).toBeInTheDocument();
+    expect(items()).toEqual(["Open in Editor", "Compare…", "Download", "Rename…", "Permissions…", "Copy Path", "New Folder…", "Refresh", "Delete…"]);
+
+    // Download goes the way the button under the list goes.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Download" }));
+    await waitFor(() => expect(downloads.map((d) => d.remotePath)).toEqual([`${REMOTE}/RELEASE`]));
+    fireEvent.click(screen.getByRole("button", { name: "Download 1 Item" }));
+    await waitFor(() => expect(downloads).toHaveLength(2));
+  });
+
+  it("renames and deletes through the same sheets as the toolbar, and opens the editor", async () => {
+    const { remote } = await open();
+    fireEvent.contextMenu(rowOf(remote, "RELEASE"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    const rename = await screen.findByRole("dialog");
+    expect(within(rename).getByDisplayValue("RELEASE")).toBeInTheDocument();
+    fireEvent.click(within(rename).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.contextMenu(rowOf(remote, "RELEASE"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    const confirm = await screen.findByRole("dialog");
+    expect(confirm).toHaveTextContent("RELEASE");
+    fireEvent.click(within(confirm).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.contextMenu(rowOf(remote, "RELEASE"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in Editor" }));
+    await waitFor(() => expect(editEvents).not.toBeNull());
+  });
+
+  it("of a folder: Open goes into it; of this computer's files: only what can be done here", async () => {
+    const { local, remote } = await open();
+    fireEvent.contextMenu(rowOf(local, "README.md"));
+    expect(items()).toEqual(["Upload", "Copy Path", "Refresh"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(uploads).toEqual([]);
+
+    fireEvent.contextMenu(rowOf(remote, "migrations"));
+    expect(items()).toEqual(["Open↵", "Download", "Rename…", "Permissions…", "Copy Path", "New Folder…", "Refresh", "Delete…"]);
+    remoteFiles = [];
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    await waitFor(() => expect(within(remote).queryByText("RELEASE")).toBeNull());
+  });
+
+  it("keeps a selection of several when one of them is clicked, and counts them", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const { remote } = await open();
+    fireEvent.mouseDown(rowOf(remote, "config.production.toml"));
+    fireEvent.mouseDown(rowOf(remote, "RELEASE"), { metaKey: true });
+    fireEvent.contextMenu(rowOf(remote, "RELEASE"));
+    expect(picked(remote)).toEqual(["config.production.toml", "RELEASE"]);
+    expect(screen.getByRole("menu", { name: "2 selected items" })).toBeInTheDocument();
+    expect(items()).toEqual(["Download 2 Items", "Copy 2 Paths", "New Folder…", "Refresh", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy 2 Paths" }));
+    await act(async () => {});
+    expect(writeText).toHaveBeenCalledWith(`${REMOTE}/config.production.toml\n${REMOTE}/RELEASE`);
+    expect(useStore.getState().notice?.text).toBe("2 paths copied.");
+
+    // A right click outside the selection selects that row alone.
+    fireEvent.contextMenu(rowOf(remote, "assets"));
+    expect(picked(remote)).toEqual(["assets"]);
+  });
+
+  it("of the folder itself, on the empty part of the list; and from the keyboard", async () => {
+    const { local, remote } = await open();
+    fireEvent.contextMenu(remote.querySelector(".filler")!);
+    expect(screen.getByRole("menu", { name: `Folder ${REMOTE}` })).toBeInTheDocument();
+    expect(items()).toEqual(["New Folder…", "Refresh"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New Folder…" }));
+    const sheet = await screen.findByRole("dialog", { name: "New Folder" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.mouseDown(rowOf(local, "CHANGELOG.md"));
+    local.focus();
+    fireEvent.keyDown(local, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menu", { name: "CHANGELOG.md" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Upload" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await waitFor(() => expect(uploads.map((u) => u.localPath)).toEqual([`${LOCAL}/CHANGELOG.md`]));
+    expect(local).toHaveFocus();
+
+    // A header keeps the system's menu.
+    expect(fireEvent.contextMenu(within(remote).getAllByRole("columnheader")[0])).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});

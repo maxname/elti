@@ -50,6 +50,10 @@ The title bar of the Files tab has **New folder**, **Rename**, **Permissions**, 
 
 **Permissions** shows who can read, write and run a file (for a folder, open it) as checkboxes for the owner, the group and others, or **As a number** such as `644`. **Delete** asks first, and deletes folders with everything inside.
 
+### The menu of a file
+
+A right click on a file or folder opens a menu with what the toolbar and the buttons under the panes do. On the server: **Open** (a folder), **Open in Editor** and **Compare…** (a file), **Download**, **Rename…**, **Permissions…**, **Copy Path**, **New Folder…**, **Refresh** and **Delete…**. On this computer: **Open**, **Upload**, **Copy Path** and **Refresh**. A right click on an item outside the selection selects it alone; on one of several selected items the menu is of them all (**Download 3 Items**, **Copy 3 Paths**, one path to a line). On the empty part of a list the menu is of the folder itself. <kbd>⇧</kbd> <kbd>F10</kbd> opens the menu from the keyboard.
+
 ## Editing a remote file
 
 On desktop, select a regular file in the server pane and choose **Open in Editor** in the title bar. Elti downloads a private working copy and uploads it after each save. **File Tools** lets you choose the system’s default app for text files, VS Code, Zed, Sublime Text or a custom command. The watcher follows the working copy even if you browse to another folder.

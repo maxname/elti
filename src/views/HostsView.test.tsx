@@ -416,3 +416,134 @@ describe("the source of an imported host, in the inspector", () => {
     expect(inspector.queryByRole("button", { name: "Lab cluster" })).toBeNull();
   });
 });
+
+describe("HostsView: the context menu of a host", () => {
+  let overlay: HTMLElement;
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    useStore.setState({ info: INFO, inspectorOpen: true, sidebarOpen: false, hostFilter: { kind: "all" }, query: "", tabs: [], activeTab: "home", notice: null });
+    setVault({ hosts: [host("web-01", null), host("db-primary", null)] });
+    // Sheets are put in the window's overlay layer.
+    overlay = document.body.appendChild(Object.assign(document.createElement("div"), { id: "overlay" }));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  });
+  afterEach(() => overlay.remove());
+
+  const rowOf = (label: string) => screen.getAllByRole("row").find((row) => row.getAttribute("data-row") === `h-${label}`) as HTMLElement;
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+  const opened = () => useStore.getState().tabs.map((tab) => `${tab.kind}:${tab.kind === "terminal" ? tab.panes[0].hostId : tab.kind === "files" ? tab.hostId : ""}`);
+
+  it("opens on a right click on a row, which it selects, with the inspector's actions", () => {
+    renderHosts();
+    expect(fireEvent.contextMenu(rowOf("db-primary"), { clientX: 300, clientY: 200 })).toBe(false);
+    expect(rowOf("db-primary")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("menu", { name: "db-primary" })).toBeInTheDocument();
+    expect(items()).toEqual(["Connect↵", "Open Files", "Edit…", "Copy Address", "Delete…"]);
+    // The inspector shows the same host.
+    expect(within(screen.getByRole("complementary")).getByRole("heading", { name: "db-primary" })).toBeInTheDocument();
+  });
+
+  it("does what the inspector's buttons do: Connect, Open Files, Edit…", () => {
+    renderHosts();
+    const inspector = () => within(screen.getByRole("complementary"));
+
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Connect" }));
+    fireEvent.mouseDown(rowOf("web-01"));
+    fireEvent.click(inspector().getByRole("button", { name: /^Connect/ }));
+    expect(opened()).toEqual(["terminal:h-web-01", "terminal:h-web-01"]);
+
+    act(() => useStore.setState({ tabs: [], activeTab: "home" }));
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open Files" }));
+    expect(opened()).toEqual(["files:h-web-01"]);
+    act(() => useStore.setState({ tabs: [], activeTab: "home" }));
+    fireEvent.click(inspector().getByRole("button", { name: "Files" }));
+    expect(opened()).toEqual(["files:h-web-01"]);
+
+    act(() => useStore.setState({ tabs: [], activeTab: "home" }));
+    fireEvent.contextMenu(rowOf("db-primary"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByDisplayValue("db-primary")).toBeInTheDocument();
+  });
+
+  it("asks before deleting, as the Delete key does", () => {
+    renderHosts();
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("web-01");
+    expect(useStore.getState().vault.hosts).toHaveLength(2);
+  });
+
+  it("copies user@address, and says so; says so too when the clipboard is refused", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    renderHosts();
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Address" }));
+    await settle();
+    expect(writeText).toHaveBeenCalledWith("deploy@web-01.example.net");
+    expect(useStore.getState().notice?.text).toBe("Address copied.");
+
+    writeText.mockRejectedValueOnce(new Error("no"));
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Address" }));
+    await settle();
+    expect(useStore.getState().notice).toMatchObject({ text: "Elti could not write to the clipboard.", tone: "error" });
+  });
+
+  it("opens at the selected row with the menu key and with Shift+F10, on the first action", () => {
+    renderHosts();
+    const list = screen.getByRole("table", { name: "Hosts" });
+    // Nothing selected: nothing to open a menu of.
+    fireEvent.keyDown(list, { key: "ContextMenu" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.mouseDown(rowOf("db-primary"));
+    list.focus();
+    fireEvent.keyDown(list, { key: "ContextMenu" });
+    expect(screen.getByRole("menu", { name: "db-primary" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Connect" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    // The keyboard is back in the list, and nothing was done.
+    expect(list).toHaveFocus();
+    expect(opened()).toEqual([]);
+
+    fireEvent.keyDown(list, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menu", { name: "db-primary" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(opened()).toEqual(["terminal:h-db-primary"]);
+  });
+
+  it("closes on a click elsewhere, and opens none on the empty part of the list or on the header", () => {
+    renderHosts();
+    fireEvent.contextMenu(rowOf("web-01"));
+    fireEvent.pointerDown(screen.getByRole("complementary"));
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.contextMenu(document.querySelector(".filler")!);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(screen.getAllByRole("columnheader")[0]);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("leaves Open Files out for a host that is not reached over SSH", () => {
+    setVault({ hosts: [{ ...host("switch", null), transport: { kind: "telnet" } } as Host] });
+    renderHosts();
+    fireEvent.contextMenu(rowOf("switch"));
+    expect(items()).toEqual(["Connect↵", "Edit…", "Copy Address", "Delete…"]);
+  });
+
+  it("shows a very long name whole to a screen reader, and speaks the language", async () => {
+    const long = "a-very-long-host-name-".repeat(12);
+    setVault({ hosts: [host(long, null)] });
+    await i18n.changeLanguage("ru");
+    renderHosts();
+    fireEvent.contextMenu(rowOf(long));
+    expect(screen.getByRole("menu", { name: long })).toBeInTheDocument();
+    expect(items()).toEqual(["Подключиться↵", "Открыть файлы", "Изменить…", "Скопировать адрес", "Удалить…"]);
+    await i18n.changeLanguage("en");
+  });
+});

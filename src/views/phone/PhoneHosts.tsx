@@ -2,11 +2,13 @@
 // search, the hosts in their groups with a count each, and on every row its
 // colour, name, user@address and whether a session to it is open. A tap
 // connects, or goes back to the session already open; the info button
-// opens the host's settings as a page of its own.
+// opens the host's settings as a page of its own; a long press brings up
+// everything that can be done with the host as a sheet.
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useContextMenu } from "../../components/ContextMenu";
 import { Button, Confirm, HostMark } from "../../components/ui";
 import { type Host, type Id, api } from "../../lib/api";
 import { hostColor } from "../../lib/colors";
@@ -14,6 +16,7 @@ import { hostTarget } from "../../lib/format";
 import { allPanes, mutate, useStore } from "../../lib/store";
 import { MonitorLine, useHostMonitor } from "../hostMonitor";
 import { HostEditor } from "../HostEditor";
+import { hostActions, hostMenu } from "../hostActions";
 import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneRow, PhoneSearch, PhoneState, matches } from "./parts";
 
 /** Hosts outside every group come last, under "Ungrouped". */
@@ -73,8 +76,19 @@ export function PhoneHosts() {
     else openTerminal(host);
   };
 
+  // The same actions as on a computer; a tap connects, the (i) edits, a long press lists them all.
+  const menu = useContextMenu();
+  const copyAddress = (host: Host) =>
+    void navigator.clipboard.writeText(hostTarget(host)).then(
+      () => useStore.getState().notify(t("contextMenu.addressCopied")),
+      () => useStore.getState().notify(t("contextMenu.notCopied"), "error"),
+    );
+  const actionsOf = (host: Host) =>
+    hostActions(host, { connect, files: (h) => useStore.getState().openFiles(h), edit: setEditing, remove: setDeleting, copyAddress });
+
   return (
     <>
+      {menu.element}
       <PhoneHead title={t("hosts.title")} action={{ label: t("hosts.addLabel"), onClick: () => setEditing("new") }}>
         {vault.hosts.length > 0 && <PhoneSearch value={query} label={t("hosts.search")} onChange={setQuery} />}
       </PhoneHead>
@@ -119,8 +133,9 @@ export function PhoneHosts() {
                       ) : undefined
                     }
                     label={t("phone.hostList.connect", { host: host.label })}
-                    onClick={() => connect(host)}
-                    more={{ label: t("phone.hostList.settings", { host: host.label }), onClick: () => setEditing(host) }}
+                    onClick={actionsOf(host).connect.run}
+                    more={{ label: t("phone.hostList.settings", { host: host.label }), onClick: actionsOf(host).edit.run }}
+                    onLongPress={(at) => menu.open(host.label, at, hostMenu(actionsOf(host)))}
                   />
                 );
               })}

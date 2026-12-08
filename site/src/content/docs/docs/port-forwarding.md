@@ -39,6 +39,8 @@ The switch at the start of each row starts and stops the rule; the details on th
 
 Rules can also be started and stopped from the command palette.
 
+A right click on a rule (or <kbd>⇧</kbd> <kbd>F10</kbd> on the selected one) opens its menu: **Start**, **Stop** or **Try Again**, whichever the rule's state calls for, then **Edit…**, **Duplicate** and **Delete…**.
+
 ## In the menu bar
 
 Elti puts its icon in the macOS menu bar, with the number of tunnels running beside it. A click on it opens a panel under it:

@@ -57,6 +57,7 @@ export function SessionPane({
   onPaste,
   onTyped,
   onFindResults,
+  onMenu,
 }: {
   pane: TerminalPane;
   /** Whether the tab has other panes: then this one has a header. */
@@ -76,6 +77,8 @@ export function SessionPane({
   /** What is typed here, when it goes to several panes. */
   onTyped?(data: string): void;
   onFindResults(results: FindResults): void;
+  /** The terminal's context menu is asked for, at the pointer. */
+  onMenu?(at: { x: number; y: number }): void;
 }) {
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === pane.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
@@ -331,7 +334,20 @@ export function SessionPane({
         <div className={cx("h-full", quiet && "opacity-90")}>
           {/* While the connection is being made there is nothing to show but a cursor. */}
           {/* Output from before a lost connection stays, dimmed, until a shell is back. */}
-          <div className={cx("h-full transition-opacity", (connecting || stopped) && "invisible", lost && "opacity-[0.62]")}>
+          <div
+            className={cx("h-full transition-opacity", (connecting || stopped) && "invisible", lost && "opacity-[0.62]")}
+            onContextMenu={
+              onMenu &&
+              ((event) => {
+                // The system's menu is kept away either way. A program that asked for the
+                // mouse gets the click itself; with Shift held, as for selecting there, the menu opens.
+                event.preventDefault();
+                if (control.current?.mouseTracking && !event.shiftKey) return;
+                focusPane(pane.id);
+                onMenu({ x: event.clientX, y: event.clientY });
+              })
+            }
+          >
             <Screen
               pane={pane}
               active={active && focused}

@@ -84,6 +84,10 @@ In the list, the **Jump host** column shows the way, and connecting shows each h
 
 Selecting a host shows its connection, how it signs in (key, password, the fingerprint of its trusted host key), its group, tags and whether agents may use it, its port forwarding rules, its tmux or screen sessions when it has them, and when it was last connected. **Connect**, **Files** and **Edit…** are at the top.
 
+### The menu of a host
+
+A right click on a host opens a menu with what the details offer: **Connect**, **Open Files**, **Edit…**, **Copy Address** (the `user@address` you would give to `ssh`) and **Delete…**. The click selects the host first, so the details and the menu are always of the same one. From the keyboard, <kbd>⇧</kbd> <kbd>F10</kbd> opens the menu at the selected host, and so does the menu key on Windows and Linux; the arrows move in it, <kbd>Return</kbd> chooses, <kbd>Esc</kbd> closes it. Every list in Elti has such a menu: snippets, keys, port forwarding rules, environments and files.
+
 ## Deleting a host
 
 **Delete Host…** in the editor removes the host, its saved password and its port forwarding rules from the vault. Keys stay.

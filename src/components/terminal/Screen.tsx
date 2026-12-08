@@ -42,6 +42,20 @@ export interface ScreenControl {
   assistantContext?(): { selection: string; lastError: string };
   /** Clears the screen and the scrollback. */
   clear(): void;
+  /** Copies what is selected, as the copy key does; nothing when nothing is. */
+  copy(): void;
+  /**
+   * Pastes what the clipboard holds, as the paste key does: the web view is
+   * asked to paste, and its paste goes the way of any other (asked about
+   * first when it would run several lines).
+   */
+  pasteClipboard(): void;
+  /** Selects everything: the screen and the scrollback. */
+  selectAll(): void;
+  /** Whether some of the output is selected. */
+  readonly hasSelection: boolean;
+  /** Whether the program in the shell asked for the mouse (vim, htop, tmux): clicks are then its own. */
+  readonly mouseTracking: boolean;
   /** Whether keystrokes go anywhere: a shell is open. */
   readonly open: boolean;
   /** Whether the shell takes a paste as text (bracketed paste) rather than running it line by line. */
@@ -76,6 +90,20 @@ export function lookOf(settings: Settings, scheme: Scheme, host?:string|null, pr
     scrollback: look.scrollback,
     macOptionIsMeta: look.optionIsMeta,
   };
+}
+
+/**
+ * Asks the web view to paste into what has the keyboard, as its own Paste
+ * would. Where it does (WebKitGTK, which lets a page do this but not read the
+ * clipboard), a paste event follows; where it does not, nothing happens and
+ * the caller's wait runs out.
+ */
+function askToPaste(): void {
+  try {
+    document.execCommand?.("paste");
+  } catch {
+    // Refused: the same as not pasting.
+  }
 }
 
 /** A line of Elti's own in the output, set apart from the shell's in yellow. */
@@ -350,15 +378,10 @@ export function Screen({
       },
       failed: () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error"),
     });
-    term.attachCustomKeyEventHandler((event) =>
-      terminalKey(event, mac, {
-        clear,
-        copy: () => {
-          if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
-        },
-        paste: pasting.pressed,
-      }),
-    );
+    const copy = () => {
+      if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+    };
+    term.attachCustomKeyEventHandler((event) => terminalKey(event, mac, { clear, copy, paste: pasting.pressed }));
 
     // A paste of several lines into a shell that would run them one by one
     // waits for a yes, and one that goes to several panes is pasted into
@@ -487,6 +510,22 @@ export function Screen({
       },
       assistantContext: () => ({ selection: term.getSelection(), lastError }),
       clear,
+      copy,
+      pasteClipboard: () => {
+        // The keyboard is in the screen, so that the web view pastes into it;
+        // from there on this is the paste key: the web view's paste event is
+        // waited for, and the clipboard read only if none comes (./keys.ts).
+        term.focus();
+        pasting.pressed();
+        askToPaste();
+      },
+      selectAll: () => term.selectAll(),
+      get hasSelection() {
+        return term.hasSelection();
+      },
+      get mouseTracking() {
+        return term.modes.mouseTrackingMode !== "none";
+      },
       get open() {
         return wire.current?.open ?? false;
       },

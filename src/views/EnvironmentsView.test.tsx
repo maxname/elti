@@ -369,3 +369,55 @@ describe("the Environments table sorted by a header", () => {
     expect(listed()).toEqual(["[This Mac]", "fish", "bash", "zsh", "[Custom]", "api dev"]);
   });
 });
+
+describe("the context menu of a profile", () => {
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+  it("lists what the inspector offers for a found shell, and does the same", async () => {
+    show();
+    await settle();
+    fireEvent.contextMenu(row("fish"), { clientX: 200, clientY: 150 });
+    expect(row("fish")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("menu", { name: "fish" })).toBeInTheDocument();
+    expect(items()).toEqual(["Open↵", "Open in a Split on the Right", "Edit…", "Use for ⌘T", "Hide"]);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Use for ⌘T" }));
+    expect(api.profileSetDefault).toHaveBeenCalledWith("p-fish");
+
+    fireEvent.contextMenu(row("fish"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    expect((useStore.getState().tabs.at(-1) as TerminalTab).panes[0]).toMatchObject({ profileId: "p-fish" });
+
+    act(() => useStore.setState({ activeTab: "home" }));
+    fireEvent.contextMenu(row("fish"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
+    expect(api.profileHide).toHaveBeenCalledWith("p-fish", "shell:/opt/homebrew/bin/fish", true);
+  });
+
+  it("offers Delete… for one's own profile and no Use for ⌘T for the default", async () => {
+    show();
+    await settle();
+    fireEvent.contextMenu(row("api dev"));
+    expect(items()).toEqual(["Open↵", "Open in a Split on the Right", "Edit…", "Use for ⌘T", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("api dev");
+    expect(api.profileDelete).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.contextMenu(row("zsh"));
+    expect(items()).toEqual(["Open↵", "Open in a Split on the Right", "Edit…", "Hide"]);
+  });
+
+  it("greys Open for a shell that is no longer found, and opens from the keyboard", async () => {
+    list.profiles[2] = profile({ id: "p-fish", name: "fish", missing: true });
+    show();
+    await settle();
+    const table = screen.getByRole("table", { name: "Environments" });
+    fireEvent.mouseDown(row("fish"));
+    fireEvent.keyDown(table, { key: "ContextMenu" });
+    expect(screen.getByRole("menuitem", { name: "Open" })).toHaveAttribute("aria-disabled", "true");
+    // The first action that can be chosen has the keyboard.
+    expect(screen.getByRole("menuitem", { name: "Edit…" })).toHaveFocus();
+    expect(items().at(-1)).toBe("Forget");
+  });
+});

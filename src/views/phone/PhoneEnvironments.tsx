@@ -115,6 +115,7 @@ export function PhoneEnvironments() {
               onOpen={() => openEnvironment(profile.id)}
               onSplit={() => openEnvironment(profile.id)}
               onEdit={() => setEditing(profile)}
+              onHide={() => void change(() => api.profileHide(profile.id, profile.foundKey, !profile.hidden))}
               onForget={() => setDeleting(profile)}
             />
           ) : (

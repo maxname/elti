@@ -3,7 +3,9 @@
 
 export type TerminalRequest =
   | { tabId: string; kind: "type"; script: string; run: boolean }
-  | { tabId: string; kind: "clear" };
+  | { tabId: string; kind: "clear" }
+  /** Split beside the pane with the keyboard, on the same host: what the split keys do. */
+  | { tabId: string; kind: "split"; direction: "right" | "down" };
 
 const EVENT = "elti:terminal";
 

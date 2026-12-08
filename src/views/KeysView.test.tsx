@@ -410,3 +410,60 @@ describe("SSH certificates", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("the context menu of a key", () => {
+  const INFO: AppInfo = {
+    version: "0.0.0",
+    capabilities: { os: "macos", localTerminal: true, sshAgent: true, sshConfigImport: true },
+    home: "/Users/pi",
+    vaultError: null,
+    systemLanguages: ["en-GB"],
+  };
+  const deploy = key({ id: "key-vault", name: "deploy-ed25519", algorithm: "ssh-ed25519", bits: null });
+  const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-row="${id}"]`)!;
+
+  beforeEach(() => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+    useStore.setState({ info: INFO, vault: vaultWith([deploy]), query: "", inspectorOpen: true, sidebarOpen: false });
+  });
+
+  it("lists what the inspector offers and does the same", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<KeysView />);
+    fireEvent.contextMenu(rowOf("key-vault"), { clientX: 100, clientY: 100 });
+    expect(screen.getByRole("menu", { name: "deploy-ed25519" })).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Install on Host…",
+      "Copy Public Key↵",
+      "Rename…",
+      "SSH certificate…",
+      "Export…",
+      "Delete…",
+    ]);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Public Key" }));
+    await act(async () => {});
+    expect(writeText).toHaveBeenCalledWith(deploy.publicKey);
+
+    fireEvent.contextMenu(rowOf("key-vault"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    const rename = screen.getByRole("dialog", { name: "Rename Key" });
+    fireEvent.click(within(rename).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.contextMenu(rowOf("key-vault"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Install on Host…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("deploy-ed25519");
+  });
+
+  it("greys what cannot be done: installing with no hosts, exporting a key that never leaves the Secure Enclave", () => {
+    const enclave = key({ id: "key-enclave", name: "touch-id", enclave: true });
+    useStore.setState({ vault: { ...vaultWith([enclave]), hosts: [] } });
+    render(<KeysView />);
+    fireEvent.contextMenu(rowOf("key-enclave"));
+    expect(screen.getByRole("menuitem", { name: "Install on Host…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Export…" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export…" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});

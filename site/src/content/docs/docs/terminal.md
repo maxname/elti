@@ -35,6 +35,8 @@ Tabs share the strip evenly until each would be narrower than about 90 points. P
 
 Drag a tab to move it to another place, or press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Up</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Down</kbd> to move the tab in front; <kbd>Esc</kbd> while dragging puts it back. Hosts stays first. <kbd>Ctrl</kbd> <kbd>Tab</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Tab</kbd> go to the next and the previous tab on every system, round the ends; on a Mac <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd> and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> do the same.
 
+A right click on a tab opens its menu: **Close Tab**, **Close Other Tabs**, **Close Tabs to the Right**, **Duplicate Tab**, and for a terminal **Split Right** and **Split Down**. The same menu opens with <kbd>⇧</kbd> <kbd>F10</kbd> while the tab has the keyboard. **Duplicate Tab** opens another session on the same host (or the same local shell) right after the tab; in a split tab, on the host of the pane with the keyboard. A files tab cannot be duplicated: a host has one. Closing several tabs asks about each one that has a running session, by its name; **Cancel** leaves that tab and the ones after it open.
+
 ## Split panes
 
 **Split Right** (<kbd>⌘</kbd> <kbd>D</kbd>) and **Split Down** (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd>) open a new session beside the pane that has the keyboard. With the keys, the new pane connects to the same host; the buttons in the title bar first ask where it should connect: the same host, another one, or this Mac. The tooltip on each split button shows its keyboard shortcut for your system.
@@ -65,6 +67,8 @@ Paste with <kbd>⌘</kbd> <kbd>V</kbd>, on Windows and Linux with <kbd>Ctrl</kbd
 ## Selecting, copying and links
 
 Select text with the mouse and copy it with <kbd>⌘</kbd> <kbd>C</kbd> (on Windows and Linux <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd>, since <kbd>Ctrl</kbd> <kbd>C</kbd> interrupts the program in the shell), or turn on **Copy what I select** in Settings › Terminal. Links in the output open in the browser with <kbd>⌘</kbd> held while you click, so that selecting text never opens anything.
+
+A right click in the terminal opens a menu with **Copy**, **Paste**, **Select All**, **Find…** and **Clear**, each beside the keys that do the same. **Copy** is grey while nothing is selected. **Paste** goes the way of any paste, so several lines still [ask first](#pasting-several-lines). A program that asked for the mouse (vim, htop, tmux with the mouse on) gets the right click itself; hold <kbd>⇧</kbd> while you click to open the menu there.
 
 ## Text size
 

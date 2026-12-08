@@ -2163,6 +2163,81 @@
 }
 
 /*
+  The context menu on a phone (src/components/ContextMenu.tsx): the actions
+  of a row come up from the bottom after a long press, each tall enough for a
+  finger. It is drawn over the page, outside the phone shell, so it reads the
+  safe areas itself.
+*/
+.menu-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.menu-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+  animation: fade-in var(--t-arrive) var(--ease-arrive);
+}
+.menu-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: 80%;
+  overflow-y: auto;
+  padding: 6px 0 max(8px, env(safe-area-inset-bottom, 0px));
+  border-radius: 14px 14px 0 0;
+  outline: 0;
+  background: var(--color-float);
+  box-shadow: var(--float-bezel);
+  color: var(--color-ink);
+  animation: menu-sheet-in var(--t-arrive) var(--ease-arrive);
+}
+.menu-sheet-title {
+  overflow: hidden;
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
+  color: var(--color-ink3);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-sheet-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+  outline: 0;
+  font-size: 17px;
+  line-height: 22px;
+}
+.menu-sheet-row:active:not([aria-disabled="true"]),
+.menu-sheet-row:focus-visible {
+  background: var(--color-idle);
+}
+.menu-sheet-rule {
+  flex: none;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--color-hair);
+}
+/* A row whose actions come up on a long press: the system's own callout and text selection stay away. */
+.phone-row-press {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+@keyframes menu-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/*
   Reduce Motion: nothing slides, turns or grows; what moved fades in 100 ms
   instead. The shake and the lamp's pulse are dropped, the reason and the
   colour stay. Progress, the sweep and the spinner keep going.
@@ -2172,7 +2247,8 @@
   .phone .sheet-pos,
   .palette,
   .findbar,
-  .trayp-in {
+  .trayp-in,
+  .menu-sheet {
     animation: fade-in 100ms linear;
   }
   .phone .leaving .sheet-pos {

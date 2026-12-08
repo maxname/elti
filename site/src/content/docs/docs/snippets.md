@@ -25,6 +25,8 @@ A snippet is a command, or several lines of them, that you keep retyping. It run
 
 The details show when the snippet last ran and on which hosts. **Duplicate** makes a copy to change.
 
+A right click on a snippet in the list (or <kbd>⇧</kbd> <kbd>F10</kbd> on the selected one) opens its menu: the run button as the details name it (**Run on db-primary**, **Run on 6 Hosts**, **Run…**), **Edit…**, **Duplicate** and **Delete…**.
+
 ## A run on several hosts
 
 A snippet for chosen hosts runs on all of them at once and opens a run tab:

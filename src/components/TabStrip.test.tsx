@@ -320,3 +320,60 @@ describe("moving a tab from the keyboard", () => {
     expect(document.getElementById(strip.getAttribute("aria-describedby")!)?.textContent).toBe("To move a tab, drag it, or press Ctrl+Shift+Page Up, Ctrl+Shift+Page Down.");
   });
 });
+
+describe("the context menu of a tab", () => {
+  const tabButton = (name: string) => within(screen.getByRole("navigation", { name: "Tabs" })).getByRole("button", { name });
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+  it("opens on a right click on a tab, without bringing it to the front", () => {
+    open(3);
+    render(<TabStrip />);
+    expect(fireEvent.contextMenu(tabButton("web-02"), { clientX: 200, clientY: 20 })).toBe(false);
+    expect(screen.getByRole("menu", { name: "Tab web-02" })).toBeInTheDocument();
+    expect(items()).toEqual(["Close TabCtrl+Shift+W", "Close Other Tabs", "Close Tabs to the Right", "Duplicate Tab", "Split RightCtrl+Shift+E", "Split DownCtrl+Shift+O"]);
+    expect(useStore.getState().activeTab).toBe(HOME);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(order()).toEqual(["web-01", "web-02", "web-03"]);
+  });
+
+  it("closes the tab, the others, or those to its right", () => {
+    open(4);
+    render(<TabStrip />);
+    fireEvent.contextMenu(tabButton("web-02"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close Tabs to the Right" }));
+    expect(order()).toEqual(["web-01", "web-02"]);
+
+    fireEvent.contextMenu(tabButton("web-02"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close Other Tabs" }));
+    expect(order()).toEqual(["web-02"]);
+
+    fireEvent.contextMenu(tabButton("web-02"));
+    expect(screen.getByRole("menuitem", { name: "Close Other Tabs" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close Tab" }));
+    expect(order()).toEqual([]);
+  });
+
+  it("opens from the keyboard on the tab that has it: the menu key and Shift+F10", () => {
+    open(2);
+    render(<TabStrip />);
+    const tab = tabButton("web-01");
+    tab.focus();
+    fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menu", { name: "Tab web-01" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Close Tab" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(tab).toHaveFocus();
+    fireEvent.keyDown(tab, { key: "ContextMenu" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(order()).toEqual(["web-01"]);
+  });
+
+  it("has no menu on the Hosts tab, which cannot be closed", () => {
+    open(1);
+    render(<TabStrip />);
+    fireEvent.contextMenu(tabButton("Hosts"));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});

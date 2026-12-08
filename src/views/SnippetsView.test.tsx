@@ -606,3 +606,47 @@ describe("recipe editor and results", () => {
     expect(onRun).not.toHaveBeenCalled();
   });
 });
+
+describe("the context menu of a snippet", () => {
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+  it("opens on a right click with the inspector's actions, named as its run button is", () => {
+    renderSnippets();
+    fireEvent.contextMenu(row("Disk usage"), { clientX: 200, clientY: 120 });
+    expect(row("Disk usage")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("menu", { name: "Disk usage" })).toBeInTheDocument();
+    expect(items()).toEqual(["Run on 6 Hosts↵", "Edit…", "Duplicate", "Delete…"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(runTabs()).toEqual([]);
+  });
+
+  it("runs, duplicates and deletes as the inspector does", () => {
+    renderSnippets();
+    fireEvent.contextMenu(row("Disk usage"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Run on 6 Hosts" }));
+    expect(runTabs()).toEqual(["Disk usage, 6"]);
+    expect(execRuns).toHaveLength(1);
+
+    fireEvent.contextMenu(row("Who is logged in"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    // A copy opens in the sheet of a new snippet, as the inspector's Duplicate opens it.
+    const copy = screen.getByRole("dialog");
+    expect(within(copy).getByDisplayValue("w")).toBeInTheDocument();
+    fireEvent.click(within(copy).getByRole("button", { name: /Cancel/ }));
+
+    fireEvent.contextMenu(row("Restart Postgres"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Restart Postgres");
+    expect(useStore.getState().vault.snippets).toHaveLength(4);
+  });
+
+  it("opens from the keyboard at the selected snippet", () => {
+    renderSnippets();
+    const list = screen.getByRole("table", { name: "Snippets" });
+    fireEvent.mouseDown(row("Who is logged in"));
+    fireEvent.keyDown(list, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menu", { name: "Who is logged in" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Run…" })).toHaveFocus();
+  });
+});

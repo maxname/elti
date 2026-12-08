@@ -16,6 +16,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { type MenuPlace, isMenuKey } from "../lib/contextMenu";
 import { type Language, language } from "../lib/i18n";
 import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/motion";
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
@@ -195,6 +196,7 @@ export function List({
   onSelect,
   onActivate,
   onDelete,
+  onMenu,
   header,
   rowHeight = 28,
   minWidth = 640,
@@ -209,6 +211,12 @@ export function List({
   onSelect(id: string | null): void;
   onActivate?(id: string): void;
   onDelete?(id: string): void;
+  /**
+   * The context menu of row `id` is asked for: by a right click, at the
+   * pointer, or by the menu key or Shift+F10, at the selected row
+   * (`keyboard`). The row is selected first.
+   */
+  onMenu?(id: string, at: MenuPlace, keyboard: boolean): void;
   header: ReactNode;
   rowHeight?: number;
   minWidth?: number;
@@ -232,7 +240,14 @@ export function List({
     else if (event.key === "ArrowUp") next = at < 0 ? ids.length - 1 : Math.max(0, at - 1);
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = ids.length - 1;
-    else if (event.key === "Enter" && selected) {
+    else if (isMenuKey(event)) {
+      const row = selected ? node.current?.querySelector(`[data-row="${CSS.escape(selected)}"]`) : null;
+      if (!selected || !row || !onMenu) return;
+      event.preventDefault();
+      row.scrollIntoView?.({ block: "nearest" });
+      onMenu(selected, row, true);
+      return;
+    } else if (event.key === "Enter" && selected) {
       event.preventDefault();
       onActivate?.(selected);
       return;
@@ -247,6 +262,17 @@ export function List({
     node.current?.querySelector(`[data-row="${CSS.escape(ids[next])}"]`)?.scrollIntoView({ block: "nearest" });
   };
 
+  // A right click on a row selects it and asks for its menu; a field in a row keeps the system's.
+  const contextMenu = (event: MouseEvent) => {
+    const row = event.target instanceof Element ? event.target.closest("[data-row]") : null;
+    const id = row?.getAttribute("data-row");
+    if (!onMenu || !row || !id || !ids.includes(id) || (event.target as Element).closest("input, textarea")) return;
+    event.preventDefault();
+    node.current?.focus({ preventScroll: true });
+    if (id !== selected) onSelect(id);
+    onMenu(id, { x: event.clientX, y: event.clientY }, false);
+  };
+
   return (
     <div
       ref={node}
@@ -254,6 +280,7 @@ export function List({
       aria-label={label}
       tabIndex={0}
       onKeyDown={keyDown}
+      onContextMenu={onMenu ? contextMenu : undefined}
       className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
     >
       <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth }}>
