@@ -79,6 +79,8 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   // The View and Help menus and the Keyboard Shortcuts window, which the Keyboard shortcuts page describes.
   commands: ["shortcuts"],
   shortcutsWindow: ["shortcuts"],
+  // The menus of rows, tabs and the terminal: each page says what its own offers.
+  contextMenu: ["hosts", "files", "terminal", "mobile"],
   closing: ["terminal", "settings"],
   environments: ["environments"],
   phone: ["mobile"],
