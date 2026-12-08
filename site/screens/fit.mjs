@@ -37,6 +37,8 @@ const PHONE = { width: 390, height: 844, mobile: true };
 const MENU_BAR = { width: 330, height: 449 };
 export const SCENES = {
   hosts: MAIN,
+  messages: MAIN,
+  "phone-messages": PHONE,
   discovery: MAIN,
   hostSources: MAIN,
   hostSourceEdit: MAIN,

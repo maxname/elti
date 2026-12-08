@@ -34,6 +34,7 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 // ---- buttons -----------------------------------------------------------------
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   kind?: "secondary" | "primary" | "danger";
   size?: "xs" | "sm" | "md" | "lg";
   icon?: ReactNode;
@@ -435,6 +436,7 @@ export function Sheet({
   onSubmit,
   dirty,
   discardFreely = false,
+  showNotice = true,
   children,
 }: {
   label: string;
@@ -447,6 +449,7 @@ export function Sheet({
   dirty?: boolean;
   /** Closes without asking, whatever was typed: a question, not a form. */
   discardFreely?: boolean;
+  showNotice?: boolean;
   children: ReactNode;
 }) {
   const active = useLayerActive();
@@ -497,6 +500,8 @@ export function Sheet({
     const onKey = (event: KeyboardEvent) => {
       // While it asks, the question takes Escape (Keep editing).
       if (event.key !== "Escape" || event.defaultPrevented || askingNow.current) return;
+      const sheets = layer.current?.parentElement?.querySelectorAll(".sheet-layer:not(.hidden):not([inert])");
+      if (sheets && sheets[sheets.length - 1] !== layer.current) return;
       event.preventDefault();
       event.stopPropagation();
       leave.current();
@@ -568,7 +573,7 @@ export function Sheet({
           <div className="sand" />
           {children}
           {/* On a phone the sheet is the page in front: what is said meanwhile is said here, over its buttons. */}
-          <NoticeSlot />
+          {showNotice && <NoticeSlot />}
         </form>
       </div>
     </div>,

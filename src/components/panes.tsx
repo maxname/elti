@@ -21,6 +21,7 @@ import { type Folding, closeGroup, foldingOf, openGroup, settle } from "../lib/m
 import { type PaneSide, clearToggled, isToggled, markToggled, slideIn, slideOut } from "../lib/paneMotion";
 import type { TableSort } from "../lib/sort";
 import { useStore } from "../lib/store";
+import { MessageHistoryButton } from "./MessageHistory";
 import { NoticeLine } from "./Notice";
 import { AppMark, cx } from "./ui";
 
@@ -559,6 +560,7 @@ export function StatusBar({ left, right = [] }: { left: ReactNode[]; right?: Rea
       {notice ? <NoticeLine /> : joined(left)}
       <span className="min-w-0 flex-1" />
       {joined(right)}
+      <MessageHistoryButton />
     </footer>
   );
 }

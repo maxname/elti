@@ -30,7 +30,7 @@ import "../../src/styles.css";
 import { App } from "../../src/App";
 import { DEFAULT_SETTINGS, type FileEntry, type Host, type Snippet, type Vault } from "../../src/lib/api";
 import { useJournal } from "../../src/lib/journal";
-import { useStore } from "../../src/lib/store";
+import { notifyError, useStore } from "../../src/lib/store";
 import { MenuBarPanel } from "../../src/views/MenuBarPanel";
 import { SettingsWindow } from "../../src/views/SettingsWindow";
 import { beginRun } from "../../src/lib/runs";
@@ -812,6 +812,28 @@ async function main() {
   const ask = (question: Parameters<typeof store.ask>[0]) => useStore.getState().ask(question);
 
   switch (scene) {
+    case "messages":
+    case "phone-messages": {
+      store.notify(t("terminal.journal.exported", { count: 12 }));
+      notifyError({ code: "io.connectionRefused", args: {}, message: "" }, { tryAgain: () => void store.refreshEnvironments() }, undefined, () => true);
+      notifyError({
+        code: "cannotReadFile",
+        args: { path: "/srv/northwind/releases/staging/config/nginx.conf" },
+        message: "",
+        cause: { code: "io.permissionDenied", args: {}, message: "" },
+      });
+      useStore.setState((state) => ({
+        messageHistory: state.messageHistory.map((entry, index) => ({
+          ...entry,
+          receivedAt: new Date(2026, 11, 8, 10, 4 + index, 26).getTime(),
+        })),
+      }));
+      const trigger = phone ? t("messageHistory.all") : t("messageHistory.unread", { count: 2 });
+      await until(() => [...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === trigger || button.getAttribute("aria-label") === trigger));
+      press(trigger);
+      await until(() => Boolean(document.querySelector('[role="dialog"]')));
+      break;
+    }
     case "team-hosts":
       store.setHostFilter({ kind: "team" });
       await wait(300);

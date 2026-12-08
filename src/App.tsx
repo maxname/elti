@@ -17,6 +17,7 @@ import { CliInstall } from "./components/CliInstall";
 import { usePaneToggle, usePaneSlide } from "./components/panes";
 import { Prompts } from "./components/Prompts";
 import { Palette } from "./components/Palette";
+import { MessageHistory } from "./components/MessageHistory";
 import { Button, Confirm, LayerProvider, Para, Refusal, TextField, ToolButton, cx } from "./components/ui";
 import { type ForwardStatus, type Id, type Question, type Settings, type VaultLock, api } from "./lib/api";
 import { errorText } from "./lib/errors";
@@ -351,6 +352,7 @@ export function App() {
       <Palette />
       <HostSources />
       <PendingSnippetRun />
+      <MessageHistory locked={locked} />
     </>
   );
 

@@ -2086,6 +2086,9 @@
   padding: 0 16px;
   font-size: 15px;
 }
+.phone .btn.message-history-button {
+  min-height: 44px;
+}
 /* A page's rows keep their height and the page scrolls, where a sheet's would squeeze. */
 .phone .sheet-form {
   padding: 4px max(16px, var(--safe-right)) 20px max(16px, var(--safe-left));
