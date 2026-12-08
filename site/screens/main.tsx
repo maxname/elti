@@ -1381,7 +1381,7 @@ async function main() {
         .find((button) => button.textContent?.trim() === t("phone.settings"));
       await until(() => Boolean(settings()));
       settings()?.click();
-      const terminal = () => [...document.querySelectorAll<HTMLButtonElement>("main [role=listitem] button")]
+      const terminal = () => [...document.querySelectorAll<HTMLButtonElement>(".phone-side [role=listitem] button")]
         .find((button) => button.textContent?.trim() === t("settings.panes.terminal"));
       await until(() => Boolean(terminal()));
       terminal()?.click();
