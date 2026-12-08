@@ -82,7 +82,9 @@ import {
   pathCrumbs,
   tildePath,
 } from "../lib/format";
+import { type MenuAction, type MenuEntry, type MenuPlace, SEPARATOR, isMenuKey } from "../lib/contextMenu";
 import { clauses, punctuation, sentence, sentences, t } from "../lib/i18n";
+import { useContextMenu } from "../components/ContextMenu";
 import { errorText } from "../lib/errors";
 import { isPhone, onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
@@ -99,7 +101,7 @@ type Session =
   | { state: "ready"; id: Id; home: string }
   | { state: "failed"; error: CoreError };
 
-type Side = "local" | "remote";
+export type Side = "local" | "remote";
 
 const NAME: Column = { label: "files.columns.name", flex: "1 1 180px" };
 const SIZE: Column = { label: "files.columns.size", width: 84, align: "right" };
@@ -516,7 +518,6 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
   const remotePicked = remote.entries.filter((entry) => remote.selected.has(entry.path));
   const selectedFile = (entries: FileEntry[]) =>
     entries.length === 1 && entries[0].kind === "file" && !entries[0].isLink ? entries[0] : null;
-  const editable = selectedFile(remotePicked);
   const ready = session.state === "ready";
   const color = tab.color ?? "var(--color-ink3)";
 
@@ -529,6 +530,39 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
       else notifyError(error, { tryAgain: () => void remoteAction(action) });
     }
     remote.refresh();
+  };
+
+  const menu = useContextMenu();
+  const copyPaths = (entries: FileEntry[]) =>
+    void navigator.clipboard.writeText(entries.map((entry) => entry.path).join("\n")).then(
+      () => useStore.getState().notify(entries.length === 1 ? t("contextMenu.pathCopied") : t("contextMenu.pathsCopied", { count: entries.length })),
+      () => useStore.getState().notify(t("contextMenu.notCopied"), "error"),
+    );
+  /** The actions of `picked` on one side: the toolbar, the footers and the context menu all take them from here. */
+  const actionsOf = (side: Side, picked: FileEntry[]) =>
+    fileActions(side, picked, ready, {
+      open: (entry) => panes.current[side].go(entry.path),
+      edit: (entry) => void fileEdits.open(entry.path),
+      compare: (entry) => setFileSheet({ compare: entry, local: selectedFile(localPicked) }),
+      transfer: (entries) => void request(side === "local" ? "upload" : "download", entries.map(fromEntry)),
+      rename: () => setPrompt("rename"),
+      permissions: () => setPrompt("permissions"),
+      remove: () => setPrompt("delete"),
+      copyPaths,
+      newFolder: () => setPrompt("newFolder"),
+      refresh: () => panes.current[side].refresh(),
+    });
+  const localActions = actionsOf("local", localPicked);
+  const remoteActions = actionsOf("remote", remotePicked);
+  const openMenu = (side: Side, at: MenuPlace, picked: FileEntry[], keyboard: boolean) => {
+    const pane = panes.current[side];
+    const label =
+      picked.length === 1
+        ? picked[0].name
+        : picked.length > 1
+          ? t("contextMenu.selection", { count: picked.length })
+          : t("contextMenu.folder", { name: pane.path });
+    menu.open(label, at, fileMenu(side, picked, actionsOf(side, picked)), keyboard);
   };
 
   // Free space where the remote list is, read again whenever the list is.
@@ -606,30 +640,30 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
         {tab.title}
       </Title>
       <TitleTools>
-        <ToolButton label={t("fileEditor.open")} disabled={!ready || !editable} onClick={() => editable && void fileEdits.open(editable.path)}>
+        <ToolButton label={t("fileEditor.open")} disabled={remoteActions.edit.disabled} onClick={remoteActions.edit.run}>
           <FilePenLine size={16} />
         </ToolButton>
-        <ToolButton label={t("fileEditor.compare")} disabled={!ready || !editable} onClick={() => editable && setFileSheet({ compare: editable, local: selectedFile(localPicked) })}>
+        <ToolButton label={t("fileEditor.compare")} disabled={remoteActions.compare.disabled} onClick={remoteActions.compare.run}>
           <Columns2 size={16} />
         </ToolButton>
         <ToolButton label={t("fileEditor.settings")} onClick={() => setFileSheet("settings")}>
           <Settings2 size={16} />
         </ToolButton>
         <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-sep" />
-        <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={!ready} onClick={() => setPrompt("newFolder")}>
+        <ToolButton label={t("files.newFolderOn", { host: tab.title })} disabled={remoteActions.newFolder.disabled} onClick={remoteActions.newFolder.run}>
           <FolderPlus size={16} />
         </ToolButton>
-        <ToolButton label={t("common.rename")} disabled={remotePicked.length !== 1} onClick={() => setPrompt("rename")}>
+        <ToolButton label={t("common.rename")} disabled={remoteActions.rename.disabled} onClick={remoteActions.rename.run}>
           <Pencil size={16} />
         </ToolButton>
         <ToolButton
           label={t("files.permissions")}
-          disabled={remotePicked.length !== 1 || remotePicked[0].permissions === null || remotePicked[0].isLink}
-          onClick={() => setPrompt("permissions")}
+          disabled={remoteActions.permissions.disabled}
+          onClick={remoteActions.permissions.run}
         >
           <LockKeyhole size={16} />
         </ToolButton>
-        <ToolButton label={t("files.deleteFrom", { host: tab.title })} disabled={remotePicked.length === 0} onClick={() => setPrompt("delete")}>
+        <ToolButton label={t("files.deleteFrom", { host: tab.title })} disabled={remoteActions.remove.disabled} onClick={remoteActions.remove.run}>
           <Trash2 size={16} />
         </ToolButton>
         <ToolButton
@@ -662,13 +696,14 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
           pane={local}
           home={home}
           onFocus={() => setFront("local")}
+          onMenu={(at, picked, keyboard) => openMenu("local", at, picked, keyboard)}
           action={
             <Button
               size="sm"
               kind={front === "local" && ready && localPicked.length > 0 ? "primary" : "secondary"}
               iconAfter={<ArrowRight size={13} style={{ strokeWidth: 2 }} />}
-              disabled={!ready || localPicked.length === 0}
-              onClick={() => void request("upload", localPicked.map(fromEntry))}
+              disabled={localActions.transfer.disabled}
+              onClick={localActions.transfer.run}
             >
               {localPicked.length > 0 ? t("files.uploadItems", { count: localPicked.length }) : t("files.upload")}
             </Button>
@@ -685,15 +720,16 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
           available={space}
           divided
           onFocus={() => setFront("remote")}
-          onDelete={() => setPrompt("delete")}
+          onDelete={remoteActions.remove.run}
+          onMenu={(at, picked, keyboard) => openMenu("remote", at, picked, keyboard)}
           placeholder={connection}
           action={
             <Button
               size="sm"
               kind={front === "remote" && remotePicked.length > 0 ? "primary" : "secondary"}
               icon={<ArrowLeft size={13} style={{ strokeWidth: 2 }} />}
-              disabled={remotePicked.length === 0}
-              onClick={() => void request("download", remotePicked.map(fromEntry))}
+              disabled={remoteActions.transfer.disabled}
+              onClick={remoteActions.transfer.run}
             >
               {remotePicked.length > 0 ? t("files.downloadItems", { count: remotePicked.length }) : t("files.download")}
             </Button>
@@ -701,6 +737,7 @@ export function FilesView({ tab, active, phone = false, onBack }: { tab: FilesTa
         />
       </div>
 
+      {menu.element}
       {mine.length > 0 && (
         <Transfers
           transfers={mine}
@@ -940,6 +977,88 @@ function usePane(list: ((path: string) => Promise<FileEntry[]>) | null, start: s
   };
 }
 
+/**
+ * What can be done with the files selected on one side, and with the folder
+ * they are in. The toolbar, the transfer buttons under the lists, the keys
+ * and the context menu all take their actions from here. Files on this
+ * computer are only sent; renaming, permissions and deleting are the host's.
+ */
+export function fileActions(
+  side: Side,
+  picked: FileEntry[],
+  ready: boolean,
+  does: {
+    open(entry: FileEntry): void;
+    edit(entry: FileEntry): void;
+    compare(entry: FileEntry): void;
+    transfer(entries: FileEntry[]): void;
+    rename(): void;
+    permissions(): void;
+    remove(): void;
+    copyPaths(entries: FileEntry[]): void;
+    newFolder(): void;
+    refresh(): void;
+  },
+): Record<"open" | "edit" | "compare" | "transfer" | "rename" | "permissions" | "remove" | "copyPath" | "newFolder" | "refresh", MenuAction> {
+  const remote = side === "remote";
+  const one = picked.length === 1 ? picked[0] : null;
+  const file = remote && one && one.kind === "file" && !one.isLink ? one : null;
+  const transfer = remote ? "download" : "upload";
+  return {
+    open: { id: "open", label: t("contextMenu.open"), keys: "↵", disabled: one?.kind !== "dir", run: () => one && does.open(one) },
+    edit: { id: "edit", label: t("fileEditor.open"), disabled: !ready || !file, run: () => file && does.edit(file) },
+    compare: { id: "compare", label: t("contextMenu.compare"), disabled: !ready || !file, run: () => file && does.compare(file) },
+    transfer: {
+      id: transfer,
+      label: picked.length > 1 ? t(`files.${transfer}Items`, { count: picked.length }) : t(`files.${transfer}`),
+      disabled: !ready || picked.length === 0,
+      run: () => does.transfer(picked),
+    },
+    rename: { id: "rename", label: t("common.renameEllipsis"), disabled: !remote || !one, run: does.rename },
+    permissions: {
+      id: "permissions",
+      label: t("contextMenu.permissions"),
+      disabled: !remote || !one || one.permissions === null || one.isLink,
+      run: does.permissions,
+    },
+    remove: { id: "remove", label: t("common.deleteEllipsis"), danger: true, disabled: !remote || picked.length === 0, run: does.remove },
+    copyPath: {
+      id: "copyPath",
+      label: picked.length > 1 ? t("contextMenu.copyPaths", { count: picked.length }) : t("contextMenu.copyPath"),
+      disabled: picked.length === 0,
+      run: () => does.copyPaths(picked),
+    },
+    newFolder: { id: "newFolder", label: t("contextMenu.newFolder"), disabled: !remote || !ready, run: does.newFolder },
+    refresh: { id: "refresh", label: t("files.refresh"), run: does.refresh },
+  };
+}
+
+/**
+ * The context menu of the files selected on one side; with nothing selected,
+ * of the folder. What a side cannot do at all is left out; what it cannot do
+ * with this selection is grey.
+ */
+export function fileMenu(side: Side, picked: FileEntry[], actions: ReturnType<typeof fileActions>): MenuEntry[] {
+  const remote = side === "remote";
+  const one = picked.length === 1 ? picked[0] : null;
+  if (picked.length === 0) return [remote && actions.newFolder, actions.refresh];
+  return [
+    one?.kind === "dir" && actions.open,
+    remote && one && one.kind !== "dir" && actions.edit,
+    remote && one && one.kind !== "dir" && actions.compare,
+    actions.transfer,
+    SEPARATOR,
+    remote && one && actions.rename,
+    remote && one && actions.permissions,
+    actions.copyPath,
+    SEPARATOR,
+    remote && actions.newFolder,
+    actions.refresh,
+    remote && SEPARATOR,
+    remote && actions.remove,
+  ];
+}
+
 /** The folders that lead to `path`, with the home folder written as "~" and a long way shortened. */
 function crumbsOf(path: string, home: string | null): { name: string; path: string | null }[] {
   let crumbs: { name: string; path: string | null }[] = pathCrumbs(path);
@@ -965,6 +1084,7 @@ function FilePane({
   action,
   onFocus,
   onDelete,
+  onMenu,
 }: {
   label: string;
   /** Whose files these are: "This Mac", or the host's label. */
@@ -986,6 +1106,12 @@ function FilePane({
   onFocus(): void;
   /** Asks to delete what is selected, where that can be done. */
   onDelete?(): void;
+  /**
+   * The context menu is asked for: of `picked` (what is selected, after a
+   * right click on a row outside the selection made that row the selection),
+   * or of the folder itself when nothing is.
+   */
+  onMenu?(at: MenuPlace, picked: FileEntry[], keyboard: boolean): void;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
@@ -1031,10 +1157,42 @@ function FilePane({
 
   // The keys of the list (`files*` in src/lib/shortcuts.ts, where the site
   // lists them): Cmd or Ctrl on either platform, as in Finder and Explorer.
+  // A right click on a row outside the selection selects that row alone, as
+  // in Finder and Explorer; on one inside it, the menu is of the whole
+  // selection; on the empty part of the list, of the folder.
+  const contextMenu = (event: MouseEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!onMenu || !target || target.closest(".th")) return;
+    event.preventDefault();
+    node.current?.focus({ preventScroll: true });
+    const path = target.closest("[data-row]")?.getAttribute("data-row");
+    const entry = entries.find((each) => each.path === path);
+    const at = { x: event.clientX, y: event.clientY };
+    if (!entry) {
+      pane.select(new Set());
+      onMenu(at, [], false);
+    } else if (pane.selected.has(entry.path)) {
+      onMenu(at, picked, false);
+    } else {
+      anchor.current = entry.path;
+      cursor.current = entry.path;
+      pane.select(new Set([entry.path]));
+      onMenu(at, [entry], false);
+    }
+  };
+
   const keyDown = (event: KeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
     const command = event.metaKey || event.ctrlKey;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (isMenuKey(event)) {
+      if (!onMenu) return;
+      event.preventDefault();
+      // At the row the keyboard is on, when it is selected; otherwise at the first selected one, or at the list.
+      const on = cursor.current && pane.selected.has(cursor.current) ? cursor.current : picked[0]?.path;
+      const row = on ? node.current?.querySelector(`[data-row="${CSS.escape(on)}"]`) : null;
+      row?.scrollIntoView?.({ block: "nearest" });
+      onMenu(row ?? event.currentTarget, picked, true);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const down = event.key === "ArrowDown";
       if (command || event.altKey) {
@@ -1161,6 +1319,7 @@ function FilePane({
           aria-multiselectable
           tabIndex={0}
           onKeyDown={keyDown}
+          onContextMenu={onMenu ? contextMenu : undefined}
           className="list relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
         >
           <div className="flex flex-[1_0_auto] flex-col" style={{ minWidth: columns.length > 3 ? 520 : 420 }}>

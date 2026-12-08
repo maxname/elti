@@ -33,6 +33,8 @@ A key with a passphrase asks for it, and can save it in the vault with the key.
 - **Export…** saves the private key to a file, with the public key beside it.
 - **Rename…** and **Delete…**. Deleting removes the private key from the vault; the hosts that used it sign in another way.
 
+The same actions are in the key's menu: right-click the key, or press <kbd>⇧</kbd> <kbd>F10</kbd> on the selected one, for **Install on Host…**, **Copy Public Key**, **Rename…**, **SSH certificate…**, **Export…** and **Delete…**.
+
 ### Keys with a passphrase
 
 When Elti signs in with a key whose passphrase is not saved, it asks for it. The passphrase unlocks the key on this Mac and is never sent to the server. **Keep the key unlocked** chooses between **Until Elti quits** and **For this sign-in only**, and **Save the passphrase in the vault** stops the question for good. Several sign-ins at once with the same locked key ask only once.

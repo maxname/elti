@@ -13,6 +13,8 @@ import { AssistantButton } from "../components/terminal/Assistant";
 import { type PaneDirection, layoutBoxes, paneShortcut, paneToward, stepPane } from "../components/terminal/layout";
 import { FIND_LIMIT, type FindOptions, type FindResults, type FindStep, type ScreenControl, asTyped } from "../components/terminal/Screen";
 import { type PaneReport, SessionPane, useClock } from "../components/terminal/SessionPane";
+import { useContextMenu } from "../components/ContextMenu";
+import { terminalActions, terminalMenu } from "../components/terminal/menu";
 import { type Heard, NOTHING_HEARD, STATE, sessionState, tabLamp } from "../components/terminal/session";
 import { PaneDividers } from "../components/terminal/PaneDividers";
 import { BranchMark, ProgramIcon, usePaneName } from "../components/terminal/paneName";
@@ -233,6 +235,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     () =>
       onTerminalRequest((request) => {
         if (request.tabId !== tab.id) return;
+        if (request.kind === "split") {
+          splitHere(request.direction, false);
+          return;
+        }
         const screen = screenOf(latest.current.tab.focus);
         if (request.kind === "clear") screen?.clear();
         else screen?.send(asTyped(request.script, request.run));
@@ -241,6 +247,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tab.id],
   );
+
+  /** Opens the find bar over the pane with the keyboard: the find key, and Find… in the terminal's menu. */
+  const openFind = () => {
+    const now = latest.current;
+    // An open bar takes the keyboard back; a new one takes it as it appears.
+    if (findField.current) {
+      findField.current.focus();
+      findField.current.select();
+    } else {
+      setFinding(true);
+    }
+    if (now.query) find(now.query, now.findOptions, "here");
+  };
+
+  const menu = useContextMenu();
+  /** The terminal's context menu, of the pane that was clicked (it has the keyboard by then). */
+  const openMenu = (pane: TerminalTab["panes"][number], at: { x: number; y: number }) =>
+    menu.open(t("contextMenu.terminal", { name: paneTitle(pane) }), at, terminalMenu(terminalActions(screenOf(pane.id), mac, openFind)));
 
   // Find: Cmd+F on a Mac and Ctrl+Shift+F elsewhere, where Ctrl+F belongs to
   // the shell. Cmd+G and F3 step to the next match, with Shift to the previous.
@@ -266,14 +290,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (open) {
         event.preventDefault();
         event.stopPropagation();
-        // An open bar takes the keyboard back; a new one takes it as it appears.
-        if (findField.current) {
-          findField.current.focus();
-          findField.current.select();
-        } else {
-          setFinding(true);
-        }
-        if (now.query) find(now.query, now.findOptions, "here");
+        openFind();
       } else if (again && now.finding && now.query) {
         event.preventDefault();
         event.stopPropagation();
@@ -441,6 +458,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   onPaste={(text, lines) => onPaste(pane.id, text, lines)}
                   onTyped={tab.broadcast?.includes(pane.id) ? (data) => onTyped(pane.id, data) : undefined}
                   onFindResults={(next) => latest.current.tab.focus === pane.id && setResults(next)}
+                  onMenu={(at) => openMenu(pane, at)}
                 />
               </div>
             );
@@ -473,6 +491,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         )}
       </div>
 
+      {menu.element}
       {pasting && (
         <PasteSheet
           lines={pasting.lines}

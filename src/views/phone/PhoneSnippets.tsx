@@ -10,7 +10,8 @@ import { startSnippet } from "../../lib/snippetRun";
 import { hasRecipe } from "../../lib/snippetParameters";
 import { mutate, useStore } from "../../lib/store";
 import { askTerminal } from "../../lib/terminalRequests";
-import { RunSheet, SnippetDetails, SnippetSheet } from "../SnippetsView";
+import { useContextMenu } from "../../components/ContextMenu";
+import { RunSheet, SnippetDetails, SnippetSheet, snippetActions, snippetMenu } from "../SnippetsView";
 import { firstLine } from "../TerminalView";
 import { runPlan } from "../snippets";
 import { PhoneBody, PhoneEmpty, PhoneHead, PhoneNav, PhoneNavTitle, PhoneRow, PhoneSearch, matches } from "./parts";
@@ -41,8 +42,14 @@ export function PhoneSnippets() {
     else setEditing(target);
   };
 
+  // The same actions as on a computer: the details page's buttons, and a long press on a row.
+  const menu = useContextMenu();
+  const actionsOf = (target: Snippet) =>
+    snippetActions(target, hosts, { run, edit: setEditing, duplicate: (copyOf) => setEditing({ copyOf }), remove: setDeleting });
+
   const sheets = (
     <>
+      {menu.element}
       {editing && (
         <SnippetSheet
           snippet={editing === "new" || "copyOf" in editing ? null : editing}
@@ -88,10 +95,10 @@ export function PhoneSnippets() {
           <SnippetDetails
             snippet={snippet}
             hosts={hosts}
-            onRun={() => run(snippet)}
-            onDuplicate={() => setEditing({ copyOf: snippet })}
-            onEdit={() => setEditing(snippet)}
-            onDelete={() => setDeleting(snippet)}
+            onRun={actionsOf(snippet).run.run}
+            onDuplicate={actionsOf(snippet).duplicate.run}
+            onEdit={actionsOf(snippet).edit.run}
+            onDelete={actionsOf(snippet).remove.run}
           />
         </div>
         {sheets}
@@ -127,7 +134,8 @@ export function PhoneSnippets() {
               trail={s.askBeforeRunning ? <Tag>{t("snippets.asksFirst")}</Tag> : undefined}
               label={t("common.detailsOf", { name: s.name })}
               onClick={() => setOpen(s.id)}
-              more={{ label: t("snippets.editTitle", { name: s.name }), onClick: () => setEditing(s) }}
+              more={{ label: t("snippets.editTitle", { name: s.name }), onClick: actionsOf(s).edit.run }}
+              onLongPress={(at) => menu.open(s.name, at, snippetMenu(actionsOf(s)))}
             />
           ))
         )}

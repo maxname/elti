@@ -10,6 +10,7 @@ import { type IMarker, type ITerminalAddon, type ITerminalOptions, Terminal } fr
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 import { Channel, type ConnectEvent, type CoreError, type Id, type RendererSetting, type Settings, type TerminalMessage, api, asCoreError } from "../../lib/api";
+import { readClipboardText, writeClipboardText } from "../../lib/clipboard";
 import { isConnectEvent } from "../../lib/connectProgress";
 import { errorText } from "../../lib/errors";
 import { i18n, locale, t } from "../../lib/i18n";
@@ -42,6 +43,20 @@ export interface ScreenControl {
   assistantContext?(): { selection: string; lastError: string };
   /** Clears the screen and the scrollback. */
   clear(): void;
+  /** Copies what is selected, as the copy key does; nothing when nothing is. */
+  copy(): void;
+  /**
+   * Pastes what the clipboard holds, as the paste key does: the web view is
+   * asked to paste, and its paste goes the way of any other (asked about
+   * first when it would run several lines).
+   */
+  pasteClipboard(): void;
+  /** Selects everything: the screen and the scrollback. */
+  selectAll(): void;
+  /** Whether some of the output is selected. */
+  readonly hasSelection: boolean;
+  /** Whether the program in the shell asked for the mouse (vim, htop, tmux): clicks are then its own. */
+  readonly mouseTracking: boolean;
   /** Whether keystrokes go anywhere: a shell is open. */
   readonly open: boolean;
   /** Whether the shell takes a paste as text (bracketed paste) rather than running it line by line. */
@@ -342,23 +357,17 @@ export function Screen({
       lastError = "";
     };
     // The paste key leaves pasting to the web view and sees that it pasted, once (./keys.ts).
-    const pasting = pasteKey({
-      // The way of any paste: asked about first when it would run several
-      // lines, into every pane typing goes to, otherwise into this shell.
-      paste: (text) => {
-        if (!disposed && !callbacks.current.onPaste(text, pastedLines(text))) term.paste(text);
-      },
-      failed: () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error"),
-    });
-    term.attachCustomKeyEventHandler((event) =>
-      terminalKey(event, mac, {
-        clear,
-        copy: () => {
-          if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
-        },
-        paste: pasting.pressed,
-      }),
-    );
+    // The way of any paste: asked about first when it would run several
+    // lines, into every pane typing goes to, otherwise into this shell.
+    const pasteText = (text: string) => {
+      if (!disposed && !callbacks.current.onPaste(text, pastedLines(text))) term.paste(text);
+    };
+    const pasteFailed = () => disposed || useStore.getState().notify(t("terminal.paste.unavailable"), "error");
+    const pasting = pasteKey({ paste: pasteText, failed: pasteFailed });
+    const copy = () => {
+      if (term.hasSelection()) void writeClipboardText(term.getSelection()).catch(() => undefined);
+    };
+    term.attachCustomKeyEventHandler((event) => terminalKey(event, mac, { clear, copy, paste: pasting.pressed }));
 
     // A paste of several lines into a shell that would run them one by one
     // waits for a yes, and one that goes to several panes is pasted into
@@ -375,7 +384,7 @@ export function Screen({
     // What is selected goes to the clipboard as it is selected, when the settings say so.
     const onSelection = term.onSelectionChange(() => {
       if (!useStore.getState().settings.terminal.copyOnSelect || !term.hasSelection()) return;
-      void navigator.clipboard.writeText(term.getSelection()).catch(() => undefined);
+      void writeClipboardText(term.getSelection()).catch(() => undefined);
     });
 
     // Settings changed in their window apply to the screens already open, and
@@ -487,6 +496,25 @@ export function Screen({
       },
       assistantContext: () => ({ selection: term.getSelection(), lastError }),
       clear,
+      copy,
+      pasteClipboard: () => {
+        // Paste from the menu. No key went down, so the web view pastes
+        // nothing by itself, and a page may not read the clipboard
+        // (../../lib/clipboard.ts): the shell reads it, and its text goes
+        // the way of any paste.
+        term.focus();
+        void readClipboardText().then((text) => {
+          if (text === null) pasteFailed();
+          else if (text) pasteText(text);
+        });
+      },
+      selectAll: () => term.selectAll(),
+      get hasSelection() {
+        return term.hasSelection();
+      },
+      get mouseTracking() {
+        return term.modes.mouseTrackingMode !== "none";
+      },
       get open() {
         return wire.current?.open ?? false;
       },

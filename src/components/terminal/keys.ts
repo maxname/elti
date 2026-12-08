@@ -8,6 +8,7 @@
 // Ctrl+Shift+C and Ctrl+Shift+V, as GNOME Terminal, Konsole and Windows
 // Terminal do.
 
+import { readClipboardText } from "../../lib/clipboard";
 import { type KeyLike, whichShortcut } from "../../lib/shortcuts";
 
 /** What a screen does for the keys it keeps. */
@@ -26,9 +27,10 @@ export interface TerminalKeyActions {
  * (Ctrl+Shift+C opens the inspector's element picker in some). Pasting is
  * left to the web view: WebKitGTK and Chromium (WebView2) both take
  * Ctrl+Shift+V for "paste as plain text" and hand the page a paste event,
- * which goes the way of any paste (Screen.tsx). The page may not read the
- * clipboard by itself there: WebKitGTK refuses `navigator.clipboard.readText()`
- * (seen in a real build, MAK-153), so the key must not be held back.
+ * which goes the way of any paste (Screen.tsx). The key is not held back:
+ * the web view's own paste is the first way, and only where none comes is
+ * the clipboard read through the shell (the page itself may not: WebKitGTK
+ * refuses `navigator.clipboard.readText()`, seen in a real build, MAK-153).
  */
 export function terminalKey(event: KeyLike & Pick<KeyboardEvent, "type"> & Partial<Pick<KeyboardEvent, "preventDefault">>, mac: boolean, actions: TerminalKeyActions): boolean {
   if (event.type !== "keydown") return true;
@@ -46,14 +48,8 @@ export function terminalKey(event: KeyLike & Pick<KeyboardEvent, "type"> & Parti
 /** How long the web view has to paste after the key before the screen tries by itself. */
 export const PASTE_WAIT_MS = 300;
 
-/** What the clipboard holds as text; null when the web view will not say. */
-export async function clipboardText(): Promise<string | null> {
-  try {
-    return await navigator.clipboard.readText();
-  } catch {
-    return null;
-  }
-}
+/** What the clipboard holds as text, read by the shell (../../lib/clipboard.ts); null when it cannot be read. */
+export const clipboardText = readClipboardText;
 
 /** How long after the screen pasted by itself the web view's own paste of the same text is still taken for the same key. */
 export const PASTE_LATE_MS = 5000;
@@ -72,7 +68,7 @@ export interface PasteKey {
 /**
  * Sees that the paste key pastes, once. The web view is given PASTE_WAIT_MS
  * to hand over its paste event; in one that does not paste on this key, the
- * clipboard is read and its text pasted, and if that is refused too,
+ * clipboard is read through the shell and its text pasted, and if that fails too,
  * `failed()` says so rather than leave the key dead.
  *
  * A web view may be slow rather than silent: its paste event then comes

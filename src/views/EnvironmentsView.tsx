@@ -80,7 +80,9 @@ import {
 import { hostColor } from "../lib/colors";
 import { errorText } from "../lib/errors";
 import { formatWhen, whenStep } from "../lib/format";
+import { type MenuAction, type MenuEntry, SEPARATOR } from "../lib/contextMenu";
 import { locale, t } from "../lib/i18n";
+import { useContextMenu } from "../components/ContextMenu";
 import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortValue, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, notifyError, useStore } from "../lib/store";
@@ -261,12 +263,22 @@ function ProfileEnvironmentsView() {
 
   /** − under the list: a found one is hidden, one's own is deleted (after asking). */
   const remove = (target: EnvironmentProfile) => {
-    if (target.foundKey && !target.missing) void change(() => api.profileHide(target.id, target.foundKey, !target.hidden));
-    else setDeleting(target);
+    if (target.foundKey && !target.missing) actionsOf(target).hide.run();
+    else actionsOf(target).forget.run();
   };
   const useForNewTabs = (target: EnvironmentProfile) => void change(() => api.profileSetDefault(target.id));
 
   const keys = newTabKeys(mac);
+  const menu = useContextMenu();
+  const actionsOf = (target: EnvironmentProfile) =>
+    profileActions(target, target.id === defaultId, keys, {
+      open: (p) => openEnvironment(p.id),
+      split: (p) => openEnvironment(p.id, "split"),
+      edit: setEditing,
+      useForNewTabs,
+      hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
+      forget: setDeleting,
+    });
   const noShells =
     list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers;
   const empty = boxes ? list !== null && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers : noShells;
@@ -326,6 +338,10 @@ function ProfileEnvironmentsView() {
             onDelete={(id) => {
               const target = profiles.find((p) => p.id === id);
               if (target) remove(target);
+            }}
+            onMenu={(id, at, keyboard) => {
+              const target = profiles.find((p) => p.id === id);
+              if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target)), keyboard);
             }}
             header={
               boxes ? (
@@ -453,10 +469,11 @@ function ProfileEnvironmentsView() {
                 profile={profile}
                 engine={engineOf(profile, list)}
                 open={counts.get(profile.id) ?? 0}
-                onOpen={() => openEnvironment(profile.id)}
-                onSplit={() => openEnvironment(profile.id, "split")}
-                onEdit={() => setEditing(profile)}
-                onForget={() => setDeleting(profile)}
+                onOpen={actionsOf(profile).open.run}
+                onSplit={actionsOf(profile).split.run}
+                onEdit={actionsOf(profile).edit.run}
+                onHide={actionsOf(profile).hide.run}
+                onForget={actionsOf(profile).forget.run}
               />
             ) : profile ? (
               <ProfileDetails
@@ -466,12 +483,12 @@ function ProfileEnvironmentsView() {
                 keys={keys}
                 open={counts.get(profile.id) ?? 0}
                 welcome={welcome}
-                onOpen={() => openEnvironment(profile.id)}
-                onSplit={() => openEnvironment(profile.id, "split")}
-                onEdit={() => setEditing(profile)}
-                onUseForNewTabs={() => useForNewTabs(profile)}
-                onHide={(hidden) => void change(() => api.profileHide(profile.id, profile.foundKey, hidden))}
-                onForget={() => setDeleting(profile)}
+                onOpen={actionsOf(profile).open.run}
+                onSplit={actionsOf(profile).split.run}
+                onEdit={actionsOf(profile).edit.run}
+                onUseForNewTabs={actionsOf(profile).useForNewTabs.run}
+                onHide={actionsOf(profile).hide.run}
+                onForget={actionsOf(profile).forget.run}
               />
             ) : (
               <InspectorEmpty>{t("environments.noneSelected")}</InspectorEmpty>
@@ -535,6 +552,7 @@ function ProfileEnvironmentsView() {
         />
       </StatusRow>
 
+      {menu.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -853,6 +871,54 @@ function engineVersion(engine: ContainerEngine): string {
   return engine.version.startsWith(name) ? engine.version : `${name} ${engine.version}`;
 }
 
+/**
+ * What can be done with a profile or a container: the inspector, the keys of
+ * the list, the − under it and the context menu all take their actions from
+ * here. A found profile is hidden or shown; one's own, or one no longer
+ * found, is forgotten (after asking).
+ */
+export function profileActions(
+  profile: EnvironmentProfile,
+  isDefault: boolean,
+  keys: string,
+  does: Record<"open" | "split" | "edit" | "useForNewTabs" | "hide" | "forget", (profile: EnvironmentProfile) => void>,
+): Record<"open" | "split" | "edit" | "useForNewTabs" | "hide" | "forget", MenuAction> {
+  const box = profile.group === "container";
+  const cannotOpen = box ? !containerRunning(profile) : !!profile.missing;
+  return {
+    open: { id: "open", label: t("environments.details.open"), keys: "↵", disabled: cannotOpen, run: () => does.open(profile) },
+    split: { id: "split", label: t("environments.details.splitRight"), disabled: cannotOpen, run: () => does.split(profile) },
+    edit: { id: "edit", label: t("common.editEllipsis"), run: () => does.edit(profile) },
+    useForNewTabs: {
+      id: "useForNewTabs",
+      label: t("environments.details.useFor", { keys }),
+      disabled: box || isDefault || !!profile.missing,
+      run: () => does.useForNewTabs(profile),
+    },
+    hide: { id: "hide", label: profile.hidden ? t("environments.details.show") : t("environments.details.hide"), run: () => does.hide(profile) },
+    forget: {
+      id: "forget",
+      label: profile.foundKey ? t("environments.details.forget") : t("common.deleteEllipsis"),
+      danger: true,
+      run: () => does.forget(profile),
+    },
+  };
+}
+
+/** The context menu of a profile: what its inspector offers for it, and no more. */
+export function profileMenu(profile: EnvironmentProfile, actions: ReturnType<typeof profileActions>): MenuEntry[] {
+  const found = !!profile.foundKey && !profile.missing;
+  return [
+    actions.open,
+    actions.split,
+    SEPARATOR,
+    actions.edit,
+    profile.group !== "container" && !actions.useForNewTabs.disabled && actions.useForNewTabs,
+    SEPARATOR,
+    found ? actions.hide : actions.forget,
+  ];
+}
+
 /** The inspector of a container: the container now there, its shell, what the profile follows, and where. */
 export function ContainerDetails({
   profile,
@@ -861,6 +927,7 @@ export function ContainerDetails({
   onOpen,
   onSplit,
   onEdit,
+  onHide,
   onForget,
 }: {
   profile: EnvironmentProfile;
@@ -869,6 +936,8 @@ export function ContainerDetails({
   onOpen(): void;
   onSplit(): void;
   onEdit(): void;
+  /** Hides a shown profile and shows a hidden one. */
+  onHide(): void;
   onForget(): void;
 }) {
   const { t } = useTranslation();
@@ -976,7 +1045,7 @@ export function ContainerDetails({
           </Para>
           <div className="flex gap-2 px-3.5 pt-2">
             {profile.foundKey && !profile.missing && (
-              <Button size="sm" onClick={() => void change(() => api.profileHide(profile.id, profile.foundKey, !profile.hidden))}>
+              <Button size="sm" onClick={onHide}>
                 {profile.hidden ? t("environments.details.show") : t("environments.details.hide")}
               </Button>
             )}

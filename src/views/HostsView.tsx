@@ -27,6 +27,8 @@ import {
   useInspector,
 } from "../components/panes";
 import { Button, Confirm, HostMark, Lamp, Tag, TextPrompt, ToolButton } from "../components/ui";
+import { useContextMenu } from "../components/ContextMenu";
+import { hostActions, hostMenu, overSsh } from "./hostActions";
 import { useClock } from "../components/terminal/SessionPane";
 import { type ClientImportReport, type Group, type Host, type Id, type ImportCandidate, type ImportReport, api } from "../lib/api";
 import { errorText } from "../lib/errors";
@@ -79,6 +81,7 @@ export function HostsView() {
   const notify = useStore((s) => s.notify);
   const activity = useActivity();
   const { t } = useTranslation();
+  const menu = useContextMenu();
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -180,6 +183,16 @@ export function HostsView() {
   // On first launch the hosts already in ~/.ssh/config are the quickest start.
   const offer = useConfigOffer(empty && !!capabilities?.sshConfigImport, !!importing);
 
+  const copyAddress = (target: Host) =>
+    void navigator.clipboard.writeText(hostTarget(target)).then(
+      () => notify(t("contextMenu.addressCopied")),
+      () => notify(t("contextMenu.notCopied"), "error"),
+    );
+  const actionsOf = (target: Host) =>
+    hostActions(target, { connect: openTerminal, files: openFiles, edit: setEditing, remove: setDeleting, copyAddress });
+  const byId = (id: Id) => vault.hosts.find((h) => h.id === id);
+  const actions = host ? actionsOf(host) : null;
+
   let index = 0;
 
   return (
@@ -215,10 +228,17 @@ export function HostsView() {
             selected={selected}
             onSelect={setSelected}
             onActivate={(id) => {
-              const target = vault.hosts.find((h) => h.id === id);
-              if (target) openTerminal(target);
+              const target = byId(id);
+              if (target) actionsOf(target).connect.run();
             }}
-            onDelete={(id) => setDeleting(vault.hosts.find((h) => h.id === id) ?? null)}
+            onDelete={(id) => {
+              const target = byId(id);
+              if (target) actionsOf(target).remove.run();
+            }}
+            onMenu={(id, at, keyboard) => {
+              const target = byId(id);
+              if (target) menu.open(target.label, at, hostMenu(actionsOf(target)), keyboard);
+            }}
             header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             focusOnMount
             empty={
@@ -272,7 +292,7 @@ export function HostsView() {
                         sample={connected.has(h.id) && (!h.transport || h.transport.kind==="ssh") && !h.monitorOff ? samples[h.id] : null}
                         jump={vault.hosts.find((other) => other.id === h.jumpHostId)}
                         onSelect={() => setSelected(h.id)}
-                        onConnect={() => openTerminal(h)}
+                        onConnect={actionsOf(h).connect.run}
                       />
                     ))}
                 </div>
@@ -284,7 +304,7 @@ export function HostsView() {
               addLabel={t("hosts.addLabel")}
               removeLabel={t("hosts.removeLabel")}
               onAdd={() => setEditing("new")}
-              onRemove={host ? () => setDeleting(host) : undefined}
+              onRemove={actions?.remove.run}
             />
             <span className="flex-1" />
             <span>{footerText(vault.hosts.length, shown, sections.filter((s) => s.group).length, host !== null)}</span>
@@ -294,14 +314,14 @@ export function HostsView() {
         {/* With nothing in the vault there is nothing to show details of. */}
         {inspector.open && !empty && (
           <Inspector label={host ? t("common.detailsOf", { name: host.label }) : t("common.details")}>
-            {host ? (
+            {host && actions ? (
               <HostDetails
                 host={host}
                 sample={samples[host.id]}
                 connected={connected.has(host.id)}
-                onConnect={() => openTerminal(host)}
-                onFiles={() => openFiles(host)}
-                onEdit={() => setEditing(host)}
+                onConnect={actions.connect.run}
+                onFiles={actions.files.run}
+                onEdit={actions.edit.run}
               />
             ) : filterGroup ? (
               <InspectorHead
@@ -334,6 +354,7 @@ export function HostsView() {
         />
       </StatusRow>
 
+      {menu.element}
       {importing === "source" && <ClientImportSheet onDiscovery={() => { setImporting(false); useStore.getState().openHostSources(); }} onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
       {importing === "config" && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
       {editing && (
@@ -570,7 +591,7 @@ function HostDetails({
   const temporary = Boolean(grant && grant.issuedAt <= now && now < grant.expiresAt);
   const shared = grant ? temporary : host.agentAccess;
 
-  const ssh=!host.transport || host.transport.kind==="ssh";
+  const ssh = overSsh(host);
   const jump = vault.hosts.find((other) => other.id === host.jumpHostId);
   const key = vault.keys.find((k) => k.id === host.keyId);
   const group = vault.groups.find((g) => g.id === host.groupId);

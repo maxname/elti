@@ -120,7 +120,8 @@ function PhoneTerminalPane({ tabId, pane, active, strip, journal, onCloseJournal
       onTerminalRequest((request) => {
         if (!active || request.tabId !== tabId) return;
         if (request.kind === "clear") control.current?.clear();
-        else control.current?.send(asTyped(request.script, request.run));
+        // A phone's terminal has one pane: nothing is split here.
+        else if (request.kind === "type") control.current?.send(asTyped(request.script, request.run));
       }),
     [active, tabId],
   );

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ScreenControl } from "../../components/terminal/Screen";
 import { type AppInfo, type EnvironmentList, type Host, type Snippet, type SshKey, type Vault, api } from "../../lib/api";
+import { goBack } from "../../lib/back";
 import { ACCOUNT } from "../../lib/features";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { lockLine } from "../../lib/lock";
@@ -37,6 +38,11 @@ vi.mock("../../components/terminal/SessionPane", () => ({
       stopFinding: () => undefined,
       paste: () => undefined,
       clear: () => undefined,
+      copy: () => undefined,
+      pasteClipboard: () => undefined,
+      selectAll: () => undefined,
+      hasSelection: false,
+      mouseTracking: false,
       open: true,
       bracketed: false,
       get applicationCursor() {
@@ -141,6 +147,53 @@ describe("hosts on a phone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect to web-prod-1" }));
     expect(useStore.getState().activeTab).toBe("p-web");
     expect(openTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it("bring up a host's actions as a sheet on a long press, and the tap that ends it connects nowhere", () => {
+    vi.useFakeTimers();
+    const openTerminal = vi.fn();
+    const openFiles = vi.fn();
+    useStore.setState({ openTerminal, openFiles });
+    render(<PhoneHosts />);
+    const row = screen.getByRole("button", { name: "Connect to db-prod" });
+    fireEvent.pointerDown(row, { clientX: 100, clientY: 200, pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    vi.useRealTimers();
+    expect(openTerminal).not.toHaveBeenCalled();
+
+    const sheet = screen.getByRole("menu", { name: "db-prod" });
+    expect(sheet).toHaveClass("menu-sheet");
+    expect(within(sheet).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Connect", "Open Files", "Edit…", "Copy Address", "Delete…", "Cancel"]);
+    fireEvent.click(within(sheet).getByRole("menuitem", { name: "Open Files" }));
+    expect(openFiles).toHaveBeenCalledWith(HOSTS[1]);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Cancel does nothing; a tap afterwards connects as before.
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row, { pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cancel" }));
+    expect(openTerminal).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(openTerminal).toHaveBeenCalledWith(HOSTS[1]);
+
+    // The system's Back closes the sheet, as Cancel does.
+    openTerminal.mockClear();
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row, { pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    vi.useRealTimers();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    act(() => void expect(goBack()).toBe(true));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(openTerminal).not.toHaveBeenCalled();
   });
 
   it("narrow to the search", () => {

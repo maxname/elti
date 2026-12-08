@@ -49,7 +49,9 @@ import { type Host, type Id, type KeyKind, type SshKey, api, errorMessage } from
 import { hostColor } from "../lib/colors";
 import { formatAlgorithm, formatDate, hostTarget, joinPath, shortFingerprint, tildePath } from "../lib/format";
 import { actionLabel } from "../lib/errors";
-import { sentences } from "../lib/i18n";
+import { type MenuAction, type MenuEntry, SEPARATOR } from "../lib/contextMenu";
+import { sentences, t } from "../lib/i18n";
+import { useContextMenu } from "../components/ContextMenu";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { mutate, notifyError, useStore } from "../lib/store";
 import { CertificateDetails, CertificateSheet, Enrollment } from "./ModernKeys";
@@ -68,6 +70,31 @@ type KeyColumn = keyof typeof COLUMNS;
 const SORTABLE: KeyColumn[] = ["name", "type", "fingerprint", "keptIn", "used"];
 /** Keys are listed by name until a header is clicked. */
 const BY_NAME: SortOrder<KeyColumn> = { column: "name", direction: "ascending" };
+
+/**
+ * What can be done with a key: the inspector, the keys of the list, the −
+ * under it and the context menu all take their actions from here.
+ */
+export function keyActions(
+  key: SshKey,
+  canInstall: boolean,
+  does: Record<"install" | "copy" | "rename" | "certificate" | "export" | "remove", (key: SshKey) => void>,
+): Record<"install" | "copy" | "rename" | "certificate" | "export" | "remove", MenuAction> {
+  return {
+    install: { id: "install", label: t("keys.installOnHost"), disabled: !canInstall, run: () => does.install(key) },
+    copy: { id: "copy", label: t("keys.copyPublicKey"), keys: "↵", run: () => does.copy(key) },
+    rename: { id: "rename", label: t("common.renameEllipsis"), run: () => does.rename(key) },
+    certificate: { id: "certificate", label: t("modernKeys.certificate"), run: () => does.certificate(key) },
+    // A key kept in the Secure Enclave never leaves it.
+    export: { id: "export", label: t("keys.exportEllipsis"), disabled: key.enclave, run: () => does.export(key) },
+    remove: { id: "remove", label: t("common.deleteEllipsis"), danger: true, run: () => does.remove(key) },
+  };
+}
+
+/** The context menu of a key, in the inspector's order. */
+export function keyMenu(actions: ReturnType<typeof keyActions>): MenuEntry[] {
+  return [actions.install, actions.copy, SEPARATOR, actions.rename, actions.certificate, actions.export, SEPARATOR, actions.remove];
+}
 
 export function KeysView() {
   const vault = useStore((s) => s.vault);
@@ -190,8 +217,21 @@ export function KeysView() {
     }
   };
 
+  const menu = useContextMenu();
+  const actionsOf = (key: SshKey) =>
+    keyActions(key, vault.hosts.length > 0, {
+      install: setInstalling,
+      copy: (item) => void copy(item),
+      rename: setRenaming,
+      certificate: setCertifying,
+      export: (item) => void exportKey(item),
+      remove: setRemoving,
+    });
+  const actions = current ? actionsOf(current) : null;
+
   const sheets = (
     <>
+      {menu.element}
       {certifying && <CertificateSheet item={certifying} close={() => setCertifying(null)} />}
       {generating && (
         <NewKeySheet
@@ -254,12 +294,12 @@ export function KeysView() {
                   users={usersOf(current)}
                   copied={copied === current.id}
                   canInstall={vault.hosts.length > 0}
-                  onCopy={() => void copy(current)}
-                  onInstall={() => setInstalling(current)}
-                  onRename={() => setRenaming(current)}
-                  onCertificate={() => setCertifying(current)}
-                onExport={() => void exportKey(current)}
-                  onDelete={() => setRemoving(current)}
+                  onCopy={actionsOf(current).copy.run}
+                  onInstall={actionsOf(current).install.run}
+                  onRename={actionsOf(current).rename.run}
+                  onCertificate={actionsOf(current).certificate.run}
+                  onExport={actionsOf(current).export.run}
+                  onDelete={actionsOf(current).remove.run}
                 />
               ),
             }
@@ -326,9 +366,16 @@ export function KeysView() {
             onSelect={setSelected}
             onActivate={(id) => {
               const key = vault.keys.find((k) => k.id === id);
-              if (key) void copy(key);
+              if (key) actionsOf(key).copy.run();
             }}
-            onDelete={(id) => setRemoving(vault.keys.find((key) => key.id === id) ?? null)}
+            onDelete={(id) => {
+              const key = vault.keys.find((k) => k.id === id);
+              if (key) actionsOf(key).remove.run();
+            }}
+            onMenu={(id, at, keyboard) => {
+              const key = vault.keys.find((k) => k.id === id);
+              if (key) menu.open(key.name, at, keyMenu(actionsOf(key)), keyboard);
+            }}
             header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={620}
             focusOnMount
@@ -396,7 +443,7 @@ export function KeysView() {
               addLabel={t("keys.addLabel")}
               removeLabel={t("keys.removeLabel")}
               onAdd={() => setGenerating(true)}
-              onRemove={current ? () => setRemoving(current) : undefined}
+              onRemove={actions?.remove.run}
             />
             <span className="flex-1" />
             <span>
@@ -420,12 +467,12 @@ export function KeysView() {
                 users={usersOf(current)}
                 copied={copied === current.id}
                 canInstall={vault.hosts.length > 0}
-                onCopy={() => void copy(current)}
-                onInstall={() => setInstalling(current)}
-                onRename={() => setRenaming(current)}
-                onCertificate={() => setCertifying(current)}
-                onExport={() => void exportKey(current)}
-                onDelete={() => setRemoving(current)}
+                onCopy={actionsOf(current).copy.run}
+                onInstall={actionsOf(current).install.run}
+                onRename={actionsOf(current).rename.run}
+                onCertificate={actionsOf(current).certificate.run}
+                onExport={actionsOf(current).export.run}
+                onDelete={actionsOf(current).remove.run}
               />
             ) : (
               <InspectorEmpty>{total === 0 ? t("keys.appearsHere") : t("keys.noneSelected")}</InspectorEmpty>

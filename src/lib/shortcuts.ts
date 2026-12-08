@@ -99,6 +99,8 @@ export const SHORTCUTS = {
   listMove: { group: "lists", mac: [{ keys: ["ArrowUp", "ArrowDown", "Home", "End"] }], other: [{ keys: ["ArrowUp", "ArrowDown", "Home", "End"] }] },
   listOpen: { group: "lists", mac: [{ keys: ["Enter"] }], other: [{ keys: ["Enter"] }] },
   listDelete: { group: "lists", mac: [{ keys: ["Backspace", "Delete"] }], other: [{ keys: ["Backspace", "Delete"] }] },
+  // The context menu of the selected row, as a right click opens it (src/lib/contextMenu.ts); a Mac's keyboard has no menu key.
+  listMenu: { group: "lists", mac: [{ keys: ["F10"], shift: true }], other: [{ keys: ["F10"], shift: true }, { keys: ["ContextMenu"] }] },
 
   // ---- files ----
   filesOpen: {
@@ -241,6 +243,7 @@ const NAMED: Record<string, [mac: string, other: string]> = {
   BracketRight: ["]", "]"],
   Click: ["click", "click"],
   Tab: ["Tab", "Tab"],
+  ContextMenu: ["Menu", "Menu"],
   PageUp: ["Page Up", "Page Up"],
   PageDown: ["Page Down", "Page Down"],
   // The plus key: = without Shift on most keyboards, written as every app writes it.

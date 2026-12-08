@@ -25,6 +25,8 @@ If `$SHELL` names a program that is not there, the status bar says so, and new t
 
 A local tab shows the profile's name in the title bar, and the status bar shows the shell, its version and where it runs. When the shell reports the folder it is in (zsh on macOS and most shells set up for it do, through the OSC 7 sequence), the folder is shown beside the name and follows `cd`.
 
+A right click on a profile or a container (or <kbd>⇧</kbd> <kbd>F10</kbd> on the selected one) opens its menu: **Open**, **Open in a Split on the Right**, **Edit…**, **Use for ⌘T** where it is not the one already, and **Hide** for a shell Elti found, **Delete…** for a profile of your own, or **Forget** for one that is no longer found.
+
 ## The one new tabs open
 
 <kbd>⌘</kbd> <kbd>T</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> on Windows and Linux) opens the default profile, marked with those keys in the list. At first it is your login shell; on Windows, PowerShell 7 when it is installed. To change it, select another profile and click **Use for ⌘T**, or tick it in the profile's sheet. **Settings › General › New local terminal** chooses the same thing.

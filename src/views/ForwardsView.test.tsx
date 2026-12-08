@@ -303,3 +303,47 @@ describe("sorted by a header", () => {
     expect(within(header("On")).queryByRole("button")).toBeNull();
   });
 });
+
+describe("the context menu of a rule", () => {
+  const rowOf = () => document.querySelector<HTMLElement>(`[data-row="${RULE.id}"]`)!;
+  const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+  it("starts a stopped rule and stops a running one, as the inspector's button does", () => {
+    const calls: string[] = [];
+    mockIPC((command) => {
+      calls.push(command);
+      return null;
+    });
+    const inspector = show({ state: "stopped" });
+    fireEvent.contextMenu(rowOf(), { clientX: 120, clientY: 90 });
+    expect(screen.getByRole("menu", { name: RULE.label })).toBeInTheDocument();
+    expect(items()).toEqual(["Start↵", "Edit…", "Duplicate", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start" }));
+    fireEvent.click(within(inspector).getByRole("button", { name: "Start" }));
+    expect(calls.filter((command) => command === "forward_start")).toHaveLength(2);
+
+    setStatus({ state: "active", since: today2114() });
+    fireEvent.contextMenu(rowOf());
+    expect(items()[0]).toBe("Stop↵");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop" }));
+    expect(calls).toContain("forward_stop");
+  });
+
+  it("offers Try Again for a failed rule, and asks before deleting", () => {
+    const overlay = document.body.appendChild(Object.assign(document.createElement("div"), { id: "overlay" }));
+    onTestFinished(() => overlay.remove());
+    show({ state: "failed", error: LOST });
+    fireEvent.contextMenu(rowOf());
+    expect(items()[0]).toBe("Try Again↵");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(RULE.label);
+    expect(useStore.getState().vault.forwards).toHaveLength(1);
+  });
+
+  it("greys Start for a rule whose host is gone", () => {
+    useStore.setState({ vault: { ...VAULT, hosts: [] } });
+    render(<ForwardsView />);
+    fireEvent.contextMenu(rowOf());
+    expect(screen.getByRole("menuitem", { name: "Start" })).toHaveAttribute("aria-disabled", "true");
+  });
+});

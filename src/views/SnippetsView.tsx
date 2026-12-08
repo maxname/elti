@@ -43,10 +43,12 @@ import {
   TextField,
   ToolButton,
 } from "../components/ui";
+import { useContextMenu } from "../components/ContextMenu";
 import { type Host, type RecipeStep, type Snippet, type SnippetParameter, type SnippetTarget, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { hostTarget } from "../lib/format";
-import { locale } from "../lib/i18n";
+import { type MenuAction, type MenuEntry, SEPARATOR } from "../lib/contextMenu";
+import { locale, t } from "../lib/i18n";
 import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
 import { cancelPendingRun, confirmPendingRun, startSnippet, targetFor, usePendingRun } from "../lib/snippetRun";
@@ -66,6 +68,28 @@ type SnippetColumn = keyof typeof COLUMNS;
 const SORTABLE: SnippetColumn[] = ["name", "command", "runsOn", "lastRun"];
 /** Snippets are listed by name until a header is clicked. */
 const BY_NAME: SortOrder<SnippetColumn> = { column: "name", direction: "ascending" };
+
+/**
+ * What can be done with a snippet: the inspector, the keys of the list, the
+ * − under it and the context menu all take their actions from here.
+ */
+export function snippetActions(
+  snippet: Snippet,
+  hosts: Host[],
+  does: { run(snippet: Snippet): void; edit(snippet: Snippet): void; duplicate(snippet: Snippet): void; remove(snippet: Snippet): void },
+): Record<"run" | "edit" | "duplicate" | "remove", MenuAction> {
+  return {
+    run: { id: "run", label: runLabel(snippet, hosts), keys: "↵", run: () => does.run(snippet) },
+    edit: { id: "edit", label: t("common.editEllipsis"), run: () => does.edit(snippet) },
+    duplicate: { id: "duplicate", label: t("snippets.duplicate"), run: () => does.duplicate(snippet) },
+    remove: { id: "remove", label: t("common.deleteEllipsis"), danger: true, run: () => does.remove(snippet) },
+  };
+}
+
+/** The context menu of a snippet. */
+export function snippetMenu(actions: ReturnType<typeof snippetActions>): MenuEntry[] {
+  return [actions.run, SEPARATOR, actions.edit, actions.duplicate, SEPARATOR, actions.remove];
+}
 
 export function SnippetsView() {
   const snippets = useStore((s) => s.vault.snippets);
@@ -105,6 +129,7 @@ export function SnippetsView() {
   }, [selected, ids]);
 
   const byId = (id: string) => snippets.find((s) => s.id === id) ?? null;
+  const menu = useContextMenu();
 
   const start = (target: Snippet | null) => {
     if (!target) return;
@@ -114,6 +139,9 @@ export function SnippetsView() {
     else if (plan.kind === "hosts") startSnippet(target, { kind: "exec", hosts: plan.hosts });
     else setEditing(target);
   };
+  const actionsOf = (target: Snippet) =>
+    snippetActions(target, hosts, { run: start, edit: setEditing, duplicate: (copyOf) => setEditing({ copyOf }), remove: setDeleting });
+  const actions = snippet ? actionsOf(snippet) : null;
 
   return (
     <>
@@ -135,8 +163,18 @@ export function SnippetsView() {
             ids={ids}
             selected={selected}
             onSelect={setSelected}
-            onActivate={(id) => start(byId(id))}
-            onDelete={(id) => setDeleting(byId(id))}
+            onActivate={(id) => {
+              const target = byId(id);
+              if (target) actionsOf(target).run.run();
+            }}
+            onDelete={(id) => {
+              const target = byId(id);
+              if (target) actionsOf(target).remove.run();
+            }}
+            onMenu={(id, at, keyboard) => {
+              const target = byId(id);
+              if (target) menu.open(target.name, at, snippetMenu(actionsOf(target)), keyboard);
+            }}
             header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={600}
             focusOnMount
@@ -185,7 +223,7 @@ export function SnippetsView() {
               addLabel={t("snippets.addLabel")}
               removeLabel={t("snippets.removeLabel")}
               onAdd={() => setEditing("new")}
-              onRemove={snippet ? () => setDeleting(snippet) : undefined}
+              onRemove={actions?.remove.run}
             />
             <span className="flex-1" />
             <span>
@@ -202,14 +240,14 @@ export function SnippetsView() {
 
         {inspector.open && (
           <Inspector label={snippet ? t("common.detailsOf", { name: snippet.name }) : t("common.details")}>
-            {snippet ? (
+            {snippet && actions ? (
               <SnippetDetails
                 snippet={snippet}
                 hosts={hosts}
-                onRun={() => start(snippet)}
-                onDuplicate={() => setEditing({ copyOf: snippet })}
-                onEdit={() => setEditing(snippet)}
-                onDelete={() => setDeleting(snippet)}
+                onRun={actions.run.run}
+                onDuplicate={actions.duplicate.run}
+                onEdit={actions.edit.run}
+                onDelete={actions.remove.run}
               />
             ) : (
               <InspectorEmpty>{snippets.length === 0 ? t("snippets.appearsHere") : t("snippets.noneSelected")}</InspectorEmpty>
@@ -230,6 +268,7 @@ export function SnippetsView() {
         />
       </StatusRow>
 
+      {menu.element}
       {editing && (
         <SnippetSheet
           snippet={editing === "new" || "copyOf" in editing ? null : editing}

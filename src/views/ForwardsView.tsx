@@ -48,7 +48,9 @@ import {
 import { type ForwardKind, type ForwardStatus, type Host, type Id, type PortForward, api } from "../lib/api";
 import { hostColor } from "../lib/colors";
 import { formatDateTime, hostTarget } from "../lib/format";
+import { type MenuAction, type MenuEntry, SEPARATOR } from "../lib/contextMenu";
 import { clauses, locale, t } from "../lib/i18n";
+import { useContextMenu } from "../components/ContextMenu";
 import { type Os, onThisMachine, useOs } from "../lib/platform";
 import { actionLabel, errorText, remedies } from "../lib/errors";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
@@ -222,6 +224,15 @@ export function ForwardsView() {
     }
   };
 
+  const menu = useContextMenu();
+  const actionsOf = (rule: { forward: PortForward; host: Host | undefined }) =>
+    forwardActions(rule.forward, rule.host, statusOf(rule.forward.id), os, {
+      turn: (forward, on) => void turn(forward, on),
+      edit: setEditing,
+      duplicate: (copyOf) => setEditing({ copyOf }),
+      remove: setDeleting,
+    });
+
   const noHosts = vault.hosts.length === 0;
   const newRule = (
     <Button icon={<Plus size={13} style={{ strokeWidth: 1.9 }} />} disabled={noHosts} onClick={() => setEditing("new")}>
@@ -232,6 +243,7 @@ export function ForwardsView() {
   const edited = editing && editing !== "new" ? ("copyOf" in editing ? editing.copyOf : editing) : null;
   const sheets = (
     <>
+      {menu.element}
       {editing && edited?.kubernetes && !phone && (
         <KubeForwardSheet
           target={edited.kubernetes}
@@ -283,9 +295,9 @@ export function ForwardsView() {
                   status={statusOf(current.forward.id)}
                   dropped={drops.has(current.forward.id)}
                   os={os}
-                  onTurn={(on) => void turn(current.forward, on)}
-                  onEdit={() => setEditing(current.forward)}
-                  onDuplicate={() => setEditing({ copyOf: current.forward })}
+                  onTurn={actionsOf(current).turn.run}
+                  onEdit={actionsOf(current).edit.run}
+                  onDuplicate={actionsOf(current).duplicate.run}
                 />
               ),
             }
@@ -368,6 +380,10 @@ export function ForwardsView() {
               if (rule?.host) void turn(rule.forward, !isOn(statusOf(id)));
             }}
             onDelete={(id) => setDeleting(vault.forwards.find((forward) => forward.id === id) ?? null)}
+            onMenu={(id, at, keyboard) => {
+              const rule = rules.find((r) => r.forward.id === id);
+              if (rule) menu.open(rule.forward.label, at, forwardMenu(actionsOf(rule)), keyboard);
+            }}
             header={<TableHeader columns={Object.values(COLUMNS)} sort={sort} />}
             minWidth={760}
             focusOnMount
@@ -475,7 +491,7 @@ export function ForwardsView() {
               addLabel={t("forwards.addLabel")}
               removeLabel={t("forwards.removeLabel")}
               onAdd={noHosts ? undefined : () => setEditing("new")}
-              onRemove={current ? () => setDeleting(current.forward) : undefined}
+              onRemove={current ? actionsOf(current).remove.run : undefined}
             />
             <span className="flex-1" />
             <span>{footerText(total, running, failed)}</span>
@@ -491,9 +507,9 @@ export function ForwardsView() {
                 status={statusOf(current.forward.id)}
                 dropped={drops.has(current.forward.id)}
                 os={os}
-                onTurn={(on) => void turn(current.forward, on)}
-                onEdit={() => setEditing(current.forward)}
-                onDuplicate={() => setEditing({ copyOf: current.forward })}
+                onTurn={actionsOf(current).turn.run}
+                onEdit={actionsOf(current).edit.run}
+                onDuplicate={actionsOf(current).duplicate.run}
               />
             ) : (
               <InspectorEmpty>{total === 0 ? t("forwards.appearsHere") : t("forwards.noneSelected")}</InspectorEmpty>
@@ -573,6 +589,40 @@ function Leg({ live, children }: { live: boolean; children: ReactNode }) {
       <span className="truncate">{children}</span>
     </div>
   );
+}
+
+/**
+ * What can be done with a rule: the inspector, the − under the list and the
+ * context menu all take their actions from here. A rule to a pod is started
+ * and changed only on a computer, where kubectl is.
+ */
+export function forwardActions(
+  forward: PortForward,
+  host: Host | undefined,
+  status: ForwardStatus,
+  os: Os,
+  does: { turn(forward: PortForward, on: boolean): void; edit(forward: PortForward): void; duplicate(forward: PortForward): void; remove(forward: PortForward): void },
+): Record<"turn" | "edit" | "duplicate" | "remove", MenuAction> {
+  const on = isOn(status);
+  const desktop = os !== "android" && os !== "ios";
+  const pod = forward.kubernetes;
+  return {
+    turn: {
+      id: "turn",
+      label: on ? t("forwards.stop") : status.state === "failed" ? t("common.tryAgain") : t("forwards.start"),
+      keys: "↵",
+      disabled: !host && !(desktop && pod),
+      run: () => does.turn(forward, !on),
+    },
+    edit: { id: "edit", label: t("common.editEllipsis"), disabled: !!pod && !desktop, run: () => does.edit(forward) },
+    duplicate: { id: "duplicate", label: t("forwards.duplicate"), disabled: !!pod && !desktop, run: () => does.duplicate(forward) },
+    remove: { id: "remove", label: t("common.deleteEllipsis"), danger: true, run: () => does.remove(forward) },
+  };
+}
+
+/** The context menu of a rule. */
+export function forwardMenu(actions: ReturnType<typeof forwardActions>): MenuEntry[] {
+  return [actions.turn, SEPARATOR, actions.edit, actions.duplicate, SEPARATOR, actions.remove];
 }
 
 function RuleDetails({

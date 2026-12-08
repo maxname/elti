@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Info, Plus, Search, TriangleAlert, X } from 
 import { type ReactNode, createContext, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLongPress } from "../../components/ContextMenu";
 import { Lamp, cx } from "../../components/ui";
 import { useBack } from "../../lib/back";
 import { useStore } from "../../lib/store";
@@ -124,6 +125,7 @@ export function PhoneRow({
   label,
   onClick,
   more,
+  onLongPress,
 }: {
   lead?: ReactNode;
   title: ReactNode;
@@ -135,7 +137,10 @@ export function PhoneRow({
   label?: string;
   onClick?(): void;
   more?: { label: string; onClick(): void; navigation?: boolean };
+  /** A finger held on the row: its actions come up as a sheet (src/components/ContextMenu.tsx). */
+  onLongPress?(at: { x: number; y: number }): void;
 }) {
+  const press = useLongPress(onLongPress);
   const body = (
     <>
       {lead && <span className="flex min-w-3 flex-none items-center justify-center">{lead}</span>}
@@ -147,7 +152,7 @@ export function PhoneRow({
     </>
   );
   return (
-    <div role="listitem" className={cx("phone-row", dimmed && "text-ink3", more && "!py-0 !pr-0")}>
+    <div role="listitem" className={cx("phone-row", dimmed && "text-ink3", more && "!py-0 !pr-0", onLongPress && "phone-row-press")} {...press}>
       {onClick ? (
         <button type="button" aria-label={label} className={cx("flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left", more && "py-1.5")} onClick={onClick}>
           {body}
