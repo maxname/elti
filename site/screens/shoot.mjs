@@ -42,6 +42,7 @@ const MENU_BAR = { width: 330, height: 449 };
 const SCENES = {
   hosts: MAIN,
   discovery: MAIN,
+  hostSources: MAIN,
   serialEditor: MAIN,
   hostEditorAgents: MAIN,
   "timed-access": MAIN,

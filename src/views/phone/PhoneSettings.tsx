@@ -3,7 +3,7 @@
 // their own, and the vault's other sections the desktop has in its sidebar:
 // Keys, Known Hosts and Port Forwarding, drawn as lists with Back.
 
-import { ArrowLeftRight, KeyRound, Lock, Network, RefreshCw, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound } from "lucide-react";
+import { ArrowLeftRight, KeyRound, Lock, Network, RefreshCw, Settings as SettingsIcon, ShieldCheck, SquareTerminal, UserRound, CloudDownload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -95,6 +95,8 @@ export function PhoneSettings({ initial = null }: { initial?: SettingsPage | nul
         {row("keys", undefined, count(vault.keys.length))}
         {row("knownHosts", undefined, count(vault.knownHosts.length))}
         {row("forwards", undefined, count(vault.forwards.length))}
+        {/* Not a page of Settings: the sheet, which on a phone is a page of its own. */}
+        <PhoneRow lead={<CloudDownload size={19} className="text-ink2" />} title={t("hostSources.title")} onClick={() => useStore.getState().openHostSources()} />
         {row("sync")}
       </PhoneBody>
     </>

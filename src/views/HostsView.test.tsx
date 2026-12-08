@@ -375,3 +375,44 @@ describe("HostsView empty pane", () => {
     expect(nameArrow()).toBeNull();
   });
 });
+
+describe("the source of an imported host, in the inspector", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    useStore.setState({ info: INFO, inspectorOpen: true, hostFilter: { kind: "all" }, query: "", hostSources: null });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useStore.setState({ hostSources: null });
+  });
+
+  it("is a link that opens that source in Host Sources", async () => {
+    vi.spyOn(api, "sshConfigPreview").mockResolvedValue([]);
+    const imported = host("web-01", null);
+    setVault({ hosts: [imported, host("manual", null)], discoveryLabels: { [imported.id]: "Lab cluster" }, discoveryOrigins: { [imported.id]: "s-pve" } });
+    renderHosts();
+    await act(async () => {});
+    fireEvent.mouseDown(screen.getByRole("row", { name: /web-01/ }));
+    const link = within(screen.getByRole("complementary")).getByRole("button", { name: "Lab cluster" });
+    expect(link).toHaveAttribute("title", "Show source Lab cluster in Host Sources");
+    fireEvent.click(link);
+    expect(useStore.getState().hostSources).toEqual({ source: "s-pve" });
+
+    // A host added by hand names no source.
+    fireEvent.mouseDown(screen.getByRole("row", { name: /manual/ }));
+    expect(within(screen.getByRole("complementary")).queryByRole("button", { name: "Lab cluster" })).toBeNull();
+  });
+
+  it("is plain text from a core that does not say which source it was", async () => {
+    vi.spyOn(api, "sshConfigPreview").mockResolvedValue([]);
+    const imported = host("web-01", null);
+    setVault({ hosts: [imported], discoveryLabels: { [imported.id]: "Lab cluster" }, discoveryOrigins: undefined });
+    renderHosts();
+    await act(async () => {});
+    fireEvent.mouseDown(screen.getByRole("row", { name: /web-01/ }));
+    const inspector = within(screen.getByRole("complementary"));
+    expect(inspector.getByText("Lab cluster")).toBeInTheDocument();
+    expect(inspector.queryByRole("button", { name: "Lab cluster" })).toBeNull();
+  });
+});

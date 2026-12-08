@@ -40,7 +40,6 @@ import { MonitorDetails, MonitorLine, useHostMonitor } from "./hostMonitor";
 import type { HostSample } from "../lib/api";
 import { kindLabel } from "../lib/persistent";
 import { HostEditor } from "./HostEditor";
-import { DiscoverySheet } from "./DiscoverySheet";
 import { ClientImportSheet } from "./ClientImportSheet";
 import { HostSessions } from "./HostSessions";
 import { ImportConfigSheet } from "./ImportConfigSheet";
@@ -87,7 +86,7 @@ export function HostsView() {
   const [deleting, setDeleting] = useState<Host | null>(null);
   const [renaming, setRenaming] = useState<Group | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
-  const [importing, setImporting] = useState<"source" | "config" | "discovery" | false>(false);
+  const [importing, setImporting] = useState<"source" | "config" | false>(false);
 
   const connected = useMemo(
     () => new Set(allPanes(tabs).flatMap((pane) => (pane.status === "open" ? [pane.hostId] : []))),
@@ -150,7 +149,8 @@ export function HostsView() {
   useEffect(() => {
     if (!vaultRequest) return;
     if (vaultRequest === "newHost") setEditing("new");
-    else setImporting(vaultRequest === "discovery" ? "discovery" : "config");
+    else if (vaultRequest === "discovery") useStore.getState().openHostSources();
+    else setImporting("config");
     useStore.getState().requestVaultSheet(null);
   }, [vaultRequest]);
 
@@ -334,8 +334,7 @@ export function HostsView() {
         />
       </StatusRow>
 
-      {importing === "source" && <ClientImportSheet onDiscovery={()=>setImporting("discovery")} onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
-      {importing === "discovery" && <DiscoverySheet close={()=>setImporting(false)}/>}
+      {importing === "source" && <ClientImportSheet onDiscovery={() => { setImporting(false); useStore.getState().openHostSources(); }} onConfig={importConfig} onImported={imported} onClose={() => setImporting(false)} />}
       {importing === "config" && <ImportConfigSheet onImported={imported} onClose={() => setImporting(false)} />}
       {editing && (
         <HostEditor
@@ -638,7 +637,23 @@ function HostDetails({
       </InspectorSection>}
 
       <InspectorSection title={t("hosts.details.organisation")}>
-        {vault.discoveryLabels?.[host.id] && <Fact label={t("clientImport.source")}>{vault.discoveryLabels[host.id]}</Fact>}
+        {vault.discoveryLabels?.[host.id] && (
+          <Fact label={t("clientImport.source")}>
+            {vault.discoveryOrigins?.[host.id] ? (
+              // The source's name opens it in Host Sources.
+              <button
+                type="button"
+                className="max-w-full text-left break-all underline decoration-(--color-faint) underline-offset-2 hover:decoration-current"
+                title={t("hostSources.openSource", { name: vault.discoveryLabels[host.id] })}
+                onClick={() => useStore.getState().openHostSources({ source: vault.discoveryOrigins?.[host.id] })}
+              >
+                {vault.discoveryLabels[host.id]}
+              </button>
+            ) : (
+              vault.discoveryLabels[host.id]
+            )}
+          </Fact>
+        )}
         <Fact label={t("hosts.details.group")} faint={!group}>
           {group?.name ?? t("common.none")}
         </Fact>

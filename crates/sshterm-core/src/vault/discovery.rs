@@ -1,5 +1,8 @@
 use super::*;
-use crate::discovery::{Candidate, Origin, Preview, Row, Source, SourceView, invalid};
+use crate::discovery::{
+    Candidate, LastCheck, Origin, Preview, Row, Source, SourceEdit, SourceView, destination,
+    invalid, source_gone, token_address,
+};
 use std::collections::HashSet;
 fn endpoint(address: &str, port: u16) -> (String, u16) {
     (
@@ -16,30 +19,48 @@ fn matching(data: &VaultData, sid: Id, key: &str) -> Option<Id> {
         .find(|(_, o)| o.source == sid && o.key == key)
         .map(|(id, _)| *id)
 }
+fn acceptable(s: &Source) -> Result<()> {
+    if s.name.trim().is_empty()
+        || s.name.len() > 128
+        || s.token.len() > 4096
+        || s.username.trim().is_empty()
+        || s.username.len() > 512
+        || s.location.len() > 4096
+        || s.profile.len() > 128
+        || [&s.name, &s.username, &s.location, &s.profile, &s.token]
+            .iter()
+            .any(|s| s.chars().any(char::is_control))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
 impl Vault {
     pub fn discovery_sources(&self) -> Result<Vec<SourceView>> {
         let d = self.data();
         self.ensure_unlocked()?;
-        Ok(d.discovery_sources.values().map(Source::view).collect())
+        Ok(d.discovery_sources
+            .values()
+            .map(|s| {
+                let mut view = s.view();
+                view.hosts = d
+                    .discovery_hosts
+                    .values()
+                    .filter(|o| o.source == s.id)
+                    .count();
+                view
+            })
+            .collect())
     }
     pub fn discovery_source(&self, id: Id) -> Result<Source> {
         let d = self.data();
         self.ensure_unlocked()?;
         d.discovery_sources.get(&id).cloned().ok_or_else(invalid)
     }
-    pub fn save_discovery_source(&self, s: Source) -> Result<()> {
-        if s.name.trim().is_empty()
-            || s.name.len() > 128
-            || s.token.len() > 4096
-            || s.username.trim().is_empty()
-            || s.location.len() > 4096
-            || s.profile.len() > 128
-            || [&s.name, &s.username, &s.location, &s.profile, &s.token]
-                .iter()
-                .any(|s| s.chars().any(char::is_control))
-        {
-            return Err(invalid());
-        }
+    pub fn save_discovery_source(&self, mut s: Source) -> Result<()> {
+        acceptable(&s)?;
+        // Only a check writes how a check ended.
+        s.last_check = None;
         self.mutate(|d| {
             if d.discovery_sources.len() >= 64 || d.discovery_sources.contains_key(&s.id) {
                 return Err(invalid());
@@ -47,6 +68,100 @@ impl Vault {
             d.discovery_sources.insert(s.id, s);
             Ok(())
         })
+    }
+    /// Changes a saved source. Its id and provider stay, so the hosts it
+    /// brought stay its own whatever the new address is. An empty token keeps
+    /// the saved one. A new address, profile or token makes the last check's
+    /// result out of date, and it is dropped.
+    pub fn update_discovery_source(&self, id: Id, edit: SourceEdit) -> Result<()> {
+        self.mutate(|d| {
+            let old = d.discovery_sources.get(&id).ok_or_else(source_gone)?;
+            let token = edit.token.filter(|t| !t.is_empty());
+            // The saved token is not carried to another address unasked: the
+            // next check would send it there.
+            if token.is_none()
+                && !old.token.is_empty()
+                && !edit.send_saved_token
+                && destination(&edit.location) != destination(&old.location)
+            {
+                return Err(token_address());
+            }
+            let reconnects = edit.location != old.location
+                || edit.profile != old.profile
+                || token.as_ref().is_some_and(|t| *t != old.token);
+            let new = Source {
+                id,
+                provider: old.provider,
+                name: edit.name,
+                location: edit.location,
+                username: edit.username,
+                profile: edit.profile,
+                private_ip: edit.private_ip,
+                periodic: edit.periodic,
+                token: token.unwrap_or_else(|| old.token.clone()),
+                last_check: if reconnects {
+                    None
+                } else {
+                    old.last_check.clone()
+                },
+            };
+            acceptable(&new)?;
+            d.discovery_sources.insert(id, new);
+            Ok(())
+        })
+    }
+    /// A source as a check would read it, nothing written: the form's
+    /// fields, with the saved token where the form left its own empty (the
+    /// app never holds a saved token to send back). The saved token goes
+    /// only where it was saved for: when the form's address is another one,
+    /// it is refused unless `send_saved_token` says the person allowed it.
+    pub fn discovery_draft(&self, mut s: Source, send_saved_token: bool) -> Result<Source> {
+        let d = self.data();
+        self.ensure_unlocked()?;
+        s.last_check = None;
+        if s.token.is_empty()
+            && let Some(saved) = d.discovery_sources.get(&s.id)
+            && saved.provider == s.provider
+            && !saved.token.is_empty()
+        {
+            if !send_saved_token && destination(&s.location) != destination(&saved.location) {
+                return Err(token_address());
+            }
+            s.token = saved.token.clone();
+        }
+        acceptable(&s)?;
+        Ok(s)
+    }
+    /// Notes how a look at a saved source ended. A source forgotten
+    /// meanwhile has nothing to note it on.
+    pub fn record_discovery_check(&self, id: Id, check: LastCheck) -> Result<()> {
+        self.mutate(|d| {
+            if let Some(s) = d.discovery_sources.get_mut(&id) {
+                s.last_check = Some(check);
+            }
+            Ok(())
+        })
+    }
+    /// The saved hosts that came from a source.
+    pub fn discovery_source_hosts(&self, id: Id) -> Result<Vec<Id>> {
+        let d = self.data();
+        self.ensure_unlocked()?;
+        Ok(d.discovery_hosts
+            .iter()
+            .filter(|(_, o)| o.source == id)
+            .map(|(host, _)| *host)
+            .collect())
+    }
+    /// Forgets a source and deletes the hosts it brought, each with its
+    /// port forwarding rules, as deleting a host does.
+    pub fn forget_discovery_source_with_hosts(&self, id: Id) -> Result<()> {
+        for host in self.discovery_source_hosts(id)? {
+            match self.delete_host(host) {
+                Ok(()) | Err(Error::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.forget_discovery_source(id)
     }
     pub fn forget_discovery_source(&self, id: Id) -> Result<()> {
         self.mutate(|d| {
@@ -221,6 +336,7 @@ mod tests {
                 private_ip: false,
                 periodic: false,
                 token: String::new(),
+                last_check: None,
             })
             .unwrap();
         let mut candidate = Candidate {
@@ -261,5 +377,382 @@ mod tests {
         assert!(access.grant.is_none());
         assert_eq!(access.events[0].action, Action::Revoked);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    fn open() -> (tempfile::TempDir, Vault) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::open(dir.path(), &MemoryKeyStore::default()).unwrap();
+        (dir, vault)
+    }
+    fn proxmox() -> Source {
+        Source {
+            id: Id::new_v4(),
+            name: "Lab".into(),
+            provider: Provider::Proxmox,
+            location: "https://pve.example.test:8006".into(),
+            username: "root".into(),
+            profile: String::new(),
+            private_ip: false,
+            periodic: false,
+            token: "user@pam!elti=first-secret".into(),
+            last_check: None,
+        }
+    }
+    fn edit(s: &Source) -> SourceEdit {
+        SourceEdit {
+            name: s.name.clone(),
+            location: s.location.clone(),
+            username: s.username.clone(),
+            profile: s.profile.clone(),
+            private_ip: s.private_ip,
+            periodic: s.periodic,
+            token: None,
+            send_saved_token: false,
+        }
+    }
+    fn vm(key: &str, address: &str) -> Candidate {
+        Candidate {
+            key: key.into(),
+            name: key.into(),
+            address: address.into(),
+            port: 22,
+            username: "root".into(),
+            group: "pve".into(),
+            tags: vec![],
+        }
+    }
+    fn ok(at: i64, hosts: u32) -> LastCheck {
+        LastCheck::of(at, Ok(hosts as usize))
+    }
+
+    #[test]
+    fn an_edited_source_keeps_its_token_its_hosts_and_its_provider() {
+        let (_dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault
+            .apply_discovery(
+                source.id,
+                vec![vm("qemu:100", "10.0.0.7"), vm("lxc:101", "10.0.0.8")],
+            )
+            .unwrap();
+        vault.record_discovery_check(source.id, ok(1, 2)).unwrap();
+
+        // A new name, user and switches: the token stays, and so does the last check.
+        let mut change = edit(&source);
+        change.name = "Lab cluster".into();
+        change.username = "deploy".into();
+        change.periodic = true;
+        change.token = Some(String::new());
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.name, "Lab cluster");
+        assert_eq!(saved.username, "deploy");
+        assert!(saved.periodic);
+        assert_eq!(saved.token, source.token);
+        assert_eq!(saved.provider, Provider::Proxmox);
+        assert_eq!(saved.last_check, Some(ok(1, 2)));
+
+        // A new address: the hosts are still this source's, the old result is dropped.
+        let mut change = edit(&saved);
+        change.location = "https://pve2.example.test:8006".into();
+        change.send_saved_token = true;
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.token, source.token);
+        assert_eq!(saved.last_check, None);
+        let view = &vault.discovery_sources().unwrap()[0];
+        assert_eq!(view.hosts, 2);
+        assert_eq!(view.location, "https://pve2.example.test:8006");
+        let snapshot = vault.snapshot();
+        assert_eq!(snapshot.hosts.len(), 2);
+        assert!(
+            snapshot
+                .hosts
+                .iter()
+                .all(
+                    |h| snapshot.discovery_origins.get(&h.id) == Some(&source.id)
+                        && snapshot.discovery_labels[&h.id] == "Lab cluster"
+                )
+        );
+        // A host the source still shows is tracked, not new.
+        let preview = vault
+            .preview_discovery(source.id, vec![vm("qemu:100", "10.0.0.7")])
+            .unwrap();
+        assert_eq!(preview.rows[0].status, "tracked");
+        assert_eq!(preview.vanished.len(), 1);
+    }
+
+    #[test]
+    fn a_new_token_replaces_the_saved_one_and_never_reaches_the_app() {
+        let (_dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault.record_discovery_check(source.id, ok(1, 2)).unwrap();
+        let mut change = edit(&source);
+        change.token = Some("user@pam!elti=second-secret".into());
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.token, "user@pam!elti=second-secret");
+        assert_eq!(saved.last_check, None);
+        let seen = serde_json::to_string(&vault.discovery_sources().unwrap()).unwrap();
+        assert!(!seen.contains("secret"), "{seen}");
+        assert!(seen.contains("\"hasToken\":true"), "{seen}");
+    }
+
+    #[test]
+    fn an_edit_is_refused_whole_when_a_field_is_wrong_or_the_source_is_gone() {
+        let (_dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        for wrong in [
+            SourceEdit {
+                name: "  ".into(),
+                ..edit(&source)
+            },
+            SourceEdit {
+                name: "n".repeat(129),
+                ..edit(&source)
+            },
+            SourceEdit {
+                username: String::new(),
+                ..edit(&source)
+            },
+            SourceEdit {
+                location: "https://pve\n.example.test".into(),
+                // The address is new; what is wrong with it is the line break.
+                send_saved_token: true,
+                ..edit(&source)
+            },
+            SourceEdit {
+                token: Some("t".repeat(4097)),
+                ..edit(&source)
+            },
+        ] {
+            let refused = vault.update_discovery_source(source.id, wrong).unwrap_err();
+            assert_eq!(refused.describe().code, "discoveryInvalid");
+        }
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.name, "Lab");
+        assert_eq!(saved.token, source.token);
+        let gone = vault
+            .update_discovery_source(Id::new_v4(), edit(&source))
+            .unwrap_err();
+        assert_eq!(gone.describe().code, "discoverySourceGone");
+    }
+
+    #[test]
+    fn a_draft_takes_the_saved_token_only_for_its_own_source_and_writes_nothing() {
+        let (dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        let file = dir.path().join(VAULT_FILE);
+        let before = std::fs::read(&file).unwrap();
+
+        // The saved source's form, its token left empty.
+        let mut form = source.clone();
+        form.token.clear();
+        form.name = "Renamed".into();
+        assert_eq!(
+            vault.discovery_draft(form, false).unwrap().token,
+            source.token
+        );
+        // A token typed in the form wins.
+        let mut form = source.clone();
+        form.token = "typed".into();
+        assert_eq!(vault.discovery_draft(form, false).unwrap().token, "typed");
+        // A new source has no saved token to take, nor has another provider under the same id.
+        let mut new = proxmox();
+        new.token.clear();
+        assert_eq!(vault.discovery_draft(new, false).unwrap().token, "");
+        let mut other = source.clone();
+        other.token.clear();
+        other.provider = Provider::Hetzner;
+        assert_eq!(vault.discovery_draft(other, false).unwrap().token, "");
+        // A form that could not be saved cannot be checked either.
+        let mut bad = proxmox();
+        bad.name.clear();
+        assert_eq!(
+            vault
+                .discovery_draft(bad, false)
+                .unwrap_err()
+                .describe()
+                .code,
+            "discoveryInvalid"
+        );
+
+        assert_eq!(vault.discovery_sources().unwrap().len(), 1);
+        assert_eq!(
+            vault.discovery_source(source.id).unwrap().location,
+            source.location
+        );
+        assert!(vault.snapshot().hosts.is_empty());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn the_last_check_is_kept_with_the_source_and_seen_in_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = MemoryKeyStore::default();
+        let vault = Vault::open(dir.path(), &keys).unwrap();
+        let source = proxmox();
+        // What the app sends as a last check with a new source is not believed.
+        let mut claimed = source.clone();
+        claimed.last_check = Some(ok(5, 99));
+        vault.save_discovery_source(claimed).unwrap();
+        assert_eq!(vault.discovery_sources().unwrap()[0].last_check, None);
+
+        vault.record_discovery_check(source.id, ok(10, 3)).unwrap();
+        let view = &vault.discovery_sources().unwrap()[0];
+        assert_eq!(view.last_check, Some(ok(10, 3)));
+        assert_eq!(view.last_check.as_ref().unwrap().hosts, Some(3));
+
+        let failed = LastCheck::of(20, Err(&crate::discovery::tool_missing("aws")));
+        assert_eq!(failed.error.as_deref(), Some("discoveryToolMissing"));
+        assert_eq!(failed.args["tool"], "aws");
+        assert_eq!(failed.hosts, None);
+        vault
+            .record_discovery_check(source.id, failed.clone())
+            .unwrap();
+        // It is there after the vault is opened again.
+        drop(vault);
+        let vault = Vault::open(dir.path(), &keys).unwrap();
+        assert_eq!(
+            vault.discovery_sources().unwrap()[0].last_check,
+            Some(failed)
+        );
+    }
+
+    #[test]
+    fn a_check_of_a_forgotten_source_is_dropped_and_forgetting_can_take_the_hosts() {
+        let (_dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault
+            .apply_discovery(source.id, vec![vm("qemu:100", "10.0.0.7")])
+            .unwrap();
+        let other = proxmox();
+        vault.save_discovery_source(other.clone()).unwrap();
+        vault
+            .apply_discovery(other.id, vec![vm("qemu:200", "10.0.0.9")])
+            .unwrap();
+        assert_eq!(vault.discovery_source_hosts(source.id).unwrap().len(), 1);
+
+        vault.forget_discovery_source_with_hosts(source.id).unwrap();
+        let snapshot = vault.snapshot();
+        assert_eq!(snapshot.hosts.len(), 1);
+        assert_eq!(snapshot.hosts[0].address, "10.0.0.9");
+        assert_eq!(vault.discovery_sources().unwrap().len(), 1);
+        vault.record_discovery_check(source.id, ok(1, 1)).unwrap();
+        assert_eq!(vault.discovery_sources().unwrap().len(), 1);
+
+        // Forgetting alone keeps the hosts, without a source to name.
+        vault.forget_discovery_source(other.id).unwrap();
+        let snapshot = vault.snapshot();
+        assert_eq!(snapshot.hosts.len(), 1);
+        assert!(snapshot.discovery_origins.is_empty());
+    }
+
+    #[test]
+    fn a_saved_token_is_not_sent_or_carried_to_a_new_address_without_a_word() {
+        let (dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault.record_discovery_check(source.id, ok(1, 2)).unwrap();
+        let file = dir.path().join(VAULT_FILE);
+        let before = std::fs::read(&file).unwrap();
+        let elsewhere = [
+            "https://pve.example.tset:8006",
+            "https://pve.example.test:8007",
+            "https://pve.example.test",
+            "http://pve.example.test:8006",
+            "https://evil.example:8006/pve.example.test:8006",
+            "",
+        ];
+        for address in elsewhere {
+            // Checking: the form's token is empty, so only the saved one could go.
+            let mut form = source.clone();
+            form.token.clear();
+            form.location = address.into();
+            let refused = vault.discovery_draft(form.clone(), false).unwrap_err();
+            assert_eq!(
+                refused.describe().code,
+                "discoveryTokenAddress",
+                "{address}"
+            );
+            // Saving: the token would be kept for the new address.
+            let mut change = edit(&source);
+            change.location = address.into();
+            let refused = vault
+                .update_discovery_source(source.id, change)
+                .unwrap_err();
+            assert_eq!(
+                refused.describe().code,
+                "discoveryTokenAddress",
+                "{address}"
+            );
+        }
+        // Nothing was written, the address and the last check are as they were.
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.location, source.location);
+        assert_eq!(saved.last_check, Some(ok(1, 2)));
+
+        // The same address written another way is the same address.
+        for same in [
+            "https://pve.example.test:8006",
+            "  https://PVE.example.test:8006/ ",
+            "HTTPS://pve.example.test:8006/api2/json",
+        ] {
+            let mut form = source.clone();
+            form.token.clear();
+            form.location = same.into();
+            assert_eq!(
+                vault.discovery_draft(form, false).unwrap().token,
+                source.token,
+                "{same}"
+            );
+        }
+        assert_eq!(
+            destination("https://pve.example.test:443/x"),
+            destination("https://PVE.example.test")
+        );
+
+        // With the person's word, the saved token goes to the new address.
+        let mut form = source.clone();
+        form.token.clear();
+        form.location = "https://pve2.example.test:8006".into();
+        let allowed = vault.discovery_draft(form, true).unwrap();
+        assert_eq!(allowed.token, source.token);
+        let mut change = edit(&source);
+        change.location = "https://pve2.example.test:8006".into();
+        change.send_saved_token = true;
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.location, "https://pve2.example.test:8006");
+        assert_eq!(saved.token, source.token);
+
+        // A new token typed for the new address needs no word.
+        let mut change = edit(&saved);
+        change.location = "https://pve3.example.test:8006".into();
+        change.token = Some("user@pam!elti=third-secret".into());
+        vault.update_discovery_source(source.id, change).unwrap();
+        let mut form = vault.discovery_source(source.id).unwrap();
+        form.location = "https://pve4.example.test:8006".into();
+        form.token = "typed".into();
+        assert_eq!(vault.discovery_draft(form, false).unwrap().token, "typed");
+
+        // A source without a saved token has none to guard: its place changes freely.
+        let mut inventory = proxmox();
+        inventory.provider = Provider::Ansible;
+        inventory.token.clear();
+        inventory.location = "/srv/a/hosts.ini".into();
+        vault.save_discovery_source(inventory.clone()).unwrap();
+        let mut change = edit(&inventory);
+        change.location = "/srv/b/hosts.ini".into();
+        vault.update_discovery_source(inventory.id, change).unwrap();
+        let mut form = inventory.clone();
+        form.location = "/srv/c/hosts.ini".into();
+        assert_eq!(vault.discovery_draft(form, false).unwrap().token, "");
     }
 }

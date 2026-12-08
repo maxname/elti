@@ -4,6 +4,7 @@
 import {
   ArrowRightLeft,
   Braces,
+  CloudDownload,
   Download,
   Eraser,
   KeyRound,
@@ -299,6 +300,7 @@ function PalettePanel() {
         () => store.requestVaultSheet("importConfig"),
         !info?.capabilities.sshConfigImport,
       ],
+      ["hostSources", t("palette.hostSources"), open, <CloudDownload key="i" size={14} />, () => store.openHostSources()],
       [
         "clear",
         t("palette.clearTerminal"),
