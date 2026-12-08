@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   SquareTerminal,
   Type,
+  RotateCcw,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -63,7 +64,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, LucideIcon>> = {
   fontReset: Type,
   zoomIn: ZoomIn,
   zoomOut: ZoomOut,
-  zoomReset: Search,
+  zoomReset: RotateCcw,
   fullScreen: Maximize,
   shortcuts: Keyboard,
   docs: BookOpen,
