@@ -1,0 +1,87 @@
+.host-form-edges {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.host-form-edges > .sheet-form {
+  scroll-padding-block: 12px;
+}
+
+.host-form-edges::before,
+.host-form-edges::after {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  height: 12px;
+  pointer-events: none;
+}
+
+.host-form-edges[data-scroll-above]::before {
+  content: "";
+  top: 0;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 48%), transparent);
+}
+
+.host-form-edges[data-scroll-below]::after {
+  content: "";
+  bottom: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 48%), transparent);
+}
+
+.host-form-rows {
+  overflow-wrap: anywhere;
+}
+
+.host-form-rows .host-tags-field,
+.phone .host-form-rows .host-tags-field {
+  height: auto;
+}
+
+.phone .host-form-rows .host-tags-field {
+  min-height: 40px;
+}
+
+.host-form-rows .tag {
+  white-space: normal;
+}
+
+.host-advanced-toggle {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 28px;
+  padding-inline: 6px;
+  border-radius: 4px;
+  text-align: start;
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.host-advanced-toggle:hover {
+  background: var(--caption-hover);
+}
+
+.host-advanced-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.host-advanced-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+
+.phone .host-advanced-toggle {
+  min-height: 44px;
+}
+
+.phone .host-form-rows {
+  row-gap: 8px;
+}
+
+.phone .host-form-rows > .sheet-rule {
+  margin-block: 0;
+}

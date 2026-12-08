@@ -1,8 +1,9 @@
 import { errorText } from "../lib/errors";
 import { open as choosePath } from "@tauri-apps/plugin-dialog";
+import { ChevronRight } from "lucide-react";
 // Creating and editing a host: a form sheet over the host list.
 
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -15,13 +16,12 @@ import {
   Refusal,
   Sheet,
   SheetFooter,
-  SheetForm,
   SheetRule,
   SheetTitle,
   Tag,
   TextField,
 } from "../components/ui";
-import { type Host, type HostInput, type Id, type PersistentSession, type PersistentTools, type QuickSshTarget, api } from "../lib/api";
+import { type Host, type HostInput, type Id, type PersistentSession, type PersistentTools, type QuickSshTarget, api, asCoreError } from "../lib/api";
 import { HOST_COLORS, colorKey, hostColor } from "../lib/colors";
 import { sentence, t } from "../lib/i18n";
 import { PERSISTENT_KINDS, kindLabel, roams } from "../lib/persistent";
@@ -29,11 +29,13 @@ import { type Os, isPhone, useOs } from "../lib/platform";
 import { type SshAddress, parseSshAddress, sshPort } from "../lib/sshTarget";
 import { mutate, useStore } from "../lib/store";
 
-import {SerialFields,DEFAULT_SERIAL} from "./SerialFields";
+import { SerialBaudField, SerialFields, DEFAULT_SERIAL } from "./SerialFields";
+import { HostEditorForm } from "./HostEditorForm";
 import type { HostTransport } from "../lib/api";
 import { TimedAccess } from "./TimedAccess";
 
 const NEW_GROUP = "__new__";
+const ADVANCED_PREFERENCE = "elti.hostEditor.advanced";
 
 export function HostEditor({
   host,
@@ -105,6 +107,9 @@ export function HostEditor({
     };
   }, []);
   const forwardingAllowed = useStore((s) => s.settings.connections.agentForwarding) !== "never";
+  const advancedId = useId();
+  const [advancedOpen, setAdvancedOpen] = useState(() => localStorage.getItem(ADVANCED_PREFERENCE) === "true");
+  const [advancedRefusal, setAdvancedRefusal] = useState<{ field: "jump" | "socket" | "recording"; message: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   // What the form holds, against what it held when it opened: Escape and Back ask before dropping a change.
   const now = JSON.stringify([label, address, kind, serial, port, username, password, forgetPassword, keyId, groupId, newGroup, jumpHostId, tags, tagDraft, color, agentAccess, agentSocket, forwardAgent, castFolder, monitorOff, containersSudo, shellIntegration, journal, persistentSession]);
@@ -128,7 +133,47 @@ export function HostEditor({
     ? t("hostEditor.baudInvalid")
     : null;
   const groupProblem = newGroup !== null && !newGroup.trim() ? t("hostEditor.groupRequired") : null;
-  const problem = addressProblem ?? portProblem ?? userProblem ?? baudProblem ?? groupProblem;
+  const socketEdited = kind === "ssh" && agentSocket !== (host?.agentSocket ?? "");
+  const socketPath = agentSocket.trim();
+  const socketProblem = socketEdited && socketPath && (
+    !socketPath.startsWith("/") || new TextEncoder().encode(socketPath).length > 4096 || /\p{Cc}/u.test(socketPath)
+  ) ? t("errors.agentSocketPath") : null;
+  const problem = addressProblem ?? portProblem ?? userProblem ?? baudProblem ?? groupProblem ?? socketProblem;
+
+  const advancedHasError = !!(socketProblem || advancedRefusal);
+  useEffect(() => {
+    if (socketProblem) setAdvancedOpen(true);
+  }, [socketProblem]);
+
+  useEffect(() => {
+    if (advancedRefusal) {
+      document.getElementById(advancedId)?.querySelector('[role="alert"]')?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [advancedId, advancedRefusal]);
+
+  const advancedCount = [
+    tags.length > 0 || !!tagDraft.trim(),
+    color !== null,
+    !!castFolder,
+    ...(kind === "ssh" ? [
+      jumpHostId !== null, agentAccess, !!socketPath, forwardAgent, monitorOff,
+      persistentSession !== "off", containersSudo, !shellIntegration, journal,
+    ] : []),
+    ...(kind === "serial" ? [
+      serial.dataBits !== DEFAULT_SERIAL.dataBits, serial.stopBits !== DEFAULT_SERIAL.stopBits,
+      serial.parity !== DEFAULT_SERIAL.parity, serial.flow !== DEFAULT_SERIAL.flow,
+    ] : []),
+  ].filter(Boolean).length;
+
+  const toggleAdvanced = () => {
+    const next = !advancedOpen;
+    setAdvancedOpen(next);
+    localStorage.setItem(ADVANCED_PREFERENCE, String(next));
+  };
+
+  const clearAdvancedRefusal = (field: NonNullable<typeof advancedRefusal>["field"]) => {
+    setAdvancedRefusal((current) => current?.field === field ? null : current);
+  };
 
   const applyAddress = (draft: SshAddress) => {
     if ("error" in draft) return;
@@ -153,10 +198,12 @@ export function HostEditor({
   };
 
   const save = async (connect: boolean) => {
+    if (socketProblem) setAdvancedOpen(true);
     if (problem || writing.current || "error" in parsed) return;
     writing.current = true;
     setSaving(true);
     setRefusal(null);
+    setAdvancedRefusal(null);
 
     let group = groupId;
     if (newGroup !== null) {
@@ -186,7 +233,7 @@ export function HostEditor({
       tags: draft && !tags.includes(draft) ? [...tags, draft] : tags,
       color,
       agentAccess,
-      ...(agentSocket !== (host?.agentSocket ?? "") ? { agentSocket: agentSocket.trim() } : {}),
+      ...(socketEdited ? { agentSocket: socketPath } : {}),
       forwardAgent,
       ...(monitorOff !== (host?.monitorOff ?? false) ? { monitorOff } : {}),
       containersSudo,
@@ -195,7 +242,27 @@ export function HostEditor({
       // Telnet and serial have no shell on the host to keep: their terminals are plain.
       persistentSession: kind === "ssh" ? persistentSession : "off",
     };
-    const saved = await mutate(() => api.hostSave(input), setRefusal);
+    let advancedSaveError = false;
+    const saved = await mutate(async () => {
+      try {
+        return await api.hostSave(input);
+      } catch (error) {
+        const { code } = asCoreError(error);
+        const field = code === "agentSocketPath" && kind === "ssh" && agent
+          ? "socket"
+          : kind === "ssh" && ["jumpLoop", "ownJumpHost", "notFound.jumpHost"].includes(code)
+            ? "jump"
+            : null;
+        if (field) {
+          advancedSaveError = true;
+          setAdvancedRefusal({ field, message: errorText(error) });
+          setAdvancedOpen(true);
+        }
+        throw error;
+      }
+    }, (message) => {
+      if (!advancedSaveError) setRefusal(message);
+    });
     writing.current = false;
     setSaving(false);
     if (!saved) return;
@@ -217,9 +284,9 @@ export function HostEditor({
   }
 
   return (
-    <Sheet label={title} refusal={refusal} dirty={dirty && !saving} onClose={() => { if (!writing.current) onClose(); }} onSubmit={() => void save(connectByDefault)}>
+    <Sheet label={title} refusal={refusal ?? advancedRefusal?.message} dirty={dirty && !saving} onClose={() => { if (!writing.current) onClose(); }} onSubmit={() => void save(connectByDefault)}>
       <SheetTitle mark={<HostMark color={markColor} size={11} />}>{title}</SheetTitle>
-      <SheetForm>
+      <HostEditorForm>
         <FormRow label={t("hostEditor.label")} htmlFor="host-label">
           <TextField
             id="host-label"
@@ -238,7 +305,7 @@ export function HostEditor({
             readOnly={!!quickTarget}
             mono
             data-autofocus={quickTarget ? undefined : true}
-            className="min-w-[160px] flex-1"
+            className="min-w-[120px] flex-1"
             style={{ width: "auto" }}
             value={address}
             list={kind === "serial" ? "serial-ports" : undefined}
@@ -287,7 +354,7 @@ export function HostEditor({
 
         <SheetRule />
 
-        {kind === "serial" && <SerialFields value={serial} change={setSerial}/>}
+        {kind === "serial" && <SerialBaudField value={serial} change={setSerial} problem={baudProblem} />}
         {kind === "ssh" && <><FormRow label={t("hostEditor.user")} htmlFor="host-user">
           <TextField
             id="host-user"
@@ -326,20 +393,6 @@ export function HostEditor({
           </Hint>
         </FormRow>
 
-        <SheetRule />
-
-        <FormRow label={t("hostEditor.jump")} htmlFor="host-jump">
-          <Popup id="host-jump" value={jumpHostId ?? ""} onChange={(event) => setJumpHostId(event.target.value || null)}>
-            <option value="">{t("common.none")}</option>
-            {vault.hosts
-              .filter((other) => other.id !== host?.id)
-              .map((other) => (
-                <option key={other.id} value={other.id}>
-                  {other.label}
-                </option>
-              ))}
-          </Popup>
-        </FormRow>
         </>}
         <FormRow label={t("hostEditor.group")} htmlFor="host-group">
           <Popup
@@ -376,126 +429,196 @@ export function HostEditor({
           )}
           {groupProblem && <Hint><span id="host-group-hint">{groupProblem}</span></Hint>}
         </FormRow>
-        <FormRow label={t("hostEditor.tags")} htmlFor="host-tags">
-          <div className="field flex h-auto min-h-6 flex-1 flex-wrap items-center gap-1 px-1.5 py-[3px]">
-            {tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                title={t("hostEditor.removeTagTitle", { tag })}
-                aria-label={t("hostEditor.removeTag", { tag })}
-                onClick={() => setTags(tags.filter((other) => other !== tag))}
-              >
-                <Tag>{tag}</Tag>
-              </button>
-            ))}
-            <input
-              id="host-tags"
-              type="text"
-              value={tagDraft}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              placeholder={tags.length === 0 ? t("hostEditor.addTag") : ""}
-              className="h-[18px] min-w-20 flex-1 bg-transparent px-0.5 text-[13px] outline-none"
-              onChange={(event) => setTagDraft(event.target.value)}
-              onKeyDown={tagKey}
-              onBlur={() => addTag(tagDraft)}
-            />
-          </div>
-        </FormRow>
-        <FormRow label={t("hostEditor.colour")}>
-          <div role="radiogroup" aria-label={t("hostEditor.colour")} className="flex h-6 items-center gap-2">
-            <Swatch label={t("hostEditor.automatic")} selected={color === null} onSelect={() => setColor(null)} />
-            {HOST_COLORS.map((c) => (
-              <Swatch key={c.key} label={t(`colors.${c.key}`)} value={c.value} selected={color === c.key} onSelect={() => setColor(c.key)} />
-            ))}
-          </div>
-        </FormRow>
-
         <SheetRule />
+        <button
+          id="host-advanced"
+          type="button"
+          className="host-advanced-toggle"
+          aria-expanded={advancedOpen}
+          aria-controls={advancedId}
+          onClick={toggleAdvanced}
+        >
+          <ChevronRight size={14} aria-hidden className="flex-none" />
+          <span>{t("hostEditor.advanced")}</span>
+          {advancedCount > 0 && <> <span className="text-[11px] text-ink3">{t("hostEditor.advancedChanged", { count: advancedCount })}</span></>}
+          {advancedHasError && <> <span className="text-[11px] text-bad">{t("hostEditor.advancedError")}</span></>}
+        </button>
+        <div id={advancedId} hidden={!advancedOpen}>
+          {advancedOpen && (
+            <div className="flex flex-col gap-2.5">
+              {kind === "serial" && <SerialFields value={serial} change={setSerial} />}
+              {kind === "ssh" && (
+                <FormRow label={t("hostEditor.jump")} htmlFor="host-jump">
+                  <Popup id="host-jump" value={jumpHostId ?? ""}
+                    aria-invalid={advancedRefusal?.field === "jump"}
+                    aria-describedby={advancedRefusal?.field === "jump" ? "host-jump-error" : undefined}
+                    onChange={(event) => {
+                      setJumpHostId(event.target.value || null);
+                      clearAdvancedRefusal("jump");
+                    }}>
+                    <option value="">{t("common.none")}</option>
+                    {vault.hosts
+                      .filter((other) => other.id !== host?.id)
+                      .map((other) => (
+                        <option key={other.id} value={other.id}>
+                          {other.label}
+                        </option>
+                      ))}
+                  </Popup>
+                  {advancedRefusal?.field === "jump" && <Refusal><span id="host-jump-error">{advancedRefusal.message}</span></Refusal>}
+                </FormRow>
+              )}
+              <FormRow label={t("hostEditor.tags")} htmlFor="host-tags">
+                <div className="host-tags-field field flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-1 px-1.5 py-[3px]">
+                  {tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="max-w-full"
+                      title={t("hostEditor.removeTagTitle", { tag })}
+                      aria-label={t("hostEditor.removeTag", { tag })}
+                      onClick={() => setTags(tags.filter((other) => other !== tag))}
+                    >
+                      <Tag>{tag}</Tag>
+                    </button>
+                  ))}
+                  <input
+                    id="host-tags"
+                    type="text"
+                    value={tagDraft}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    placeholder={tags.length === 0 ? t("hostEditor.addTag") : ""}
+                    className="h-[18px] min-w-20 flex-1 bg-transparent px-0.5 text-[13px] outline-none"
+                    onChange={(event) => setTagDraft(event.target.value)}
+                    onKeyDown={tagKey}
+                    onBlur={() => addTag(tagDraft)}
+                  />
+                </div>
+              </FormRow>
+              <FormRow label={t("hostEditor.colour")}>
+                <div role="radiogroup" aria-label={t("hostEditor.colour")} className="flex min-h-6 flex-wrap items-center gap-2">
+                  <Swatch label={t("hostEditor.automatic")} selected={color === null} onSelect={() => setColor(null)} />
+                  {HOST_COLORS.map((c) => (
+                    <Swatch key={c.key} label={t(`colors.${c.key}`)} value={c.value} selected={color === c.key} onSelect={() => setColor(c.key)} />
+                  ))}
+                </div>
+              </FormRow>
 
-        {kind === "ssh" && <>
-        <div className="shrink-0">
-          <FormRow label={t("hostEditor.agents")} top>
-            <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
-            <Hint>{t("hostEditor.agentsHint")}</Hint>
-            {host && <Button size="sm" onClick={() => setTimedAccess(true)}>{t("timedAccess.open")}</Button>}
-          </FormRow>
+              <SheetRule />
+
+              {kind === "ssh" && (
+                <>
+                  <FormRow label={t("hostEditor.agents")} top>
+                    <Checkbox label={t("hostEditor.shareWithAgents")} checked={agentAccess} onChange={setAgentAccess} className="h-6" />
+                    <Hint>{t("hostEditor.agentsHint")}</Hint>
+                    {host && <Button size="sm" onClick={() => setTimedAccess(true)}>{t("timedAccess.open")}</Button>}
+                  </FormRow>
+                  <FormRow label={t("hostEditor.agentForwarding")} top>
+                    <div role="group" aria-label={t("hostEditor.agentForwarding")} className="flex min-w-0 flex-1 flex-col items-start gap-2">
+                      {agent && (
+                        <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                          <label htmlFor="host-agent-socket" className="text-[13px] text-ink2">{t("hostEditor.agentSocket")}</label>
+                          <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
+                            className="min-w-32 flex-1" placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
+                            onFocus={() => { void api.knownAgentSockets().then(setKnownSockets).catch(() => setKnownSockets([])); }}
+                            aria-invalid={!!socketProblem || advancedRefusal?.field === "socket"}
+                            aria-describedby={socketProblem || advancedRefusal?.field === "socket" ? "host-agent-socket-error" : undefined}
+                            onChange={(event) => {
+                              setAgentSocket(event.target.value);
+                              clearAdvancedRefusal("socket");
+                            }} />
+                          {(socketProblem || advancedRefusal?.field === "socket") && (
+                            <Refusal><span id="host-agent-socket-error">{socketProblem ?? advancedRefusal?.message}</span></Refusal>
+                          )}
+                          <datalist id="host-agent-sockets">{knownSockets.map((path) => <option key={path} value={path} />)}</datalist>
+                        </div>
+                      )}
+                      <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
+                      <Hint>
+                        {forwardingAllowed
+                          ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+                          : t("hostEditor.forwardAgentOff")}
+                      </Hint>
+                    </div>
+                  </FormRow>
+                </>
+              )}
+              <FormRow label={t("terminal.cast.label")} top>
+                <Checkbox label={t("terminal.cast.host")} checked={!!castFolder} onChange={async (on) => {
+                  clearAdvancedRefusal("recording");
+                  if (!on) {
+                    setCastFolder(null);
+                    return;
+                  }
+                  try {
+                    const path = await choosePath({ directory: true });
+                    if (path) setCastFolder(path);
+                  } catch (error) {
+                    setAdvancedRefusal({ field: "recording", message: errorText(error) });
+                    setAdvancedOpen(true);
+                  }
+                }} />
+                {castFolder && <Hint>{castFolder}</Hint>}
+                {advancedRefusal?.field === "recording" && <Refusal>{advancedRefusal.message}</Refusal>}
+              </FormRow>
+              {kind === "ssh" && (
+                <>
+                  <FormRow label={t("hosts.monitor.title")}>
+                    <Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} />
+                  </FormRow>
+                  <FormRow label={t("hostEditor.persistent.label")} htmlFor="host-persistent-session" top>
+                    <Popup
+                      id="host-persistent-session"
+                      value={persistentSession}
+                      onChange={(event) => setPersistentSession(event.target.value as PersistentSession)}
+                    >
+                      {/* A phone has no client for Mosh or ET to run: they are offered only to a host that already has one. */}
+                      {PERSISTENT_KINDS.filter((each) => !isPhone(os) || !roams(each) || each === host?.persistentSession).map((each) => (
+                        <option key={each} value={each}>
+                          {each === "off" ? t("hostEditor.persistent.off") : kindLabel(each)}
+                        </option>
+                      ))}
+                    </Popup>
+                    {persistentHints({
+                      kind: persistentSession,
+                      host: label.trim() || address.trim() || t("hostEditor.thisHost"),
+                      jump: jumpHostId !== null,
+                      tools,
+                      os,
+                    }).map((hint) => (
+                      <Hint key={hint}>{hint}</Hint>
+                    ))}
+                  </FormRow>
+                  <FormRow label={t("hostEditor.containers")} top>
+                    <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
+                    <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
+                  </FormRow>
+                  <FormRow label={t("hostEditor.shellIntegration")} top>
+                    <Checkbox label={t("hostEditor.shellIntegrationOn")} checked={shellIntegration} onChange={setShellIntegration} className="h-6" />
+                    <Hint>
+                      {integrationAllowed
+                        ? t("hostEditor.shellIntegrationHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
+                        : t("hostEditor.shellIntegrationOff")}
+                    </Hint>
+                  </FormRow>
+                  <FormRow label={t("hostEditor.journal")} top>
+                    <Checkbox label={t("hostEditor.journalOn")} checked={journal} onChange={setJournal} className="h-6" />
+                    <Hint>
+                      {journal && (!integrationAllowed || !shellIntegration)
+                        ? t("hostEditor.journalNeedsIntegration")
+                        : t("hostEditor.journalHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}
+                    </Hint>
+                  </FormRow>
+
+                </>
+              )}
+            </div>
+          )}
         </div>
-        <FormRow label={t("hostEditor.agentForwarding")} top>
-          <div role="group" aria-label={t("hostEditor.agentForwarding")} className="flex min-w-0 flex-1 flex-col items-start gap-2">
-            {agent && (
-              <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
-                <label htmlFor="host-agent-socket" className="text-[13px] text-ink2">{t("hostEditor.agentSocket")}</label>
-                <TextField id="host-agent-socket" value={agentSocket} list="host-agent-sockets" maxLength={4096}
-                  className="min-w-32 flex-1" placeholder={t("hostEditor.sessionAgent")} spellCheck={false}
-                  onFocus={() => { void api.knownAgentSockets().then(setKnownSockets).catch(() => setKnownSockets([])); }}
-                  onChange={(event) => setAgentSocket(event.target.value)} />
-                <datalist id="host-agent-sockets">{knownSockets.map((path) => <option key={path} value={path} />)}</datalist>
-              </div>
-            )}
-            <Checkbox label={t("hostEditor.forwardAgent")} checked={forwardAgent} onChange={setForwardAgent} className="h-6" />
-            <Hint>
-              {forwardingAllowed
-                ? t("hostEditor.forwardAgentHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
-                : t("hostEditor.forwardAgentOff")}
-            </Hint>
-          </div>
-        </FormRow>
-        </>}
-        <FormRow label={t("terminal.cast.label")} top>
-          <Checkbox label={t("terminal.cast.host")} checked={!!castFolder} onChange={async on => { if (!on) {setCastFolder(null);return;} try {const path=await choosePath({directory:true}); if(path)setCastFolder(path);} catch(e){setRefusal(errorText(e));} }} />
-          {castFolder && <Hint>{castFolder}</Hint>}
-        </FormRow>
-        {kind === "ssh" && <><FormRow label={t("hosts.monitor.title")}><Checkbox label={t("hosts.monitor.enable")} checked={!monitorOff} onChange={(enabled) => setMonitorOff(!enabled)} /></FormRow>
-        <FormRow label={t("hostEditor.persistent.label")} htmlFor="host-persistent-session" top>
-          <Popup
-            id="host-persistent-session"
-            value={persistentSession}
-            onChange={(event) => setPersistentSession(event.target.value as PersistentSession)}
-          >
-            {/* A phone has no client for Mosh or ET to run: they are offered only to a host that already has one. */}
-            {PERSISTENT_KINDS.filter((each) => !isPhone(os) || !roams(each) || each === host?.persistentSession).map((each) => (
-              <option key={each} value={each}>
-                {each === "off" ? t("hostEditor.persistent.off") : kindLabel(each)}
-              </option>
-            ))}
-          </Popup>
-          {persistentHints({
-            kind: persistentSession,
-            host: label.trim() || address.trim() || t("hostEditor.thisHost"),
-            jump: jumpHostId !== null,
-            tools,
-            os,
-          }).map((hint) => (
-            <Hint key={hint}>{hint}</Hint>
-          ))}
-        </FormRow>
-        <FormRow label={t("hostEditor.containers")} top>
-          <Checkbox label={t("hostEditor.containersSudo")} checked={containersSudo} onChange={setContainersSudo} className="h-6" />
-          <Hint>{t("hostEditor.containersSudoHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}</Hint>
-        </FormRow>
-        <FormRow label={t("hostEditor.shellIntegration")} top>
-          <Checkbox label={t("hostEditor.shellIntegrationOn")} checked={shellIntegration} onChange={setShellIntegration} className="h-6" />
-          <Hint>
-            {integrationAllowed
-              ? t("hostEditor.shellIntegrationHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })
-              : t("hostEditor.shellIntegrationOff")}
-          </Hint>
-        </FormRow>
-        <FormRow label={t("hostEditor.journal")} top>
-          <Checkbox label={t("hostEditor.journalOn")} checked={journal} onChange={setJournal} className="h-6" />
-          <Hint>
-            {journal && (!integrationAllowed || !shellIntegration)
-              ? t("hostEditor.journalNeedsIntegration")
-              : t("hostEditor.journalHint", { host: label.trim() || address.trim() || t("hostEditor.thisHost") })}
-          </Hint>
-        </FormRow>
-
-        </>}
-        <Refusal className="pl-[114px]">{refusal}</Refusal>
-      </SheetForm>
+        <Refusal>{refusal}</Refusal>
+      </HostEditorForm>
       <SheetFooter
         danger={
           host && onDelete && (

@@ -15,6 +15,8 @@ Press **Save and Connect** (or <kbd>Enter</kbd>) to save the host and open a ter
 
 ![New Host with a pasted SSH destination split into its address, port and user.](../../../assets/screens/en/newHostAddress.webp)
 
+New Host and Edit Host show the protocol, address and port, sign-in details, label and group first. Open **Advanced** for jump hosts, tags, colours, agents, recording, monitoring and session settings. Elti remembers whether you left it open. The heading counts settings that differ from their defaults, and an error in the section opens it so you can fix the field.
+
 | Field | What it is |
 | --- | --- |
 | Label | The name in the list. Defaults to the address. |
@@ -22,8 +24,13 @@ Press **Save and Connect** (or <kbd>Enter</kbd>) to save the host and open a ter
 | User | The account to sign in as. |
 | Key | A key from the vault to sign in with. See [Keys](/docs/keys/). |
 | Password | Saved in the vault. Leave it empty to be asked when the server wants one. |
-| Jump host | Another host to reach this one through (ProxyJump). |
 | Group | One group, or none. **New Group…** makes one on the spot. |
+
+### Advanced
+
+| Field | What it does |
+| --- | --- |
+| Jump host | Another host to reach this one through (ProxyJump). |
 | Tags | Any number of words to narrow the list by. |
 | Colour | A mark beside the host in lists and tabs. **Automatic** picks one. |
 | AI agents | **Share this host with agents** lets the `elti` command and its MCP server use this host. Off by default. See [The elti command and MCP](/docs/cli/). |
@@ -34,6 +41,8 @@ Press **Save and Connect** (or <kbd>Enter</kbd>) to save the host and open a ter
 | Journal | **Keep a command journal**: each command run on the host is kept with its start and end time, exit code and folder, from the shell's hooks, never from what you type. Off by default; needs shell integration. See [Command journal](/docs/terminal/#command-journal). |
 
 ![Host editor with AI agents on its own row and the socket and forwarding controls grouped under SSH agent.](../../../assets/screens/en/hostEditorAgents.webp)
+
+![Advanced collapsed on a phone, with the number of non-default settings.](../../../assets/screens/en/phone-hostEditor.webp)
 
 ## Quick Connect
 
@@ -96,11 +105,11 @@ Clear the checkboxes for entries you wish to leave behind. A host with the same 
 
 ## Monitoring an open session
 
-While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name. When disk usage exceeds 90%, the disk reading is highlighted. Select the row to see the mount point. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in Edit Host.
+While Hosts is visible, Elti reads the one-minute load average, memory usage, fullest local disk and uptime of each listed Linux or macOS host with an open SSH shell. Readings appear below the host name. When disk usage exceeds 90%, the disk reading is highlighted. Select the row to see the mount point. Elti uses one command over the open connection every 30 seconds. Hiding Hosts pauses the checks; closing the shell stops them. To turn them off for one host, clear **Show readings during open sessions** in **Edit Host → Advanced**.
 
 ## Serial and Telnet
 
-In **Edit Host → Protocol**, choose SSH, Telnet or (on macOS, Windows and Linux) **Serial**. For serial, select a detected device or type its port name. Match the baud rate, data bits, parity, stop bits and flow control to the device. **Send break** in the terminal toolbar holds the line break for 250 ms. If the port is busy, close the other terminal. On Linux systems where the port belongs to `dialout`, run `sudo usermod -aG dialout "$USER"`, then log out and back in.
+In **Edit Host → Protocol**, choose SSH, Telnet or (on macOS, Windows and Linux) **Serial**. For serial, select a detected device or type its port name. Match the baud rate to the device. Open **Advanced** to set data bits, parity, stop bits and flow control. **Send break** in the terminal toolbar holds the line break for 250 ms. If the port is busy, close the other terminal. On Linux systems where the port belongs to `dialout`, run `sudo usermod -aG dialout "$USER"`, then log out and back in.
 
 **Telnet is unencrypted.** Passwords and output travel as plain text. Set the address and TCP port (default 23); type any login credentials in the terminal. Both protocols support terminal splits, snippets and output recording. Files, jump hosts and SSH authentication require an SSH host.
 
@@ -141,7 +150,7 @@ API tokens stay in the encrypted vault. The optional 15-minute check runs while 
 
 ![The saved host shows the end of temporary agent access, its recording requirement and the last grant in the audit trail.](../../../assets/screens/en/timed-access.webp)
 
-Open **Edit Host → AI agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
+Open **Edit Host → Advanced → AI agents → Temporary Agent Access…** on a saved SSH host. Enter a duration from one minute to 24 hours and select **Grant Temporary Access**. This replaces any open-ended agent access for this host. The permission applies to the local `elti` CLI and MCP server and uses the device clock. It ends automatically, including while the editor is closed. **Revoke Access** ends it early. The panel shows recent grants, revocations and expirations for this host.
 
 To require an asciinema recording of command output, select **Require recording** and choose a folder on this device before granting access. File operations and port forwarding are unavailable with a recording requirement. See [CLI and MCP](/docs/cli/) for the scope of local access. Temporary access for colleagues needs Teams and is currently unavailable.
 
