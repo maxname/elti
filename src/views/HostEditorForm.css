@@ -40,7 +40,60 @@
 }
 
 .phone .host-form-rows .host-tags-field {
-  min-height: 40px;
+  min-height: 44px;
+}
+
+.phone .host-tags-field > :is(button, input) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.host-swatch {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 4px;
+}
+
+.host-swatch > span {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--color-edge), inset 0 1px 0 var(--chip-lit);
+}
+
+.host-swatch[aria-checked="true"] > span {
+  box-shadow: 0 0 0 1px var(--color-edge), 0 0 0 2.5px var(--color-float), 0 0 0 4.5px var(--color-ink);
+}
+
+.phone .host-swatches {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, 44px);
+  gap: 0;
+}
+
+.phone .host-swatch {
+  width: 44px;
+  height: 44px;
+}
+
+.phone .host-swatch > span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.host-delete {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-edge);
+}
+
+.host-delete > button {
+  width: 100%;
 }
 
 .host-form-rows .tag {

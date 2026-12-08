@@ -2,7 +2,7 @@
 // language: the real interface (site/screens/main.tsx, Tauri stubbed, demo
 // data) in headless Chromium at the window's default size, measured.
 //
-//   pnpm fit [scene…] [--shots dir] [--size 1440x900]
+//   pnpm fit [scene…] [--shots dir] [--size 1440x900] [--os ios|android]
 //
 // A screen fails when a piece of text is wider than the box it is in
 // (scrollWidth > clientWidth): a button, a column heading, a label, a date cut
@@ -12,6 +12,7 @@
 // marked `data-clip` and left out, with whatever is inside it. Scrolling boxes (overflow: auto), text only
 // screen readers get (.sr-only) and the terminal's screen are not measured. What cannot be measured this way: a word cut by
 // `overflow: clip` on an ancestor that has no box of its own, and colour.
+// Phone scenes also check touch targets against the 44 pt rule.
 //
 // --shots saves a picture of every screen in every language (PR screenshots).
 // Chromium: $CHROME, else the one shoot.mjs finds.
@@ -111,9 +112,10 @@ export const SCENES = {
   "settings-sync-git": SETTINGS,
   "settings-sync-unchecked": SETTINGS,
   "settings-sync-start": SETTINGS,
-  ...(process.env.ELTI_ACCOUNT === "1" ? { "settings-team": SETTINGS, "team-hosts": MAIN } : {}),
+  ...(process.env.ELTI_ACCOUNT === "1" ? { "settings-team": SETTINGS, "team-hosts": MAIN, "phone-account": PHONE } : {}),
   menubar: MENU_BAR,
   "phone-hosts": PHONE,
+  "phone-host-search": PHONE,
   "phone-terminal": PHONE,
   "phone-journal": PHONE,
   "phone-journal-entry": PHONE,
@@ -123,18 +125,32 @@ export const SCENES = {
   "phone-environments": PHONE,
   "phone-environments-ios": PHONE,
   "phone-hostEditor": PHONE,
+  "phone-hostEditor-colours": PHONE,
+  "phone-newHost": PHONE,
   "phone-discard": PHONE,
   "phone-snippets": PHONE,
   "phone-settings": PHONE,
+  "phone-general": PHONE,
+  "phone-terminal-settings": PHONE,
+  "phone-connections": PHONE,
+  "phone-sync": PHONE,
   "phone-vault": PHONE,
   "phone-keys": PHONE,
   "phone-knownHosts": PHONE,
   "phone-forwards": PHONE,
+  "phone-forwards-android": PHONE,
+  "phone-forward-details": PHONE,
+  "phone-forward-editor": PHONE,
   "phone-lock": PHONE,
 };
 const LANGS = ["en", "ru", "zh-Hans"];
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { shots: { type: "string" }, size: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+  shots: { type: "string" },
+  size: { type: "string" },
+  os: { type: "string" },
+} });
+if (values.os && !["ios", "android"].includes(values.os)) throw new Error("--os must be ios or android");
 // --size 1440x900: another window size than the default (the mockups' artboards are 1440 × 900).
 const size = values.size && Object.fromEntries(values.size.split("x").map((n, i) => [i ? "height" : "width", Number(n)]));
 const wanted = positionals.length ? positionals : Object.keys(SCENES);
@@ -178,6 +194,21 @@ function measure() {
   return found;
 }
 
+function measureTouchTargets() {
+  const selector = "button, input, select, textarea, a[href], summary, [role=button], [role=switch], [role=radio], [role=checkbox], [role=menuitem], [role=tab], [contenteditable=true]";
+  return [...document.querySelectorAll(selector)].flatMap((control) => {
+    if (control.matches(":disabled, [aria-disabled=true], input[type=hidden]") ||
+        control.closest("[inert], [aria-hidden=true], .xterm, .phone-keys") ||
+        getComputedStyle(control).visibility !== "visible" || !control.getClientRects().length) return [];
+    // A native checkbox/radio can also be activated anywhere in its associated label.
+    const target = control.matches("input[type=checkbox], input[type=radio]") ? (control.labels?.[0] ?? control) : control;
+    const { width, height } = target.getBoundingClientRect();
+    if (width >= 44 && height >= 44) return [];
+    const name = control.getAttribute("aria-label") || target.textContent.trim() || control.getAttribute("placeholder") || control.id || control.className;
+    return [{ name: String(name).slice(0, 80), width, height }];
+  });
+}
+
 /** Each step of the run has a time limit, so that a stuck browser fails the job and says where, rather than hanging it. */
 function within(what, promise, ms = 60_000) {
   let timer;
@@ -195,12 +226,15 @@ console.log(`Vite on port ${port}`);
 const browser = await within("starting Chromium", launch(chrome));
 console.log("Chromium started");
 let failures = 0;
+let touchFailures = 0;
 try {
   if (values.shots) for (const lang of langs) mkdirSync(join(values.shots, lang), { recursive: true });
   for (const scene of wanted) {
     for (const lang of langs) {
-      const page = await within(`${scene} (${lang}): opening a page`, browser.page({ ...(size || SCENES[scene]), scale: values.shots ? 2 : 1 }));
-      await within(`${scene} (${lang}): loading`, page.goto(`http://127.0.0.1:${port}/site/screens/index.html?scene=${scene}&lang=${lang}`, 400));
+      const mobile = SCENES[scene].mobile ?? false;
+      const page = await within(`${scene} (${lang}): opening a page`, browser.page({ ...SCENES[scene], ...size, scale: values.shots ? 2 : 1 }));
+      const params = new URLSearchParams({ scene, lang, ...(values.os && { os: values.os }) });
+      await within(`${scene} (${lang}): loading`, page.goto(`http://127.0.0.1:${port}/site/screens/index.html?${params}`, 400));
       // The scene says when it is set (window.sceneReady), fonts loaded and sheets open; a scene that never does fails.
       const ready = await within(
         `${scene} (${lang}): setting the scene`,
@@ -214,13 +248,16 @@ try {
       }
       await page.eval("new Promise((r) => setTimeout(r, 350))");
       const found = await within(`${scene} (${lang}): measuring`, page.eval(`(${measure})()`));
+      const small = mobile ? await within(`${scene} (${lang}): touch targets`, page.eval(`(${measureTouchTargets})()`)) : [];
       if (values.shots) await page.shot(join(values.shots, lang, `${scene}.png`));
       for (const error of page.errors) console.warn(`${lang}/${scene}: ${error}`);
       await page.close();
-      if (found.length) {
+      if (found.length || small.length) {
         failures += found.length;
+        touchFailures += small.length;
         console.log(`✗ ${scene} (${lang})`);
         for (const f of found) console.log(`    ${f.box} ${f.width}px wide, ${f.over}px short: “${f.text}”`);
+        for (const target of small) console.log(`    Touch target ${target.width.toFixed(1)}×${target.height.toFixed(1)}pt: “${target.name}”`);
       } else {
         console.log(`✓ ${scene} (${lang})`);
       }
@@ -231,8 +268,9 @@ try {
   stop();
 }
 
-if (failures) {
-  console.log(`\n${failures} piece(s) of text do not fit. Make room for them (wrap, widen, a shorter form of a date); do not shorten the translation.`);
+if (failures || touchFailures) {
+  if (failures) console.log(`\n${failures} piece(s) of text do not fit. Make room for them (wrap, widen, a shorter form of a date); do not shorten the translation.`);
+  if (touchFailures) console.log(`\n${touchFailures} touch target(s) are smaller than 44×44pt.`);
   process.exit(1);
 }
 console.log(`\nEverything fits: ${wanted.length} screens × ${langs.length} languages.`);

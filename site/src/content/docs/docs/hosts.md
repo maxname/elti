@@ -42,6 +42,8 @@ New Host and Edit Host show the protocol, address and port, sign-in details, lab
 
 ![Host editor with AI agents on its own row and the socket and forwarding controls grouped under SSH agent.](../../../assets/screens/en/hostEditorAgents.webp)
 
+When you add a host on a phone, the keyboard opens in **Address**. When you edit a saved host, tap a field to start typing. To delete it, scroll to the end of the form and tap **Delete Host…**, then confirm.
+
 ![Advanced collapsed on a phone, with the number of non-default settings.](../../../assets/screens/en/phone-hostEditor.webp)
 
 ## Quick Connect

@@ -417,6 +417,35 @@ describe("editing a host", () => {
   });
 });
 
+describe.each(["ios", "android"] as const)("host editor on %s", (os) => {
+  beforeEach(() => {
+    useStore.setState({ info: { ...INFO, capabilities: { ...INFO.capabilities, os } } });
+  });
+
+  it("opens an existing host with dialog focus and puts deletion after all form fields", () => {
+    const dialog = open(DB);
+    expect(dialog).toHaveFocus();
+    expect(field("Address")).not.toHaveFocus();
+    expandAdvanced();
+    const colours = within(screen.getByRole("radiogroup", { name: "Colour" }));
+    fireEvent.click(colours.getByRole("radio", { name: "Red" }));
+    expect(colours.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
+
+    const remove = screen.getByRole("button", { name: "Delete Host…" });
+    expect(remove.closest(".host-form-rows")?.lastElementChild).toContainElement(remove);
+    expect(save().closest(".sheet-foot")).not.toContainElement(remove);
+    fireEvent.click(remove);
+    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(onDelete.mock.invocationCallOrder[0]);
+    expect(onDelete).toHaveBeenCalledWith(DB);
+  });
+
+  it("focuses the address for a new host", () => {
+    open();
+    expect(field("Address")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Delete Host…" })).toBeNull();
+  });
+});
+
 describe("tags", () => {
   it("are added on Return, a comma or leaving the field, once each, and taken off the end with Backspace", async () => {
     open(DB);

@@ -60,6 +60,7 @@ export async function launch(chrome = process.env.CHROME) {
       await call("Page.enable");
       await call("Runtime.enable");
       await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile });
+      if (mobile) await call("Emulation.setTouchEmulationEnabled", { enabled: true });
       const features = [{ name: "prefers-color-scheme", value: "dark" }];
       if (reducedMotion) features.push({ name: "prefers-reduced-motion", value: "reduce" });
       await call("Emulation.setEmulatedMedia", { features });

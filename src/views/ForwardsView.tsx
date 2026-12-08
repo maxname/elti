@@ -338,6 +338,7 @@ export function ForwardsView() {
                     <>
                       <span className={cx("sr-only", state.ink)}>{t(`forwards.state.${status.state}`)}</span>
                       <Switch
+                        mobile={os === "android" ? "android" : "ios"}
                         label={isOn(status) ? t("forwards.switchStop", { label: forward.label }) : t("forwards.switchStart", { label: forward.label })}
                         on={isOn(status)}
                         disabled={!host}

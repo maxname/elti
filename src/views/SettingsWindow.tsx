@@ -829,7 +829,7 @@ function Sample({ settings, colours }: { settings: Settings; colours:TerminalCol
     <div
       role="img"
       aria-label={say("settings.terminal.sample")}
-      className="w-full overflow-hidden rounded-[6px] px-[11px] py-2 whitespace-pre shadow-(--sunk)"
+      className="terminal-settings-sample w-full overflow-hidden rounded-[6px] px-[11px] py-2 whitespace-pre shadow-(--sunk)"
       style={{
         // Through the veil as in a terminal, or on the set's own ground.
         background: ground ?? "var(--color-term)",

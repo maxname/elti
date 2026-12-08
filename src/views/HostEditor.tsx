@@ -96,6 +96,7 @@ export function HostEditor({
   // Whether Mosh's and ET's clients are on this computer, to say so under the choice.
   const [tools, setTools] = useState<PersistentTools | null>(null);
   const os = useOs();
+  const phone = isPhone(os);
   useEffect(() => {
     let live = true;
     api.persistentTools().then(
@@ -283,8 +284,22 @@ export function HostEditor({
     return <TimedAccess host={host} onGrant={() => setAgentAccess(false)} onClose={() => setTimedAccess(false)} />;
   }
 
+  const deleteHost = host && onDelete && (
+    <Button
+      kind="danger"
+      disabled={saving}
+      size="lg"
+      onClick={() => {
+        onClose();
+        onDelete(host);
+      }}
+    >
+      {t("hostEditor.deleteHost")}
+    </Button>
+  );
+
   return (
-    <Sheet label={title} refusal={refusal ?? advancedRefusal?.message} dirty={dirty && !saving} onClose={() => { if (!writing.current) onClose(); }} onSubmit={() => void save(connectByDefault)}>
+    <Sheet label={title} initialFocus={phone && host ? "dialog" : "field"} refusal={refusal ?? advancedRefusal?.message} dirty={dirty && !saving} onClose={() => { if (!writing.current) onClose(); }} onSubmit={() => void save(connectByDefault)}>
       <SheetTitle mark={<HostMark color={markColor} size={11} />}>{title}</SheetTitle>
       <HostEditorForm>
         <FormRow label={t("hostEditor.label")} htmlFor="host-label">
@@ -498,7 +513,7 @@ export function HostEditor({
                 </div>
               </FormRow>
               <FormRow label={t("hostEditor.colour")}>
-                <div role="radiogroup" aria-label={t("hostEditor.colour")} className="flex min-h-6 flex-wrap items-center gap-2">
+                <div role="radiogroup" aria-label={t("hostEditor.colour")} className="host-swatches flex min-h-6 flex-wrap items-center gap-2">
                   <Swatch label={t("hostEditor.automatic")} selected={color === null} onSelect={() => setColor(null)} />
                   {HOST_COLORS.map((c) => (
                     <Swatch key={c.key} label={t(`colors.${c.key}`)} value={c.value} selected={color === c.key} onSelect={() => setColor(c.key)} />
@@ -575,7 +590,7 @@ export function HostEditor({
                       onChange={(event) => setPersistentSession(event.target.value as PersistentSession)}
                     >
                       {/* A phone has no client for Mosh or ET to run: they are offered only to a host that already has one. */}
-                      {PERSISTENT_KINDS.filter((each) => !isPhone(os) || !roams(each) || each === host?.persistentSession).map((each) => (
+                      {PERSISTENT_KINDS.filter((each) => !phone || !roams(each) || each === host?.persistentSession).map((each) => (
                         <option key={each} value={each}>
                           {each === "off" ? t("hostEditor.persistent.off") : kindLabel(each)}
                         </option>
@@ -618,24 +633,9 @@ export function HostEditor({
           )}
         </div>
         <Refusal>{refusal}</Refusal>
+        {phone && deleteHost && <div className="host-delete">{deleteHost}</div>}
       </HostEditorForm>
-      <SheetFooter
-        danger={
-          host && onDelete && (
-            <Button
-              kind="danger"
-              disabled={saving}
-              size="lg"
-              onClick={() => {
-                onClose();
-                onDelete(host);
-              }}
-            >
-              {t("hostEditor.deleteHost")}
-            </Button>
-          )
-        }
-      >
+      <SheetFooter danger={!phone && deleteHost}>
         <Button size="lg" keys="esc" onClick={onClose} disabled={saving}>
           {t("common.cancel")}
         </Button>
@@ -675,14 +675,10 @@ function Swatch({
       aria-label={label}
       title={label}
       onClick={onSelect}
-      className="size-4 flex-none rounded-[4px]"
-      style={{
-        background: value ?? "var(--no-colour)",
-        boxShadow: selected
-          ? "0 0 0 1px var(--color-edge), 0 0 0 2.5px var(--color-float), 0 0 0 4.5px var(--color-ink)"
-          : "0 0 0 1px var(--color-edge), inset 0 1px 0 var(--chip-lit)",
-      }}
-    />
+      className="host-swatch"
+    >
+      <span aria-hidden style={{ background: value ?? "var(--no-colour)" }} />
+    </button>
   );
 }
 
