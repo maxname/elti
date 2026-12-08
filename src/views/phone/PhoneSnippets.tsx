@@ -125,7 +125,9 @@ export function PhoneSnippets() {
               title={s.name}
               detail={firstLine(s.script)}
               trail={s.askBeforeRunning ? <Tag>{t("snippets.asksFirst")}</Tag> : undefined}
+              label={t("common.detailsOf", { name: s.name })}
               onClick={() => setOpen(s.id)}
+              more={{ label: t("snippets.editTitle", { name: s.name }), onClick: () => setEditing(s) }}
             />
           ))
         )}

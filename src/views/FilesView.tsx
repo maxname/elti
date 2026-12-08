@@ -32,6 +32,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -81,7 +82,7 @@ import {
   pathCrumbs,
   tildePath,
 } from "../lib/format";
-import { clauses, sentence, sentences, t } from "../lib/i18n";
+import { clauses, punctuation, sentence, sentences, t } from "../lib/i18n";
 import { errorText } from "../lib/errors";
 import { isPhone, onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortOrder, sortRows, useTableSort } from "../lib/sort";
@@ -1347,11 +1348,10 @@ function Transfers({
 
   const count = (state: TransferProgress["state"]) =>
     transfers.filter((transfer) => !transfer.wait && (transfer.progress?.state ?? "running") === state).length;
-  const stopped = count("failed");
   const parts = [
     [count("running"), "inProgress"],
     [transfers.filter((transfer) => transfer.wait).length, "waiting"],
-    [stopped, "stopped"],
+    [count("failed"), "stopped"],
     [count("cancelled"), "cancelled"],
     [count("done"), "done"],
   ] as const;
@@ -1376,8 +1376,16 @@ function Transfers({
     <section aria-label={t("files.transfers.title")} className="flex flex-none flex-col border-t border-edge">
       <div className="bar flex h-[30px] flex-none items-center gap-2 pr-2 pl-2.5">
         <h2 className="text-[12px] leading-4 font-semibold">{t("files.transfers.title")}</h2>
-        <span className={cx("tnum text-[11px]", stopped > 0 ? "text-bad" : "text-ink3")}>
-          {clauses(parts.filter(([n]) => n > 0).map(([n, word]) => t(`files.transfers.counts.${word}`, { count: n })))}
+        <span className="tnum text-[11px] text-ink3">
+          {parts.filter(([n]) => n > 0).map(([count, word], index) => {
+            const text = t(`files.transfers.counts.${word}`, { count });
+            return (
+              <Fragment key={word}>
+                {index > 0 && punctuation().comma}
+                {word === "stopped" ? <span className="text-bad">{text}</span> : text}
+              </Fragment>
+            );
+          })}
         </span>
         <span className="flex-1" />
         <Button size="sm" disabled={!finished} onClick={() => clear(tabId)}>

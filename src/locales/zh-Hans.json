@@ -550,6 +550,7 @@
     "moreErrors_other": "还有 {{count}} 条错误未关闭"
   },
   "common": {
+    "shortcutTooltip": "{{title}}（{{shortcut}}）",
     "discardTitle": "放弃更改？",
     "discardText": "在这里所做的更改不会被保存。",
     "keepEditing": "继续编辑",
@@ -1038,7 +1039,10 @@
     "monitor": {
       "title": "监控",
       "enable": "会话打开时显示指标",
-      "summary": "负载 {{load}} · 内存 {{memory}} · 磁盘 {{disk}} · 运行 {{uptime}}",
+      "summaryLoad": "负载 {{value}}",
+      "summaryMemory": "内存 {{value}}",
+      "summaryDisk": "磁盘 {{value}}",
+      "summaryUptime": "运行 {{value}}",
       "load": "负载（1 分钟）",
       "memory": "内存使用率",
       "disk": "最满的磁盘",
@@ -1198,7 +1202,7 @@
     "addTag": "添加标签",
     "colour": "颜色",
     "automatic": "自动",
-    "agents": "智能体",
+    "agents": "AI 智能体",
     "shareWithAgents": "将此主机共享给智能体",
     "agentsHint": "elti 命令行及其 MCP 服务器只能使用在此共享的主机。",
     "deleteHost": "删除主机…",

@@ -76,16 +76,26 @@ function values(sample: HostSample) {
   };
 }
 
+function diskWarning(sample: HostSample): boolean {
+  return (sample.disk?.percent ?? 0) > 90;
+}
+
 export function MonitorLine({ sample }: { sample: HostSample }) {
   const { t } = useTranslation();
-  const warning = (sample.disk?.percent ?? 0) > 90;
+  const v = values(sample);
+  const load = t("hosts.monitor.summaryLoad", { value: v.load });
+  const memory = t("hosts.monitor.summaryMemory", { value: v.memory });
+  const disk = t("hosts.monitor.summaryDisk", { value: v.disk });
+  const uptime = t("hosts.monitor.summaryUptime", { value: v.uptime });
+  const warning = diskWarning(sample);
   return (
-    <span
-      className={`block text-[11px] leading-4 ${warning ? "text-warn" : "text-ink2"}`}
-      title={t("hosts.monitor.summary", values(sample))}
-    >
-      {warning && <span aria-label={t("hosts.monitor.warning")}>⚠ </span>}
-      {t("hosts.monitor.summary", values(sample))}
+    <span className="block text-[11px] leading-4 text-ink2" title={[load, memory, disk, uptime].join(" · ")}>
+      {load} · {memory} ·{" "}
+      <span className={warning ? "text-warn" : undefined}>
+        {warning && <span role="img" aria-label={t("hosts.monitor.warning")}>⚠ </span>}
+        {disk}
+      </span>
+      {" · "}{uptime}
     </span>
   );
 }
@@ -105,7 +115,7 @@ export function MonitorDetails({ sample }: { sample: HostSample | null | undefin
             </span>
           </Fact>
           <Fact label={t("hosts.monitor.uptime")}>{v.uptime}</Fact>
-          {(sample.disk?.percent ?? 0) > 90 && <p className="px-3.5 text-xs text-warn">{t("hosts.monitor.warning")}</p>}
+          {diskWarning(sample) && <p className="px-3.5 text-xs text-warn">{t("hosts.monitor.warning")}</p>}
         </>
       ) : (
         <p className="px-3.5 text-xs text-ink3">{t(sample === null ? "hosts.monitor.unavailable" : "hosts.monitor.waiting")}</p>

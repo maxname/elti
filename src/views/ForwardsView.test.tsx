@@ -9,7 +9,17 @@ import type { AppInfo, CoreError, ForwardStatus, Host, PortForward, Vault } from
 import { applyLanguageSetting } from "../lib/i18n";
 import { useStore } from "../lib/store";
 import { clickHeader, columnText, hasArrow, header, pressHeader, sortState } from "../test/sorting";
-import { ForwardsView } from "./ForwardsView";
+import { ForwardsView, forwardAddressParts } from "./ForwardsView";
+
+it.each([
+  ["192.0.2.42", 8443, "192.0.2.42", ":8443"],
+  ["2001:db8:0:1::cafe", 65535, "[2001:db8:0:1::cafe]", ":65535"],
+  ["[fe80::1%eth0]", 22, "[fe80::1%eth0]", ":22"],
+  ["cache.primary.eu-west.example.net", 443, "cache.primary.eu-west.example.net", ":443"],
+  ["/run/service/long:name.sock", undefined, "/run/service/long:name.sock", ""],
+])("separates the fixed port from the address that can be shortened (%s)", (host, port, address, suffix) => {
+  expect(forwardAddressParts(host, port)).toEqual([address, suffix]);
+});
 
 const HOST: Host = {
   id: "h1",

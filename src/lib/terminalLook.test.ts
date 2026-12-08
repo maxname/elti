@@ -83,6 +83,16 @@ describe("terminal colours", () => {
     expect(contrast(paper.theme.foreground!, marks.activeMatchBackground!)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("keeps the active match readable when xterm draws its selection over the light decoration", () => {
+    const paper = TERMINAL_COLOURS.paper;
+    const { foreground, selectionBackground, selectionInactiveBackground } = paper.theme;
+    expect(selectionInactiveBackground).toBe(findDecorations(paper)?.activeMatchBackground);
+    for (const colour of [selectionBackground, selectionInactiveBackground]) {
+      expect(colour).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(contrast(foreground!, colour!)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("follow the appearance by default: Ember on dark, Paper on light", () => {
     expect(terminalColours(MATCH_APPEARANCE, "dark")).toBe(TERMINAL_COLOURS.ember);
     expect(terminalColours(MATCH_APPEARANCE, "light")).toBe(TERMINAL_COLOURS.paper);

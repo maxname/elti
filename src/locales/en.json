@@ -555,6 +555,7 @@
     "moreErrors_other": "{{count}} more errors have not been closed"
   },
   "common": {
+    "shortcutTooltip": "{{title}} ({{shortcut}})",
     "discardTitle": "Discard changes?",
     "discardText": "What you changed here will not be saved.",
     "keepEditing": "Keep editing",
@@ -1063,7 +1064,10 @@
     "monitor": {
       "title": "Monitoring",
       "enable": "Show readings during open sessions",
-      "summary": "Load {{load}} · RAM {{memory}} · Disk {{disk}} · Up {{uptime}}",
+      "summaryLoad": "Load {{value}}",
+      "summaryMemory": "RAM {{value}}",
+      "summaryDisk": "Disk {{value}}",
+      "summaryUptime": "Up {{value}}",
       "load": "Load (1 min)",
       "memory": "Memory used",
       "disk": "Fullest disk",
@@ -1233,7 +1237,7 @@
     "addTag": "Add a tag",
     "colour": "Colour",
     "automatic": "Automatic",
-    "agents": "Agents",
+    "agents": "AI agents",
     "shareWithAgents": "Share this host with agents",
     "agentsHint": "The elti command line and its MCP server can use only the hosts shared here.",
     "deleteHost": "Delete Host…",

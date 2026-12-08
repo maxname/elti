@@ -1,8 +1,8 @@
 // Hosts on a phone (PhoneHosts.dc.html): a large title with New Host, the
 // search, the hosts in their groups with a count each, and on every row its
 // colour, name, user@address and whether a session to it is open. A tap
-// connects, or goes back to the session already open; the chevron opens the
-// host's settings as a page of its own.
+// connects, or goes back to the session already open; the info button
+// opens the host's settings as a page of its own.
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
