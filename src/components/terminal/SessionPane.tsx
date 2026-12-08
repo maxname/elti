@@ -58,6 +58,7 @@ export function SessionPane({
   onTyped,
   onFindResults,
   onMenu,
+  touch = false,
 }: {
   pane: TerminalPane;
   /** Whether the tab has other panes: then this one has a header. */
@@ -79,6 +80,8 @@ export function SessionPane({
   onFindResults(results: FindResults): void;
   /** The terminal's context menu is asked for, at the pointer. */
   onMenu?(at: { x: number; y: number }): void;
+  /** On a tablet: the head and what is in it are a finger tall (docs/ui-rules.md, section 13). */
+  touch?: boolean;
 }) {
   const host = useStore((s) => s.vault.hosts.find((h) => h.id === pane.hostId));
   const jump = useStore((s) => s.vault.hosts.find((h) => h.id === host?.jumpHostId));
@@ -185,7 +188,7 @@ export function SessionPane({
       onMouseDown={() => focused || focusPane(pane.id)}
     >
       {split && (
-        <div className={cx("pane-head flex h-6 flex-none items-center gap-2 pr-2 pl-2.5 text-[12px]", focused && "pane-head-focused")}>
+        <div className={cx("pane-head flex flex-none items-center gap-2 pl-2.5", touch ? "h-11 text-[13px]" : "h-6 pr-2 text-[12px]", focused && "pane-head-focused")}>
           {pane.color ? (
             <HostMark color={pane.color} size={9} />
           ) : name.kind ? (
@@ -211,6 +214,7 @@ export function SessionPane({
               title={receiving.member ? t("terminal.split.stopReceiving", { host: title }) : t("terminal.split.receiveToo", { host: title })}
               className={cx(
                 "flex flex-none items-center gap-[5px] rounded-[4px] text-[11px] font-semibold whitespace-nowrap",
+                touch && "h-11 min-w-11 justify-center",
                 receiving.member ? (pane.status === "open" ? "text-warn" : "text-ink3") : "text-ink3 hover:text-ink2",
               )}
               onMouseDown={(event) => event.stopPropagation()}
@@ -223,11 +227,11 @@ export function SessionPane({
           )}
           <ToolButton
             label={t("terminal.split.closePane", { host: title })}
-            className="!h-[18px] !w-[22px]"
+            className={touch ? "!size-11" : "!h-[18px] !w-[22px]"}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={() => requestClosePane(pane.id)}
           >
-            <X size={12} />
+            <X size={touch ? 16 : 12} />
           </ToolButton>
         </div>
       )}

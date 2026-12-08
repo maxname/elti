@@ -2660,21 +2660,6 @@
   padding-top: 0;
   background: var(--color-float);
 }
-/* The head of a pane of a tablet's split: tall enough to read, its Close a finger wide and, with the room it borrows above and below, a finger tall. */
-.tablet .pane-head {
-  height: 36px;
-  font-size: 13px;
-}
-.tablet .pane-head .tool {
-  position: relative;
-  width: 44px !important;
-  height: 36px !important;
-}
-.tablet .pane-head .tool::after {
-  position: absolute;
-  inset: -4px 0;
-  content: "";
-}
 /* Four sections share 280 pt at the least: their names take the whole of each share. */
 .tablet .phone-tab > span {
   padding-right: 0;

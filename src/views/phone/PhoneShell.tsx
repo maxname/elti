@@ -406,7 +406,7 @@ function TabletTabs({ tabs, activeTab, sideOpen, onToggleSide }: { tabs: Tab[]; 
                 <span className="min-w-0 truncate" data-clip>{title}</span>
                 {tab.kind === "terminal" && live.tone !== "good" && <Lamp tone={live.tone} hollow={live.hollow} />}
               </button>
-              <button type="button" className="grid h-11 w-10 flex-none place-items-center text-ink3" aria-label={t("tabs.close", { label: title })} onClick={() => requestCloseTab(tab.id)}>
+              <button type="button" className="grid size-11 flex-none place-items-center text-ink3" aria-label={t("tabs.close", { label: title })} onClick={() => requestCloseTab(tab.id)}>
                 <X size={16} />
               </button>
             </div>

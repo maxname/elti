@@ -381,6 +381,7 @@ export function PhoneTerminal({ tab, active, tablet = false }: { tab: TerminalTa
                   onTyped={(data) => onTyped(item.id, data)}
                   onFindResults={() => undefined}
                   onMenu={tablet ? (at) => openMenu(item, at) : undefined}
+                  touch={tablet}
                 />
               </LayerProvider>
             </div>
