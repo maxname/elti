@@ -32,6 +32,90 @@ pub struct Source {
     pub periodic: bool,
     #[serde(default)]
     pub token: String,
+    /// How the last look at the source ended; none before the first.
+    #[serde(default)]
+    pub last_check: Option<LastCheck>,
+}
+/// How a look at a source ended: the hosts it showed, or why it showed none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCheck {
+    /// When it ended, in milliseconds since 1970.
+    pub at: i64,
+    /// The hosts the source showed, when it answered.
+    pub hosts: Option<u32>,
+    /// The code of the error (`errors.*` in the app), when it did not.
+    pub error: Option<String>,
+    /// What the error's message names (the tool that is missing).
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
+}
+impl LastCheck {
+    pub fn of(at: i64, outcome: std::result::Result<usize, &Error>) -> Self {
+        match outcome {
+            Ok(hosts) => Self {
+                at,
+                hosts: Some(u32::try_from(hosts).unwrap_or(u32::MAX)),
+                error: None,
+                args: BTreeMap::new(),
+            },
+            Err(error) => {
+                let described = error.describe();
+                Self {
+                    at,
+                    hosts: None,
+                    error: Some(described.code),
+                    args: described.args,
+                }
+            }
+        }
+    }
+}
+/// What can be changed in a saved source. Its provider stays: the hosts it
+/// brought are known by the provider's own keys.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceEdit {
+    pub name: String,
+    pub location: String,
+    pub username: String,
+    pub profile: String,
+    pub private_ip: bool,
+    pub periodic: bool,
+    /// A new token; none or empty keeps the saved one.
+    #[serde(default)]
+    pub token: Option<String>,
+    /// The person's word that the saved token may go to the new address:
+    /// without it, a new address with no new token is refused.
+    #[serde(default)]
+    pub send_saved_token: bool,
+}
+/// Where a source's token is sent, to tell a new place from the same one
+/// written another way: for an address, its scheme, host and port (letter
+/// case and the default HTTPS port aside); for anything else, the text.
+pub fn destination(location: &str) -> String {
+    let location = location.trim();
+    let Some((scheme, rest)) = location.split_once("://") else {
+        return location.to_owned();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let scheme = scheme.to_ascii_lowercase();
+    let mut authority = authority.to_ascii_lowercase();
+    if scheme == "https"
+        && let Some(host) = authority.strip_suffix(":443")
+    {
+        authority = host.to_owned();
+    }
+    format!("{scheme}://{authority}")
+}
+/// A saved token would go to an address other than the one it was saved for,
+/// and nobody said it may.
+pub fn token_address() -> Error {
+    Error::coded(
+        "discoveryTokenAddress",
+        "the address changed: enter the token again, or confirm that the saved token may be sent to the new address",
+        [],
+    )
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +128,11 @@ pub struct SourceView {
     pub profile: String,
     pub private_ip: bool,
     pub periodic: bool,
+    /// Whether a token is saved. The token itself never leaves the vault.
+    pub has_token: bool,
+    /// The saved hosts that came from this source.
+    pub hosts: usize,
+    pub last_check: Option<LastCheck>,
 }
 impl Source {
     pub fn view(&self) -> SourceView {
@@ -56,6 +145,9 @@ impl Source {
             profile: self.profile.clone(),
             private_ip: self.private_ip,
             periodic: self.periodic,
+            has_token: !self.token.is_empty(),
+            hosts: 0,
+            last_check: self.last_check.clone(),
         }
     }
 }
@@ -96,6 +188,65 @@ pub fn invalid() -> Error {
         "invalid inventory or source configuration",
         [],
     )
+}
+/// The provider did not take the token (HTTP 401), or the CLI has no valid login.
+pub fn unauthorized() -> Error {
+    Error::coded(
+        "discoveryAuth",
+        "the source did not accept the token or credentials",
+        [],
+    )
+}
+/// The token is real but may not list hosts (HTTP 403).
+pub fn denied() -> Error {
+    Error::coded(
+        "discoveryDenied",
+        "the token or account is not allowed to list hosts",
+        [],
+    )
+}
+/// Nothing answered at the address: no route, refused, or the name is unknown.
+pub fn unreachable() -> Error {
+    Error::coded(
+        "discoveryUnreachable",
+        "the source's address did not answer",
+        [],
+    )
+}
+/// The server's TLS certificate was not trusted.
+pub fn tls() -> Error {
+    Error::coded(
+        "discoveryTls",
+        "the source's TLS certificate is not trusted",
+        [],
+    )
+}
+pub fn timed_out() -> Error {
+    Error::coded("discoveryTimeout", "the source did not answer in time", [])
+}
+/// The check was stopped by the person who started it.
+pub fn cancelled() -> Error {
+    Error::coded("discoveryCancelled", "the check was cancelled", [])
+}
+/// The command-line tool the provider is read with (`aws`, `tailscale`) is not installed.
+pub fn tool_missing(tool: &str) -> Error {
+    Error::coded(
+        "discoveryToolMissing",
+        format!("the {tool} command-line tool is not installed"),
+        [("tool", tool.to_owned())],
+    )
+}
+/// The inventory file is not where the source says.
+pub fn file_missing() -> Error {
+    Error::coded(
+        "discoveryFileMissing",
+        "the inventory file was not found",
+        [],
+    )
+}
+/// There is no such source: forgotten here or in another window.
+pub fn source_gone() -> Error {
+    Error::coded("discoverySourceGone", "this source is no longer saved", [])
 }
 pub fn unavailable() -> Error {
     Error::coded(
@@ -163,6 +314,7 @@ mod tests {
             private_ip: false,
             periodic: false,
             token: "fixture-only".into(),
+            last_check: None,
         }
     }
     #[test]

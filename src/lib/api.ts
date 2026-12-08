@@ -653,6 +653,8 @@ export interface KnownHost {
 
 export interface Vault {
   discoveryLabels?: Record<Id,string>;
+  /** Host id → the id of the source it came from. */
+  discoveryOrigins?: Record<Id, Id>;
   groups: Group[];
   hosts: Host[];
   keys: SshKey[];
@@ -1179,9 +1181,26 @@ export const api = {
   terminalBreak: (id:Id) => invoke<void>("terminal_break",{id}),
   discoverySources: () => invoke<import("./discovery").Source[]>("sources"),
   sourceSave: (source:import("./discovery").Source & {token:string}) => invoke<void>("source_save", {source}),
-  sourceForget: (id:Id) => invoke<void>("source_forget",{id}),
+  /** Forgets a source; with `removeHosts`, the hosts it brought are deleted too. */
+  sourceForget: (id:Id, removeHosts = false) => invoke<void>("source_forget",{id, removeHosts}),
+  /** Changes a saved source; a token left out stays as saved. */
+  sourceUpdate: (id: Id, edit: import("./discovery").SourceEdit) => invoke<void>("source_update", { id, edit }),
+  /**
+   * Asks a source for its hosts and says how many it shows; no source and no
+   * host is saved. With `source` (a form) nothing at all is written, and its
+   * empty token stands for the saved one, which goes to another address than
+   * the saved one only with `sendSavedToken`; with `id` alone the saved source is
+   * asked and how it ended is noted on it. `attempt` stops it ([`sourceCheckCancel`]).
+   */
+  sourceCheck: (attempt: Id, id: Id | null, source: import("./discovery").SourceDraft | null, sendSavedToken = false) =>
+    invoke<{ hosts: number }>("source_check", { attempt, id, source, sendSavedToken }),
+  /** Stops a check or a preview under way: it then fails with `discoveryCancelled`. */
+  sourceCheckCancel: (attempt: Id) => invoke<void>("source_check_cancel", { attempt }),
+  /** What a source not saved yet would bring. It stays unsaved until its hosts are imported ([`sourceApply`]). */
+  sourcePreviewDraft: (source: import("./discovery").SourceDraft, attempt: Id) =>
+    invoke<import("./discovery").Batch>("source_preview_draft", { source, attempt }),
   sourcePeriodic: (id:Id,on:boolean) => invoke<void>("source_periodic",{id,on}),
-  sourcePreview: (id:Id) => invoke<import("./discovery").Batch>("source_preview",{id}),
+  sourcePreview: (id:Id, attempt?: Id) => invoke<import("./discovery").Batch>("source_preview",{id, attempt}),
   sourceApply: (id:Id,nonce:Id,selected:string[],remove:string[]) => invoke<void>("source_apply",{id,nonce,selected,remove}),
   awsProfiles: () => invoke<string[]>("aws_profiles"),
   hostSave: (input: HostInput) => invoke<Host>("host_save", { input }),

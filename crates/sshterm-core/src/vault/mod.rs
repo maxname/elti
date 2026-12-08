@@ -397,6 +397,12 @@ impl Vault {
                     Some((*id, data.discovery_sources.get(&o.source)?.name.clone()))
                 })
                 .collect(),
+            discovery_origins: data
+                .discovery_hosts
+                .iter()
+                .filter(|(_, o)| data.discovery_sources.contains_key(&o.source))
+                .map(|(id, o)| (*id, o.source))
+                .collect(),
             groups: data.groups.clone(),
             hosts: data
                 .hosts
