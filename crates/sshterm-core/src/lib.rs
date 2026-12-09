@@ -434,6 +434,18 @@ impl Core {
             &view.cwd,
             &shell,
         );
+        // Told before the shell opens: nothing can be done in a container
+        // its engine holds locked, and what `pct` says then is not plain.
+        if let Some(lock) = &current.lock {
+            sink(terminal::TerminalEvent::Note(
+                Error::coded(
+                    "containerLockedNote",
+                    format!("{} is locked ({lock})", view.name),
+                    [("name", view.name.clone()), ("lock", lock.clone())],
+                )
+                .describe(),
+            ));
+        }
         if no_bash {
             sink(no_bash_note(&view.name));
         }
@@ -478,6 +490,61 @@ impl Core {
         self.hosts.cancel_sweep();
     }
 
+    /// Asks a saved host again for what its engines do not tell by
+    /// themselves, while its containers are on the screen: over a
+    /// connection open to it anyway, and not at all without one.
+    pub fn look_again_on_host(&self, host: Id) -> Result<()> {
+        self.vault.ensure_unlocked()?;
+        self.hosts.look_again(host);
+        Ok(())
+    }
+
+    /// Does `action` to the container a profile follows, when the user
+    /// asks: Elti never starts, stops or restarts one by itself. Only what
+    /// the container's engine offers ([`containers::actions_of`]).
+    pub async fn container_action(
+        &self,
+        profile: Id,
+        action: containers::ContainerAction,
+    ) -> Result<()> {
+        if action == containers::ContainerAction::Start {
+            return self.start_container(profile).await;
+        }
+        let list = self.environments(false).await?;
+        let view = list
+            .profiles
+            .iter()
+            .find(|p| p.id == profile)
+            .ok_or(Error::NotFound("profile"))?;
+        let spec = view
+            .engine
+            .as_deref()
+            .and_then(|engine| self.engine(engine));
+        let current = view.container.as_ref().and_then(|c| c.current.as_ref());
+        let (Some(spec), Some(current)) = (spec, current) else {
+            return Err(Error::coded(
+                "containerGone",
+                format!("there is no container for {} any more", view.name),
+                [("name", view.name.clone())],
+            ));
+        };
+        if !containers::actions_of(&spec).contains(&action) {
+            return Err(Error::Unsupported("containers"));
+        }
+        // Stopped since, by someone else: nothing to stop.
+        if !current.running() {
+            return Err(Error::coded(
+                "containerNotRunning",
+                format!("{} is not running", view.name),
+                [
+                    ("name", view.name.clone()),
+                    ("engine", view.group_label.clone().unwrap_or_default()),
+                ],
+            ));
+        }
+        self.hosts.act(&spec, &current.id, &view.name, action).await
+    }
+
     /// Starts the stopped container a profile follows, when the user asks
     /// (Start and Reopen): Elti never starts one by itself.
     pub async fn start_container(&self, profile: Id) -> Result<()> {
@@ -496,7 +563,14 @@ impl Core {
             // Started since, by someone else: nothing to do.
             (Some(_), Some(current)) if current.running() => Ok(()),
             (Some(spec), Some(current)) if spec.host.is_some() => {
-                self.hosts.start(&spec, &current.id).await
+                self.hosts
+                    .act(
+                        &spec,
+                        &current.id,
+                        &view.name,
+                        containers::ContainerAction::Start,
+                    )
+                    .await
             }
             (Some(spec), Some(current)) => self.containers.start(&spec, &current.id).await,
             _ => Err(Error::coded(

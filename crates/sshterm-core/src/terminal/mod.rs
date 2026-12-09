@@ -378,6 +378,17 @@ impl TerminalManager {
             .map(|(_, client, _)| client.clone())
     }
 
+    /// Any open connection of a terminal on `host`: a shell session's
+    /// first, else one that runs a command there (a shell in a container).
+    pub fn any_connection(&self, host: Id) -> Option<Arc<SshClient>> {
+        self.connection(host).or_else(|| {
+            lock(&self.connections)
+                .values()
+                .find(|(on, client, _)| *on == host && !client.is_closed())
+                .map(|(_, client, _)| client.clone())
+        })
+    }
+
     /// The hosts with a shell session open.
     pub fn hosts_open(&self) -> Vec<Id> {
         let mut hosts: Vec<Id> = lock(&self.connections)

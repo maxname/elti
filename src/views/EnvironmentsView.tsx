@@ -3,7 +3,7 @@
 // the inspector. A row opens in a tab (Return, a double click) or in a split.
 
 import { open as chooseFile } from "@tauri-apps/plugin-dialog";
-import { Columns2, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
+import { Columns2, Lock, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -49,6 +49,7 @@ import {
   cx,
 } from "../components/ui";
 import {
+  type ContainerAction,
   type ContainerEngine,
   type ContainerShell,
   type EnvVar,
@@ -86,6 +87,7 @@ import { onThisMachine, useOs } from "../lib/platform";
 import { type SortKeys, type SortValue, sortRows, useTableSort } from "../lib/sort";
 import { allPanes, notifyError, useStore } from "../lib/store";
 import { KubernetesView } from "./KubernetesView";
+import { lifecycleActions, useAskedAgain, useContainerLifecycle } from "./containerLifecycle";
 
 const COLUMNS = {
   name: { label: "environments.columns.name", flex: "1.1 1 170px" },
@@ -103,6 +105,28 @@ const BOX_COLUMNS = {
   ports: { label: "containers.columns.ports", flex: "0.8 1 110px" },
   status: { label: "containers.columns.status", width: 170 },
 } satisfies Record<string, Column>;
+
+/**
+ * The containers' columns as a scope of engines names them: Proxmox LXC has
+ * an operating system where Docker has an image, and addresses where Docker
+ * has ports; a list of both says both.
+ */
+function boxColumns(engines: readonly ContainerEngine[]): Record<BoxColumn, Column> {
+  const systems = engines.filter((e) => e.kind === "proxmoxLxc").length;
+  if (systems === 0) return BOX_COLUMNS;
+  const all = systems === engines.length;
+  return {
+    ...BOX_COLUMNS,
+    image: { ...BOX_COLUMNS.image, label: all ? "containers.columns.system" : "containers.columns.imageOrSystem" },
+    ports: { ...BOX_COLUMNS.ports, label: all ? "containers.columns.address" : "containers.columns.portsOrAddress" },
+  };
+}
+
+/** What the Ports column says of a container: its ports, or where it has none to publish, its addresses. */
+function boxPorts(profile: EnvironmentProfile): string[] {
+  const current = profile.container?.current;
+  return current ? (current.ports.length > 0 ? current.ports : (current.addresses ?? [])) : [];
+}
 
 type ProfileColumn = keyof typeof COLUMNS;
 type BoxColumn = keyof typeof BOX_COLUMNS;
@@ -177,6 +201,9 @@ function ProfileEnvironmentsView() {
   const os = info?.capabilities.os;
   const mac = os === "macos";
   const home = info?.home;
+  const lifecycle = useContainerLifecycle();
+  // An engine without events (Proxmox LXC) is asked again while this is shown.
+  useAskedAgain(list);
 
   const [selected, setSelected] = useState<Id | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -225,7 +252,7 @@ function ProfileEnvironmentsView() {
     name: (p) => p.name,
     image: (p) => p.container?.current?.image ?? null,
     shell: (p) => containerShell(p).shell,
-    ports: (p) => p.container?.current?.ports.join(", ") ?? null,
+    ports: (p) => (p.container?.current ? boxPorts(p).join(", ") : null),
     status: boxState,
   };
   const groups = [
@@ -278,6 +305,9 @@ function ProfileEnvironmentsView() {
       hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
       forget: setDeleting,
     });
+  /** What the engine of a container offers to do to it: Start, Shut Down, Restart, Force Stop. */
+  const lifecycleOf = (target: EnvironmentProfile) =>
+    target.group === "container" ? lifecycleActions(target, engineOf(target, list), lifecycle.busy[target.id] ?? null, lifecycle.ask) : [];
   const noShells =
     list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers;
   const empty = boxes ? list !== null && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers : noShells;
@@ -340,10 +370,10 @@ function ProfileEnvironmentsView() {
             }}
             onMenu={(id, at, keyboard) => {
               const target = profiles.find((p) => p.id === id);
-              if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target)), keyboard);
+              if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target), lifecycleOf(target)), keyboard);
             }}
             table={boxes ? "containers" : "environments"}
-            columns={Object.values(boxes ? BOX_COLUMNS : COLUMNS)}
+            columns={Object.values(boxes ? boxColumns(scopeEngines) : COLUMNS)}
             sort={boxes ? boxSort : profileSort}
             focusOnMount
             empty={
@@ -402,6 +432,7 @@ function ProfileEnvironmentsView() {
                           key={p.id}
                           profile={p}
                           open={counts.get(p.id) ?? 0}
+                          busy={lifecycle.busy[p.id] ?? null}
                           alt={index++ % 2 === 1}
                           selected={p.id === selected}
                           onSelect={() => setSelected(p.id)}
@@ -415,6 +446,7 @@ function ProfileEnvironmentsView() {
                           keys={keys}
                           isDefault={p.id === defaultId}
                           open={counts.get(p.id) ?? 0}
+                          busy={lifecycle.busy[p.id] ?? null}
                           alt={index++ % 2 === 1}
                           selected={p.id === selected}
                           onSelect={() => setSelected(p.id)}
@@ -464,6 +496,8 @@ function ProfileEnvironmentsView() {
                 profile={profile}
                 engine={engineOf(profile, list)}
                 open={counts.get(profile.id) ?? 0}
+                lifecycle={lifecycleOf(profile)}
+                busy={lifecycle.busy[profile.id] ?? null}
                 onOpen={actionsOf(profile).open.run}
                 onSplit={actionsOf(profile).split.run}
                 onEdit={actionsOf(profile).edit.run}
@@ -548,6 +582,7 @@ function ProfileEnvironmentsView() {
       </StatusRow>
 
       {menu.element}
+      {lifecycle.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -579,7 +614,9 @@ function ProfileEnvironmentsView() {
 /** Whether an engine's trouble is a failure (red) or a wait (yellow): no access is the user's to fix. */
 function problemTone(engine: ContainerEngine): "bad" | "warn" {
   const code = engine.problem?.reason.code ?? "";
-  return code.startsWith("engineNoAccess") || code === "engineFailed" || code === "hostNoAccessGroup" || code.endsWith("SudoRefused") ? "bad" : "warn";
+  return code.startsWith("engineNoAccess") || code === "engineFailed" || code === "hostNoAccessGroup" || code === "hostNeedsRoot" || code.endsWith("SudoRefused")
+    ? "bad"
+    : "warn";
 }
 
 /** Look on Hosts…: every saved host, four at a time; while it runs, how far it got and Cancel. */
@@ -727,6 +764,7 @@ const ENGINE_WORDS = {
   hostNoAccessGroup: { title: "containers.engines.hostNoAccessGroup.title", text: "containers.engines.hostNoAccessGroup.text" },
   hostEngineNotRunning: { title: "containers.engines.hostEngineNotRunning.title", text: "containers.engines.hostEngineNotRunning.text" },
   hostSudoRefused: { title: "containers.engines.hostSudoRefused.title", text: "containers.engines.hostSudoRefused.text" },
+  hostNeedsRoot: { title: "containers.engines.hostNeedsRoot.title", text: "containers.engines.hostNeedsRoot.text" },
 } as const;
 
 /** "Looked for shells today, 09:12". */
@@ -741,6 +779,7 @@ function ProfileRow({
   keys,
   isDefault,
   open,
+  busy = null,
   alt,
   selected,
   onSelect,
@@ -751,6 +790,8 @@ function ProfileRow({
   keys: string;
   isDefault: boolean;
   open: number;
+  /** What is being done to its container now. */
+  busy?: ContainerAction | null;
   alt: boolean;
   selected: boolean;
   onSelect(): void;
@@ -774,8 +815,8 @@ function ProfileRow({
       <Cell column={COLUMNS.cwd} className="r2 font-mono text-[12px]">
         {box ? profile.cwd || profile.container?.current?.workdir || "/" : profile.cwd ? homeShort(profile.cwd, home) : "~"}
       </Cell>
-      {box && open === 0 ? (
-        <BoxStatus profile={profile} column={COLUMNS.status} />
+      {box && (open === 0 || busy) ? (
+        <BoxStatus profile={profile} column={COLUMNS.status} busy={busy} />
       ) : open > 0 ? (
         <Cell column={COLUMNS.status} row className="!gap-1.5 text-good">
           <Lamp tone="good" />
@@ -804,13 +845,34 @@ function ShellText({ profile }: { profile: EnvironmentProfile }) {
   );
 }
 
-/** A container's state with its lamp: "Running, 3 h", "Exited (0) 2 h ago". */
-function BoxStatus({ profile, column }: { profile: EnvironmentProfile; column: Column }) {
-  const { text, tone } = containerStatus(profile.container?.current);
+/** A container's state with its lamp: "Running, 3 h", "Exited (0) 2 h ago"; while something is being done to it, that. */
+function BoxStatus({ profile, column, busy = null }: { profile: EnvironmentProfile; column: Column; busy?: ContainerAction | null }) {
+  const { t } = useTranslation();
+  const current = profile.container?.current;
+  // A lock is a mark after the state, with its name in the hint: the state's own words keep their room.
+  const lock = current?.lock ?? null;
+  const { text, tone } = lock ? { ...containerStatus({ ...current!, lock: null }), tone: "warn" as const } : containerStatus(current);
+  if (busy) {
+    return (
+      <Cell column={column} row className="!gap-1.5 r2">
+        <RotateCw aria-hidden size={11} className="flex-none animate-spin text-ink3" />
+        <span role="status" className="truncate">
+          {t(`containers.actions.busy.${busy}`)}
+        </span>
+      </Cell>
+    );
+  }
   return (
-    <Cell column={column} row className={cx("!gap-1.5", tone === "bad" ? "text-bad" : tone === "good" ? "" : "r2")}>
+    <Cell column={column} row className={cx("!gap-1.5", tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : tone === "good" ? "" : "r2")}>
       <Lamp tone={tone} />
-      <span className="truncate">{text}</span>
+      <span className="truncate" title={text}>
+        {text}
+      </span>
+      {lock && (
+        <span role="img" className="flex flex-none" title={t("containers.status.lockedShort", { lock })} aria-label={t("containers.status.lockedShort", { lock })}>
+          <Lock aria-hidden size={11} />
+        </span>
+      )}
     </Cell>
   );
 }
@@ -819,6 +881,7 @@ function BoxStatus({ profile, column }: { profile: EnvironmentProfile; column: C
 function BoxRow({
   profile,
   open,
+  busy = null,
   alt,
   selected,
   onSelect,
@@ -826,6 +889,8 @@ function BoxRow({
 }: {
   profile: EnvironmentProfile;
   open: number;
+  /** What is being done to it now. */
+  busy?: ContainerAction | null;
   alt: boolean;
   selected: boolean;
   onSelect(): void;
@@ -834,11 +899,17 @@ function BoxRow({
   const { t } = useTranslation();
   const current = profile.container?.current ?? null;
   const faint = profile.hidden || profile.missing || !containerRunning(profile);
+  const ports = boxPorts(profile);
+  // Addresses are long: the first, and how many more there are; all of them in the hint and the inspector.
+  const several = ports.length > 1 && (current?.ports.length ?? 0) === 0;
   return (
     <Row id={profile.id} selected={selected} alt={alt} className={cx((profile.hidden || profile.missing) && "opacity-55")} onSelect={onSelect} onActivate={onOpen}>
       <Cell column={BOX_COLUMNS.name} row>
         <ProfileMark group="container" className={cx(faint && "text-ink3")} />
-        <span className={cx("truncate font-medium", faint && "text-ink2")}>{profile.name}</span>
+        {/* The container's own name: cut with an ellipsis when it is longer than the column, whole in the hint. */}
+        <span data-clip className={cx("truncate font-medium", faint && "text-ink2")} title={profile.name}>
+          {profile.name}
+        </span>
         {open > 0 && (
           <span className="flex-none text-[11px] text-good" title={t("environments.tabsOpen", { count: open })}>
             {t("environments.tabsOpen", { count: open })}
@@ -846,15 +917,15 @@ function BoxRow({
         )}
       </Cell>
       <Cell column={BOX_COLUMNS.image} className="r2 font-mono text-[12px]">
-        <span title={current?.image}>{current?.image ?? "–"}</span>
+        <span title={current?.image}>{current?.image || "–"}</span>
       </Cell>
       <Cell column={BOX_COLUMNS.shell} className="r2 font-mono text-[12px]">
         <ShellText profile={profile} />
       </Cell>
       <Cell column={BOX_COLUMNS.ports} className="r2 font-mono text-[12px]">
-        <span title={current?.ports.join(", ")}>{current && current.ports.length > 0 ? current.ports.join(", ") : "–"}</span>
+        <span title={ports.join(", ")}>{ports.length === 0 ? "–" : several ? `${ports[0]} +${ports.length - 1}` : ports.join(", ")}</span>
       </Cell>
-      <BoxStatus profile={profile} column={BOX_COLUMNS.status} />
+      <BoxStatus profile={profile} column={BOX_COLUMNS.status} busy={busy} />
     </Row>
   );
 }
@@ -900,12 +971,13 @@ export function profileActions(
   };
 }
 
-/** The context menu of a profile: what its inspector offers for it, and no more. */
-export function profileMenu(profile: EnvironmentProfile, actions: ReturnType<typeof profileActions>): MenuEntry[] {
+/** The context menu of a profile: what its inspector offers for it, and no more. `lifecycle`: what its container's engine offers to do to it. */
+export function profileMenu(profile: EnvironmentProfile, actions: ReturnType<typeof profileActions>, lifecycle: MenuAction[] = []): MenuEntry[] {
   const found = !!profile.foundKey && !profile.missing;
   return [
     actions.open,
     actions.split,
+    ...(lifecycle.length > 0 ? [SEPARATOR, ...lifecycle] : []),
     SEPARATOR,
     actions.edit,
     profile.group !== "container" && !actions.useForNewTabs.disabled && actions.useForNewTabs,
@@ -919,6 +991,8 @@ export function ContainerDetails({
   profile,
   engine,
   open,
+  lifecycle = [],
+  busy = null,
   onOpen,
   onSplit,
   onEdit,
@@ -928,6 +1002,10 @@ export function ContainerDetails({
   profile: EnvironmentProfile;
   engine: ContainerEngine | null;
   open: number;
+  /** What its engine offers to do to it (Start, Shut Down, Restart, Force Stop). */
+  lifecycle?: MenuAction[];
+  /** The one of them under way. */
+  busy?: ContainerAction | null;
   onOpen(): void;
   onSplit(): void;
   onEdit(): void;
@@ -950,7 +1028,11 @@ export function ContainerDetails({
           : current?.hasBash === false
             ? t("containers.details.programSh")
             : t("containers.details.programBashThenSh");
-  const user = box?.root
+  // Proxmox enters a container as root, and as nobody else.
+  const ownUser = !!engine?.ownUserOnly;
+  const byId = box?.target.startsWith("id:") ?? false;
+  const addresses = current?.addresses ?? [];
+  const user = box?.root || ownUser
     ? t("containers.details.root")
     : box?.user
       ? box.user
@@ -961,7 +1043,9 @@ export function ContainerDetails({
     ? profile.cwd
     : current?.workdir
       ? t("containers.details.fromImage", { value: current.workdir })
-      : t("containers.details.asImage");
+      : ownUser
+        ? t("containers.details.asProxmox")
+        : t("containers.details.asImage");
   const status = containerStatus(current);
   const engineDown = !!engine?.problem;
 
@@ -970,7 +1054,7 @@ export function ContainerDetails({
       <InspectorHead
         mark={<ProfileMark group="container" size={15} />}
         title={profile.name}
-        detail={<span className="selectable font-mono">{current?.image ?? "–"}</span>}
+        detail={<span className="selectable font-mono">{current?.image || "–"}</span>}
       >
         <Button kind="primary" size="lg" className="flex-1" keys="↵" disabled={!running} onClick={onOpen}>
           {t("environments.details.open")}
@@ -986,29 +1070,52 @@ export function ContainerDetails({
       <InspectorSection title={t("containers.details.container")}>
         {current ? (
           <>
-            {!running && (
+            {(!running || current.lock || lifecycle.length > 0) && (
               <Fact label={t("containers.columns.status")}>
-                <span className={cx("inline-flex items-center gap-1.5", status.tone === "bad" && "text-bad")}>
+                <span className={cx("inline-flex items-center gap-1.5", status.tone === "bad" && "text-bad", status.tone === "warn" && "text-warn")}>
                   <Lamp tone={status.tone} />
                   {status.text}
                 </span>
               </Fact>
             )}
-            <Fact label={t("containers.details.id")} mono>
+            <Fact label={byId ? t("containers.details.vmid") : t("containers.details.id")} mono>
               {current.id.slice(0, 12)}
             </Fact>
+            {addresses.length > 0 && (
+              <Fact label={t("containers.details.address", { count: addresses.length })} mono>
+                <span className="selectable">{addresses.join(", ")}</span>
+              </Fact>
+            )}
             {running && current.startedAt ? (
               <Fact label={t("containers.details.started")}>{formatWhen(current.startedAt)}</Fact>
             ) : current.finishedAt ? (
               <Fact label={t("containers.details.stopped")}>{formatWhen(current.finishedAt)}</Fact>
             ) : null}
-            <Fact label={t("containers.details.ports")} mono={current.ports.length > 0} faint={current.ports.length === 0}>
-              {current.ports.length > 0 ? current.ports.join(", ") : t("environments.details.none")}
-            </Fact>
+            {(current.ports.length > 0 || !byId) && (
+              <Fact label={t("containers.details.ports")} mono={current.ports.length > 0} faint={current.ports.length === 0}>
+                {current.ports.length > 0 ? current.ports.join(", ") : t("environments.details.none")}
+              </Fact>
+            )}
             {current.compose && (
               <Fact label={t("containers.details.compose")}>
                 {current.compose.project} › {current.compose.service}
               </Fact>
+            )}
+            {current.lock && <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("containers.details.locked", { lock: current.lock })}</Para>}
+            {lifecycle.length > 0 && (
+              <div className="flex flex-wrap gap-2 px-3.5 pt-2" role="group" aria-label={t("containers.actions.label")}>
+                {lifecycle.map((action) => (
+                  <Button
+                    key={action.id}
+                    size="sm"
+                    disabled={action.disabled}
+                    icon={busy === action.id ? <RotateCw aria-hidden size={11} className="animate-spin" /> : undefined}
+                    onClick={action.run}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
             )}
           </>
         ) : (
@@ -1022,7 +1129,7 @@ export function ContainerDetails({
         <Fact label={t("containers.details.program")} mono={shell.kind === "other"}>
           {program}
         </Fact>
-        <Fact label={t("containers.details.user")} mono={!!box?.user && !box.root}>
+        <Fact label={t("containers.details.user")} mono={!!box?.user && !box.root && !ownUser}>
           {user}
         </Fact>
         <Fact label={t("containers.details.startsIn")} mono={!!profile.cwd}>
@@ -1033,10 +1140,14 @@ export function ContainerDetails({
       {box && (
         <InspectorSection title={t("containers.details.profile")}>
           <Fact label={t("containers.details.follows")}>
-            {box.service ? t("containers.details.followsService", { service: box.service }) : t("containers.details.followsName", { name: box.target.replace(/^name:/, "") })}
+            {box.service
+              ? t("containers.details.followsService", { service: box.service })
+              : byId
+                ? t("containers.details.followsId", { id: box.target.replace(/^id:/, "") })
+                : t("containers.details.followsName", { name: box.target.replace(/^name:/, "") })}
           </Fact>
           <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">
-            {box.service ? t("containers.details.rebuiltService") : t("containers.details.rebuiltName")}
+            {box.service ? t("containers.details.rebuiltService") : byId ? t("containers.details.keptById") : t("containers.details.rebuiltName")}
           </Para>
           <div className="flex gap-2 px-3.5 pt-2">
             {profile.foundKey && !profile.missing && (
@@ -1071,6 +1182,7 @@ export function ContainerDetails({
               {engine.socket}
             </Fact>
           )}
+          {engine.askedAgain && <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("containers.details.askedAgain", { name: engineProduct(engine) })}</Para>}
         </InspectorSection>
       )}
 
@@ -1292,6 +1404,8 @@ export function ProfileSheet({
   const targets = containerTargets(list, engine, box && profile?.engine === engine ? profile : null);
   const [target, setTarget] = useState(box?.target ?? targets[0]?.target ?? "");
   const chosen = targets.find((c) => c.target === target) ?? null;
+  // Proxmox enters a container as root only: there is no user to choose.
+  const ownUser = engines.find((e) => e.id === engine)?.ownUserOnly ?? /^ssh:[^:]+:pct$/.test(engine);
   const [shellKind, setShellKind] = useState<ContainerShell["kind"]>(box?.shell.kind ?? "bashThenSh");
   const [other, setOther] = useState(box?.shell.kind === "other" ? box.shell.command : "");
   const [user, setUser] = useState(box?.user ?? "");
@@ -1313,7 +1427,7 @@ export function ProfileSheet({
     setRefusal(null);
     const shell: ContainerShell = shellKind === "other" ? { kind: "other", command: other } : { kind: shellKind };
     const source: ProfileInput["source"] | null = inContainer
-      ? { kind: "container", engine, target, shell, user: root ? "" : user, root, cwd }
+      ? { kind: "container", engine, target, shell, user: root || ownUser ? "" : user, root: root && !ownUser, cwd }
       : found
         ? null
         : { kind: "command", program, args, cwd, env };
@@ -1392,12 +1506,22 @@ export function ProfileSheet({
                 {targets.length === 0 && <option value="">{t("containers.sheet.noContainer")}</option>}
                 {targets.map((c) => (
                   <option key={c.target} value={c.target}>
-                    {c.service ? t("containers.sheet.composeService", { project: c.project, service: c.service }) : t("containers.sheet.containerName", { name: c.name })}
+                    {c.service
+                      ? t("containers.sheet.composeService", { project: c.project, service: c.service })
+                      : c.target.startsWith("id:")
+                        ? t("containers.sheet.containerId", { name: c.name, id: c.target.slice(3) })
+                        : t("containers.sheet.containerName", { name: c.name })}
                   </option>
                 ))}
               </Popup>
               {chosen && (
-                <Hint>{chosen.service ? t("containers.sheet.followsService", { name: chosen.name }) : t("containers.sheet.followsName")}</Hint>
+                <Hint>
+                  {chosen.service
+                    ? t("containers.sheet.followsService", { name: chosen.name })
+                    : chosen.target.startsWith("id:")
+                      ? t("containers.sheet.followsId")
+                      : t("containers.sheet.followsName")}
+                </Hint>
               )}
             </FormRow>
             <SheetRule />
@@ -1433,18 +1557,18 @@ export function ProfileSheet({
                 id="profile-user"
                 mono
                 className="!w-auto min-w-0 flex-1"
-                disabled={root}
-                placeholder={chosen?.user ? t("containers.sheet.fromImage", { value: chosen.user }) : t("containers.sheet.fromImagePlain")}
-                value={root ? "" : user}
+                disabled={root || ownUser}
+                placeholder={ownUser ? "root" : chosen?.user ? t("containers.sheet.fromImage", { value: chosen.user }) : t("containers.sheet.fromImagePlain")}
+                value={root || ownUser ? "" : user}
                 onChange={(event) => setUser(event.target.value)}
               />
-              <Checkbox label={t("containers.sheet.asRoot")} checked={root} onChange={setRoot} />
+              {ownUser ? <Hint>{t("containers.sheet.rootOnly")}</Hint> : <Checkbox label={t("containers.sheet.asRoot")} checked={root} onChange={setRoot} />}
             </FormRow>
             <FormRow label={t("containers.sheet.startsIn")} htmlFor="profile-cwd">
               <TextField
                 id="profile-cwd"
                 mono
-                placeholder={chosen?.workdir ? t("containers.sheet.fromImage", { value: chosen.workdir }) : t("containers.sheet.fromImagePlain")}
+                placeholder={chosen?.workdir ? t("containers.sheet.fromImage", { value: chosen.workdir }) : ownUser ? t("containers.sheet.asProxmox") : t("containers.sheet.fromImagePlain")}
                 value={cwd}
                 onChange={(event) => setCwd(event.target.value)}
               />
@@ -1528,7 +1652,7 @@ function containerTargets(list: EnvironmentList | null, engine: string, keep: En
     if (!box || out.some((c) => c.target === box.target)) continue;
     out.push({
       target: box.target,
-      name: box.current?.name ?? box.target.replace(/^(name:|compose:)/, ""),
+      name: box.current?.name ?? box.target.replace(/^(name:|compose:|id:)/, ""),
       project: box.project,
       service: box.service,
       user: box.current?.user ?? "",

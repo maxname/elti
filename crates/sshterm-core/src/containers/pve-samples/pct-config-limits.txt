@@ -1,0 +1,17 @@
+arch: amd64
+cores: 1
+description: <div align='center'>%0A  <h2>Example LXC</h2>%0A</div>%0A
+features: nesting=1
+hostname: app
+memory: 512
+meta: ctime=1796540193,rtime=1796540193219,uid=examplexampleexample
+nameserver: 192.0.2.1
+net0: name=eth0,bridge=vmbr0,gw=192.0.2.1,hwaddr=BC:24:11:00:00:85,ip=192.0.2.28/24,type=veth
+onboot: 1
+ostype: debian
+parent: clean
+rootfs: local-zfs:subvol-135-disk-0,size=4G
+swap: 256
+tags: 192.0.2.28
+unprivileged: 1
+lxc.cgroup2.pids.max: 300

@@ -1,0 +1,16 @@
+arch: amd64
+cores: 12
+features: nesting=1
+hostname: k8s-node
+memory: 20480
+meta: rtime=1795734631448,uid=examplexampleexample
+net0: name=eth0,bridge=vmbr0,firewall=1,gw=192.0.2.1,hwaddr=BC:24:11:00:00:80,ip=192.0.2.107/24,type=veth
+onboot: 1
+ostype: debian
+rootfs: local-zfs:subvol-107-disk-0,size=100G
+swap: 0
+tags: 192.0.2.107
+lxc.apparmor.profile: unconfined
+lxc.cgroup.devices.allow: a
+lxc.cap.drop: 
+lxc.mount.auto: proc:rw sys:rw

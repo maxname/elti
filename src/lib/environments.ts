@@ -22,9 +22,9 @@ export interface ProfileGroup {
   host?: HostContainers;
 }
 
-/** The saved host an engine id names (`ssh:<host>:docker`), or `null` for an engine of this computer. */
+/** The saved host an engine id names (`ssh:<host>:docker`, `ssh:<host>:pct`), or `null` for an engine of this computer. */
 export function hostOfEngine(engine: string | null | undefined): Id | null {
-  const match = /^ssh:([^:]+):(docker|podman)$/.exec(engine ?? "");
+  const match = /^ssh:([^:]+):(docker|podman|pct)$/.exec(engine ?? "");
   return match ? match[1] : null;
 }
 
@@ -81,10 +81,19 @@ export function engineGroups(
   return out.filter((g) => g.profiles.length > 0 || g.engine?.problem || g.host);
 }
 
-/** What an engine is, without where: "Docker Desktop", "colima"; on a host (whose name its group has), "Docker" or "Podman". */
+/** The names of the engines a host is asked for: products, never the programs' names. */
+const HOST_PRODUCTS: Record<ContainerEngine["kind"], string> = { docker: "Docker", podman: "Podman", proxmoxLxc: "Proxmox LXC" };
+
+/** What an engine is, without where: "Docker Desktop", "colima"; on a host (whose name its group has), "Docker", "Podman" or "Proxmox LXC". */
 export function engineProduct(engine: ContainerEngine): string {
   if (!engine.host) return engine.name;
-  return engine.kind === "podman" ? "Podman" : "Docker";
+  return HOST_PRODUCTS[engine.kind] ?? HOST_PRODUCTS.docker;
+}
+
+/** The saved hosts whose engines are asked again while their list is on the screen: those that tell of no changes (Proxmox LXC) and answered the last time. */
+export function hostsAskedAgain(list: EnvironmentList | null): Id[] {
+  const hosts = (list?.engines ?? []).filter((e) => e.host && e.askedAgain && !e.problem).map((e) => e.host!);
+  return [...new Set(hosts)].sort();
 }
 
 /** Where an engine is, as its group says it: "context desktop-linux", "/var/run/docker.sock", "rootless, …"; on a host, "Docker 27.3, over SSH". */
@@ -110,9 +119,17 @@ export function shortSpan(milliseconds: number): string {
 
 export type StatusTone = "good" | "off" | "warn" | "bad";
 
-/** A container's state as the list says it: "Running, 3 h", "Exited (0) 2 h ago". */
+/** A container's state as the list says it: "Running, 3 h", "Exited (0) 2 h ago"; a locked one says by what, after its state. */
 export function containerStatus(container: Container | null | undefined, now = Date.now()): { text: string; tone: StatusTone } {
+  const status = plainStatus(container, now);
+  if (!container?.lock) return status;
+  return { text: t("containers.status.locked", { status: status.text, lock: container.lock }), tone: "warn" };
+}
+
+function plainStatus(container: Container | null | undefined, now: number): { text: string; tone: StatusTone } {
   if (!container) return { text: t("containers.status.gone"), tone: "off" };
+  // An engine that keeps no exit code (Proxmox LXC) says only that it is stopped.
+  if (container.state === "exited" && container.exitCode === null) return { text: t("containers.status.stopped"), tone: "off" };
   switch (container.state) {
     case "running":
       return {

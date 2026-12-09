@@ -569,7 +569,17 @@
     "teamSsoUnavailable": "Вход с рабочей учётной записью недоступен для этого пространства.",
     "teamRecordInUse": "Эту запись использует общий хост. Сначала удалите или обновите хост.",
     "teamWorkspaceMissing": "Это пространство больше недоступно вашей учётной записи.",
-    "teamReauthRequired": "Войдите заново, прежде чем привязывать рабочую учётную запись."
+    "teamReauthRequired": "Войдите заново, прежде чем привязывать рабочую учётную запись.",
+    "containerShutdownFailed": "{{name}} не завершил работу: {{reason}}",
+    "containerShutdownTimeout": "{{name}} не завершил работу вовремя",
+    "containerRestartFailed": "{{name}} не перезапустился: {{reason}}",
+    "containerRestartTimeout": "{{name}} не перезапустился вовремя",
+    "containerStopFailed": "{{name}} не удалось остановить: {{reason}}",
+    "containerStopTimeout": "{{name}} не остановился вовремя",
+    "containerLocked": "{{name}} заблокирован Proxmox ({{lock}}). Дождитесь снятия блокировки и повторите.",
+    "containerStillRunning": "{{name}} не завершил работу за {{seconds}} с и продолжает работать. «Остановить принудительно» остановит его сразу.",
+    "containerLockedNote": "{{name}} сейчас заблокирован Proxmox ({{lock}})",
+    "hostNeedsRoot": "Proxmox на {{host}} отвечает только root, а {{user}} не root"
   },
   "errorActions": {
     "tryAgain": "Повторить",
@@ -1463,7 +1473,7 @@
       "notHere": "{{tool}} работает только в Elti на компьютере: на этом телефоне терминал этого хоста не откроется."
     },
     "containers": "Контейнеры",
-    "containersSudo": "Запускать docker и podman через sudo -n",
+    "containersSudo": "Запускать docker, podman и pct через sudo -n",
     "containersSudoHint": "Для пользователя на {{host}}, который не в группе docker, но может запускать sudo без пароля. Elti никогда не вводит пароль для sudo.",
     "thisHost": "этом хосте",
     "shellIntegration": "Оболочка",
@@ -3577,7 +3587,11 @@
       "image": "Образ",
       "shell": "Оболочка",
       "ports": "Порты",
-      "status": "Состояние"
+      "status": "Состояние",
+      "system": "Система",
+      "address": "Адрес",
+      "imageOrSystem": "Образ / система",
+      "portsOrAddress": "Порты / адрес"
     },
     "status": {
       "running": "Работает {{span}}",
@@ -3590,7 +3604,32 @@
       "dead": "Не отвечает",
       "removing": "Удаляется",
       "gone": "Нет на месте",
-      "unknown": "–"
+      "unknown": "–",
+      "stopped": "Остановлен",
+      "locked": "{{status}}, заблокирован ({{lock}})",
+      "lockedShort": "Заблокирован ({{lock}})"
+    },
+    "actions": {
+      "label": "Действия с контейнером",
+      "start": "Запустить",
+      "shutdown": "Завершить работу",
+      "restart": "Перезапустить",
+      "forceStop": "Остановить принудительно…",
+      "busy": {
+        "start": "Запускается…",
+        "shutdown": "Завершает работу…",
+        "restart": "Перезапускается…",
+        "forceStop": "Останавливается…"
+      },
+      "done": {
+        "start": "{{name}} запущен",
+        "shutdown": "{{name}} завершил работу",
+        "restart": "{{name}} перезапущен",
+        "forceStop": "{{name}} остановлен"
+      },
+      "forceTitle": "Остановить {{name}}, не дожидаясь завершения работы?",
+      "forceText": "Его процессы будут прерваны сразу, как при отключении питания: всё, что они не успели сохранить, пропадёт. «Завершить работу» сначала просит контейнер остановиться самому.",
+      "forceConfirm": "Остановить принудительно"
     },
     "noBash": "без bash",
     "where": {
@@ -3642,7 +3681,11 @@
       },
       "hostSudoRefused": {
         "title": "sudo -n на {{host}} спрашивает у {{user}} пароль.",
-        "text": "Elti запускает sudo только без пароля: разрешите {{user}} docker без пароля в sudoers или выключите sudo в настройках {{host}}."
+        "text": "Elti запускает sudo только без пароля: разрешите {{user}} запускать {{name}} без пароля в sudoers или выключите sudo в настройках {{host}}."
+      },
+      "hostNeedsRoot": {
+        "title": "Proxmox на {{host}} отвечает только пользователю root.",
+        "text": "{{user}} там не root. Подключайтесь к этому хосту как root или разрешите Elti sudo -n в настройках хоста."
       }
     },
     "short": {
@@ -3656,7 +3699,8 @@
       "engineSudoRefused": "sudo отказал на {{name}}",
       "hostNoAccessGroup": "Нет доступа к Docker",
       "hostEngineNotRunning": "Docker не запущен",
-      "hostSudoRefused": "sudo просит пароль"
+      "hostSudoRefused": "sudo просит пароль",
+      "hostNeedsRoot": "Proxmox нужен root"
     },
     "looking": "Ищем контейнеры…",
     "lookingText": "Пока Docker запускается, он отвечает медленно. Контейнеры появятся здесь, как только он ответит.",
@@ -3719,7 +3763,17 @@
       "gone": "Сейчас контейнера для этого профиля нет: его удалили или ещё не создали.",
       "engineDown": "{{name}} не отвечает, поэтому неизвестно, есть ли контейнер.",
       "host": "Хост",
-      "hostSudo": "{{host}}, через sudo -n"
+      "hostSudo": "{{host}}, через sudo -n",
+      "vmid": "VMID",
+      "address_one": "Адрес",
+      "address_few": "Адреса",
+      "address_many": "Адреса",
+      "address_other": "Адреса",
+      "locked": "Proxmox держит его заблокированным ({{lock}}). Запустить, остановить или перезапустить его можно будет, когда блокировка снимется.",
+      "followsId": "контейнером {{id}}, по его VMID",
+      "keptById": "Профиль остаётся за VMID: имя, оболочка и папка сохранятся, как бы контейнер ни переименовали.",
+      "askedAgain": "{{name}} сам об изменениях не сообщает. Elti спрашивает его заново каждые 15 секунд, пока к этому хосту открыт сеанс или вкладка, и по команде «Искать снова».",
+      "asProxmox": "Как запускает Proxmox"
     },
     "sheet": {
       "runs": "Запускает",
@@ -3746,14 +3800,18 @@
       "noEngine": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
       "noEngineMac": "Elti не нашёл на этом Mac ни Docker, ни Podman.",
       "noEngineWindows": "Elti не нашёл на этом компьютере ни Docker, ни Podman.",
-      "noContainer": "У этого движка нет контейнеров."
+      "noContainer": "У этого движка нет контейнеров.",
+      "containerId": "{{name}} ({{id}})",
+      "followsId": "Следует за VMID: контейнер откроется так же, как бы его ни переименовали.",
+      "rootOnly": "Proxmox открывает оболочку в контейнере от имени root.",
+      "asProxmox": "Как запускает Proxmox"
     },
     "hosts": {
       "iosNote": "iOS не даёт приложениям запускать оболочку на самом iPhone, поэтому локального терминала здесь нет. Есть контейнеры на сохранённых хостах.",
       "lookOnHosts": "Искать на хостах…",
       "sweeping": "Поиск на хостах: {{done}} из {{total}}",
       "looking": "Ищем контейнеры на {{host}}…",
-      "noEngine": "На {{host}} не установлен ни Docker, ни Podman.",
+      "noEngine": "На {{host}} не установлен ни Docker, ни Podman, ни Proxmox LXC.",
       "noEngineText": "Elti не будет искать там снова, пока вы не попросите.",
       "lookAgain": "Искать снова",
       "failed": "Elti не смог посмотреть на {{host}}.",

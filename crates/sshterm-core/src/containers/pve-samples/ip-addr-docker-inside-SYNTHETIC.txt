@@ -1,0 +1,11 @@
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host noprefixroute \       valid_lft forever preferred_lft forever
+3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever preferred_lft forever
+4: br-0a1b2c3d4e5f    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-0a1b2c3d4e5f\       valid_lft forever preferred_lft forever
+5: br-1f2e3d4c5b6a    inet 172.19.0.1/16 brd 172.19.255.255 scope global br-1f2e3d4c5b6a\       valid_lft forever preferred_lft forever
+6: br-2a3b4c5d6e7f    inet 172.20.0.1/16 brd 172.20.255.255 scope global br-2a3b4c5d6e7f\       valid_lft forever preferred_lft forever
+7: br-3b4c5d6e7f80    inet 172.21.0.1/16 brd 172.21.255.255 scope global br-3b4c5d6e7f80\       valid_lft forever preferred_lft forever
+2: eth0    inet 192.0.2.202/24 metric 1024 brd 192.0.2.255 scope global dynamic eth0\       valid_lft 600sec preferred_lft 600sec
+2: eth0    inet6 2001:db8::202/64 scope global dynamic mngtmpaddr noprefixroute \       valid_lft 86400sec preferred_lft 14400sec
+2: eth0    inet6 fe80::be24:11ff:fe00:202/64 scope link \       valid_lft forever preferred_lft forever
+9: eth1    inet 198.51.100.7/24 brd 198.51.100.255 scope global dynamic eth1\       valid_lft 600sec preferred_lft 600sec

@@ -386,6 +386,8 @@ pub fn run() {
             commands::profile_delete,
             commands::profile_set_default,
             commands::container_start,
+            commands::container_action,
+            commands::container_look_again,
             commands::container_look_host,
             commands::container_look_hosts,
             commands::container_look_cancel,

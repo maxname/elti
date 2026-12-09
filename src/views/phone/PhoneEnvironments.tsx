@@ -7,7 +7,7 @@
 // with it, and a swipe to the left shows Edit and Hide (a found one) or
 // Delete (one's own, after asking).
 
-import { Box, EyeOff, Pencil, RotateCw, Search, Smartphone, SquareTerminal, Trash2 } from "lucide-react";
+import { Box, EyeOff, Lock, Pencil, RotateCw, Search, Smartphone, SquareTerminal, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -29,6 +29,7 @@ import {
 import { errorText } from "../../lib/errors";
 import { allPanes, notifyError, useStore } from "../../lib/store";
 import { ContainerDetails, ProfileDetails, ProfileSheet, change, engineProblem, profileActions, profileMenu } from "../EnvironmentsView";
+import { lifecycleActions, useAskedAgain, useContainerLifecycle } from "../containerLifecycle";
 import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhoneNote, PhoneRow, PhoneSearch, PhoneState, matches, swipeActions } from "./parts";
 
 export function PhoneEnvironments() {
@@ -49,6 +50,9 @@ export function PhoneEnvironments() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // An engine without events (Proxmox LXC) is asked again while this is shown.
+  useAskedAgain(list);
+  const lifecycle = useContainerLifecycle();
 
   const savedHosts = useStore((s) => s.vault.hosts);
   const profiles = useMemo(() => (list?.profiles ?? []).filter((p) => !p.hidden), [list]);
@@ -87,6 +91,9 @@ export function PhoneEnvironments() {
       hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
       forget: setDeleting,
     });
+  /** What the engine of a container offers to do to it: Start, Shut Down, Restart, Force Stop. */
+  const lifecycleOf = (target: EnvironmentProfile) =>
+    target.group === "container" ? lifecycleActions(target, engineOf(target, list), lifecycle.busy[target.id] ?? null, lifecycle.ask) : [];
   /** What a long press and a swipe give a row. */
   const rowActions = (target: EnvironmentProfile) => {
     const actions = actionsOf(target);
@@ -96,7 +103,7 @@ export function PhoneEnvironments() {
         menu.open(
           target.name,
           at,
-          profileMenu(target, actions).filter((entry) => entry !== actions.split),
+          profileMenu(target, actions, lifecycleOf(target)).filter((entry) => entry !== actions.split),
         ),
       swipe: {
         name: target.name,
@@ -113,6 +120,7 @@ export function PhoneEnvironments() {
   const sheets = (
     <>
       {menu.element}
+      {lifecycle.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -150,6 +158,8 @@ export function PhoneEnvironments() {
               profile={profile}
               engine={engineOf(profile, list)}
               open={counts.get(profile.id) ?? 0}
+              lifecycle={lifecycleOf(profile)}
+              busy={lifecycle.busy[profile.id] ?? null}
               onOpen={() => openEnvironment(profile.id)}
               onSplit={() => openEnvironment(profile.id)}
               onEdit={() => setEditing(profile)}
@@ -231,14 +241,30 @@ export function PhoneEnvironments() {
                   const open = counts.get(p.id) ?? 0;
                   if (p.group === "container") {
                     const running = containerRunning(p);
+                    const doing = lifecycle.busy[p.id];
+                    const current = p.container?.current;
                     return (
                       <PhoneRow
                         key={p.id}
                         lead={<Box size={18} className={running ? "text-ink2" : "text-ink3"} />}
                         title={p.name}
-                        detail={[containerShell(p).shell, p.container?.current?.image].filter(Boolean).join(" · ")}
+                        detail={[containerShell(p).shell, current?.image, current?.addresses?.[0]].filter(Boolean).join(" · ")}
                         trail={
-                          open > 0 ? (
+                          doing ? (
+                            <PhoneState tone="off" hollow>
+                              {t(`containers.actions.busy.${doing}`)}
+                            </PhoneState>
+                          ) : current?.lock ? (
+                            // The state in its own words, and the lock as a mark named for a screen reader: the details say by what.
+                            <PhoneState tone="warn">
+                              <span className="inline-flex items-center gap-1.5">
+                                {running ? t("containers.status.runningNow") : t("containers.details.stopped")}
+                                <span role="img" className="flex flex-none" aria-label={t("containers.status.lockedShort", { lock: current.lock })}>
+                                  <Lock aria-hidden size={12} />
+                                </span>
+                              </span>
+                            </PhoneState>
+                          ) : open > 0 ? (
                             <PhoneState tone="good">{t("environments.tabsOpen", { count: open })}</PhoneState>
                           ) : (
                             <PhoneState tone={running ? "good" : "off"} hollow={!running}>

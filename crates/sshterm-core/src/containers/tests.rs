@@ -54,6 +54,9 @@ pub(crate) fn container(id: &str, name: &str, state: ContainerState) -> Containe
         user: String::new(),
         workdir: String::new(),
         has_bash: None,
+        addresses: Vec::new(),
+        lock: None,
+        by_id: false,
     }
 }
 

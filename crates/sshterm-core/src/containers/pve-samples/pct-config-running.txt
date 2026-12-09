@@ -1,0 +1,15 @@
+arch: amd64
+cores: 2
+features: nesting=1,keyctl=1
+hostname: nfs
+memory: 1024
+meta: ctime=1796231846,rtime=1796231846049,uid=examplexampleexample
+nameserver: 192.0.2.1
+net0: name=eth0,bridge=vmbr1,gw=10.0.0.10,hwaddr=BC:24:11:00:00:7B,ip=10.0.0.111/24,type=veth
+onboot: 1
+ostype: debian
+rootfs: local-zfs:subvol-111-disk-0,size=8G
+swap: 512
+tags: 10.0.0.111;monitoring
+timezone: Europe/Berlin
+unprivileged: 1

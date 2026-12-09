@@ -59,6 +59,7 @@ const SCENES = {
   fileEditConflict: MAIN,
   fileCompare: MAIN,
   forwards: MAIN,
+  proxmox: MAIN,
   kubernetes: MAIN,
   kubeLogs: MAIN,
   journal: MAIN,

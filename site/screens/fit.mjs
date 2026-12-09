@@ -96,6 +96,7 @@ export const SCENES = {
   knownHosts: MAIN,
   importKnownHosts: MAIN,
   environments: MAIN,
+  proxmox: MAIN,
   kubernetes: MAIN,
   kubePod: MAIN,
   kubeForward: MAIN,
