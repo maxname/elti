@@ -86,6 +86,7 @@ export const NAMESPACE_PAGES: Record<string, Page[]> = {
   environments: ["environments"],
   phone: ["mobile"],
   containers: ["environments"],
+  vms: ["environments"],
   menuBar: ["port-forwarding"],
 };
 
