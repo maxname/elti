@@ -7,7 +7,7 @@
 // with it, and a swipe to the left shows Edit and Hide (a found one) or
 // Delete (one's own, after asking).
 
-import { Box, EyeOff, Pencil, RotateCw, Search, Smartphone, SquareTerminal, Trash2 } from "lucide-react";
+import { Box, EyeOff, Lock, Pencil, RotateCw, Search, Smartphone, SquareTerminal, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -255,7 +255,15 @@ export function PhoneEnvironments() {
                               {t(`containers.actions.busy.${doing}`)}
                             </PhoneState>
                           ) : current?.lock ? (
-                            <PhoneState tone="warn">{t("containers.status.lockedShort", { lock: current.lock })}</PhoneState>
+                            // The state in its own words, and the lock as a mark named for a screen reader: the details say by what.
+                            <PhoneState tone="warn">
+                              <span className="inline-flex items-center gap-1.5">
+                                {running ? t("containers.status.runningNow") : t("containers.details.stopped")}
+                                <span role="img" className="flex flex-none" aria-label={t("containers.status.lockedShort", { lock: current.lock })}>
+                                  <Lock aria-hidden size={12} />
+                                </span>
+                              </span>
+                            </PhoneState>
                           ) : open > 0 ? (
                             <PhoneState tone="good">{t("environments.tabsOpen", { count: open })}</PhoneState>
                           ) : (

@@ -3,7 +3,7 @@
 // the inspector. A row opens in a tab (Return, a double click) or in a split.
 
 import { open as chooseFile } from "@tauri-apps/plugin-dialog";
-import { Columns2, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
+import { Columns2, Lock, PanelRight, Plus, RotateCw, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -848,7 +848,10 @@ function ShellText({ profile }: { profile: EnvironmentProfile }) {
 /** A container's state with its lamp: "Running, 3 h", "Exited (0) 2 h ago"; while something is being done to it, that. */
 function BoxStatus({ profile, column, busy = null }: { profile: EnvironmentProfile; column: Column; busy?: ContainerAction | null }) {
   const { t } = useTranslation();
-  const { text, tone } = containerStatus(profile.container?.current);
+  const current = profile.container?.current;
+  // A lock is a mark after the state, with its name in the hint: the state's own words keep their room.
+  const lock = current?.lock ?? null;
+  const { text, tone } = lock ? { ...containerStatus({ ...current!, lock: null }), tone: "warn" as const } : containerStatus(current);
   if (busy) {
     return (
       <Cell column={column} row className="!gap-1.5 r2">
@@ -865,6 +868,11 @@ function BoxStatus({ profile, column, busy = null }: { profile: EnvironmentProfi
       <span className="truncate" title={text}>
         {text}
       </span>
+      {lock && (
+        <span role="img" className="flex flex-none" title={t("containers.status.lockedShort", { lock })} aria-label={t("containers.status.lockedShort", { lock })}>
+          <Lock aria-hidden size={11} />
+        </span>
+      )}
     </Cell>
   );
 }
@@ -892,11 +900,16 @@ function BoxRow({
   const current = profile.container?.current ?? null;
   const faint = profile.hidden || profile.missing || !containerRunning(profile);
   const ports = boxPorts(profile);
+  // Addresses are long: the first, and how many more there are; all of them in the hint and the inspector.
+  const several = ports.length > 1 && (current?.ports.length ?? 0) === 0;
   return (
     <Row id={profile.id} selected={selected} alt={alt} className={cx((profile.hidden || profile.missing) && "opacity-55")} onSelect={onSelect} onActivate={onOpen}>
       <Cell column={BOX_COLUMNS.name} row>
         <ProfileMark group="container" className={cx(faint && "text-ink3")} />
-        <span className={cx("truncate font-medium", faint && "text-ink2")}>{profile.name}</span>
+        {/* The container's own name: cut with an ellipsis when it is longer than the column, whole in the hint. */}
+        <span data-clip className={cx("truncate font-medium", faint && "text-ink2")} title={profile.name}>
+          {profile.name}
+        </span>
         {open > 0 && (
           <span className="flex-none text-[11px] text-good" title={t("environments.tabsOpen", { count: open })}>
             {t("environments.tabsOpen", { count: open })}
@@ -910,7 +923,7 @@ function BoxRow({
         <ShellText profile={profile} />
       </Cell>
       <Cell column={BOX_COLUMNS.ports} className="r2 font-mono text-[12px]">
-        <span title={ports.join(", ")}>{ports.length > 0 ? ports.join(", ") : "–"}</span>
+        <span title={ports.join(", ")}>{ports.length === 0 ? "–" : several ? `${ports[0]} +${ports.length - 1}` : ports.join(", ")}</span>
       </Cell>
       <BoxStatus profile={profile} column={BOX_COLUMNS.status} busy={busy} />
     </Row>

@@ -427,7 +427,7 @@ describe("Proxmox LXC on a phone", () => {
     // By the product's name, never the program's.
     expect(pve.getByText("Proxmox LXC")).toBeInTheDocument();
     expect(pve.getByText(/debian · 10\.0\.0\.11/)).toBeInTheDocument();
-    expect(pve.getByText("Locked (backup)")).toBeInTheDocument();
+    expect(pve.getByRole("img", { name: "Locked (backup)" })).toBeInTheDocument();
     expect(pve.getByText("Stopped")).toBeInTheDocument();
     // A long press: what can be done to it, among the rest.
     const row = pve.getByRole("button", { name: "Open web" }).closest<HTMLElement>(".phone-swipe")!;

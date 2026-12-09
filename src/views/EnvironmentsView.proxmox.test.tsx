@@ -75,9 +75,12 @@ describe("Proxmox LXC on a saved host", () => {
     await settle();
     const text = rows();
     expect(text[0]).toMatch(/^pve3Proxmox LXC 9\.3, over SSH/);
-    expect(text[1]).toMatch(/^webdebian.*10\.0\.0\.11.*Running/);
+    expect(text[1]).toMatch(/^webdebian.*10\.0\.0\.11 \+1Running/);
     expect(text[2]).toMatch(/^dbubuntu.*Stopped/);
-    expect(text[3]).toMatch(/^backupdebian.*10\.0\.0\.17.*Running, locked \(backup\)/);
+    expect(text[3]).toMatch(/^backupdebian.*10\.0\.0\.17.*Running$/);
+    // The lock is a mark after the state, named in its hint; more addresses than one are counted, and all are in the hint.
+    expect(within(row("backup")).getByRole("img", { name: "Locked (backup)" })).toBeInTheDocument();
+    expect(within(row("web")).getByTitle("10.0.0.11, fd00::11")).toHaveTextContent("10.0.0.11 +1");
     // Never the program's name.
     expect(text.join(" ")).not.toMatch(/\bpct\b/);
     // The columns say what they hold for either kind of container.

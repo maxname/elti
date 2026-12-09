@@ -104,7 +104,7 @@ Where your user on a host is not in the `docker` group but may run sudo without 
 
 On a Proxmox VE host Elti lists its LXC containers too, in a group of the host with **Proxmox LXC 9.3, over SSH** beside it. Virtual machines are not listed.
 
-- **What is shown:** each container's name, its system (`debian`, `ubuntu`, `alpine`), the address its configuration gives it, and whether it runs. A container that takes its address from DHCP shows the one it has while it runs, when the host tells it; a stopped one shows none. The inspector adds the **VMID** and every address.
+- **What is shown:** each container's name, its system (`debian`, `ubuntu`, `alpine`), the address its configuration gives it, and whether it runs. A container that takes its address from DHCP shows the one it has while it runs, when the host tells it; a stopped one shows none. A container with more than one address shows the first and how many more; the inspector has the **VMID** and every address.
 - **How:** one command over SSH reads `pct list` and each container's configuration in a single pass, so a host with dozens of containers is listed as quickly as one with two. Nothing is installed on the host.
 - **Kept up to date by asking:** Proxmox reports no changes by itself. While Environments is on the screen, Elti asks the host again every 15 seconds, over a connection that is open to it anyway (a session or a container's tab), and after every action. With no connection open it asks nothing, until **Look Again**.
 - **Root:** `pct` answers only to root. Connect to the host as root, or tick **Run docker, podman and pct with sudo -n** in the host's settings. Where neither holds, the host's group says so.
@@ -122,7 +122,7 @@ A right click on a container, or its inspector, offers what Proxmox can do to it
 | **Restart** | `pct reboot`. |
 | **Force Stop…** | `pct stop`, after asking: the container's processes end at once, as if the power were cut. Elti never does this by itself, not even after a shutdown that ran out of time. |
 
-While Proxmox holds a container locked (a backup, a snapshot, a migration), its row says **locked** and by what, and an action on it is refused with that reason. Try again when the lock is gone.
+While Proxmox holds a container locked (a backup, a snapshot, a migration), its row has a lock after its state, the inspector says what holds it, and an action on it is refused with that reason. Try again when the lock is gone.
 
 Docker and Podman containers on a host have **Start** in the same menu.
 
