@@ -288,28 +288,31 @@ jobs:
 
       # crates/sshterm-core/src/sync/live_tests.rs syncs through a real
       # WebDAV server (rclone, which does not check If-Match, so the tests
-      # expect "unchecked") and a real S3 (MinIO, which does), with passwords
+      # expect "unchecked") and a real S3 (VersityGW, which does), with passwords
       # made for this run. Git is tested over file:// in the unit tests and
       # over SSH by the live sshd tests.
-      # MinIO is pinned by digest (Chainguard's free images have only
-      # "latest"; Docker Hub and quay no longer get MinIO images).
       - name: Start the WebDAV and S3 servers of the live sync tests
         run: |
+          s3_image=ghcr.io/versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+          if ! docker pull "$s3_image"; then
+            echo "::error::Failed to pull the pinned S3 test image ($s3_image). See the Docker error above."
+            exit 1
+          fi
           webdav=$(openssl rand -hex 16)
-          minio=$(openssl rand -hex 16)
+          s3_password=$(openssl rand -hex 16)
           echo "::add-mask::$webdav"
-          echo "::add-mask::$minio"
+          echo "::add-mask::$s3_password"
           docker run -d --name elti-webdav -p 127.0.0.1:18080:8080 rclone/rclone:1.69 \
             serve webdav /data --addr :8080 --user elti --pass "$webdav"
-          docker run -d --name elti-minio -p 127.0.0.1:19000:9000 \
-            -e MINIO_ROOT_USER=elti -e MINIO_ROOT_PASSWORD="$minio" \
-            cgr.dev/chainguard/minio@sha256:7cba7a29c46ea160cf4680fec4071732fb46837c2ef403bd322cd8ed8a7c2589 server /data
+          docker run -d --pull=never --name elti-s3 -p 127.0.0.1:19000:7070 \
+            -e ROOT_ACCESS_KEY=elti -e ROOT_SECRET_KEY="$s3_password" \
+            "$s3_image" --port :7070 --health /healthz posix /tmp/vgw
           for _ in $(seq 60); do
-            curl -sf http://127.0.0.1:19000/minio/health/live >/dev/null \
+            curl -sf http://127.0.0.1:19000/healthz >/dev/null \
               && curl -s -o /dev/null http://127.0.0.1:18080/ && break
             sleep 1
           done
-          curl -sf -X PUT --user "elti:$minio" --aws-sigv4 "aws:amz:us-east-1:s3" \
+          curl -fsS -X PUT --user "elti:$s3_password" --aws-sigv4 "aws:amz:us-east-1:s3" \
             http://127.0.0.1:19000/elti-sync
           {
             echo "ELTI_TEST_WEBDAV_URL=http://127.0.0.1:18080/"
@@ -319,7 +322,7 @@ jobs:
             echo "ELTI_TEST_S3_ENDPOINT=http://127.0.0.1:19000"
             echo "ELTI_TEST_S3_BUCKET=elti-sync"
             echo "ELTI_TEST_S3_ACCESS_KEY=elti"
-            echo "ELTI_TEST_S3_SECRET_KEY=$minio"
+            echo "ELTI_TEST_S3_SECRET_KEY=$s3_password"
           } >> "$GITHUB_ENV"
 
       - run: cargo test --workspace
@@ -340,7 +343,7 @@ jobs:
 
       - name: The logs of the live sync servers
         if: failure()
-        run: docker logs elti-webdav; docker logs elti-minio
+        run: docker logs elti-webdav; docker logs elti-s3
 
   macos:
     name: Rust (macOS)
