@@ -280,6 +280,10 @@
   --fact-label: 106px;
   --form-label: 114px;
 }
+/* A source's form: "Пользователь SSH" is wider than the labels the other forms have. */
+:root:lang(ru) .sheet-form:has(#source-user) {
+  --form-label: 120px;
+}
 
 @layer base {
   html,

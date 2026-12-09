@@ -4,9 +4,10 @@ use reqwest::{Client, StatusCode, Url};
 use serde_json::Value;
 use sshterm_core::{
     discovery::{
-        Candidate, LastCheck, Preview, Provider, Source, SourceEdit, SourceView, cancelled, denied,
-        file_missing, invalid, providers, source_gone, timed_out, tls, tool_missing, unauthorized,
-        unavailable, unreachable,
+        Candidate, LastCheck, Preview, Provider, SkipReason, Skipped, SkippedGroup, Source,
+        SourceEdit, SourceView, cancelled, denied, file_missing, invalid, providers, proxmox_token,
+        proxmox_unauthorized, skipped_groups, source_gone, timed_out, tls, tool_missing,
+        unauthorized, unavailable, unreachable,
     },
     error::{Described, Error, Result},
     model::Id,
@@ -229,27 +230,68 @@ fn transport(e: &reqwest::Error) -> Error {
         unavailable()
     }
 }
-async fn get(client: &Client, url: Url, auth: &str) -> Result<Value> {
+/// How a request ended without an answer to read.
+enum Refused {
+    /// The server answered, with this status.
+    Status(StatusCode),
+    /// No answer came, or it broke off.
+    Transport(Error),
+    /// The answer is too long or is not JSON.
+    Body,
+}
+impl From<Refused> for Error {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Status(StatusCode::UNAUTHORIZED) => unauthorized(),
+            Refused::Status(StatusCode::FORBIDDEN) => denied(),
+            Refused::Status(_) => unavailable(),
+            Refused::Transport(error) => error,
+            Refused::Body => invalid(),
+        }
+    }
+}
+async fn ask(client: &Client, url: Url, auth: &str) -> std::result::Result<Value, Refused> {
     let mut response = client
         .get(url)
         .header("Authorization", auth)
         .send()
         .await
-        .map_err(|e| transport(&e))?;
-    match response.status() {
-        StatusCode::UNAUTHORIZED => return Err(unauthorized()),
-        StatusCode::FORBIDDEN => return Err(denied()),
-        status if !status.is_success() => return Err(unavailable()),
-        _ => {}
+        .map_err(|e| Refused::Transport(transport(&e)))?;
+    if !response.status().is_success() {
+        return Err(Refused::Status(response.status()));
     }
     let mut bytes = vec![];
-    while let Some(chunk) = response.chunk().await.map_err(|e| transport(&e))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| Refused::Transport(transport(&e)))?
+    {
         if bytes.len() + chunk.len() > MAX {
-            return Err(invalid());
+            return Err(Refused::Body);
         }
         bytes.extend(chunk);
     }
-    serde_json::from_slice(&bytes).map_err(|_| invalid())
+    serde_json::from_slice(&bytes).map_err(|_| Refused::Body)
+}
+async fn get(client: &Client, url: Url, auth: &str) -> Result<Value> {
+    Ok(ask(client, url, auth).await?)
+}
+/// What a source shows: its hosts, and the guests it has but could not show.
+#[derive(Default)]
+struct Seen {
+    hosts: Vec<Candidate>,
+    skipped: Vec<Skipped>,
+}
+impl From<Vec<Candidate>> for Seen {
+    fn from(hosts: Vec<Candidate>) -> Self {
+        Self {
+            hosts,
+            skipped: vec![],
+        }
+    }
+}
+fn is_timeout(e: &Error) -> bool {
+    e.describe().code == "discoveryTimeout"
 }
 async fn cloud(s: &Source, client: &Client, net: &Net) -> Result<Vec<Candidate>> {
     let mut all = vec![];
@@ -283,7 +325,12 @@ async fn cloud(s: &Source, client: &Client, net: &Net) -> Result<Vec<Candidate>>
     }
     Err(invalid())
 }
-async fn proxmox(s: &Source, client: &Client, net: &Net) -> Result<Vec<Candidate>> {
+/// The running guests of a Proxmox VE cluster. The list of guests is the
+/// source's own answer: refused, the whole look fails. Each guest is then
+/// asked for its address, and one that cannot say it (a virtual machine
+/// without a guest agent, a guest the token may not read, a node that is slow)
+/// is left out and named, while the rest are shown.
+async fn proxmox(s: &Source, client: &Client, net: &Net) -> Result<Seen> {
     let url = Url::parse(&s.location).map_err(|_| invalid())?;
     if !(url.scheme() == "https" || net.plain_http && url.scheme() == "http")
         || !url.username().is_empty()
@@ -291,15 +338,21 @@ async fn proxmox(s: &Source, client: &Client, net: &Net) -> Result<Vec<Candidate
     {
         return Err(invalid());
     }
-    let auth = format!("PVEAPIToken={}", s.token);
-    let resources = get(
+    // Checked before anything is sent: a token saved by a version that took any text.
+    let auth = format!("PVEAPIToken={}", proxmox_token(&s.token)?);
+    let whole = |refused: Refused| match refused {
+        Refused::Status(StatusCode::UNAUTHORIZED) => proxmox_unauthorized(),
+        other => other.into(),
+    };
+    let resources = ask(
         client,
         url.join("/api2/json/cluster/resources?type=vm")
             .map_err(|_| invalid())?,
         &auth,
     )
-    .await?;
-    let mut out = vec![];
+    .await
+    .map_err(whole)?;
+    let mut seen = Seen::default();
     for vm in resources["data"].as_array().ok_or_else(invalid)? {
         let kind = vm["type"].as_str().unwrap_or("");
         if !matches!(kind, "qemu" | "lxc") || vm["status"] != "running" {
@@ -318,22 +371,58 @@ async fn proxmox(s: &Source, client: &Client, net: &Net) -> Result<Vec<Candidate
                 seg.extend(["agent", "network-get-interfaces"]);
             }
         }
-        let data = get(client, endpoint, &auth).await?;
-        if let Some(address) = providers::guest_address(&data, lxc)? {
-            out.push(Candidate {
-                key: format!("{kind}:{id}"),
+        let key = format!("{kind}:{id}");
+        let address = match ask(client, endpoint, &auth).await {
+            Ok(data) => match providers::guest_address(&data, lxc) {
+                Ok(Some(address)) => Ok(address),
+                Ok(None) => Err(SkipReason::NoAddress),
+                Err(_) => Err(SkipReason::Unavailable),
+            },
+            // The token stopped being taken midway: that is the source, not this guest.
+            Err(Refused::Status(StatusCode::UNAUTHORIZED)) => return Err(proxmox_unauthorized()),
+            Err(Refused::Status(StatusCode::FORBIDDEN)) => Err(SkipReason::Denied),
+            // What Proxmox VE answers for a virtual machine whose agent is not running or not installed.
+            Err(Refused::Status(StatusCode::INTERNAL_SERVER_ERROR)) if !lxc => {
+                Err(SkipReason::Agent)
+            }
+            Err(Refused::Status(_) | Refused::Body) => Err(SkipReason::Unavailable),
+            Err(Refused::Transport(e)) if is_timeout(&e) => Err(SkipReason::Timeout),
+            // The connection itself is gone: no guest after this one would answer either.
+            Err(Refused::Transport(e)) => return Err(e),
+        };
+        match address {
+            Ok(address) => seen.hosts.push(Candidate {
+                key,
                 name: vm["name"].as_str().unwrap_or(node).into(),
                 address,
                 port: 22,
                 username: s.username.clone(),
                 group: node.into(),
                 tags: vec![kind.into()],
-            });
+            }),
+            Err(reason) => seen.skipped.push(Skipped {
+                name: vm["name"]
+                    .as_str()
+                    .map_or_else(|| id.to_string(), str::to_owned),
+                key,
+                reason,
+            }),
         }
     }
-    Ok(out)
+    Ok(seen)
 }
-async fn fetch(s: &Source, net: &Net) -> Result<Vec<Candidate>> {
+async fn fetch(s: &Source, net: &Net) -> Result<Seen> {
+    if s.provider == Provider::Proxmox {
+        let client = Client::builder()
+            .timeout(net.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| unavailable())?;
+        return proxmox(s, &client, net).await;
+    }
+    hosts(s, net).await.map(Seen::from)
+}
+async fn hosts(s: &Source, net: &Net) -> Result<Vec<Candidate>> {
     match s.provider {
         Provider::Aws => {
             let mut out = vec![];
@@ -405,11 +494,7 @@ async fn fetch(s: &Source, net: &Net) -> Result<Vec<Candidate>> {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|_| unavailable())?;
-            if s.provider == Provider::Proxmox {
-                proxmox(s, &client, net).await
-            } else {
-                cloud(s, &client, net).await
-            }
+            cloud(s, &client, net).await
         }
     }
 }
@@ -450,6 +535,9 @@ fn count(hosts: &[Candidate]) -> usize {
 pub struct Checked {
     /// The hosts the source shows.
     hosts: usize,
+    /// The guests it has but could not show, by why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<SkippedGroup>,
 }
 /// Asks a source for its hosts and says how many it shows. No source and no
 /// host is saved. With `draft` (a form, saved or not) nothing at all is
@@ -475,15 +563,24 @@ async fn check(
     };
     let outcome = bounded(attempt, fetch(&source, net))
         .await
-        .map(|hosts| count(&hosts));
+        .map(|seen| Checked {
+            hosts: count(&seen.hosts),
+            skipped: skipped_groups(&seen.skipped),
+        });
     if let Some(id) = record
         && !outcome.as_ref().is_err_and(is_cancelled)
     {
         // A vault locked meanwhile has nowhere to note it; the answer is still shown.
-        let _ =
-            vault.record_discovery_check(id, LastCheck::of(now_ms(), outcome.as_ref().copied()));
+        let _ = vault.record_discovery_check(id, noted(&outcome));
     }
-    outcome.map(|hosts| Checked { hosts })
+    outcome
+}
+/// How a look ended, as it is noted on its source.
+fn noted(outcome: &Result<Checked>) -> LastCheck {
+    match outcome {
+        Ok(checked) => LastCheck::of(now_ms(), Ok(checked.hosts)).skipping(checked.skipped.clone()),
+        Err(error) => LastCheck::of(now_ms(), Err(error)),
+    }
 }
 #[tauri::command]
 pub async fn source_check(
@@ -514,6 +611,7 @@ pub fn source_check_cancel(attempt: Id) {
 struct Cached {
     nonce: Id,
     hosts: Vec<Candidate>,
+    skipped: Vec<SkippedGroup>,
     vanished: HashSet<Id>,
     /// A source not saved yet: saved when its hosts are imported.
     draft: Option<Source>,
@@ -526,20 +624,31 @@ fn cache() -> &'static Mutex<HashMap<Id, Cached>> {
 pub struct Batch {
     nonce: Id,
     preview: Preview,
+    /// The guests the source has but could not show, by why. Their saved
+    /// hosts are not among the missing ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<SkippedGroup>,
 }
-fn batch(vault: &Vault, id: Id, hosts: Vec<Candidate>, draft: Option<Source>) -> Result<Batch> {
-    let preview = vault.preview_discovery(id, hosts.clone())?;
+fn batch(vault: &Vault, id: Id, seen: Seen, draft: Option<Source>) -> Result<Batch> {
+    let kept = seen.skipped.iter().map(|s| s.key.clone()).collect();
+    let preview = vault.preview_discovery_keeping(id, seen.hosts.clone(), &kept)?;
     let nonce = Id::new_v4();
+    let skipped = skipped_groups(&seen.skipped);
     cache().lock().unwrap().insert(
         id,
         Cached {
             nonce,
-            hosts,
+            hosts: seen.hosts,
+            skipped: skipped.clone(),
             vanished: preview.vanished.iter().map(|v| v.0).collect(),
             draft,
         },
     );
-    Ok(Batch { nonce, preview })
+    Ok(Batch {
+        nonce,
+        preview,
+        skipped,
+    })
 }
 /// What a saved source shows against what is saved from it. Changes nothing
 /// but the note of how the look ended.
@@ -547,8 +656,12 @@ async fn preview(vault: &Vault, id: Id, attempt: Option<Id>, net: &Net) -> Resul
     let source = vault.discovery_source(id).map_err(|_| source_gone())?;
     let fetched = bounded(attempt, fetch(&source, net)).await;
     if !fetched.as_ref().is_err_and(is_cancelled) {
-        let outcome = fetched.as_ref().map(|hosts| count(hosts));
-        let _ = vault.record_discovery_check(id, LastCheck::of(now_ms(), outcome));
+        let check = match &fetched {
+            Ok(seen) => LastCheck::of(now_ms(), Ok(count(&seen.hosts)))
+                .skipping(skipped_groups(&seen.skipped)),
+            Err(error) => LastCheck::of(now_ms(), Err(error)),
+        };
+        let _ = vault.record_discovery_check(id, check);
     }
     batch(vault, id, fetched?, None)
 }
@@ -563,8 +676,8 @@ async fn preview_draft(
         return Err(invalid());
     }
     let source = vault.discovery_draft(draft, false)?;
-    let hosts = bounded(attempt, fetch(&source, net)).await?;
-    batch(vault, source.id, hosts, Some(source))
+    let seen = bounded(attempt, fetch(&source, net)).await?;
+    batch(vault, source.id, seen, Some(source))
 }
 #[tauri::command]
 pub async fn source_preview(state: State<'_, AppState>, id: Id, attempt: Option<Id>) -> Cmd<Batch> {
@@ -599,7 +712,10 @@ fn apply(vault: &Vault, id: Id, nonce: Id, selected: Vec<String>, remove: Vec<Id
     let seen = count(&batch.hosts);
     if let Some(draft) = batch.draft {
         vault.save_discovery_source(draft)?;
-        vault.record_discovery_check(id, LastCheck::of(now_ms(), Ok(seen)))?;
+        vault.record_discovery_check(
+            id,
+            LastCheck::of(now_ms(), Ok(seen)).skipping(batch.skipped),
+        )?;
     }
     let keys: HashSet<_> = selected.into_iter().collect();
     vault.apply_discovery(
@@ -787,7 +903,13 @@ mod tests {
         let checked = check(&home.vault, Some(draft), None, None, false, &stub.net())
             .await
             .unwrap();
-        assert_eq!(checked, Checked { hosts: 3 });
+        assert_eq!(
+            checked,
+            Checked {
+                hosts: 3,
+                skipped: vec![]
+            }
+        );
         assert_eq!(serde_json::to_string(&checked).unwrap(), r#"{"hosts":3}"#);
         let seen = stub.seen();
         assert_eq!(seen.len(), 2);
@@ -996,7 +1118,7 @@ mod tests {
             format!("https://root:secret@127.0.0.1:{port}"),
             "pve.example.test".to_owned(),
         ] {
-            let pve = source(Provider::Proxmox, &location, "t");
+            let pve = source(Provider::Proxmox, &location, "user@pam!elti=secret");
             let outcome = check(&home.vault, Some(pve), None, None, false, &Net::real()).await;
             assert_eq!(code(outcome), "discoveryInvalid", "{location}");
         }
@@ -1134,6 +1256,341 @@ mod tests {
             seen.iter()
                 .all(|(_, auth)| auth == "PVEAPIToken=user@pam!elti=secret")
         );
+    }
+
+    /// A cluster of four running guests: `web` and `db` answer, the agent of
+    /// `windows` is silent (500), and the token may not read `private` (403).
+    fn cluster(path: &str) -> Option<(u16, String)> {
+        let body = if path.starts_with("/api2/json/cluster/resources") {
+            serde_json::json!({"data": [
+                {"type": "qemu", "status": "running", "node": "pve", "vmid": 100, "name": "web"},
+                {"type": "qemu", "status": "running", "node": "pve", "vmid": 101, "name": "windows"},
+                {"type": "lxc", "status": "running", "node": "pve", "vmid": 102, "name": "db"},
+                {"type": "lxc", "status": "running", "node": "pve", "vmid": 103, "name": "private"}
+            ]})
+        } else if path == "/api2/json/nodes/pve/qemu/100/agent/network-get-interfaces" {
+            serde_json::json!({"data": {"result": [{"name": "eth0", "ip-addresses": [{"ip-address": "10.0.0.7"}]}]}})
+        } else if path == "/api2/json/nodes/pve/qemu/101/agent/network-get-interfaces" {
+            return Some((
+                500,
+                r#"{"data":null,"message":"QEMU guest agent is not running"}"#.into(),
+            ));
+        } else if path == "/api2/json/nodes/pve/lxc/102/interfaces" {
+            serde_json::json!({"data": [{"name": "eth0", "inet": "10.0.0.8/24"}]})
+        } else if path == "/api2/json/nodes/pve/lxc/103/interfaces" {
+            return Some((403, r#"{"data":null}"#.into()));
+        } else {
+            return Some((404, "{}".into()));
+        };
+        Some((200, body.to_string()))
+    }
+    fn group(reason: SkipReason, names: &[&str]) -> SkippedGroup {
+        SkippedGroup {
+            reason,
+            count: names.len() as u32,
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_guest_that_cannot_say_its_address_is_skipped_and_named_and_the_rest_are_shown() {
+        let stub = stub(cluster).await;
+        let home = Home::new();
+        let pve = source(Provider::Proxmox, &stub.url(""), "user@pam!elti=secret");
+        home.vault.save_discovery_source(pve.clone()).unwrap();
+        let expected = vec![
+            group(SkipReason::Agent, &["windows"]),
+            group(SkipReason::Denied, &["private"]),
+        ];
+
+        let checked = check(&home.vault, None, Some(pve.id), None, false, &stub.net())
+            .await
+            .unwrap();
+        assert_eq!(checked.hosts, 2);
+        assert_eq!(checked.skipped, expected);
+        assert_eq!(
+            serde_json::to_string(&checked).unwrap(),
+            r#"{"hosts":2,"skipped":[{"reason":"agent","count":1,"names":["windows"]},{"reason":"denied","count":1,"names":["private"]}]}"#
+        );
+        // Every guest was asked: the one that failed did not end the look.
+        assert_eq!(stub.seen().len(), 5);
+        // The list of sources shows it.
+        let noted = home.last_check(pve.id).unwrap();
+        assert_eq!((noted.hosts, noted.error.clone()), (Some(2), None));
+        assert_eq!(noted.skipped, expected);
+
+        let shown = preview(&home.vault, pve.id, None, &stub.net())
+            .await
+            .unwrap();
+        let keys: Vec<_> = shown
+            .preview
+            .rows
+            .iter()
+            .map(|r| r.host.key.as_str())
+            .collect();
+        assert_eq!(keys, ["qemu:100", "lxc:102"]);
+        assert_eq!(shown.skipped, expected);
+        assert_eq!(home.last_check(pve.id).unwrap().skipped, expected);
+        apply(
+            &home.vault,
+            pve.id,
+            shown.nonce,
+            vec!["qemu:100".into(), "lxc:102".into()],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(home.vault.snapshot().hosts.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_saved_host_of_a_skipped_guest_is_not_missing_and_cannot_be_deleted_as_such() {
+        let silent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let silenced = silent.clone();
+        let stub = stub(move |path| {
+            // First every agent answers; later the one of `web` does not, and `db` is gone.
+            if !silenced.load(std::sync::atomic::Ordering::SeqCst) {
+                return if path == "/api2/json/nodes/pve/qemu/101/agent/network-get-interfaces" {
+                    Some((200, serde_json::json!({"data": {"result": [{"name": "eth0", "ip-addresses": [{"ip-address": "10.0.0.9"}]}]}}).to_string()))
+                } else if path == "/api2/json/nodes/pve/lxc/103/interfaces" {
+                    Some((200, serde_json::json!({"data": [{"name": "eth0", "inet": "10.0.0.10/24"}]}).to_string()))
+                } else {
+                    cluster(path)
+                };
+            }
+            if path.starts_with("/api2/json/cluster/resources") {
+                Some((200, serde_json::json!({"data": [
+                    {"type": "qemu", "status": "running", "node": "pve", "vmid": 100, "name": "web"},
+                    {"type": "qemu", "status": "running", "node": "pve", "vmid": 101, "name": "windows"},
+                    {"type": "lxc", "status": "running", "node": "pve", "vmid": 103, "name": "private"}
+                ]}).to_string()))
+            } else if path.contains("/qemu/100/") {
+                Some((500, "{}".into()))
+            } else {
+                cluster(path)
+            }
+        })
+        .await;
+        let home = Home::new();
+        let pve = source(Provider::Proxmox, &stub.url(""), "user@pam!elti=secret");
+        home.vault.save_discovery_source(pve.clone()).unwrap();
+        let all = preview(&home.vault, pve.id, None, &stub.net())
+            .await
+            .unwrap();
+        assert!(all.skipped.is_empty());
+        let keys = all
+            .preview
+            .rows
+            .iter()
+            .map(|r| r.host.key.clone())
+            .collect();
+        apply(&home.vault, pve.id, all.nonce, keys, vec![]).unwrap();
+        assert_eq!(home.vault.snapshot().hosts.len(), 4);
+
+        silent.store(true, std::sync::atomic::Ordering::SeqCst);
+        let later = preview(&home.vault, pve.id, None, &stub.net())
+            .await
+            .unwrap();
+        // web (agent), windows (agent) and private (403) are skipped; only db is gone.
+        let missing: Vec<_> = later
+            .preview
+            .vanished
+            .iter()
+            .map(|v| v.1.as_str())
+            .collect();
+        assert_eq!(missing, ["db"]);
+        assert!(later.preview.rows.is_empty());
+        assert_eq!(
+            later.skipped,
+            vec![
+                group(SkipReason::Agent, &["web", "windows"]),
+                group(SkipReason::Denied, &["private"]),
+            ]
+        );
+        // A skipped guest's host is not one of the missing ones, so it cannot be deleted as one.
+        let snapshot = home.vault.snapshot();
+        let web = snapshot.hosts.iter().find(|h| h.label == "web").unwrap().id;
+        let refused = apply(&home.vault, pve.id, later.nonce, vec![], vec![web]);
+        assert_eq!(code(refused), "discoveryInvalid");
+        assert_eq!(home.vault.snapshot().hosts.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_guest_is_skipped_for_what_it_answers_and_the_source_fails_for_what_it_does() {
+        // One guest, answering each way a guest can fail.
+        for (kind, status, body, reason) in [
+            ("qemu", 500, "{}", SkipReason::Agent),
+            ("lxc", 500, "{}", SkipReason::Unavailable),
+            ("qemu", 403, "{}", SkipReason::Denied),
+            ("lxc", 403, "{}", SkipReason::Denied),
+            ("qemu", 404, "{}", SkipReason::Unavailable),
+            ("lxc", 596, "{}", SkipReason::Unavailable),
+            ("qemu", 200, "<html>", SkipReason::Unavailable),
+            ("qemu", 200, "{}", SkipReason::Unavailable),
+            (
+                "qemu",
+                200,
+                r#"{"data":{"result":[{"name":"lo","ip-addresses":[{"ip-address":"127.0.0.1"}]}]}}"#,
+                SkipReason::NoAddress,
+            ),
+            (
+                "lxc",
+                200,
+                r#"{"data":[{"name":"lo","inet":"127.0.0.1/8"}]}"#,
+                SkipReason::NoAddress,
+            ),
+        ] {
+            let stub = stub(move |path| {
+                Some(if path.starts_with("/api2/json/cluster/resources") {
+                    (200, serde_json::json!({"data": [{"type": kind, "status": "running", "node": "pve", "vmid": 100}]}).to_string())
+                } else {
+                    (status, body.to_owned())
+                })
+            })
+            .await;
+            let home = Home::new();
+            let pve = source(Provider::Proxmox, &stub.url(""), "user@pam!elti=secret");
+            let checked = check(&home.vault, Some(pve), None, None, false, &stub.net())
+                .await
+                .unwrap();
+            assert_eq!(checked.hosts, 0, "{kind} {status} {body}");
+            // A guest without a name is named by its number.
+            assert_eq!(
+                checked.skipped,
+                vec![group(reason, &["100"])],
+                "{kind} {status} {body}"
+            );
+        }
+
+        // A guest that never answers is skipped when its own time is up; the next one is still asked.
+        let slow = stub(|path| {
+            if path.contains("/qemu/101/") {
+                None
+            } else {
+                cluster(path)
+            }
+        })
+        .await;
+        let home = Home::new();
+        let mut net = slow.net();
+        net.timeout = Duration::from_millis(300);
+        let pve = source(Provider::Proxmox, &slow.url(""), "user@pam!elti=secret");
+        let checked = check(&home.vault, Some(pve), None, None, false, &net)
+            .await
+            .unwrap();
+        assert_eq!(checked.hosts, 2);
+        assert_eq!(
+            checked.skipped,
+            vec![
+                group(SkipReason::Denied, &["private"]),
+                group(SkipReason::Timeout, &["windows"]),
+            ]
+        );
+
+        // The list of guests refused: that is the whole source, and each refusal is told apart.
+        for (status, expected) in [
+            (401, "discoveryProxmoxAuth"),
+            (403, "discoveryDenied"),
+            (500, "discoveryUnavailable"),
+        ] {
+            let stub = stub(move |_| Some((status, "{}".into()))).await;
+            let home = Home::new();
+            let pve = source(Provider::Proxmox, &stub.url(""), "user@pam!elti=secret");
+            home.vault.save_discovery_source(pve.clone()).unwrap();
+            let outcome = check(&home.vault, None, Some(pve.id), None, false, &stub.net()).await;
+            assert_eq!(code(outcome), expected);
+            assert_eq!(stub.seen().len(), 1);
+            let noted = home.last_check(pve.id).unwrap();
+            assert_eq!(noted.error.as_deref(), Some(expected));
+            assert!(noted.skipped.is_empty());
+        }
+        // The token is refused midway, at a guest: still the source.
+        let revoked = stub(|path| {
+            if path.contains("/qemu/101/") {
+                Some((401, "{}".into()))
+            } else {
+                cluster(path)
+            }
+        })
+        .await;
+        let home = Home::new();
+        let pve = source(Provider::Proxmox, &revoked.url(""), "user@pam!elti=secret");
+        let outcome = check(&home.vault, Some(pve), None, None, false, &revoked.net()).await;
+        assert_eq!(code(outcome), "discoveryProxmoxAuth");
+        // The other providers say 401 as before.
+        let cloud = stub(|_| Some((401, "{}".into()))).await;
+        let outcome = check(
+            &home.vault,
+            Some(source(Provider::Hetzner, "", "t")),
+            None,
+            None,
+            false,
+            &cloud.net(),
+        )
+        .await;
+        assert_eq!(code(outcome), "discoveryAuth");
+    }
+
+    #[tokio::test]
+    async fn a_proxmox_token_that_is_not_one_is_refused_before_anything_is_sent() {
+        let stub = stub(cluster).await;
+        let home = Home::new();
+        for (token, expected) in [
+            (
+                "5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a",
+                "discoveryTokenSecretOnly",
+            ),
+            ("user@pam=secret", "discoveryTokenNoName"),
+            ("user!elti=secret", "discoveryTokenNoUser"),
+            ("user@pam!elti", "discoveryTokenNoSecret"),
+            ("user@pam!elti=", "discoveryTokenNoSecret"),
+            ("", "discoveryTokenFormat"),
+        ] {
+            let pve = source(Provider::Proxmox, &stub.url(""), token);
+            let outcome = check(
+                &home.vault,
+                Some(pve.clone()),
+                None,
+                None,
+                false,
+                &stub.net(),
+            )
+            .await;
+            assert_eq!(code(outcome), expected, "{token}");
+            let outcome = preview_draft(&home.vault, pve, None, &stub.net()).await;
+            assert_eq!(code(outcome), expected, "{token}");
+        }
+        assert!(stub.seen().is_empty());
+        assert!(home.vault.discovery_sources().unwrap().is_empty());
+
+        // The header's own prefix and the spaces of a paste are dropped, in a form and when saved.
+        let pasted = " PVEAPIToken=user@pam!elti=secret\n";
+        let pve = source(Provider::Proxmox, &stub.url(""), pasted);
+        let checked = check(
+            &home.vault,
+            Some(pve.clone()),
+            None,
+            None,
+            false,
+            &stub.net(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(checked.hosts, 2);
+        assert!(
+            stub.seen()
+                .iter()
+                .all(|(_, auth)| auth == "PVEAPIToken=user@pam!elti=secret")
+        );
+        home.vault.save_discovery_source(pve.clone()).unwrap();
+        assert_eq!(
+            home.vault.discovery_source(pve.id).unwrap().token,
+            "user@pam!elti=secret"
+        );
+        let asked = stub.seen().len();
+        check(&home.vault, None, Some(pve.id), None, false, &stub.net())
+            .await
+            .unwrap();
+        assert_eq!(stub.seen()[asked].1, "PVEAPIToken=user@pam!elti=secret");
     }
 
     #[tokio::test]

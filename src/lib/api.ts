@@ -1216,7 +1216,7 @@ export const api = {
    * asked and how it ended is noted on it. `attempt` stops it ([`sourceCheckCancel`]).
    */
   sourceCheck: (attempt: Id, id: Id | null, source: import("./discovery").SourceDraft | null, sendSavedToken = false) =>
-    invoke<{ hosts: number }>("source_check", { attempt, id, source, sendSavedToken }),
+    invoke<import("./discovery").Checked>("source_check", { attempt, id, source, sendSavedToken }),
   /** Stops a check or a preview under way: it then fails with `discoveryCancelled`. */
   sourceCheckCancel: (attempt: Id) => invoke<void>("source_check_cancel", { attempt }),
   /** What a source not saved yet would bring. It stays unsaved until its hosts are imported ([`sourceApply`]). */

@@ -35,6 +35,7 @@ const pve: Source = {
   privateIp: false,
   periodic: true,
   hasToken: true,
+  tokenId: "root@pam!elti",
   hosts: 12,
   lastCheck: { at: NOW - 5 * 60_000, hosts: 14, error: null },
 };
@@ -252,8 +253,10 @@ describe("editing a saved source", () => {
     expect(screen.getByRole("dialog", { name: "Edit Lab cluster" })).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Lab cluster");
     expect(screen.getByLabelText("HTTPS endpoint")).toHaveValue("https://pve.example.test:8006");
-    expect(screen.getByLabelText("User")).toHaveValue("root");
-    const token = screen.getByLabelText("Read-only token");
+    expect(screen.getByLabelText("SSH user")).toHaveValue("root");
+    // Which token is saved is shown; its secret is not.
+    expect(screen.getByLabelText("Token ID")).toHaveValue("root@pam!elti");
+    const token = screen.getByLabelText("Secret");
     expect(token).toHaveValue("");
     expect(token).toHaveAttribute("placeholder", "Leave empty to keep the saved token");
     expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
@@ -266,7 +269,7 @@ describe("editing a saved source", () => {
     await openSheet();
     press("Edit", row("Lab cluster"));
     type("Name", "  Lab cluster 2  ");
-    type("User", "deploy");
+    type("SSH user", "deploy");
     fireEvent.click(screen.getByLabelText(/Check every 15 minutes/));
     await act(async () => press(/^Save/));
     expect(update).toHaveBeenCalledTimes(1);
@@ -335,7 +338,7 @@ describe("editing a saved source", () => {
     await openSheet();
     press("Edit", row("Lab cluster"));
     type("HTTPS endpoint", "https://pve2.example.test:8006");
-    type("Read-only token", "user@pam!elti=new");
+    type("Secret", "user@pam!elti=new");
     expect(screen.queryByRole("group", { name: /The address changed/ })).toBeNull();
     await act(async () => press(/^Save/));
     expect(check).toHaveBeenCalledWith(expect.any(String), "s-pve", expect.objectContaining({ token: "user@pam!elti=new" }), false);
@@ -356,7 +359,7 @@ describe("editing a saved source", () => {
   it("sends a token only when a new one is typed", async () => {
     await openSheet();
     press("Edit", row("Lab cluster"));
-    type("Read-only token", "user@pam!elti=new");
+    type("Secret", "user@pam!elti=new");
     await act(async () => press(/^Save/));
     expect(update).toHaveBeenCalledWith("s-pve", expect.objectContaining({ token: "user@pam!elti=new" }));
   });
@@ -579,6 +582,248 @@ describe("a new source", () => {
     press("Add Source");
     const offered = within(screen.getByLabelText("Provider")).getAllByRole("option").map((o) => o.textContent);
     expect(offered).toEqual(["Hetzner Cloud", "DigitalOcean", "Proxmox VE"]);
+  });
+});
+
+/** The form of a new Proxmox VE source, with its name and address filled in. */
+async function newProxmox() {
+  list.mockResolvedValue([]);
+  const view = await openSheet();
+  press("Add Source");
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "proxmox" } });
+  type("Name", "Lab");
+  type("HTTPS endpoint", "https://pve.example.test:8006");
+  return view;
+}
+const SECRET = "5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a";
+
+describe("a Proxmox VE token", () => {
+  it("is asked for as Proxmox VE shows it, with where to find it and what it looks like", async () => {
+    await newProxmox();
+    expect(screen.getByLabelText("Token ID")).toHaveAttribute("placeholder", "root@pam!elti");
+    expect(screen.getByLabelText("Secret")).toHaveAttribute("type", "password");
+    expect(screen.getByText(/Datacenter → Permissions → API Tokens.*user@realm!name.*user@realm!name=secret/)).toBeInTheDocument();
+    // The user is the one of SSH, and says so.
+    expect(screen.getByLabelText("SSH user")).toHaveValue("root");
+    expect(screen.queryByLabelText("User")).toBeNull();
+    expect(screen.queryByLabelText("Read-only token")).toBeNull();
+  });
+
+  it("says that only the secret was entered, and asks nothing with it", async () => {
+    await newProxmox();
+    type("Secret", SECRET);
+    expect(screen.getByText(/The full token is needed, as user@realm!name=secret; only the secret was entered/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("dialog", { name: "New Source" }));
+    await act(async () => {});
+    expect(check).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("says so directly when the Proxmox VE user was typed as the SSH user", async () => {
+    await newProxmox();
+    expect(screen.getByText(/Imported hosts will sign in as this user|hosts imported from this source/i)).toBeInTheDocument();
+    type("SSH user", "user@pve");
+    type("Secret", SECRET);
+    expect(screen.getByText("user@pve looks like a Proxmox VE user. That belongs in the token ID (user@pve!name). Here goes the user Elti signs in to the guests as over SSH, such as root.")).toBeInTheDocument();
+    // Put right, the note goes.
+    type("Token ID", "user@pve!elti");
+    type("SSH user", "root");
+    expect(screen.queryByText(/looks like a Proxmox VE user/)).toBeNull();
+    await act(async () => press("Check Connection"));
+    expect(check).toHaveBeenCalledWith(expect.any(String), null, expect.objectContaining({ username: "root", token: `user@pve!elti=${SECRET}` }), false);
+    // An SSH user of some other kind with an @ is left alone once the token has its own user.
+    type("SSH user", "deploy@corp");
+    expect(screen.queryByText(/looks like a Proxmox VE user/)).toBeNull();
+  });
+
+  it("takes a whole token pasted into either field apart, without the header's prefix and the line break", async () => {
+    await newProxmox();
+    type("Secret", `PVEAPIToken=user@pve!elti=${SECRET}\n`);
+    expect(screen.getByLabelText("Token ID")).toHaveValue("user@pve!elti");
+    expect(screen.getByLabelText("Secret")).toHaveValue(SECRET);
+    type("Token ID", ` ops@pam!ci=another-secret `);
+    expect(screen.getByLabelText("Token ID")).toHaveValue("ops@pam!ci");
+    expect(screen.getByLabelText("Secret")).toHaveValue("another-secret");
+    await act(async () => press(/^Save/));
+    const sent = expect.objectContaining({ token: "ops@pam!ci=another-secret" });
+    expect(check).toHaveBeenCalledWith(expect.any(String), null, sent, false);
+    expect(save).toHaveBeenCalledWith(sent);
+    // The form's own field for the ID is not sent.
+    expect("tokenId" in save.mock.calls[0][0]).toBe(false);
+  });
+
+  it("says what an ID lacks: its token's name, its user, its secret", async () => {
+    await newProxmox();
+    type("Token ID", "user@pve");
+    expect(screen.getByText(/The token has no name/)).toBeInTheDocument();
+    type("Secret", SECRET);
+    expect(screen.getByText(/The token has no name/)).toBeInTheDocument();
+    type("Token ID", "user!elti");
+    expect(screen.getByText(/must start with its user and realm/)).toBeInTheDocument();
+    type("Secret", "");
+    type("Token ID", "user@pve!elti");
+    expect(screen.getByText("Enter the token’s secret to continue.")).toBeInTheDocument();
+    type("Token ID", "");
+    expect(screen.getByText("Enter the token ID to continue.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeDisabled();
+    type("Token ID", "user@pve!elti");
+    type("Secret", "with space");
+    expect(screen.getByText(/with no spaces inside/)).toBeInTheDocument();
+    type("Secret", SECRET);
+    expect(screen.getByRole("button", { name: "Check Connection" })).toBeEnabled();
+  });
+
+  it("keeps the saved token while only its ID is shown, and needs the secret of another one", async () => {
+    await openSheet();
+    press("Edit", row("Lab cluster"));
+    type("Name", "Renamed");
+    await act(async () => press(/^Save/));
+    expect("token" in update.mock.calls[0][1]).toBe(false);
+
+    press("Edit", row("Lab cluster"));
+    type("Token ID", "ops@pam!ci");
+    expect(screen.getByText("Enter the token’s secret to continue.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
+    // A new secret alone belongs to the token that is saved.
+    type("Token ID", "root@pam!elti");
+    type("Secret", SECRET);
+    await act(async () => press(/^Save/));
+    expect(update).toHaveBeenLastCalledWith("s-pve", expect.objectContaining({ token: `root@pam!elti=${SECRET}` }));
+  });
+
+  it("lets a source saved with a token that is not one be renamed, and says what its check found", async () => {
+    // Saved by a version that took any text for a token: there is no ID to show.
+    list.mockResolvedValue([{ ...pve, tokenId: undefined }]);
+    check.mockRejectedValue({ code: "discoveryTokenSecretOnly", args: {}, message: "only the secret was entered" });
+    await openSheet();
+    press("Edit", row("Lab cluster"));
+    expect(screen.getByLabelText("Token ID")).toHaveValue("");
+    await act(async () => press("Check Connection"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/only the secret was entered/);
+    type("Name", "Renamed");
+    await act(async () => press(/^Save/));
+    expect(update).toHaveBeenCalledWith("s-pve", expect.objectContaining({ name: "Renamed" }));
+    expect("token" in update.mock.calls[0][1]).toBe(false);
+  });
+
+  it("says what to look at when Proxmox VE refuses it", async () => {
+    check.mockRejectedValue({ code: "discoveryProxmoxAuth", args: {}, message: "Proxmox VE did not accept the API token" });
+    await newProxmox();
+    type("Token ID", "user@pve!elti");
+    type("Secret", SECRET);
+    await act(async () => press("Check Connection"));
+    const said = screen.getByRole("alert");
+    expect(said).toHaveTextContent(/user@realm!name/);
+    expect(said).toHaveTextContent(/expired/);
+    expect(said).toHaveTextContent(/Privilege Separation/);
+  });
+
+  it("says where to look when the cluster shows no guest at all", async () => {
+    check.mockResolvedValue({ hosts: 0 });
+    await newProxmox();
+    type("Token ID", "user@pve!elti");
+    type("Secret", SECRET);
+    await act(async () => press("Check Connection"));
+    expect(screen.getByText("0 hosts visible")).toBeInTheDocument();
+    expect(screen.getByText(/a token with Privilege Separation needs permissions of its own/)).toBeInTheDocument();
+  });
+});
+
+describe("the other providers' fields", () => {
+  it("say where each token comes from, and that an AWS profile is a name", async () => {
+    await newHetzner();
+    expect(screen.getByText(/Hetzner Console: Security → API Tokens/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Token ID")).toBeNull();
+    expect(screen.getByLabelText("SSH user")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "digitalOcean" } });
+    expect(screen.getByText(/droplet:read.*dop_v1_/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "aws" } });
+    expect(screen.getByText(/profile in ~\/.aws\/config, not an access key/)).toBeInTheDocument();
+    expect(screen.getByLabelText("SSH user")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "tailscale" } });
+    expect(screen.getByLabelText("SSH user")).toBeInTheDocument();
+    // A name with an @ is no Proxmox VE user anywhere else.
+    type("SSH user", "root@pam");
+    expect(screen.queryByText(/looks like a Proxmox VE user/)).toBeNull();
+  });
+});
+
+describe("guests a source could not show", () => {
+  const agent = { reason: "agent" as const, count: 1, names: ["windows"] };
+  const many = { reason: "noAddress" as const, count: 12, names: ["a", "b", "c", "d", "e"] };
+
+  it("are counted and named beside the result of a check, which is still a good one", async () => {
+    check.mockResolvedValue({ hosts: 3, skipped: [agent, many] });
+    await newProxmox();
+    type("Token ID", "user@pve!elti");
+    type("Secret", SECRET);
+    await act(async () => press("Check Connection"));
+    expect(screen.getByText("3 hosts visible")).toBeInTheDocument();
+    expect(screen.getByText("The guest agent of 1 virtual machine does not answer: windows.")).toBeInTheDocument();
+    // A long list: the first few, and how many more.
+    expect(screen.getByText("12 guests have no address: a, b, c, d, e and 7 more.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // It can be saved as it is: nothing failed.
+    await act(async () => press(/^Save/));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalled();
+  });
+
+  it("are shown in the list from the last check, and at once after a row's check", async () => {
+    list.mockResolvedValue([{ ...pve, lastCheck: { at: NOW - 60_000, hosts: 14, error: null, skipped: [agent] } }, hetzner]);
+    await openSheet();
+    const lab = row("Lab cluster");
+    expect(lab.getByText("14 hosts visible")).toBeInTheDocument();
+    expect(lab.getByText("The guest agent of 1 virtual machine does not answer: windows.")).toBeInTheDocument();
+    // A source whose check failed has no guests to name.
+    expect(row("Hetzner production").queryByText(/guest/)).toBeNull();
+
+    check.mockResolvedValue({ hosts: 13, skipped: [{ reason: "denied", count: 2, names: ["private", "vault"] }, { reason: "timeout", count: 1, names: ["slow"] }] });
+    list.mockReturnValue(new Promise(() => {}));
+    await act(async () => press("Check", lab));
+    expect(lab.getByText("13 hosts visible")).toBeInTheDocument();
+    expect(lab.getByText("The token may not read 2 guests: private, vault.")).toBeInTheDocument();
+    expect(lab.getByText("1 guest did not answer in time: slow.")).toBeInTheDocument();
+    expect(lab.queryByText(/guest agent/)).toBeNull();
+  });
+
+  it("are named in a preview, with the word that their hosts stay", async () => {
+    previewSaved.mockResolvedValue({ ...batch, skipped: [agent, { reason: "unavailable", count: 1, names: ["odd"] }] });
+    await openSheet();
+    await act(async () => press("Preview changes", row("Lab cluster")));
+    expect(screen.getByRole("dialog", { name: "Changes in Lab cluster" })).toBeInTheDocument();
+    expect(screen.getByText("The guest agent of 1 virtual machine does not answer: windows.")).toBeInTheDocument();
+    expect(screen.getByText("The address of 1 guest could not be read: odd.")).toBeInTheDocument();
+    expect(screen.getByText(/Hosts already imported from them stay and are not treated as missing/)).toBeInTheDocument();
+    // The skipped guest's host is not offered for deletion: only what the core calls missing is.
+    expect(screen.queryByRole("checkbox", { name: /Delete missing host/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /web-03/ })).toBeChecked();
+  });
+
+  it("are still named when nothing else is shown, and a reason this version does not know reads as unread", async () => {
+    previewSaved.mockResolvedValue({ nonce: "n-2", preview: { rows: [], vanished: [] }, skipped: [{ reason: "quorum" as never, count: 3, names: ["x".repeat(64) + "…", "y"] }] });
+    await openSheet();
+    await act(async () => press("Preview changes", row("Lab cluster")));
+    expect(screen.getByText(/shows no hosts/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^The addresses of 3 guests could not be read: ${"x".repeat(64)}…, y and 1 more\\.$`))).toBeInTheDocument();
+  });
+
+  it("are said in Russian with the right number", async () => {
+    applyLanguageSetting("ru");
+    list.mockResolvedValue([
+      { ...pve, lastCheck: { at: NOW - 60_000, hosts: 14, error: null, skipped: [agent, { reason: "agent", count: 0, names: [] }] } },
+      { ...hetzner, lastCheck: { at: NOW, hosts: 1, error: null, skipped: [{ reason: "timeout", count: 3, names: ["a", "b", "c"] }, { reason: "noAddress", count: 25, names: ["a", "b", "c", "d", "e"] }] } },
+    ]);
+    await openSheet();
+    expect(screen.getByText("У 1 виртуальной машины не отвечает гостевой агент: windows.")).toBeInTheDocument();
+    expect(screen.getByText("3 гостя не ответили вовремя: a, b, c.")).toBeInTheDocument();
+    expect(screen.getByText("У 25 гостей нет адреса: a, b, c, d, e и ещё 20.")).toBeInTheDocument();
+    press("Изменить", row("Lab cluster"));
+    expect(screen.getByLabelText("Пользователь SSH")).toHaveValue("root");
+    expect(screen.getByLabelText("ID токена")).toHaveValue("root@pam!elti");
+    expect(screen.getByLabelText("Секрет")).toBeInTheDocument();
   });
 });
 

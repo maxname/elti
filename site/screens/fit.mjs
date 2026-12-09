@@ -47,6 +47,7 @@ export const SCENES = {
   hostSourceEdit: MAIN,
   hostSourceChecked: MAIN,
   hostSourceMoved: MAIN,
+  hostSourceProxmox: MAIN,
   "phone-hostSources": PHONE,
   "phone-hostSourceEdit": PHONE,
   hostsSelection: MAIN,

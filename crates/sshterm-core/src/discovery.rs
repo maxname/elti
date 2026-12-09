@@ -49,6 +49,63 @@ pub struct LastCheck {
     /// What the error's message names (the tool that is missing).
     #[serde(default)]
     pub args: BTreeMap<String, String>,
+    /// The guests the source has but could not show, by why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<SkippedGroup>,
+}
+/// Why a guest the source has is not among its hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SkipReason {
+    /// A virtual machine whose guest agent does not answer.
+    Agent,
+    /// The token may not read this one guest (HTTP 403).
+    Denied,
+    /// The guest's node did not answer in time.
+    Timeout,
+    /// Its answer was an error of another kind, or made no sense.
+    Unavailable,
+    /// It runs, and has no address to connect to.
+    NoAddress,
+}
+/// A guest left out of a look at a source, which went on without it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    /// The key its host has, or would have.
+    pub key: String,
+    pub name: String,
+    pub reason: SkipReason,
+}
+/// The guests left out for one reason: how many, and the first few by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedGroup {
+    pub reason: SkipReason,
+    pub count: u32,
+    pub names: Vec<String>,
+}
+/// How many of a group's guests are named; the rest are counted.
+pub const SKIPPED_NAMES: usize = 5;
+/// The skipped guests by reason, in the order the reasons are declared.
+pub fn skipped_groups(skipped: &[Skipped]) -> Vec<SkippedGroup> {
+    let mut groups: BTreeMap<SkipReason, SkippedGroup> = BTreeMap::new();
+    for guest in skipped {
+        let group = groups.entry(guest.reason).or_insert(SkippedGroup {
+            reason: guest.reason,
+            count: 0,
+            names: vec![],
+        });
+        group.count = group.count.saturating_add(1);
+        if group.names.len() < SKIPPED_NAMES {
+            // A name is shown in a line of text: a very long one is cut.
+            let mut name: String = guest.name.chars().take(64).collect();
+            if name.len() < guest.name.len() {
+                name.push('…');
+            }
+            group.names.push(name);
+        }
+    }
+    groups.into_values().collect()
 }
 impl LastCheck {
     pub fn of(at: i64, outcome: std::result::Result<usize, &Error>) -> Self {
@@ -58,6 +115,7 @@ impl LastCheck {
                 hosts: Some(u32::try_from(hosts).unwrap_or(u32::MAX)),
                 error: None,
                 args: BTreeMap::new(),
+                skipped: vec![],
             },
             Err(error) => {
                 let described = error.describe();
@@ -66,9 +124,15 @@ impl LastCheck {
                     hosts: None,
                     error: Some(described.code),
                     args: described.args,
+                    skipped: vec![],
                 }
             }
         }
+    }
+    /// The same, with the guests the look left out.
+    pub fn skipping(mut self, skipped: Vec<SkippedGroup>) -> Self {
+        self.skipped = skipped;
+        self
     }
 }
 /// What can be changed in a saved source. Its provider stays: the hosts it
@@ -130,6 +194,10 @@ pub struct SourceView {
     pub periodic: bool,
     /// Whether a token is saved. The token itself never leaves the vault.
     pub has_token: bool,
+    /// Which Proxmox VE token is saved (`user@realm!name`), without its
+    /// secret: the form shows it, so that the secret alone can be replaced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_id: Option<String>,
     /// The saved hosts that came from this source.
     pub hosts: usize,
     pub last_check: Option<LastCheck>,
@@ -146,6 +214,10 @@ impl Source {
             private_ip: self.private_ip,
             periodic: self.periodic,
             has_token: !self.token.is_empty(),
+            token_id: (self.provider == Provider::Proxmox)
+                .then(|| proxmox_token(&self.token).ok())
+                .flatten()
+                .and_then(|token| token.split_once('=').map(|(id, _)| id.to_owned())),
             hosts: 0,
             last_check: self.last_check.clone(),
         }
@@ -196,6 +268,114 @@ pub fn unauthorized() -> Error {
         "the source did not accept the token or credentials",
         [],
     )
+}
+/// Proxmox VE did not take the token (HTTP 401). Said apart from the other
+/// providers: its token has a form, an expiry and privileges of its own to check.
+pub fn proxmox_unauthorized() -> Error {
+    Error::coded(
+        "discoveryProxmoxAuth",
+        "Proxmox VE did not accept the API token",
+        [],
+    )
+}
+/// Only the secret of a Proxmox VE token was entered: no user, no token name.
+pub fn token_secret_only() -> Error {
+    Error::coded(
+        "discoveryTokenSecretOnly",
+        "the full token is needed, as user@realm!name=secret; only the secret was entered",
+        [],
+    )
+}
+/// A Proxmox VE token without the `!name` after its user.
+pub fn token_no_name() -> Error {
+    Error::coded(
+        "discoveryTokenNoName",
+        "the token has no name: user@realm must be followed by ! and the token's name",
+        [],
+    )
+}
+/// A Proxmox VE token whose user is not `user@realm`.
+pub fn token_no_user() -> Error {
+    Error::coded(
+        "discoveryTokenNoUser",
+        "the token must start with its user and realm, as user@realm",
+        [],
+    )
+}
+/// A Proxmox VE token without `=secret`.
+pub fn token_no_secret() -> Error {
+    Error::coded(
+        "discoveryTokenNoSecret",
+        "the token has no secret: its name must be followed by = and the secret",
+        [],
+    )
+}
+/// A Proxmox VE token that is empty or has spaces inside.
+pub fn token_format() -> Error {
+    Error::coded(
+        "discoveryTokenFormat",
+        "a token is needed, as user@realm!name=secret",
+        [],
+    )
+}
+/// What is left of `text` after `prefix`, letter case aside.
+fn after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| text[prefix.len()..].trim_start())
+}
+/// A Proxmox VE API token as it is sent, `user@realm!name=secret`, from what
+/// was typed or pasted: the spaces and line breaks around it and the header's
+/// own `PVEAPIToken=` are dropped. Anything that is not such a token is
+/// refused before it is sent anywhere, with what it lacks.
+pub fn proxmox_token(raw: &str) -> Result<String> {
+    let mut token = raw.trim();
+    for prefix in ["Authorization:", "PVEAPIToken="] {
+        token = after(token, prefix).unwrap_or(token);
+    }
+    if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(token_format());
+    }
+    let (id, secret) = match token.split_once('=') {
+        Some((id, secret)) => (id, Some(secret)),
+        None => (token, None),
+    };
+    let Some((user, name)) = id.split_once('!') else {
+        return Err(if secret.is_none() && !id.contains('@') {
+            token_secret_only()
+        } else {
+            token_no_name()
+        });
+    };
+    if !user
+        .split_once('@')
+        .is_some_and(|(user, realm)| !user.is_empty() && !realm.is_empty())
+    {
+        return Err(token_no_user());
+    }
+    if name.is_empty() {
+        return Err(token_no_name());
+    }
+    match secret {
+        Some(secret) if !secret.is_empty() => Ok(format!("{id}={secret}")),
+        _ => Err(token_no_secret()),
+    }
+}
+/// A token as it is kept and sent: without the spaces and line breaks a paste
+/// brings, and without the header's scheme pasted with it. Empty stays empty.
+pub fn clean_token(provider: Provider, raw: &str) -> Result<String> {
+    let token = raw.trim();
+    if token.is_empty() {
+        return Ok(String::new());
+    }
+    match provider {
+        Provider::Proxmox => proxmox_token(token),
+        Provider::Hetzner | Provider::DigitalOcean => {
+            let token = after(token, "Authorization:").unwrap_or(token);
+            Ok(after(token, "Bearer ").unwrap_or(token).trim().to_owned())
+        }
+        _ => Ok(token.to_owned()),
+    }
 }
 /// The token is real but may not list hosts (HTTP 403).
 pub fn denied() -> Error {
@@ -316,6 +496,110 @@ mod tests {
             token: "fixture-only".into(),
             last_check: None,
         }
+    }
+    #[test]
+    fn a_proxmox_token_is_cleaned_or_refused_with_what_it_lacks() {
+        for (typed, sent) in [
+            ("user@pve!elti=secret", "user@pve!elti=secret"),
+            ("  user@pve!elti=secret \n", "user@pve!elti=secret"),
+            ("PVEAPIToken=user@pve!elti=secret", "user@pve!elti=secret"),
+            (
+                "pveapitoken= user@pve!elti=secret\r\n",
+                "user@pve!elti=secret",
+            ),
+            (
+                "Authorization: PVEAPIToken=user@pve!elti=secret",
+                "user@pve!elti=secret",
+            ),
+            // A secret may hold `=` and `!` of its own.
+            ("user@pve!elti=a=b!c", "user@pve!elti=a=b!c"),
+        ] {
+            assert_eq!(proxmox_token(typed).unwrap(), sent, "{typed:?}");
+        }
+        for (typed, code) in [
+            (
+                "5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a",
+                "discoveryTokenSecretOnly",
+            ),
+            (
+                " PVEAPIToken=5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a ",
+                "discoveryTokenSecretOnly",
+            ),
+            ("user@pve", "discoveryTokenNoName"),
+            ("user@pve=secret", "discoveryTokenNoName"),
+            ("user@pve!=secret", "discoveryTokenNoName"),
+            ("user!elti=secret", "discoveryTokenNoUser"),
+            ("@pve!elti=secret", "discoveryTokenNoUser"),
+            ("!elti=secret", "discoveryTokenNoUser"),
+            ("user@pve!elti", "discoveryTokenNoSecret"),
+            ("user@pve!elti=", "discoveryTokenNoSecret"),
+            ("", "discoveryTokenFormat"),
+            (" \n ", "discoveryTokenFormat"),
+            ("PVEAPIToken=", "discoveryTokenFormat"),
+            ("user@pve!elti=sec ret", "discoveryTokenFormat"),
+            ("user@pve!elti=sec\nret", "discoveryTokenFormat"),
+            // Not cut in the middle of a letter while looking for the prefix.
+            ("ключ-ключ-ключ", "discoveryTokenSecretOnly"),
+        ] {
+            assert_eq!(
+                proxmox_token(typed).unwrap_err().describe().code,
+                code,
+                "{typed:?}"
+            );
+        }
+        assert_eq!(
+            clean_token(Provider::Hetzner, " Bearer abc\n").unwrap(),
+            "abc"
+        );
+        assert_eq!(
+            clean_token(Provider::DigitalOcean, "Authorization: bearer dop_v1_x").unwrap(),
+            "dop_v1_x"
+        );
+        assert_eq!(clean_token(Provider::Proxmox, "  ").unwrap(), "");
+        assert_eq!(clean_token(Provider::Ansible, " x ").unwrap(), "x");
+        // The view names the token, never its secret; a token that is not one names nothing.
+        let mut s = source();
+        s.provider = Provider::Proxmox;
+        s.token = "user@pve!elti=secret".into();
+        assert_eq!(s.view().token_id.as_deref(), Some("user@pve!elti"));
+        s.token = "5f1c2a0e".into();
+        assert_eq!(s.view().token_id, None);
+        s.provider = Provider::Hetzner;
+        s.token = "user@pve!elti=secret".into();
+        assert_eq!(s.view().token_id, None);
+    }
+    #[test]
+    fn skipped_guests_are_counted_by_reason_and_only_the_first_are_named() {
+        let guest = |n: usize, reason| Skipped {
+            key: format!("qemu:{n}"),
+            name: format!("vm-{n}"),
+            reason,
+        };
+        let mut skipped: Vec<_> = (0..8).map(|n| guest(n, SkipReason::Agent)).collect();
+        skipped.push(guest(9, SkipReason::Denied));
+        skipped.push(Skipped {
+            key: "lxc:10".into(),
+            name: "я".repeat(200),
+            reason: SkipReason::NoAddress,
+        });
+        let groups = skipped_groups(&skipped);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].reason, SkipReason::Agent);
+        assert_eq!(groups[0].count, 8);
+        assert_eq!(groups[0].names, ["vm-0", "vm-1", "vm-2", "vm-3", "vm-4"]);
+        assert_eq!((groups[1].count, groups[1].names.len()), (1, 1));
+        assert_eq!(groups[2].names[0].chars().count(), 65);
+        assert!(skipped_groups(&[]).is_empty());
+        // A check without skipped guests is written as it was before there were any.
+        let check = LastCheck::of(1, Ok(2));
+        assert!(!serde_json::to_string(&check).unwrap().contains("skipped"));
+        let old: LastCheck =
+            serde_json::from_str(r#"{"at":1,"hosts":2,"error":null,"args":{}}"#).unwrap();
+        assert_eq!(old, check);
+        let with = check.skipping(groups.clone());
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""reason":"noAddress""#), "{json}");
+        assert_eq!(serde_json::from_str::<LastCheck>(&json).unwrap(), with);
     }
     #[test]
     fn provider_responses() {
