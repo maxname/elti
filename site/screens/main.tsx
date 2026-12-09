@@ -492,13 +492,14 @@ mockIPC(
         const at = Date.now();
         return [
           { id: "source-1", name: "Northwind", provider: "aws", location: "eu-west-1, eu-central-1", username: "deploy", profile: "default", privateIp: true, periodic: true, hasToken: false, hosts: 4, lastCheck: { at: at - 5 * 60_000, hosts: 12, error: null } },
-          { id: "source-2", name: "Lab cluster", provider: "proxmox", location: "https://pve.northwind.dev:8006", username: "root", profile: "", privateIp: false, periodic: true, hasToken: true, hosts: 2, lastCheck: { at: at - 12 * 60_000, hosts: 9, error: null } },
+          { id: "source-2", name: "Lab cluster", provider: "proxmox", location: "https://pve.northwind.dev:8006", username: "root", profile: "", privateIp: false, periodic: true, hasToken: true, tokenId: "root@pam!elti", hosts: 2, lastCheck: { at: at - 12 * 60_000, hosts: 9, error: null, skipped: [{ reason: "agent", count: 1, names: ["windows"] }] } },
           { id: "source-3", name: "Hetzner staging", provider: "hetzner", location: "", username: "deploy", profile: "", privateIp: false, periodic: false, hasToken: true, hosts: 2, lastCheck: { at: at - 38 * 60_000, hosts: null, error: "discoveryAuth", args: {} } },
           { id: "source-4", name: "Staging inventory", provider: "ansible", location: "/Users/alex/ansible/staging/hosts.yml", username: "ansible", profile: "", privateIp: false, periodic: false, hasToken: false, hosts: 0, lastCheck: null },
         ];
       }
-      case "source_check": return { hosts: 9 };
+      case "source_check": return { hosts: 9, skipped: [{ reason: "agent", count: 1, names: ["windows"] }] };
       case "source_check_cancel": return null;
+      case "aws_profiles": return ["default", "production"];
       case "source_preview": return {nonce:"preview",preview:{rows:[{host:{key:"i-2",name:"web-03",address:"10.0.4.23",username:"deploy",port:22,group:"Production",tags:["role=web"]},status:"new"}],vanished:[["old-1","web-old"]]}};
       case "host_monitor": return { load: 0.42, memoryPercent: 63, disk: { mount: "/var", percent: 93 }, uptimeSeconds: 827356 };
       case "cast_active": return true;
@@ -1175,6 +1176,24 @@ async function main() {
           await wait(200);
         }
       }
+      await wait(150);
+      break;
+    }
+    case "hostSourceProxmox": {
+      // A new Proxmox VE source filled in the wrong way round: the Proxmox VE user as the SSH user, and only the token's secret.
+      await vaultScene("hosts");
+      store.openHostSources();
+      await until(() => !!document.querySelector("[data-source]"));
+      press(t("hostSources.add"));
+      await until(() => !!document.querySelector("#source-provider"));
+      const provider = document.querySelector<HTMLSelectElement>("#source-provider")!;
+      provider.value = "proxmox";
+      provider.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => !!document.querySelector("#source-token-id"));
+      type(document.querySelector<HTMLInputElement>("#source-name")!, "Lab cluster");
+      type(document.querySelector<HTMLInputElement>("#source-location")!, "https://pve.northwind.dev:8006");
+      type(document.querySelector<HTMLInputElement>("#source-token")!, "5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a");
+      type(document.querySelector<HTMLInputElement>("#source-user")!, "user@pve");
       await wait(150);
       break;
     }

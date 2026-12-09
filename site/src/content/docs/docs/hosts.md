@@ -150,9 +150,9 @@ Open **Host Sources**: choose **Import → Cloud and inventory sources…**, or 
 
 ![Host Sources: the saved sources and how their last check ended](../../../assets/screens/en/hostSources.webp)
 
-**Add Source** asks for the provider, a name, the SSH user given to the imported hosts, and what the provider needs.
+**Add Source** asks for the provider, a name, what the provider needs, and the **SSH user**: the user Elti signs in to the imported hosts as, not the account of the source.
 
-- **Check Connection** asks the source for its hosts and answers "12 hosts visible", or says what is wrong: the token was not accepted, the token may not list hosts, the address does not answer, the TLS certificate is not trusted, or the source took too long. It saves nothing, neither the source nor a host, and **Stop** ends a check that takes too long.
+- **Check Connection** asks the source for its hosts and answers "12 hosts visible", or says what is wrong: the token was not accepted, a Proxmox VE token is not a whole one (only its secret was entered, or it lacks its name), the token may not list hosts, the address does not answer, the TLS certificate is not trusted, or the source took too long. It saves nothing, neither the source nor a host, and **Stop** ends a check that takes too long.
 - **Save** checks the connection first. If the check fails, the source is not saved; correct the fields, or choose **Save Anyway** to keep it as it is.
 - **Preview changes** shows what the source would bring without saving it. The source is saved when you import its hosts; **Back** leaves it unsaved.
 
@@ -167,9 +167,11 @@ In a preview, Elti matches saved SSH endpoints by address and port. A refresh ca
 | AWS EC2 | Install the AWS CLI and configure a profile in `~/.aws`. Allow only `ec2:DescribeInstances`. Enter regions separated by commas and choose public or private addresses. `Name` labels the host; `Group` or the region names its group. SSM is not used. |
 | Hetzner Cloud | A **Read** project API token. Server labels become tags. |
 | DigitalOcean | A token with `droplet:read` for the desired droplets. |
-| Proxmox VE | Use a trusted HTTPS origin and `USER@REALM!TOKENID=SECRET`. Give the user and privilege-separated token audit access (`VM.Audit`) on the desired guests and read-only guest-agent access (`VM.GuestAgent.Audit` on versions supporting it). QEMU guests need the guest agent running; LXC addresses come from the container interfaces endpoint. Do not grant guest command execution. |
+| Proxmox VE | Use a trusted HTTPS origin and an API token from **Datacenter → Permissions → API Tokens**. Enter it as Proxmox VE shows it: the **Token ID** (`user@realm!name`, for example `root@pam!elti`) and the **Secret**, which is shown once, when the token is created. The whole token, `user@realm!name=secret`, can also be pasted into either field. Give the user and privilege-separated token audit access (`VM.Audit`) on the desired guests and read-only guest-agent access (`VM.GuestAgent.Audit` on versions supporting it). LXC addresses come from the container interfaces endpoint; QEMU guests need the guest agent running. Do not grant guest command execution. |
 | Ansible | Select a static INI or YAML inventory. Group membership and `ansible_host`, `ansible_user`, `ansible_port` are read. Dynamic inventory scripts and templates are not executed. |
 | Tailscale | Sign in with the local `tailscale` CLI. Elti reads `tailscale status --json` and uses MagicDNS names. |
+
+Only running Proxmox VE guests are shown. A guest that cannot say its address is skipped, and the rest are still checked and imported: a virtual machine whose guest agent does not answer, a guest the token may not read, one whose node is slow, or one without an address. The check, the preview and the source's row in the list say how many guests were skipped and why, with their names, for example "The guest agent of 1 virtual machine does not answer: windows." Hosts already imported from a skipped guest stay and are not offered for removal. If Proxmox VE refuses the token, check that the token ID is written as `user@realm!name`, that the secret is complete, that neither the token nor its user has expired, and, for a token with Privilege Separation, that permissions were given to the token itself.
 
 API tokens stay in the encrypted vault. The optional 15-minute check runs while Elti is visible and unlocked, notes its result in the list and offers changes for review. A failed fetch never removes hosts. On a phone, Host Sources is in **Settings** and offers the providers read over HTTPS: Hetzner Cloud, DigitalOcean and Proxmox VE.
 

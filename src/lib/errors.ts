@@ -291,6 +291,13 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   discoveryFileMissing: [],
   discoverySourceGone: [],
   discoveryTokenAddress: [],
+  // A Proxmox VE token: what is wrong is in the field beside it.
+  discoveryProxmoxAuth: [],
+  discoveryTokenSecretOnly: [],
+  discoveryTokenNoName: [],
+  discoveryTokenNoUser: [],
+  discoveryTokenNoSecret: [],
+  discoveryTokenFormat: [],
   castInvalid: [],
   journalInvalid: [],
   journalExportFormat: [],

@@ -19,7 +19,25 @@ import { useTranslation } from "react-i18next";
 
 import { Button, Checkbox, FormRow, Hint, Lamp, Para, Popup, Refusal, Sheet, SheetFooter, SheetForm, SheetQuestion, SheetTitle, Spinner, TextField, cx } from "../components/ui";
 import { api, asCoreError } from "../lib/api";
-import { type Batch, type LastCheck, type Provider, type Source, type SourceDraft, type SourceEdit, destination, phoneProviders, providerFields, providers } from "../lib/discovery";
+import {
+  type Batch,
+  type LastCheck,
+  type Provider,
+  type SkippedGroup,
+  type Source,
+  type SourceDraft,
+  type SourceEdit,
+  type TokenFault,
+  bareToken,
+  destination,
+  looksLikeProxmoxUser,
+  phoneProviders,
+  providerFields,
+  providers,
+  proxmoxToken,
+  skipReasons,
+  splitProxmoxToken,
+} from "../lib/discovery";
 import { errorText } from "../lib/errors";
 import { formatWhen } from "../lib/format";
 import { useShell } from "../lib/layout";
@@ -40,34 +58,72 @@ export function HostSources() {
   return <SourcesSheet request={request} close={close} />;
 }
 
-function blank(provider: Provider): SourceDraft {
-  return { id: crypto.randomUUID(), name: "", provider, location: "", profile: provider === "aws" ? "default" : "", privateIp: false, periodic: false, username: "root", token: "" };
+/**
+ * A source's form. A Proxmox VE token is typed as Proxmox VE shows it, in two
+ * parts: `tokenId` (`user@realm!name`) and, in `token`, its secret. It is kept
+ * and sent as one text, `user@realm!name=secret` ([`typedToken`]).
+ */
+type Form = SourceDraft & { tokenId: string };
+
+function blank(provider: Provider): Form {
+  return { id: crypto.randomUUID(), name: "", provider, location: "", profile: provider === "aws" ? "default" : "", privateIp: false, periodic: false, username: "root", token: "", tokenId: "" };
 }
 
-function draftOf(source: Source): SourceDraft {
+function draftOf(source: Source): Form {
   const { id, name, provider, location, profile, privateIp, periodic, username } = source;
-  return { id, name, provider, location, profile, privateIp, periodic, username, token: "" };
+  // The saved secret never comes back; which token it belongs to does.
+  return { id, name, provider, location, profile, privateIp, periodic, username, token: "", tokenId: source.tokenId ?? "" };
+}
+
+/**
+ * The token the form holds, as it is sent; empty when none was typed, which
+ * keeps the saved one. For Proxmox VE that is an empty secret beside the saved
+ * token's own ID: a new ID is a new token, and needs its secret.
+ */
+function typedToken(form: Form, saved: Source | undefined): string {
+  const secret = form.token.trim();
+  if (form.provider !== "proxmox") return secret;
+  const id = form.tokenId.trim();
+  if (!secret && saved?.hasToken && id === (saved.tokenId ?? "")) return "";
+  return id && secret ? `${id}=${secret}` : id || secret;
+}
+
+/** The form as it is sent to be checked, previewed or saved. */
+function draftFrom(form: Form, saved: Source | undefined): SourceDraft {
+  const { tokenId: _, ...draft } = form;
+  return { ...draft, token: typedToken(form, saved) };
 }
 
 /** What a check depends on: the same fields checked again would end the same. */
-function connection(form: SourceDraft): string {
-  return JSON.stringify([form.provider, form.location.trim(), form.profile.trim(), form.token, form.privateIp]);
+function connection(form: Form): string {
+  return JSON.stringify([form.provider, form.location.trim(), form.profile.trim(), form.token, form.tokenId.trim(), form.privateIp]);
 }
 
 /** The first thing a form still needs before it can be checked or saved. */
-type Need = "name" | "user" | "token" | "tokenAddress" | "file" | "regions" | "endpoint" | "https" | "profile";
-function need(form: SourceDraft, saved: Source | undefined): Need | null {
+type Need = "name" | "user" | "token" | "tokenId" | "tokenSecret" | "tokenAddress" | "file" | "regions" | "endpoint" | "https" | "profile" | TokenFault;
+function need(form: Form, saved: Source | undefined): Need | null {
   const fields = providerFields[form.provider];
   if (!form.name.trim()) return "name";
   if (!form.username.trim()) return "user";
   if (fields.profile && !form.profile.trim()) return "profile";
   if (fields.location !== "none" && !form.location.trim()) return fields.location;
   if (fields.location === "endpoint" && !/^https:\/\/[^/\s]/i.test(form.location.trim())) return "https";
-  if (fields.token && !form.token && !saved?.hasToken) return "token";
-  return null;
+  if (!fields.token) return null;
+  const token = typedToken(form, saved);
+  if (form.provider !== "proxmox") return !token && !saved?.hasToken ? "token" : null;
+  // Nothing typed and a token saved: it stays, whatever it is.
+  if (!token) return saved?.hasToken ? null : "tokenId";
+  const parsed = proxmoxToken(token);
+  if (!("fault" in parsed)) return null;
+  // The ID is whole and only the secret's field is empty: say that, not what a pasted token would lack.
+  return parsed.fault === "discoveryTokenNoSecret" && !form.token.trim() ? "tokenSecret" : parsed.fault;
 }
+const isFault = (missing: Need): missing is TokenFault => missing.startsWith("discoveryToken");
 
-type Check = { state: "running"; attempt: string; saving: boolean } | { state: "ok"; hosts: number; of: string } | { state: "failed"; error: string; of: string; saving: boolean };
+type Check =
+  | { state: "running"; attempt: string; saving: boolean }
+  | { state: "ok"; hosts: number; skipped: SkippedGroup[]; of: string }
+  | { state: "failed"; error: string; of: string; saving: boolean };
 type View = { kind: "list" } | { kind: "edit" } | { kind: "review"; id: string; name: string; batch: Batch; unsaved: boolean };
 /** A row's check or preview under way. */
 interface Running {
@@ -94,8 +150,8 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
   const [forgetting, setForgetting] = useState<Source | null>(null);
 
   // The form of the source being added or edited.
-  const [form, setForm] = useState<SourceDraft>(() => blank(offered[0]));
-  const [initial, setInitial] = useState<SourceDraft>(form);
+  const [form, setForm] = useState<Form>(() => blank(offered[0]));
+  const [initial, setInitial] = useState<Form>(form);
   const [editing, setEditing] = useState<string | null>(null);
   const [check, setCheck] = useState<Check | null>(null);
   const [busy, setBusy] = useState(false);
@@ -201,7 +257,8 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
   const saved = sources?.find((s) => s.id === editing);
   const fields = providerFields[form.provider];
   // A saved token goes only where it was saved for. At another address, with no new token typed, the person says whether it may.
-  const moved = !!saved?.hasToken && fields.token && !form.token && destination(form.location) !== destination(saved.location);
+  const typed = typedToken(form, saved);
+  const moved = !!saved?.hasToken && fields.token && !typed && destination(form.location) !== destination(saved.location);
   const sendSaved = moved && allowedFor === destination(form.location);
   const missing = need(form, saved) ?? (moved && !sendSaved ? "tokenAddress" : null);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
@@ -211,7 +268,10 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
   const proven = check?.state === "ok" && check.of === key;
   const refused = check?.state === "failed" && check.of === key && check.saving;
 
-  const patch = (value: Partial<SourceDraft>) => {
+  // A Proxmox VE user (root@pam) typed where the SSH user goes, while the token still lacks its own: the two were taken for each other.
+  const confused = form.provider === "proxmox" && looksLikeProxmoxUser(form.username) && (!form.tokenId.includes("!") || /@(pam|pve)$/i.test(form.username.trim()));
+
+  const patch = (value: Partial<Form>) => {
     setForm((old) => ({ ...old, ...value }));
     setError("");
   };
@@ -248,11 +308,11 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     setError("");
     const done = await attempt((id) => {
       setCheck({ state: "running", attempt: id, saving });
-      return api.sourceCheck(id, saved?.id ?? null, form, sendSaved);
+      return api.sourceCheck(id, saved?.id ?? null, draftFrom(form, saved), sendSaved);
     });
     if (!done) return false;
     if ("ok" in done) {
-      setCheck({ state: "ok", hosts: done.ok.hosts, of });
+      setCheck({ state: "ok", hosts: done.ok.hosts, skipped: done.ok.skipped ?? [], of });
       return true;
     }
     setCheck({ state: "failed", error: errorText(done.error), of, saving });
@@ -264,14 +324,15 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     setError("");
     try {
       if (saved) {
-        const { name, location, username, profile, privateIp, periodic, token } = form;
+        const { name, location, username, profile, privateIp, periodic } = form;
+        const token = typed;
         const edit: SourceEdit = { name: name.trim(), location: location.trim(), username: username.trim(), profile: profile.trim(), privateIp, periodic };
         // An empty field keeps the saved token: nothing is sent for it.
         if (token) edit.token = token;
         else if (sendSaved) edit.sendSavedToken = true;
         await api.sourceUpdate(saved.id, edit);
       } else {
-        await api.sourceSave({ ...form, name: form.name.trim(), location: form.location.trim(), username: form.username.trim(), profile: form.profile.trim() });
+        await api.sourceSave({ ...draftFrom(form, saved), name: form.name.trim(), location: form.location.trim(), username: form.username.trim(), profile: form.profile.trim() });
       }
       if (!alive.current) return;
       await load();
@@ -298,11 +359,11 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     const of = key;
     const done = await attempt((id) => {
       setCheck({ state: "running", attempt: id, saving: false });
-      return api.sourcePreviewDraft(form, id);
+      return api.sourcePreviewDraft(draftFrom(form, saved), id);
     });
     if (!done) return;
     if ("ok" in done) {
-      setCheck({ state: "ok", hosts: done.ok.preview.rows.length, of });
+      setCheck({ state: "ok", hosts: done.ok.preview.rows.length, skipped: done.ok.skipped ?? [], of });
       showReview(form.id, form.name.trim(), done.ok, true);
     } else setCheck({ state: "failed", error: errorText(done.error), of, saving: false });
   };
@@ -316,7 +377,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
     });
     if (!done) return;
     setRunning(null);
-    setFresh((old) => ({ ...old, [source.id]: "ok" in done ? { at: Date.now(), hosts: done.ok.hosts, error: null } : failed(done.error) }));
+    setFresh((old) => ({ ...old, [source.id]: "ok" in done ? { at: Date.now(), hosts: done.ok.hosts, error: null, skipped: done.ok.skipped } : failed(done.error) }));
     void load();
   };
 
@@ -433,7 +494,7 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                   disabled={checking || busy}
                   onChange={(e) => {
                     const provider = e.target.value as Provider;
-                    patch({ provider, location: "", token: "", profile: provider === "aws" ? "default" : "", privateIp: false });
+                    patch({ provider, location: "", token: "", tokenId: "", profile: provider === "aws" ? "default" : "", privateIp: false });
                     setCheck(null);
                     if (provider === "aws") loadProfiles();
                   }}
@@ -450,13 +511,14 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
               <TextField id="source-name" value={form.name} maxLength={128} data-autofocus onChange={(e) => patch({ name: e.target.value })} />
             </FormRow>
             {fields.profile && (
-              <FormRow label={t("clientImport.discovery.profile")} htmlFor="source-profile">
+              <FormRow top label={t("clientImport.discovery.profile")} htmlFor="source-profile">
                 <TextField id="source-profile" list="source-aws-profiles" value={form.profile} maxLength={128} onChange={(e) => patch({ profile: e.target.value })} />
                 <datalist id="source-aws-profiles">
                   {profiles.map((p) => (
                     <option key={p}>{p}</option>
                   ))}
                 </datalist>
+                <Hint>{t("hostSources.profileHint")}</Hint>
               </FormRow>
             )}
             {fields.location === "file" && (
@@ -487,17 +549,40 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                 {saved && fields.location === "endpoint" && destination(form.location) !== destination(initial.location) && <Hint>{t("hostSources.addressKeepsHosts")}</Hint>}
               </FormRow>
             )}
+            {fields.token && form.provider === "proxmox" && (
+              // As Proxmox VE shows a token: its ID, then its secret. A whole token pasted into either field is taken apart.
+              <FormRow label={t("hostSources.tokenId")} htmlFor="source-token-id">
+                <TextField
+                  id="source-token-id"
+                  mono
+                  value={form.tokenId}
+                  maxLength={1024}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  placeholder="root@pam!elti"
+                  onChange={(e) => {
+                    const whole = splitProxmoxToken(e.target.value);
+                    patch(whole ? { tokenId: whole.id, ...(whole.secret ? { token: whole.secret } : {}) } : { tokenId: bareToken(e.target.value) });
+                  }}
+                />
+              </FormRow>
+            )}
             {fields.token && (
-              <FormRow label={t("clientImport.discovery.token")} htmlFor="source-token">
+              <FormRow top label={t(form.provider === "proxmox" ? "hostSources.tokenSecret" : "clientImport.discovery.token")} htmlFor="source-token">
                 <TextField
                   id="source-token"
                   type="password"
                   autoComplete="off"
                   value={form.token}
                   maxLength={4096}
-                  placeholder={saved?.hasToken && !moved ? t("hostSources.tokenKeep") : undefined}
-                  onChange={(e) => patch({ token: e.target.value })}
+                  placeholder={saved?.hasToken && !moved ? t("hostSources.tokenKeep") : form.provider === "proxmox" ? "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" : undefined}
+                  onChange={(e) => {
+                    const whole = form.provider === "proxmox" ? splitProxmoxToken(e.target.value) : null;
+                    patch(whole ? { tokenId: whole.id, token: whole.secret } : { token: form.provider === "proxmox" ? bareToken(e.target.value) : e.target.value });
+                  }}
                 />
+                {form.provider !== "ansible" && form.provider !== "aws" && form.provider !== "tailscale" && <Hint>{t(`hostSources.tokenHint.${form.provider}`)}</Hint>}
                 {saved?.hasToken && !moved && <Hint>{t("hostSources.tokenSaved")}</Hint>}
                 {moved && (
                   <div role="group" aria-label={t("hostSources.tokenMoved")} className="flex basis-full flex-col gap-1.5 pt-0.5">
@@ -515,9 +600,9 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                 )}
               </FormRow>
             )}
-            <FormRow label={t("hostEditor.user")} htmlFor="source-user">
+            <FormRow top label={t("hostSources.sshUser")} htmlFor="source-user">
               <TextField id="source-user" mono value={form.username} maxLength={512} spellCheck={false} autoCapitalize="off" onChange={(e) => patch({ username: e.target.value })} />
-              <Hint>{t("hostSources.sshUserHint")}</Hint>
+              {confused ? <p className="basis-full text-[12px] leading-4 break-words text-warn">{t("hostSources.sshUserProxmox", { user: form.username.trim() })}</p> : <Hint>{t("hostSources.sshUserHint")}</Hint>}
             </FormRow>
             {fields.privateIp && <Checkbox label={t("clientImport.discovery.private")} checked={form.privateIp} onChange={(privateIp) => patch({ privateIp })} />}
             <Checkbox label={t("clientImport.discovery.periodic")} checked={form.periodic} onChange={(periodic) => patch({ periodic })} />
@@ -535,9 +620,13 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
                   {t("hostSources.seen", { count: check.hosts })}
                 </p>
               )}
+              {check?.state === "ok" && check.of === key && <SkippedGuests groups={check.skipped} />}
+              {check?.state === "ok" && check.of === key && form.provider === "proxmox" && check.hosts === 0 && !check.skipped.length && <Hint>{t("hostSources.noGuestsProxmox")}</Hint>}
               {check?.state === "failed" && check.of === key && <Refusal>{check.error}</Refusal>}
               {refused && <Hint>{t("hostSources.saveAnywayHint")}</Hint>}
-              {!checking && missing && missing !== "tokenAddress" && dirty && <Hint>{t(`hostSources.need.${missing}`)}</Hint>}
+              {/* What a token lacks is the one thing to put right: said as loudly as a caution, not as a note. */}
+              {!checking && missing && isFault(missing) && dirty && <p className="text-[12px] leading-4 break-words text-warn">{t(`errors.${missing}`)}</p>}
+              {!checking && missing && missing !== "tokenAddress" && !isFault(missing) && dirty && <Hint>{t(`hostSources.need.${missing}`)}</Hint>}
               <Refusal>{error}</Refusal>
             </div>
           </SheetForm>
@@ -546,6 +635,12 @@ export function SourcesSheet({ request, close }: { request: HostSourcesRequest; 
         {view.kind === "review" && (
           <SheetForm>
             {view.unsaved && <Hint>{t("hostSources.unsavedNote")}</Hint>}
+            {!!view.batch.skipped?.length && (
+              <div className="flex flex-col gap-1">
+                <SkippedGuests groups={view.batch.skipped} />
+                <Hint>{t("hostSources.skippedKept")}</Hint>
+              </div>
+            )}
             {view.batch.preview.rows.length === 0 && view.batch.preview.vanished.length === 0 ? (
               <Para>{t("hostSources.noHosts")}</Para>
             ) : (
@@ -653,6 +748,32 @@ function failed(error: unknown): LastCheck {
   return { at: Date.now(), hosts: null, error: core.code, args: core.args };
 }
 
+/**
+ * The guests a source has but could not show, a line for each reason: how
+ * many, and the first of them by name. The look itself went well, so it is a
+ * caution beside its result, not an error in its place.
+ */
+function SkippedGuests({ groups }: { groups: SkippedGroup[] | undefined }) {
+  const { t } = useTranslation();
+  if (!groups?.length) return null;
+  return (
+    <ul data-skipped className="flex min-w-0 flex-col gap-0.5 text-[12px] leading-4 text-warn">
+      {groups.map((group) => {
+        const named = group.names.join(", ");
+        const rest = group.count - group.names.length;
+        const names = rest > 0 ? t("hostSources.skipped.more", { names: named, count: rest }) : named;
+        // A reason a newer core knows and this one does not is still a guest that could not be read.
+        const reason = skipReasons.includes(group.reason) ? group.reason : "unavailable";
+        return (
+          <li key={group.reason} className="selectable min-w-0 break-words">
+            {t(`hostSources.skipped.${reason}`, { count: group.count, names })}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Where a source reads its hosts: the address, the inventory's path, the profile and regions. */
 function SourcePlace({ source }: { source: Source }) {
   const { t } = useTranslation();
@@ -739,6 +860,7 @@ function SourceRow({
           </>
         )}
       </p>
+      {!running && !last?.error && <SkippedGuests groups={last?.skipped} />}
       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
         <Button size="sm" disabled={!idle} onClick={onEdit}>
           {t("hostSources.edit")}

@@ -1,7 +1,7 @@
 use super::*;
 use crate::discovery::{
-    Candidate, LastCheck, Origin, Preview, Row, Source, SourceEdit, SourceView, destination,
-    invalid, source_gone, token_address,
+    Candidate, LastCheck, Origin, Preview, Row, Source, SourceEdit, SourceView, clean_token,
+    destination, invalid, source_gone, token_address,
 };
 use std::collections::HashSet;
 fn endpoint(address: &str, port: u16) -> (String, u16) {
@@ -58,6 +58,7 @@ impl Vault {
         d.discovery_sources.get(&id).cloned().ok_or_else(invalid)
     }
     pub fn save_discovery_source(&self, mut s: Source) -> Result<()> {
+        s.token = clean_token(s.provider, &s.token)?;
         acceptable(&s)?;
         // Only a check writes how a check ended.
         s.last_check = None;
@@ -76,7 +77,13 @@ impl Vault {
     pub fn update_discovery_source(&self, id: Id, edit: SourceEdit) -> Result<()> {
         self.mutate(|d| {
             let old = d.discovery_sources.get(&id).ok_or_else(source_gone)?;
-            let token = edit.token.filter(|t| !t.is_empty());
+            // A token typed anew is cleaned and, for Proxmox VE, must be a
+            // whole one; the saved one stays as it is, whatever it is.
+            let token = edit
+                .token
+                .map(|t| clean_token(old.provider, &t))
+                .transpose()?
+                .filter(|t| !t.is_empty());
             // The saved token is not carried to another address unasked: the
             // next check would send it there.
             if token.is_none()
@@ -119,6 +126,7 @@ impl Vault {
         let d = self.data();
         self.ensure_unlocked()?;
         s.last_check = None;
+        s.token = clean_token(s.provider, &s.token)?;
         if s.token.is_empty()
             && let Some(saved) = d.discovery_sources.get(&s.id)
             && saved.provider == s.provider
@@ -180,6 +188,17 @@ impl Vault {
         })
     }
     pub fn preview_discovery(&self, id: Id, hosts: Vec<Candidate>) -> Result<Preview> {
+        self.preview_discovery_keeping(id, hosts, &HashSet::new())
+    }
+    /// The same, when the source could not show some of its guests: `kept`
+    /// are their keys. A saved host of such a guest is not missing from the
+    /// source, only unseen this time, and is not offered for deletion.
+    pub fn preview_discovery_keeping(
+        &self,
+        id: Id,
+        hosts: Vec<Candidate>,
+        kept: &HashSet<String>,
+    ) -> Result<Preview> {
         let d = self.data();
         self.ensure_unlocked()?;
         if hosts.len() > 10000 || hosts.iter().any(|h| !h.valid()) {
@@ -234,9 +253,9 @@ impl Vault {
             .hosts
             .iter()
             .filter(|h| {
-                d.discovery_hosts
-                    .get(&h.id)
-                    .is_some_and(|o| o.source == id && !keys.contains(&o.key))
+                d.discovery_hosts.get(&h.id).is_some_and(|o| {
+                    o.source == id && !keys.contains(&o.key) && !kept.contains(&o.key)
+                })
             })
             .map(|h| (h.id, h.label.clone()))
             .collect();
@@ -484,6 +503,133 @@ mod tests {
     }
 
     #[test]
+    fn a_host_of_a_guest_the_source_could_not_show_is_not_missing() {
+        let (_dir, vault) = open();
+        let source = proxmox();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault
+            .apply_discovery(
+                source.id,
+                vec![
+                    vm("qemu:100", "10.0.0.7"),
+                    vm("qemu:101", "10.0.0.8"),
+                    vm("lxc:102", "10.0.0.9"),
+                ],
+            )
+            .unwrap();
+        // 100 is shown, 101 was skipped (its agent is silent), 102 is gone from the source.
+        let kept = HashSet::from(["qemu:101".to_owned()]);
+        let preview = vault
+            .preview_discovery_keeping(source.id, vec![vm("qemu:100", "10.0.0.7")], &kept)
+            .unwrap();
+        assert_eq!(preview.rows.len(), 1);
+        assert_eq!(preview.rows[0].status, "tracked");
+        let vanished: Vec<_> = preview.vanished.iter().map(|v| v.1.as_str()).collect();
+        assert_eq!(vanished, ["lxc:102"]);
+        // Without the word that it was skipped, it would be offered for deletion.
+        let preview = vault
+            .preview_discovery(source.id, vec![vm("qemu:100", "10.0.0.7")])
+            .unwrap();
+        assert_eq!(preview.vanished.len(), 2);
+        // Another source's skipped guest of the same key keeps nothing here.
+        let other = proxmox();
+        vault.save_discovery_source(other.clone()).unwrap();
+        let preview = vault
+            .preview_discovery_keeping(other.id, vec![], &kept)
+            .unwrap();
+        assert!(preview.vanished.is_empty());
+    }
+
+    #[test]
+    fn a_token_is_cleaned_when_saved_and_a_proxmox_one_must_be_whole() {
+        let (_dir, vault) = open();
+        let mut source = proxmox();
+        source.token = "  PVEAPIToken=user@pam!elti=first-secret\n".into();
+        vault.save_discovery_source(source.clone()).unwrap();
+        assert_eq!(
+            vault.discovery_source(source.id).unwrap().token,
+            "user@pam!elti=first-secret"
+        );
+        assert_eq!(
+            vault.discovery_sources().unwrap()[0].token_id.as_deref(),
+            Some("user@pam!elti")
+        );
+        // Only the secret: refused when saved, changed or checked, and nothing changes.
+        let bare = "5f1c2a0e-9d7b-4c1e-8a55-0c2f6f1d3b9a";
+        let mut new = proxmox();
+        new.token = bare.into();
+        let code = |e: Error| e.describe().code;
+        assert_eq!(
+            code(vault.save_discovery_source(new.clone()).unwrap_err()),
+            "discoveryTokenSecretOnly"
+        );
+        assert_eq!(
+            code(vault.discovery_draft(new, false).unwrap_err()),
+            "discoveryTokenSecretOnly"
+        );
+        let mut change = edit(&source);
+        change.token = Some(format!(" {bare} "));
+        assert_eq!(
+            code(
+                vault
+                    .update_discovery_source(source.id, change)
+                    .unwrap_err()
+            ),
+            "discoveryTokenSecretOnly"
+        );
+        assert_eq!(
+            vault.discovery_source(source.id).unwrap().token,
+            "user@pam!elti=first-secret"
+        );
+        // Spaces alone are no new token: the saved one stays.
+        let mut change = edit(&source);
+        change.token = Some("  \n".into());
+        change.name = "Renamed".into();
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(saved.token, "user@pam!elti=first-secret");
+        let mut form = saved.clone();
+        form.token = " ".into();
+        assert_eq!(
+            vault.discovery_draft(form, false).unwrap().token,
+            "user@pam!elti=first-secret"
+        );
+        // Another provider's token is only trimmed.
+        let mut cloud = proxmox();
+        cloud.provider = Provider::Hetzner;
+        cloud.token = " Bearer abc ".into();
+        vault.save_discovery_source(cloud.clone()).unwrap();
+        assert_eq!(vault.discovery_source(cloud.id).unwrap().token, "abc");
+    }
+
+    #[test]
+    fn a_source_saved_with_a_token_that_is_not_one_can_still_be_edited() {
+        // Saved by 0.3.0, which took any text for a Proxmox VE token.
+        let (_dir, vault) = open();
+        let mut source = proxmox();
+        source.provider = Provider::Hetzner;
+        source.token = "5f1c2a0e".into();
+        vault.save_discovery_source(source.clone()).unwrap();
+        vault
+            .mutate(|d| {
+                d.discovery_sources.get_mut(&source.id).unwrap().provider = Provider::Proxmox;
+                Ok(())
+            })
+            .unwrap();
+        let mut change = edit(&source);
+        change.name = "Renamed".into();
+        vault.update_discovery_source(source.id, change).unwrap();
+        let saved = vault.discovery_source(source.id).unwrap();
+        assert_eq!(
+            (saved.name.as_str(), saved.token.as_str()),
+            ("Renamed", "5f1c2a0e")
+        );
+        let view = &vault.discovery_sources().unwrap()[0];
+        assert!(view.has_token);
+        assert_eq!(view.token_id, None);
+    }
+
+    #[test]
     fn a_new_token_replaces_the_saved_one_and_never_reaches_the_app() {
         let (_dir, vault) = open();
         let source = proxmox();
@@ -525,7 +671,7 @@ mod tests {
                 ..edit(&source)
             },
             SourceEdit {
-                token: Some("t".repeat(4097)),
+                token: Some(format!("user@pam!elti={}", "t".repeat(4097))),
                 ..edit(&source)
             },
         ] {
@@ -559,8 +705,11 @@ mod tests {
         );
         // A token typed in the form wins.
         let mut form = source.clone();
-        form.token = "typed".into();
-        assert_eq!(vault.discovery_draft(form, false).unwrap().token, "typed");
+        form.token = "user@pam!elti=typed".into();
+        assert_eq!(
+            vault.discovery_draft(form, false).unwrap().token,
+            "user@pam!elti=typed"
+        );
         // A new source has no saved token to take, nor has another provider under the same id.
         let mut new = proxmox();
         new.token.clear();
@@ -739,8 +888,11 @@ mod tests {
         vault.update_discovery_source(source.id, change).unwrap();
         let mut form = vault.discovery_source(source.id).unwrap();
         form.location = "https://pve4.example.test:8006".into();
-        form.token = "typed".into();
-        assert_eq!(vault.discovery_draft(form, false).unwrap().token, "typed");
+        form.token = "user@pam!elti=typed".into();
+        assert_eq!(
+            vault.discovery_draft(form, false).unwrap().token,
+            "user@pam!elti=typed"
+        );
 
         // A source without a saved token has none to guard: its place changes freely.
         let mut inventory = proxmox();
