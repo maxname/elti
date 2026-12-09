@@ -67,6 +67,9 @@ import {
   containerShell,
   containerStatus,
   engineGroups,
+  isVm,
+  mibText,
+  vmEntry,
   engineOf,
   engineProduct,
   engineWhere,
@@ -88,6 +91,7 @@ import { type SortKeys, type SortValue, sortRows, useTableSort } from "../lib/so
 import { allPanes, notifyError, useStore } from "../lib/store";
 import { KubernetesView } from "./KubernetesView";
 import { lifecycleActions, useAskedAgain, useContainerLifecycle } from "./containerLifecycle";
+import { openSerialGuide, serialCommand, useVmEntry } from "./vmEntry";
 
 const COLUMNS = {
   name: { label: "environments.columns.name", flex: "1.1 1 170px" },
@@ -112,11 +116,14 @@ const BOX_COLUMNS = {
  * has ports; a list of both says both.
  */
 function boxColumns(engines: readonly ContainerEngine[]): Record<BoxColumn, Column> {
-  const systems = engines.filter((e) => e.kind === "proxmoxLxc").length;
+  const systems = engines.filter((e) => e.kind === "proxmoxLxc" || e.kind === "proxmoxVm").length;
   if (systems === 0) return BOX_COLUMNS;
   const all = systems === engines.length;
+  // Virtual machines alone have no shell: what opens is their console.
+  const consoles = engines.length > 0 && engines.every((e) => e.console);
   return {
     ...BOX_COLUMNS,
+    shell: { ...BOX_COLUMNS.shell, label: consoles ? "vms.columns.console" : engines.some((e) => e.console) ? "vms.columns.shellOrConsole" : BOX_COLUMNS.shell.label },
     image: { ...BOX_COLUMNS.image, label: all ? "containers.columns.system" : "containers.columns.imageOrSystem" },
     ports: { ...BOX_COLUMNS.ports, label: all ? "containers.columns.address" : "containers.columns.portsOrAddress" },
   };
@@ -202,6 +209,8 @@ function ProfileEnvironmentsView() {
   const mac = os === "macos";
   const home = info?.home;
   const lifecycle = useContainerLifecycle();
+  // A virtual machine opens by its console, over SSH through its node, or says why not.
+  const entry = useVmEntry(list);
   // An engine without events (Proxmox LXC) is asked again while this is shown.
   useAskedAgain(list);
 
@@ -298,8 +307,8 @@ function ProfileEnvironmentsView() {
   const menu = useContextMenu();
   const actionsOf = (target: EnvironmentProfile) =>
     profileActions(target, target.id === defaultId, keys, {
-      open: (p) => openEnvironment(p.id),
-      split: (p) => openEnvironment(p.id, "split"),
+      open: (p) => entry.open(p),
+      split: (p) => entry.open(p, "split"),
       edit: setEditing,
       useForNewTabs,
       hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
@@ -308,6 +317,12 @@ function ProfileEnvironmentsView() {
   /** What the engine of a container offers to do to it: Start, Shut Down, Restart, Force Stop. */
   const lifecycleOf = (target: EnvironmentProfile) =>
     target.group === "container" ? lifecycleActions(target, engineOf(target, list), lifecycle.busy[target.id] ?? null, lifecycle.ask) : [];
+  /** The row's own opening: a tab, or for a machine without a console, what there is instead. */
+  const openById = (id: Id) => {
+    const target = profiles.find((p) => p.id === id);
+    if (target) entry.open(target);
+    else openEnvironment(id);
+  };
   const noShells =
     list !== null && profiles.filter((p) => p.group !== "container").length === 0 && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers;
   const empty = boxes ? list !== null && engines.length === 0 && hosts.length === 0 && !list.lookingForContainers : noShells;
@@ -363,14 +378,14 @@ function ProfileEnvironmentsView() {
             ids={ids}
             selected={selected}
             onSelect={setSelected}
-            onActivate={(id) => openEnvironment(id)}
+            onActivate={openById}
             onDelete={(id) => {
               const target = profiles.find((p) => p.id === id);
               if (target) remove(target);
             }}
             onMenu={(id, at, keyboard) => {
               const target = profiles.find((p) => p.id === id);
-              if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target), lifecycleOf(target)), keyboard);
+              if (target) menu.open(target.name, at, profileMenu(target, actionsOf(target), lifecycleOf(target), entry.actions(target)), keyboard);
             }}
             table={boxes ? "containers" : "environments"}
             columns={Object.values(boxes ? boxColumns(scopeEngines) : COLUMNS)}
@@ -423,7 +438,14 @@ function ProfileEnvironmentsView() {
                   {open && problem && group.engine && <ProblemNote engine={group.engine} onTryAgain={() => lookAgain(group.engine?.host ?? null)} />}
                   {open && group.host && !group.engine && <HostNote host={group.host} onLook={() => lookAgain(group.host!.host)} />}
                   {open && group.engine?.host && !problem && group.profiles.length === 0 && (
-                    <EngineNote tone="info" title={t("containers.hosts.noContainers", { name: engineProduct(group.engine), host: group.label })} />
+                    <EngineNote
+                      tone="info"
+                      title={
+                        group.engine.console
+                          ? t("vms.hosts.noMachines", { host: group.label })
+                          : t("containers.hosts.noContainers", { name: engineProduct(group.engine), host: group.label })
+                      }
+                    />
                   )}
                   {open &&
                     group.profiles.map((p) =>
@@ -436,7 +458,7 @@ function ProfileEnvironmentsView() {
                           alt={index++ % 2 === 1}
                           selected={p.id === selected}
                           onSelect={() => setSelected(p.id)}
-                          onOpen={() => openEnvironment(p.id)}
+                          onOpen={() => entry.open(p)}
                         />
                       ) : (
                         <ProfileRow
@@ -450,7 +472,7 @@ function ProfileEnvironmentsView() {
                           alt={index++ % 2 === 1}
                           selected={p.id === selected}
                           onSelect={() => setSelected(p.id)}
-                          onOpen={() => openEnvironment(p.id)}
+                          onOpen={() => entry.open(p)}
                         />
                       ),
                     )}
@@ -497,6 +519,7 @@ function ProfileEnvironmentsView() {
                 engine={engineOf(profile, list)}
                 open={counts.get(profile.id) ?? 0}
                 lifecycle={lifecycleOf(profile)}
+                entry={entry.actions(profile)}
                 busy={lifecycle.busy[profile.id] ?? null}
                 onOpen={actionsOf(profile).open.run}
                 onSplit={actionsOf(profile).split.run}
@@ -557,7 +580,8 @@ function ProfileEnvironmentsView() {
                 ) : (
                   <StatusItem key={e.id}>
                     <Lamp tone="good" />
-                    <span>{e.name}</span>
+                    {/* Two engines of one host (Proxmox LXC and VM) are told apart by what they are. */}
+                    <span>{scopeEngines.some((other) => other.id !== e.id && other.name === e.name) ? `${e.name} · ${engineProduct(e)}` : e.name}</span>
                   </StatusItem>
                 ),
               ),
@@ -583,6 +607,7 @@ function ProfileEnvironmentsView() {
 
       {menu.element}
       {lifecycle.element}
+      {entry.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -950,9 +975,17 @@ export function profileActions(
   does: Record<"open" | "split" | "edit" | "useForNewTabs" | "hide" | "forget", (profile: EnvironmentProfile) => void>,
 ): Record<"open" | "split" | "edit" | "useForNewTabs" | "hide" | "forget", MenuAction> {
   const box = profile.group === "container";
-  const cannotOpen = box ? !containerRunning(profile) : !!profile.missing;
+  // A machine without a serial port has no console to open (its other ways in are its own actions).
+  const noConsole = isVm(profile) && vmEntry(profile) !== "console";
+  const cannotOpen = box ? !containerRunning(profile) || noConsole : !!profile.missing;
   return {
-    open: { id: "open", label: t("environments.details.open"), keys: "↵", disabled: cannotOpen, run: () => does.open(profile) },
+    open: {
+      id: "open",
+      label: isVm(profile) ? t("vms.details.openConsole") : t("environments.details.open"),
+      keys: "↵",
+      disabled: cannotOpen,
+      run: () => does.open(profile),
+    },
     split: { id: "split", label: t("environments.details.splitRight"), disabled: cannotOpen, run: () => does.split(profile) },
     edit: { id: "edit", label: t("common.editEllipsis"), run: () => does.edit(profile) },
     useForNewTabs: {
@@ -972,11 +1005,18 @@ export function profileActions(
 }
 
 /** The context menu of a profile: what its inspector offers for it, and no more. `lifecycle`: what its container's engine offers to do to it. */
-export function profileMenu(profile: EnvironmentProfile, actions: ReturnType<typeof profileActions>, lifecycle: MenuAction[] = []): MenuEntry[] {
+export function profileMenu(
+  profile: EnvironmentProfile,
+  actions: ReturnType<typeof profileActions>,
+  lifecycle: MenuAction[] = [],
+  /** A virtual machine's other way in: Connect over SSH…. */
+  entry: MenuAction[] = [],
+): MenuEntry[] {
   const found = !!profile.foundKey && !profile.missing;
   return [
     actions.open,
     actions.split,
+    ...entry,
     ...(lifecycle.length > 0 ? [SEPARATOR, ...lifecycle] : []),
     SEPARATOR,
     actions.edit,
@@ -992,6 +1032,7 @@ export function ContainerDetails({
   engine,
   open,
   lifecycle = [],
+  entry = [],
   busy = null,
   onOpen,
   onSplit,
@@ -1004,6 +1045,8 @@ export function ContainerDetails({
   open: number;
   /** What its engine offers to do to it (Start, Shut Down, Restart, Force Stop). */
   lifecycle?: MenuAction[];
+  /** A virtual machine's other way in (Connect over SSH…). */
+  entry?: MenuAction[];
   /** The one of them under way. */
   busy?: ContainerAction | null;
   onOpen(): void;
@@ -1048,6 +1091,11 @@ export function ContainerDetails({
         : t("containers.details.asImage");
   const status = containerStatus(current);
   const engineDown = !!engine?.problem;
+  // A virtual machine: its console where a container has a shell.
+  const vm = isVm(profile);
+  const facts = current?.vm ?? null;
+  const noConsole = vm && running && vmEntry(profile) !== "console";
+  const noSerial = vm && !!facts?.configKnown && !facts.serial;
 
   return (
     <>
@@ -1056,10 +1104,16 @@ export function ContainerDetails({
         title={profile.name}
         detail={<span className="selectable font-mono">{current?.image || "–"}</span>}
       >
-        <Button kind="primary" size="lg" className="flex-1" keys="↵" disabled={!running} onClick={onOpen}>
-          {t("environments.details.open")}
+        <Button kind="primary" size="lg" className="flex-1" keys="↵" disabled={!running || noConsole} onClick={onOpen}>
+          {vm ? t("vms.details.openConsole") : t("environments.details.open")}
         </Button>
-        <Button size="lg" aria-label={t("environments.details.splitRight")} title={t("environments.details.splitRight")} disabled={!running} onClick={onSplit}>
+        <Button
+          size="lg"
+          aria-label={t("environments.details.splitRight")}
+          title={t("environments.details.splitRight")}
+          disabled={!running || noConsole}
+          onClick={onSplit}
+        >
           <Columns2 size={14} style={{ strokeWidth: 1.9 }} />
         </Button>
         <Button size="lg" onClick={onEdit}>
@@ -1067,7 +1121,7 @@ export function ContainerDetails({
         </Button>
       </InspectorHead>
 
-      <InspectorSection title={t("containers.details.container")}>
+      <InspectorSection title={vm ? t("vms.details.machine") : t("containers.details.container")}>
         {current ? (
           <>
             {(!running || current.lock || lifecycle.length > 0) && (
@@ -1086,6 +1140,19 @@ export function ContainerDetails({
                 <span className="selectable">{addresses.join(", ")}</span>
               </Fact>
             )}
+            {facts?.memoryMb != null && <Fact label={t("vms.details.memory")}>{mibText(facts.memoryMb)}</Fact>}
+            {facts?.diskMb != null && facts.diskMb > 0 && <Fact label={t("vms.details.disk")}>{mibText(facts.diskMb)}</Fact>}
+            {facts?.configKnown && (
+              <Fact label={t("vms.details.agent")} faint={!facts.agent}>
+                {!facts.agent
+                  ? t("vms.details.agentOff")
+                  : facts.agentAnswers === true
+                    ? t("vms.details.agentAnswers")
+                    : facts.agentAnswers === false
+                      ? t("vms.details.agentSilent")
+                      : t("vms.details.agentOn")}
+              </Fact>
+            )}
             {running && current.startedAt ? (
               <Fact label={t("containers.details.started")}>{formatWhen(current.startedAt)}</Fact>
             ) : current.finishedAt ? (
@@ -1102,8 +1169,9 @@ export function ContainerDetails({
               </Fact>
             )}
             {current.lock && <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("containers.details.locked", { lock: current.lock })}</Para>}
+            {facts?.template && <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("vms.details.template")}</Para>}
             {lifecycle.length > 0 && (
-              <div className="flex flex-wrap gap-2 px-3.5 pt-2" role="group" aria-label={t("containers.actions.label")}>
+              <div className="flex flex-wrap gap-2 px-3.5 pt-2" role="group" aria-label={vm ? t("vms.actions.label") : t("containers.actions.label")}>
                 {lifecycle.map((action) => (
                   <Button
                     key={action.id}
@@ -1120,34 +1188,81 @@ export function ContainerDetails({
           </>
         ) : (
           <Para className="px-3.5 !text-[12px] !leading-4 text-ink2">
-            {engineDown ? t("containers.details.engineDown", { name: engine?.name ?? "" }) : t("containers.details.gone")}
+            {engineDown ? t("containers.details.engineDown", { name: engine?.name ?? "" }) : vm ? t("vms.details.gone") : t("containers.details.gone")}
           </Para>
         )}
       </InspectorSection>
 
-      <InspectorSection title={t("containers.details.shell")}>
-        <Fact label={t("containers.details.program")} mono={shell.kind === "other"}>
-          {program}
-        </Fact>
-        <Fact label={t("containers.details.user")} mono={!!box?.user && !box.root && !ownUser}>
-          {user}
-        </Fact>
-        <Fact label={t("containers.details.startsIn")} mono={!!profile.cwd}>
-          {cwd}
-        </Fact>
-      </InspectorSection>
+      {vm ? (
+        <InspectorSection title={t("vms.details.console")}>
+          <Fact label={t("vms.details.serial")} faint={!facts?.serial}>
+            {!facts?.configKnown ? t("vms.details.unknown") : facts.serial ? t("vms.details.serialYes") : t("vms.details.serialNo")}
+          </Fact>
+          {!noSerial && (
+            <Fact label={t("vms.details.leave")}>
+              <kbd className="kbd">Ctrl+O</kbd>
+            </Fact>
+          )}
+          {noSerial ? (
+            <>
+              {/* Why Open is not offered, and what on the node gives the machine a console. */}
+              <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("vms.details.noSerial")}</Para>
+              <Para className="selectable px-3.5 pt-1 font-mono !text-[12px] !leading-4 !text-ink">{serialCommand(current?.id ?? "")}</Para>
+              {running && (
+                <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">
+                  {addresses.length > 0 ? t("vms.details.noSerialSsh", { host: engine?.name ?? "" }) : t("vms.details.noAddress")}
+                </Para>
+              )}
+            </>
+          ) : (
+            <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">{t("vms.details.consoleHint")}</Para>
+          )}
+          <div className="flex flex-wrap gap-2 px-3.5 pt-2">
+            {noSerial && (
+              <Button size="sm" onClick={openSerialGuide}>
+                {t("vms.details.guide")}
+              </Button>
+            )}
+            {entry.map((action) => (
+              <Button key={action.id} size="sm" disabled={action.disabled} onClick={action.run}>
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        </InspectorSection>
+      ) : (
+        <InspectorSection title={t("containers.details.shell")}>
+          <Fact label={t("containers.details.program")} mono={shell.kind === "other"}>
+            {program}
+          </Fact>
+          <Fact label={t("containers.details.user")} mono={!!box?.user && !box.root && !ownUser}>
+            {user}
+          </Fact>
+          <Fact label={t("containers.details.startsIn")} mono={!!profile.cwd}>
+            {cwd}
+          </Fact>
+        </InspectorSection>
+      )}
 
       {box && (
         <InspectorSection title={t("containers.details.profile")}>
           <Fact label={t("containers.details.follows")}>
             {box.service
               ? t("containers.details.followsService", { service: box.service })
-              : byId
-                ? t("containers.details.followsId", { id: box.target.replace(/^id:/, "") })
-                : t("containers.details.followsName", { name: box.target.replace(/^name:/, "") })}
+              : vm
+                ? t("vms.details.followsId", { id: box.target.replace(/^id:/, "") })
+                : byId
+                  ? t("containers.details.followsId", { id: box.target.replace(/^id:/, "") })
+                  : t("containers.details.followsName", { name: box.target.replace(/^name:/, "") })}
           </Fact>
           <Para className="px-3.5 pt-1 !text-[12px] !leading-4 text-ink2">
-            {box.service ? t("containers.details.rebuiltService") : byId ? t("containers.details.keptById") : t("containers.details.rebuiltName")}
+            {box.service
+              ? t("containers.details.rebuiltService")
+              : vm
+                ? t("vms.details.keptById")
+                : byId
+                  ? t("containers.details.keptById")
+                  : t("containers.details.rebuiltName")}
           </Para>
           <div className="flex gap-2 px-3.5 pt-2">
             {profile.foundKey && !profile.missing && (
@@ -1405,7 +1520,9 @@ export function ProfileSheet({
   const [target, setTarget] = useState(box?.target ?? targets[0]?.target ?? "");
   const chosen = targets.find((c) => c.target === target) ?? null;
   // Proxmox enters a container as root only: there is no user to choose.
-  const ownUser = engines.find((e) => e.id === engine)?.ownUserOnly ?? /^ssh:[^:]+:pct$/.test(engine);
+  const ownUser = engines.find((e) => e.id === engine)?.ownUserOnly ?? /^ssh:[^:]+:(pct|qm)$/.test(engine);
+  // A virtual machine opens by its console: no shell, user or folder to choose.
+  const consoleOnly = engines.find((e) => e.id === engine)?.console ?? /^ssh:[^:]+:qm$/.test(engine);
   const [shellKind, setShellKind] = useState<ContainerShell["kind"]>(box?.shell.kind ?? "bashThenSh");
   const [other, setOther] = useState(box?.shell.kind === "other" ? box.shell.command : "");
   const [user, setUser] = useState(box?.user ?? "");
@@ -1413,7 +1530,7 @@ export function ProfileSheet({
   const inContainer = runs === "container";
   const windows = os === "windows";
   const valid = inContainer
-    ? engine !== "" && target !== "" && (shellKind !== "other" || other.trim() !== "")
+    ? engine !== "" && target !== "" && (consoleOnly || shellKind !== "other" || other.trim() !== "")
     : name.trim() !== "" && (found !== null || program.trim() !== "");
 
   const chooseEngine = (id: string) => {
@@ -1425,9 +1542,9 @@ export function ProfileSheet({
     if (!valid || saving) return;
     setSaving(true);
     setRefusal(null);
-    const shell: ContainerShell = shellKind === "other" ? { kind: "other", command: other } : { kind: shellKind };
+    const shell: ContainerShell = consoleOnly ? { kind: "bashThenSh" } : shellKind === "other" ? { kind: "other", command: other } : { kind: shellKind };
     const source: ProfileInput["source"] | null = inContainer
-      ? { kind: "container", engine, target, shell, user: root || ownUser ? "" : user, root: root && !ownUser, cwd }
+      ? { kind: "container", engine, target, shell, user: root || ownUser ? "" : user, root: root && !ownUser, cwd: consoleOnly ? "" : cwd }
       : found
         ? null
         : { kind: "command", program, args, cwd, env };
@@ -1525,7 +1642,12 @@ export function ProfileSheet({
               )}
             </FormRow>
             <SheetRule />
-            <FormRow label={t("containers.sheet.shell")}>
+            {consoleOnly && (
+              <FormRow label={t("vms.details.console")}>
+                <Hint>{t("vms.sheet.consoleOnly")}</Hint>
+              </FormRow>
+            )}
+            {!consoleOnly && <><FormRow label={t("containers.sheet.shell")}>
               <Segmented<ContainerShell["kind"]>
                 label={t("containers.sheet.shell")}
                 value={shellKind}
@@ -1572,7 +1694,7 @@ export function ProfileSheet({
                 value={cwd}
                 onChange={(event) => setCwd(event.target.value)}
               />
-            </FormRow>
+            </FormRow></>}
           </>
         ) : found && profile ? (
           <FormRow label={t("environments.sheet.command")}>

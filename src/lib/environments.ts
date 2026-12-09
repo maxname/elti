@@ -3,7 +3,7 @@
 // and what is open with them.
 
 import type { Container, ContainerEngine, EnvironmentGroup, EnvironmentList, EnvironmentProfile, HostContainers, Id } from "./api";
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 import { type KeyLike, isShortcut, shortcutText } from "./shortcuts";
 import type { TerminalPane } from "./store";
 
@@ -22,10 +22,36 @@ export interface ProfileGroup {
   host?: HostContainers;
 }
 
-/** The saved host an engine id names (`ssh:<host>:docker`, `ssh:<host>:pct`), or `null` for an engine of this computer. */
+/** The saved host an engine id names (`ssh:<host>:docker`, `ssh:<host>:pct`, `ssh:<host>:qm`), or `null` for an engine of this computer. */
 export function hostOfEngine(engine: string | null | undefined): Id | null {
-  const match = /^ssh:([^:]+):(docker|podman|pct)$/.exec(engine ?? "");
+  const match = /^ssh:([^:]+):(docker|podman|pct|qm)$/.exec(engine ?? "");
   return match ? match[1] : null;
+}
+
+/** Whether a profile is a virtual machine's (Proxmox VM): what opens is its serial console, and there is no shell to choose. */
+export function isVm(profile: Pick<EnvironmentProfile, "engine"> | null | undefined): boolean {
+  return /^ssh:[^:]+:qm$/.test(profile?.engine ?? "");
+}
+
+/**
+ * How a running virtual machine is entered: by its serial console (it has
+ * the port, or its config could not be read and `qm` will say), over SSH
+ * through its node (no port, but its agent told an address), or not at all
+ * yet. `null` for what is no running machine.
+ */
+export function vmEntry(profile: EnvironmentProfile): "console" | "ssh" | "none" | null {
+  const current = profile.container?.current;
+  if (!isVm(profile) || !current || current.state !== "running") return null;
+  const vm = current.vm;
+  if (!vm || !vm.configKnown || vm.serial) return "console";
+  return (current.addresses ?? []).length > 0 ? "ssh" : "none";
+}
+
+/** A size in MiB as a list has room for: "512 MiB", "64 GiB", "1.5 GiB". */
+export function mibText(mib: number): string {
+  if (mib < 1024) return t("units.mib", { value: mib });
+  const gib = mib / 1024;
+  return t("units.gib", { value: new Intl.NumberFormat(locale(), { maximumFractionDigits: gib < 10 ? 1 : 0 }).format(gib) });
 }
 
 /** The name of the group of shells of this device: "This Mac", "Windows", "This computer", "This phone". */
@@ -82,7 +108,7 @@ export function engineGroups(
 }
 
 /** The names of the engines a host is asked for: products, never the programs' names. */
-const HOST_PRODUCTS: Record<ContainerEngine["kind"], string> = { docker: "Docker", podman: "Podman", proxmoxLxc: "Proxmox LXC" };
+const HOST_PRODUCTS: Record<ContainerEngine["kind"], string> = { docker: "Docker", podman: "Podman", proxmoxLxc: "Proxmox LXC", proxmoxVm: "Proxmox VM" };
 
 /** What an engine is, without where: "Docker Desktop", "colima"; on a host (whose name its group has), "Docker", "Podman" or "Proxmox LXC". */
 export function engineProduct(engine: ContainerEngine): string {
@@ -165,6 +191,11 @@ export function containerRunning(profile: EnvironmentProfile): boolean {
 
 /** The shell column of a container: "bash", "sh · no bash", "sh", or one's own. */
 export function containerShell(profile: EnvironmentProfile): { shell: string; note: string | null } {
+  // A virtual machine has no shell of the profile's: its serial console, where it has the port.
+  if (isVm(profile)) {
+    const vm = profile.container?.current?.vm;
+    return { shell: vm?.configKnown && !vm.serial ? t("vms.noConsoleShort") : t("vms.consoleShort"), note: null };
+  }
   const shell = profile.container?.shell;
   if (shell?.kind === "bashThenSh" && profile.container?.current?.hasBash === false) return { shell: "sh", note: t("containers.noBash") };
   return { shell: profile.program, note: null };
@@ -254,5 +285,8 @@ export function shortVersion(version: string): string {
 
 /** Profiles the + menu and the palette offer: shown, offered, still there; containers while they run. */
 export function offered(list: EnvironmentList | null): EnvironmentProfile[] {
-  return (list?.profiles ?? []).filter((p) => !p.hidden && p.inMenu && !p.missing && (p.group !== "container" || containerRunning(p)));
+  // A virtual machine only while its console can be opened: the menu has no room to say why it cannot.
+  return (list?.profiles ?? []).filter(
+    (p) => !p.hidden && p.inMenu && !p.missing && (p.group !== "container" || (containerRunning(p) && (!isVm(p) || vmEntry(p) === "console"))),
+  );
 }

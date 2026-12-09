@@ -57,6 +57,7 @@ pub(crate) fn container(id: &str, name: &str, state: ContainerState) -> Containe
         addresses: Vec::new(),
         lock: None,
         by_id: false,
+        vm: None,
     }
 }
 

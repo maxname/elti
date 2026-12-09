@@ -44,10 +44,10 @@ pub const SHUTDOWN_WAITED: std::time::Duration = std::time::Duration::from_milli
 
 /// How long the configs may be asked for through `pct config`, where
 /// their files cannot be read, in seconds.
-const CONFIGS_WITHIN: u64 = 8;
+pub(crate) const CONFIGS_WITHIN: u64 = 8;
 
 /// The config of `$i`, up to its first snapshot or pending section.
-const READ_CONFIG: &str = "sed -n \"/^[[]/q;p\" $f";
+pub(crate) const READ_CONFIG: &str = "sed -n \"/^[[]/q;p\" $f";
 
 pub(crate) struct Pct;
 
@@ -295,6 +295,7 @@ fn container(row: &Row, config: Option<&Config>, live: Option<&str>) -> Containe
             .clone()
             .or_else(|| config.and_then(|c| c.lock.clone())),
         by_id: true,
+        vm: None,
     }
 }
 
@@ -368,48 +369,7 @@ impl HostEngine for Pct {
     }
 
     fn classify(&self, said: &str) -> Failure {
-        // `sudo -n`, before pct is asked at all.
-        if classify(said) == Failure::SudoRefused {
-            return Failure::SudoRefused;
-        }
-        if let Some(lock) = said
-            .split_once("is locked (")
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(lock, _)| lock.trim())
-        {
-            return Failure::Locked(lock.to_owned());
-        }
-        let lower = said.to_lowercase();
-        // The cluster file system is down, and root is told so in the same
-        // two lines anyone else gets ("ipcc_send_rec[1] failed: Connection
-        // refused", "Unable to load access control list: Connection
-        // refused"): looked at before those, or root would be told to be root.
-        if lower.contains("connection refused") {
-            return Failure::NotRunning;
-        }
-        // pct answers only to root: anyone else cannot read /etc/pve
-        // ("ipcc_send_rec[1] failed: Transport endpoint is not connected",
-        // "Unable to load access control list: …", from PVE 9.3.1).
-        let root_only = [
-            "please run as root",
-            "permission denied",
-            "unable to load access control list",
-            "must be root",
-        ];
-        if root_only.iter().any(|said| lower.contains(said)) {
-            return Failure::NoAccess;
-        }
-        // The cluster file system did not answer for some other reason.
-        if lower.contains("ipcc_send_rec") {
-            return Failure::NotRunning;
-        }
-        let first = said
-            .lines()
-            .map(str::trim)
-            // A warning about a config is not why.
-            .find(|line| !line.is_empty() && !line.contains("is deprecated"))
-            .unwrap_or("it did not say why");
-        Failure::Failed(first.to_owned())
+        classify_pve(said)
     }
 
     /// `pct status`, and when the container is there, its config.
@@ -564,30 +524,84 @@ impl HostEngine for Pct {
                 Duration::from_secs(within + 60),
             ),
             ContainerAction::ForceStop => (format!("stop {id}"), Duration::from_secs(45)),
+            ContainerAction::Suspend | ContainerAction::Resume => return None,
         })
     }
 
     fn problem(&self, spec: &EngineSpec, failure: &Failure, host: &Host) -> Option<Problem> {
-        (*failure == Failure::NoAccess).then(|| Problem {
-            reason: Described {
-                code: "hostNeedsRoot".into(),
-                args: [
-                    ("user", host.username.clone()),
-                    ("name", spec.name.clone()),
-                    ("host", host.label.clone()),
-                ]
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v))
-                .collect(),
-                message: format!(
-                    "pct on {} answers only to root, and {} is not",
-                    host.label, host.username
-                ),
-                cause: None,
-            },
-            actions: vec![EngineAction::TryAgain],
-        })
+        needs_root(spec, failure, host)
     }
+}
+
+/// What a complaint of `pct` or `qm` means.
+pub(crate) fn classify_pve(said: &str) -> Failure {
+    // `sudo -n`, before pct is asked at all.
+    if classify(said) == Failure::SudoRefused {
+        return Failure::SudoRefused;
+    }
+    if let Some(lock) = said
+        .split_once("is locked (")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(lock, _)| lock.trim())
+    {
+        return Failure::Locked(lock.to_owned());
+    }
+    let lower = said.to_lowercase();
+    // The cluster file system is down, and root is told so in the same
+    // two lines anyone else gets ("ipcc_send_rec[1] failed: Connection
+    // refused", "Unable to load access control list: Connection
+    // refused"): looked at before those, or root would be told to be root.
+    if lower.contains("connection refused") {
+        return Failure::NotRunning;
+    }
+    // pct and qm answer only to root: anyone else cannot read /etc/pve
+    // ("ipcc_send_rec[1] failed: Transport endpoint is not connected",
+    // "Unable to load access control list: …", from PVE 9.3.1).
+    let root_only = [
+        "please run as root",
+        "permission denied",
+        "unable to load access control list",
+        "must be root",
+    ];
+    if root_only.iter().any(|said| lower.contains(said)) {
+        return Failure::NoAccess;
+    }
+    // The cluster file system did not answer for some other reason.
+    if lower.contains("ipcc_send_rec") {
+        return Failure::NotRunning;
+    }
+    let first = said
+        .lines()
+        .map(str::trim)
+        // A warning about a config is not why.
+        .find(|line| !line.is_empty() && !line.contains("is deprecated"))
+        .unwrap_or("it did not say why");
+    Failure::Failed(first.to_owned())
+}
+
+/// What helps where Proxmox answers only to root, and the user is not.
+pub(crate) fn needs_root(spec: &EngineSpec, failure: &Failure, host: &Host) -> Option<Problem> {
+    (*failure == Failure::NoAccess).then(|| Problem {
+        reason: Described {
+            code: "hostNeedsRoot".into(),
+            args: [
+                ("user", host.username.clone()),
+                ("name", spec.name.clone()),
+                ("host", host.label.clone()),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+            message: format!(
+                "{} on {} answers only to root, and {} is not",
+                spec.kind.program(),
+                host.label,
+                host.username
+            ),
+            cause: None,
+        },
+        actions: vec![EngineAction::TryAgain],
+    })
 }
 
 #[cfg(test)]

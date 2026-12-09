@@ -674,7 +674,12 @@ export function Screen({
         if (message.error?.code === "containerStopped") {
           const at = Number(message.error.args.at) || now;
           const code = message.error.args.code;
-          const said = code ? t("terminal.notice.containerStopped", { time: clock(at), code }) : t("terminal.notice.containerStoppedNoCode", { time: clock(at) });
+          const said =
+            message.error.args.kind === "vm"
+              ? t("terminal.notice.vmStopped", { time: clock(at) })
+              : code
+                ? t("terminal.notice.containerStopped", { time: clock(at), code })
+                : t("terminal.notice.containerStoppedNoCode", { time: clock(at) });
           term.write(`\r\n${notice(said)}\r\n`);
         }
         if (message.withoutStatus) {

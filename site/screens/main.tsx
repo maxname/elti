@@ -283,7 +283,7 @@ mockIPC(
             systemLanguages: [lang],
           };
         }
-        return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene === "proxmox" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+        return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.includes("proxmox") || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "team_request": {
         const { operation } = a.action as { operation: string };
         if (operation === "list") return { items: [teamWorkspace], next_cursor: null };
@@ -354,7 +354,7 @@ mockIPC(
       case "local_shells":
         return { login: "/bin/zsh", others: ["/bin/bash", "/opt/homebrew/bin/fish"] };
       case "environments_list": {
-        if (phone) {
+        if (phone && scene !== "phone-proxmoxVm") {
           // The containers on the saved hosts (PhoneEnvIOS.dc.html): Docker on staging-api, Podman on db-primary, nas not looked at yet.
           const box = (id: string, name: string, image: string, engine: string, label: string, running = true, program = "bash") => ({
             id, name, foundName: null, foundKey: `container:${engine}/name:${name}`, group: "container", groupLabel: label, program, args: "", cwd: "", env: [], version: null, foundBy: label,
@@ -398,8 +398,21 @@ mockIPC(
             loginMissing: null,
           };
         }
-        if (scene === "proxmox") {
-          // Proxmox LXC on a saved host: its containers by VMID, with system, address and state; one locked by a backup.
+        if (scene === "proxmox" || scene === "proxmoxVm" || scene === "proxmoxVmNoConsole" || scene === "proxmoxVmSsh" || scene === "phone-proxmoxVm") {
+          // Proxmox on a saved host: its containers by VMID, with system, address and state; one locked by a backup.
+          // In the machines' scenes, its virtual machines too, in a group of their own.
+          const machines = scene !== "proxmox";
+          const qm = "ssh:pve:qm";
+          const vm = (vmid: string, name: string, image: string, addresses: string[], state: string, facts: Record<string, unknown> = {}) => ({
+            id: `vm-${vmid}`, name, foundName: null, foundKey: `container:${qm}/id:${vmid}`, group: "container", groupLabel: "pve-01", program: "", args: "", cwd: "", env: [], version: null, foundBy: "pve-01",
+            hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: false, wsl: null, lastOpenedAt: null, engine: qm,
+            container: {
+              target: `id:${vmid}`, project: null, service: null, shell: { kind: "bashThenSh" }, user: "", root: false,
+              current: { id: vmid, name, image, state, exitCode: null, oomKilled: false, restarts: 0, startedAt: null, finishedAt: null,
+                ports: [], compose: null, user: "", workdir: "", hasBash: null, addresses, lock: null,
+                vm: { configKnown: true, serial: true, agent: true, agentAnswers: state === "running" ? true : null, template: false, memoryMb: 4096, diskMb: 32 * 1024, ...facts } },
+            },
+          });
           const engine = "ssh:pve:pct";
           const ct = (vmid: string, name: string, image: string, addresses: string[], running = true, lock: string | null = null) => ({
             id: `ct-${vmid}`, name, foundName: null, foundKey: `container:${engine}/id:${vmid}`, group: "container", groupLabel: "pve-01", program: "bash", args: "", cwd: "", env: [], version: null, foundBy: "pve-01",
@@ -410,7 +423,7 @@ mockIPC(
                 ports: [], compose: null, user: "", workdir: "", hasBash: null, addresses, lock },
             },
           });
-          return {
+          const all = {
             profiles: [
               ct("101", "gitea", "debian", ["10.0.8.11"]),
               ct("102", "postgres", "debian", ["10.0.8.12", "fd00:8::12"]),
@@ -419,16 +432,31 @@ mockIPC(
               ct("110", "pihole", "alpine", ["10.0.8.20"]),
               ct("113", "build-runner", "ubuntu", [], false),
               ct("120", "mail.northwind.example", "debian", [], false),
+              ...(machines
+                ? [
+                    vm("200", "ubuntu-ci", "Linux", ["10.0.8.40"], "running", { memoryMb: 8192, diskMb: 64 * 1024 }),
+                    vm("201", "win11-build", "Windows 11", ["10.0.8.41", "fd00:8::41"], "running", { serial: false, memoryMb: 16384, diskMb: 128 * 1024 }),
+                    vm("203", "freebsd-fw", "Other", [], "running", { serial: false, agent: false, agentAnswers: null, memoryMb: 2048, diskMb: 16 * 1024 }),
+                    vm("205", "k3s-node", "Linux", [], "paused", {}),
+                    vm("210", "staging-db", "Linux", [], "exited", { memoryMb: 8192, diskMb: 256 * 1024 }),
+                  ]
+                : []),
             ],
             defaultProfile: null, checkedAt: Date.now() - 3 * 60_000, loginMissing: null,
             engines: [{
               id: engine, name: "pve-01", kind: "proxmoxLxc", context: null, connection: null, socket: null, rootless: false, machine: false, startWith: null, desktop: false,
               host: "pve", sudo: false, version: "9.3.1", problem: null, running: 5, stopped: 2,
               actions: ["start", "shutdown", "restart", "forceStop"], askedAgain: true, ownUserOnly: true,
-            }],
+            }, ...(machines ? [{
+              id: qm, name: "pve-01", kind: "proxmoxVm", context: null, connection: null, socket: null, rootless: false, machine: false, startWith: null, desktop: false,
+              host: "pve", sudo: false, version: "9.3.1", problem: null, running: 3, stopped: 2,
+              actions: ["start", "shutdown", "restart", "forceStop", "suspend", "resume"], askedAgain: true, ownUserOnly: true, console: true,
+            }] : [])],
             hosts: [{ host: "pve", label: "pve-01", state: "looked", checkedAt: NOW - 15_000, session: true }],
             sweep: null, lookingForContainers: false, containersCheckedAt: NOW - 15_000,
           };
+          // A phone's screen has room for few: two of the containers, and the machines.
+          return scene === "phone-proxmoxVm" ? { ...all, profiles: all.profiles.filter((p) => p.engine === qm || p.id === "ct-101" || p.id === "ct-107") } : all;
         }
         // The shells of this Mac, as Environments finds them (Settings › General › New local terminal).
         const found = (id: string, name: string, program: string, version: string, foundBy: string, firstChoice = false) => ({
@@ -479,6 +507,8 @@ mockIPC(
         if (scene === "timed-access" || scene === "phone-timed-access") {
           return { ...VAULT, hosts: HOSTS.map((host) => host.id === "db" ? { ...host, agentGrant: TIMED_GRANT } : host) };
         }
+        // The Proxmox host itself, where a machine is connected to through it.
+        if (scene === "proxmoxVmSsh") return { ...VAULT, hosts: [...HOSTS, host("pve", "pve-01", "pve-01.northwind.example", { username: "root" })] };
         return scene === "snippetParameters" || scene === "snippetRecipe"
           ? { ...VAULT, snippets: [RECIPE, ...VAULT.snippets] }
           : VAULT;
@@ -1267,6 +1297,23 @@ async function main() {
       await until(() => Boolean(document.querySelector('[data-row="ct-102"]')));
       rowNamed("postgres");
       break;
+    case "proxmoxVm":
+    case "proxmoxVmNoConsole":
+      // Proxmox virtual machines on a host, under its containers: one entered by its serial console; one that has none, and why.
+      await vaultScene("environments");
+      store.setEnvironmentFilter("container");
+      await until(() => Boolean(document.querySelector('[data-row="vm-200"]')));
+      rowNamed(scene === "proxmoxVm" ? "ubuntu-ci" : "freebsd-fw");
+      break;
+    case "proxmoxVmSsh":
+      // A machine without a serial port whose agent told its address: over SSH, through the node.
+      await vaultScene("environments");
+      store.setEnvironmentFilter("container");
+      await until(() => Boolean(document.querySelector('[data-row="vm-201"]')));
+      rowNamed("win11-build");
+      await wait(100);
+      press(t("vms.details.connectSsh"));
+      break;
     case "kubernetes":
     case "kubePod":
     case "kubeForward":
@@ -1385,6 +1432,7 @@ async function main() {
       press(t("files.title"));
       await until(() => document.querySelector("[data-phone-files]")?.textContent?.includes("deploy.sh") ?? false);
       break;
+    case "phone-proxmoxVm":
     case "phone-environments":
     case "phone-environments-ios":
       await wait(100);

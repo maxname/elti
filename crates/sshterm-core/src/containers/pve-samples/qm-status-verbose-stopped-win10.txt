@@ -1,0 +1,13 @@
+cpus: 10
+disk: 0
+maxdisk: 34359738368
+maxmem: 8594128896
+mem: 0
+memhost: 0
+name: win10
+netin: 0
+netout: 0
+qmpstatus: stopped
+status: stopped
+uptime: 0
+vmid: 119

@@ -14,7 +14,7 @@ import { ACCOUNT } from "../../lib/features";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { lockLine } from "../../lib/lock";
 import { HOME, newPane, singlePaneTab, useStore } from "../../lib/store";
-import { SAVED_HOSTS, hostsList, pveList } from "../../test/environments";
+import { SAVED_HOSTS, hostsList, pveList, vmList } from "../../test/environments";
 import { KeysView } from "../KeysView";
 import { PhoneEnvironments } from "./PhoneEnvironments";
 import { PhoneHosts, hostGroups } from "./PhoneHosts";
@@ -404,7 +404,7 @@ describe("environments on Android", () => {
     expect(look).toHaveBeenLastCalledWith("h-nas");
     // Neither engine there: said, with Look Again.
     const pi = within(screen.getByRole("group", { name: "pi-hole" }));
-    expect(pi.getByText(/No Docker, Podman or Proxmox LXC/)).toBeInTheDocument();
+    expect(pi.getByText(/No Docker, Podman or Proxmox is installed/)).toBeInTheDocument();
     expect(pi.getByRole("button", { name: "Look Again" })).toBeInTheDocument();
     // One's own profile last.
     const groups = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
@@ -450,6 +450,50 @@ describe("Proxmox LXC on a phone", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Force Stop" }));
     await act(async () => {});
     expect(action).toHaveBeenLastCalledWith("ct-web", "forceStop");
+  });
+});
+
+describe("Proxmox virtual machines on a phone", () => {
+  it("lists a host's machines, opens one by its console, explains one that has none, and asks before a stop by force", async () => {
+    const all = vmList();
+    const list: EnvironmentList = { ...all, profiles: all.profiles.filter((p) => p.group === "container") };
+    vi.spyOn(api, "environments").mockResolvedValue(list);
+    const action = vi.spyOn(api, "containerAction").mockResolvedValue();
+    const openEnvironment = vi.fn();
+    useStore.setState({ environments: list, openEnvironment, info: info("ios"), vault: { ...EMPTY, hosts: [host("pve", { id: "h-pve" })] } });
+    render(<PhoneEnvironments />);
+    // Two groups under the one host: its containers, and its machines.
+    const groups = screen.getAllByRole("group", { name: "pve" });
+    expect(groups).toHaveLength(2);
+    const vms = within(groups[1]);
+    expect(vms.getByText("Proxmox VM")).toBeInTheDocument();
+    expect(vms.getByText("Linux · 10.0.0.20")).toBeInTheDocument();
+    expect(vms.getByText("Windows 11 · 10.0.0.21 · no console")).toBeInTheDocument();
+    expect(vms.getByText("Paused")).toBeInTheDocument();
+    fireEvent.click(vms.getByRole("button", { name: "Open ubuntu" }));
+    expect(openEnvironment).toHaveBeenCalledWith("vm-ubuntu");
+    // No serial port and no address: why, and how to get one; nothing opens.
+    fireEvent.click(vms.getByRole("button", { name: "Open legacy" }));
+    const none = within(screen.getByRole("dialog", { name: "legacy has no console to open" }));
+    expect(none.getByText("qm set 202 -serial0 socket")).toBeInTheDocument();
+    fireEvent.click(none.getByRole("button", { name: /Cancel/ }));
+    // No port, but an address: over SSH through the node.
+    fireEvent.click(vms.getByRole("button", { name: "Open win11" }));
+    const ssh = within(screen.getByRole("dialog", { name: "Connect to win11 over SSH" }));
+    fireEvent.click(ssh.getByRole("button", { name: /Cancel/ }));
+    expect(openEnvironment).toHaveBeenCalledTimes(1);
+    // The details: what a machine offers, and the question before a stop by force.
+    fireEvent.click(vms.getByRole("button", { name: "Details of ubuntu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    await act(async () => {});
+    expect(action).toHaveBeenCalledWith("vm-ubuntu", "suspend");
+    fireEvent.click(screen.getByRole("button", { name: "Force Stop…" }));
+    const sheet = screen.getByRole("dialog", { name: "Stop ubuntu without shutting it down?" });
+    expect(within(sheet).getByText(/what the guest had not written to disk is lost/)).toBeInTheDocument();
+    expect(action).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Force Stop" }));
+    await act(async () => {});
+    expect(action).toHaveBeenLastCalledWith("vm-ubuntu", "forceStop");
   });
 });
 

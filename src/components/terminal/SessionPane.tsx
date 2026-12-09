@@ -437,13 +437,16 @@ export function SessionPane({
 function containerEnd(error: CoreError | null): { title: string; why: string | null; note: string; start: boolean; reopen?: boolean } | null {
   if (!error) return null;
   const name = error.args.name ?? "";
+  // A virtual machine (Proxmox VM): its console ended, and it is called what it is.
+  const vm = error.args.kind === "vm";
   if (error.code === "containerStopped") {
     const at = Number(error.args.at);
     const why = error.args.why;
+    const time = clock(Number.isFinite(at) && at > 0 ? at : Date.now());
     return {
-      title: t("terminal.container.stoppedTitle", { name, time: clock(Number.isFinite(at) && at > 0 ? at : Date.now()) }),
+      title: vm ? t("terminal.vm.stoppedTitle", { name, time }) : t("terminal.container.stoppedTitle", { name, time }),
       why: why && error.args.code ? t(`terminal.container.why.${why}` as "terminal.container.why.failed", { code: error.args.code }) : null,
-      note: t("terminal.container.stoppedNote"),
+      note: vm ? t("terminal.vm.stoppedNote") : t("terminal.container.stoppedNote"),
       start: true,
     };
   }
@@ -462,7 +465,12 @@ function containerEnd(error: CoreError | null): { title: string; why: string | n
     };
   }
   if (error.code === "containerRemoved" || error.code === "containerGone") {
-    return { title: t("terminal.container.removedTitle", { name }), why: null, note: t("terminal.container.removedNote"), start: false };
+    return {
+      title: vm ? t("terminal.vm.removedTitle", { name }) : t("terminal.container.removedTitle", { name }),
+      why: null,
+      note: vm ? t("terminal.vm.removedNote") : t("terminal.container.removedNote"),
+      start: false,
+    };
   }
   return null;
 }

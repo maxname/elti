@@ -36,7 +36,7 @@ description: "Elti 中的主机包含哪些内容、如何登录，以及跳板�
 | AI 智能体 | **将此主机共享给智能体** 允许 `elti` 命令及其 MCP 服务器使用此主机。默认关闭。参见 [elti 命令与 MCP](/zh/docs/cli/)。 |
 | SSH 代理 | 在**代理套接字**中为此主机指定本地 SSH 代理。**将我的 SSH 代理转发到此主机**：连接期间，主机上的程序可以用你的密钥登录其他服务器，拥有该主机 root 权限的任何人也可以。默认关闭；“设置 › 连接”可以对所有主机关闭此项。 |
 | 会话 | **普通 shell**，或能在断线后保留的会话：主机上的 **tmux** 或 **screen**、**Mosh** 或 **Eternal Terminal**。参见[持久会话](/zh/docs/terminal/#持久会话)。 |
-| 容器 | **使用 sudo -n 运行 docker、podman 和 pct**：适用于主机上不在 `docker` 组中（或在 Proxmox 主机上不是 root）、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。默认关闭。参见[你的主机上的容器](/zh/docs/environments/#你的主机上的容器)。 |
+| 容器 | **使用 sudo -n 运行 docker、podman、pct 和 qm**：适用于主机上不在 `docker` 组中（或在 Proxmox 主机上不是 root）、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。默认关闭。参见[你的主机上的容器](/zh/docs/environments/#你的主机上的容器)。 |
 | Shell | **Shell 集成**：主机上的 bash、zsh 和 fish 会将文件夹、命令和 Git 分支告知 Elti，用于标签页名称。主机上的任何内容都不会被更改。默认开启；“设置 › 终端”可以对所有主机关闭此项。参见[标签页的名称](/zh/docs/terminal/#标签页的名称)。 |
 | 日志 | **记录命令日志**：主机上运行的每条命令都会连同开始和结束时间、退出码和文件夹一起保存，来自 Shell 的钩子，绝不来自你的输入。默认关闭；需要 Shell 集成。参见[命令日志](/zh/docs/terminal/#命令日志)。 |
 

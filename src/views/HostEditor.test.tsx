@@ -563,7 +563,7 @@ describe("sudo for containers", () => {
   it("is off until turned on for the host, says who it is for, and is saved", async () => {
     open(BASTION);
     expandAdvanced();
-    const sudo = screen.getByRole("checkbox", { name: "Run docker, podman and pct with sudo -n" });
+    const sudo = screen.getByRole("checkbox", { name: "Run docker, podman, pct and qm with sudo -n" });
     expect(sudo).not.toBeChecked();
     expect(screen.getByText(/For a user on bastion who is not in the docker group/)).toBeInTheDocument();
     fireEvent.click(sudo);
@@ -574,7 +574,7 @@ describe("sudo for containers", () => {
   it("shows what the host has", () => {
     open({ ...BASTION, containersSudo: true });
     expandAdvanced();
-    expect(screen.getByRole("checkbox", { name: "Run docker, podman and pct with sudo -n" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Run docker, podman, pct and qm with sudo -n" })).toBeChecked();
   });
 });
 

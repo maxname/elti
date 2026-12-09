@@ -217,10 +217,28 @@ export interface Container {
   addresses?: string[];
   /** What holds it locked (Proxmox: `backup`, `migrate`, `snapshot`, …): nothing can be done to it until that is over. */
   lock?: string | null;
+  /** What only a virtual machine has (Proxmox VM); absent or `null` for a container. */
+  vm?: Machine | null;
+}
+
+/** What is known of a virtual machine besides what any container has (`sshterm_core::containers::Machine`). */
+export interface Machine {
+  /** Its config was read: without that, `serial`, `agent` and `template` say nothing. */
+  configKnown: boolean;
+  /** It has a serial port that is a socket: its console opens in a terminal. */
+  serial: boolean;
+  /** The guest agent is turned on in its config. */
+  agent: boolean;
+  /** Whether the agent answered when last asked for the addresses; `null`: not asked. */
+  agentAnswers: boolean | null;
+  template: boolean;
+  /** Its memory and its boot disk, in MiB. */
+  memoryMb: number | null;
+  diskMb: number | null;
 }
 
 /** Something to do to a container from its list (`sshterm_core::containers::ContainerAction`). Which of them an engine offers is in `ContainerEngine.actions`. */
-export type ContainerAction = "start" | "shutdown" | "restart" | "forceStop";
+export type ContainerAction = "start" | "shutdown" | "restart" | "forceStop" | "suspend" | "resume";
 
 /** Which shell a container profile opens. */
 export type ContainerShell = { kind: "bashThenSh" } | { kind: "sh" } | { kind: "other"; command: string };
@@ -245,8 +263,8 @@ export type EngineAction = { kind: "openDockerDesktop" } | { kind: "tryAgain" } 
 export interface ContainerEngine {
   /** `docker:desktop-linux`, `podman:rootless`. */
   id: string;
-  kind: "docker" | "podman" | "proxmoxLxc";
-  /** "Docker Desktop", "colima", "Docker", "Podman", "Proxmox LXC". */
+  kind: "docker" | "podman" | "proxmoxLxc" | "proxmoxVm";
+  /** "Docker Desktop", "colima", "Docker", "Podman", "Proxmox LXC", "Proxmox VM". */
   name: string;
   context: string | null;
   connection: string | null;
@@ -270,6 +288,8 @@ export interface ContainerEngine {
   askedAgain?: boolean;
   /** A shell in its containers runs as the container's own user only (Proxmox LXC: root). */
   ownUserOnly?: boolean;
+  /** What opens in one of its containers is its console, not a shell run in it (a Proxmox VM's serial console): no shell, user or folder to choose. */
+  console?: boolean;
 }
 
 /** Where a saved host stands for containers (`sshterm_core::containers::hosts::HostState`). */

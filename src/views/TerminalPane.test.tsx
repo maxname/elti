@@ -739,6 +739,19 @@ describe("a shell in a container", () => {
     expect(screen.queryByText(/stopped at 14:02:11\./)).toBeNull();
   });
 
+  it("calls a virtual machine what it is when it stopped under its console, and says how to leave the console", async () => {
+    await openBox();
+    act(() => local!.onmessage({ type: "note", note: { code: "vmConsoleNote", args: { name: "ubuntu" }, message: "console" } }));
+    expect(fake.written.join("")).toContain("Ctrl+O leaves the console; everything else you type goes to the guest.");
+    const at = new Date(2026, 11, 4, 14, 2, 11).getTime();
+    act(() => local!.onmessage({ type: "closed", exitCode: 0, error: { code: "containerStopped", args: { name: "ubuntu", at: String(at), kind: "vm" }, message: "stopped" } }));
+    expect(fake.written.at(-1)).toMatch(/^\r\n.*The virtual machine stopped at 14:02:11\..*\r\n$/);
+    const banner = screen.getByText("The virtual machine ubuntu stopped at 14:02:11.").closest("[role=status]") as HTMLElement;
+    expect(banner).toHaveTextContent("Elti does not start virtual machines by itself.");
+    expect(banner).not.toHaveTextContent(/container/i);
+    expect(within(banner).getByRole("button", { name: "Start and Reopen" })).toBeInTheDocument();
+  });
+
   it("does not call the container removed when its engine stopped answering, and Reopen opens it again", async () => {
     await openBox();
     act(() =>

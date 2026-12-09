@@ -6,7 +6,8 @@
 //! [`super::hosts`] knows nothing of any engine in particular: it runs what
 //! a description gives over SSH, and hands back what the host printed.
 //! Docker and Podman are one description ([`Oci`]), Proxmox LXC another
-//! ([`super::pct::Pct`]). The next one (Incus: `incus list`, `incus exec`)
+//! ([`super::pct::Pct`]), the virtual machines of Proxmox a third
+//! ([`super::qm::Qm`]). The next one (Incus: `incus list`, `incus exec`)
 //! is one more `impl HostEngine`, a line in [`ALL`], an [`EngineKind`] and
 //! its name in the UI.
 //!
@@ -21,6 +22,7 @@ use super::{
     Container, ContainerAction, EngineKind, EngineSpec, Failure, Inspected,
     KILLED_WITH_ITS_CONTAINER, Listing, Problem, STOP_TOLD_WITHIN,
 };
+use crate::error::Described;
 use crate::model::Host;
 
 /// What a host printed between `@elti` lines: each such line begins a part
@@ -108,10 +110,80 @@ pub(crate) trait HostEngine: Send + Sync {
     /// terminal. `user` and `cwd` empty leave the container's own.
     fn shell_words(&self, container: &str, user: &str, cwd: &str, shell: &[String]) -> Vec<String>;
 
+    /// What a terminal on the host runs for [`HostEngine::shell_words`]:
+    /// the program (`run`) and the words, each quoted for `sh`.
+    fn shell_script(
+        &self,
+        run: &str,
+        container: &str,
+        user: &str,
+        cwd: &str,
+        shell: &[String],
+    ) -> String {
+        let words = self.shell_words(container, user, cwd, shell);
+        let args = words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
+        format!("exec {run} {args}")
+    }
+
     /// Whether a shell in a container can run as another user than the
     /// container's own.
     fn takes_user(&self) -> bool {
         true
+    }
+
+    /// What opens is the console of the thing itself, not a shell run in
+    /// it: no shell, user or folder is chosen.
+    fn console(&self) -> bool {
+        false
+    }
+
+    /// Why what [`HostEngine::shell_script`] ran ended with `code`, where
+    /// the engine's own script ended it to say something (`name`: what the
+    /// container is called). `None`: it ended by itself.
+    fn shell_refused(
+        &self,
+        _code: Option<u32>,
+        _name: &str,
+        _container: &str,
+    ) -> Option<Described> {
+        None
+    }
+
+    /// How the end of a container under its shell is said for this engine
+    /// ([`super::stopped_under`]).
+    fn told(&self, ended: Described) -> Described {
+        ended
+    }
+
+    /// What is asked of the host after its list is on the screen, for what
+    /// takes too long to hold the list up (a virtual machine's addresses,
+    /// asked of its guest agent): a script whose parts
+    /// [`HostEngine::read_after`] reads. `containers`: as just listed.
+    /// `asked`: the user asked for this look. `None`: nothing to ask.
+    fn after_script(&self, _run: &str, _containers: &[Container], _asked: bool) -> Option<String> {
+        None
+    }
+
+    /// Puts what [`HostEngine::after_script`] printed into `containers`
+    /// (those of this engine, as they are now). True when any changed.
+    fn read_after(&self, _said: &Said, _containers: &mut [Container]) -> bool {
+        false
+    }
+
+    /// How long a shutdown gives the container, in seconds.
+    fn shutdown_seconds(&self) -> u64 {
+        super::pct::SHUTDOWN_SECONDS
+    }
+
+    /// A shutdown that failed after at least this long ran out of its
+    /// time; one that failed sooner was refused, and says why itself.
+    fn shutdown_waited(&self) -> Duration {
+        super::pct::SHUTDOWN_WAITED
+    }
+
+    /// The code of the error for one that still runs after that time.
+    fn still_running(&self) -> &'static str {
+        "containerStillRunning"
     }
 
     /// What tells of every change to its containers until the session
@@ -171,6 +243,7 @@ pub(crate) static ALL: &[&dyn HostEngine] = &[
     &Oci(EngineKind::Docker),
     &Oci(EngineKind::Podman),
     &super::pct::Pct,
+    &super::qm::Qm,
 ];
 
 /// The description of `kind`.

@@ -571,7 +571,15 @@
     "containerLocked": "{{name}} is locked by Proxmox ({{lock}}). Wait until that is over, then try again.",
     "containerStillRunning": "{{name}} did not shut down within {{seconds}} seconds and still runs. Force Stop ends it at once.",
     "containerLockedNote": "{{name}} is locked by Proxmox just now ({{lock}})",
-    "hostNeedsRoot": "Proxmox on {{host}} answers only to root, and {{user}} is not root"
+    "hostNeedsRoot": "Proxmox on {{host}} answers only to root, and {{user}} is not root",
+    "containerSuspendFailed": "{{name}} could not be suspended: {{reason}}",
+    "containerSuspendTimeout": "{{name}} was not suspended in time",
+    "containerResumeFailed": "{{name}} could not be resumed: {{reason}}",
+    "containerResumeTimeout": "{{name}} was not resumed in time",
+    "vmStillRunning": "{{name}} did not shut down within {{seconds}} seconds and still runs: the guest did not react to the request.",
+    "vmConsoleBusy": "the serial console of {{name}} is open already, in another tab or by someone on the Proxmox node. Only one can be open at a time: close that one, then try again.",
+    "vmNoSerial": "{{name}} has no serial port, so there is no console to open. On the Proxmox node run {{command}}, restart the machine, and turn on a getty in the guest.",
+    "vmConsoleNote": "the serial console of {{name}}: Ctrl+O leaves it"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -635,7 +643,9 @@
     "seconds": "{{count}} s",
     "minutes": "{{count}} min",
     "hours": "{{count}} h",
-    "days": "{{count}} d"
+    "days": "{{count}} d",
+    "mib": "{{value}} MiB",
+    "gib": "{{value}} GiB"
   },
   "when": {
     "justNow": "Just now",
@@ -1377,7 +1387,7 @@
       "notHere": "{{tool}} runs only in Elti on a computer: on this phone a terminal on this host does not open."
     },
     "containers": "Containers",
-    "containersSudo": "Run docker, podman and pct with sudo -n",
+    "containersSudo": "Run docker, podman, pct and qm with sudo -n",
     "containersSudoHint": "For a user on {{host}} who is not in the docker group but may use sudo without a password. Elti never types a password for sudo.",
     "thisHost": "this host",
     "shellIntegration": "Shell",
@@ -2540,7 +2550,8 @@
       "reconnected": "Reconnected at {{time}}.",
       "restarted": "Restarted at {{time}}.",
       "containerStopped": "The container stopped at {{time}} (exit code {{code}}).",
-      "containerStoppedNoCode": "The container stopped at {{time}}."
+      "containerStoppedNoCode": "The container stopped at {{time}}.",
+      "vmStopped": "The virtual machine stopped at {{time}}."
     },
     "noReply": "No reply for {{after}}",
     "latency": "How long the server takes to answer",
@@ -2579,7 +2590,8 @@
     "onPhone": "this phone",
     "notes": {
       "noBash": "bash is not in this container, so Elti opened sh.",
-      "shellIntegrationDidNotStart": "Shell integration did not start on this host. Reconnect to open the plain shell."
+      "shellIntegrationDidNotStart": "Shell integration did not start on this host. Reconnect to open the plain shell.",
+      "vmConsoleNote": "Serial console of this virtual machine. Press Return if nothing shows. Ctrl+O leaves the console; everything else you type goes to the guest."
     },
     "container": {
       "stoppedTitle": "The container {{name}} stopped at {{time}}.",
@@ -2644,6 +2656,12 @@
         "persistent": "Commands are not journaled on a host with a persistent session: Elti's shell hooks do not run in tmux, screen, Mosh or Eternal Terminal."
       },
       "truncated": "Only the start of this long command was kept: it cannot be run again."
+    },
+    "vm": {
+      "stoppedTitle": "The virtual machine {{name}} stopped at {{time}}.",
+      "stoppedNote": "Its console ended with it. Elti does not start virtual machines by itself.",
+      "removedTitle": "The virtual machine {{name}} was removed.",
+      "removedNote": "Its console went with it."
     }
   },
   "connect": {
@@ -3331,17 +3349,23 @@
         "start": "Starting…",
         "shutdown": "Shutting down…",
         "restart": "Restarting…",
-        "forceStop": "Stopping…"
+        "forceStop": "Stopping…",
+        "suspend": "Suspending…",
+        "resume": "Resuming…"
       },
       "done": {
         "start": "{{name}} started",
         "shutdown": "{{name}} shut down",
         "restart": "{{name}} restarted",
-        "forceStop": "{{name}} stopped"
+        "forceStop": "{{name}} stopped",
+        "suspend": "{{name}} suspended",
+        "resume": "{{name}} resumed"
       },
       "forceTitle": "Stop {{name}} without shutting it down?",
       "forceText": "Its processes are ended at once, as if the power were cut: what they had not saved is lost. Shut Down asks the container to stop by itself first.",
-      "forceConfirm": "Force Stop"
+      "forceConfirm": "Force Stop",
+      "suspend": "Suspend",
+      "resume": "Resume"
     },
     "noBash": "no bash",
     "where": {
@@ -3515,7 +3539,7 @@
       "lookOnHosts": "Look on Hosts…",
       "sweeping": "Looking on hosts: {{done}} of {{total}}",
       "looking": "Looking for containers on {{host}}…",
-      "noEngine": "No Docker, Podman or Proxmox LXC is installed on {{host}}.",
+      "noEngine": "No Docker, Podman or Proxmox is installed on {{host}}.",
       "noEngineText": "Elti will not look there again until you ask.",
       "lookAgain": "Look Again",
       "failed": "Elti could not look on {{host}}.",
@@ -3772,5 +3796,66 @@
     "folder": "Folder {{name}}",
     "selection_one": "{{count}} selected item",
     "selection_other": "{{count}} selected items"
+  },
+  "vms": {
+    "consoleShort": "serial console",
+    "noConsoleShort": "no console",
+    "columns": {
+      "console": "Console",
+      "shellOrConsole": "Shell / Console"
+    },
+    "details": {
+      "machine": "Virtual Machine",
+      "openConsole": "Open Console",
+      "memory": "Memory",
+      "disk": "Boot disk",
+      "agent": "Guest agent",
+      "agentOff": "Off",
+      "agentOn": "On",
+      "agentAnswers": "On, answers",
+      "agentSilent": "On, does not answer",
+      "template": "A template: Proxmox makes machines of it and does not start it.",
+      "console": "Console",
+      "serial": "Serial port",
+      "serialYes": "A socket (qm terminal)",
+      "serialNo": "None",
+      "unknown": "Not known",
+      "leave": "Leave with",
+      "consoleHint": "What answers is the guest’s own sign-in on its serial port. Press Return if the tab stays empty. One console can be open to a machine at a time.",
+      "noSerial": "This machine has no serial port, so there is no console to open. Add one on the Proxmox node, restart the machine, and turn on a getty in the guest:",
+      "noSerialSsh": "Its guest agent told its address, so you can connect over SSH through {{host}} instead.",
+      "noAddress": "Its address is not known either: the guest agent is off or does not answer, so Elti cannot offer SSH through the node.",
+      "guide": "How to Turn On the Serial Console",
+      "connectSsh": "Connect over SSH…",
+      "followsId": "virtual machine {{id}}, by its VMID",
+      "keptById": "The profile stays with the VMID: the name you set is kept whatever the machine is renamed to.",
+      "gone": "There is no virtual machine for this profile now: removed since."
+    },
+    "sheet": {
+      "consoleOnly": "A virtual machine opens by its serial console. There is no shell, user or folder to choose: the guest asks who signs in."
+    },
+    "none": {
+      "title": "{{name}} has no console to open",
+      "text": "It has no serial port, and its guest agent told no address to connect to over SSH. Add a serial port on the Proxmox node, restart the machine, and turn on a getty in the guest:"
+    },
+    "ssh": {
+      "title": "Connect to {{name}} over SSH",
+      "address": "Address",
+      "user": "User",
+      "through": "Through",
+      "hint": "Elti saves {{name}} in Hosts with {{node}} as its jump host, then connects. It signs in as any new host does; change the key or password in Hosts.",
+      "saved": "{{host}} is in Hosts already: {{user}}@{{address}}, through {{node}}. Elti connects to it as it is saved.",
+      "connect": "Connect",
+      "userRequired": "Enter the user to sign in as.",
+      "noAddress": "The guest agent told no address to connect to.",
+      "noNode": "The Proxmox host of this machine is no longer in Hosts."
+    },
+    "actions": {
+      "label": "Virtual machine actions",
+      "forceText": "The machine is stopped at once, as if the power were cut: what the guest had not written to disk is lost. Shut Down asks the guest to stop by itself first."
+    },
+    "hosts": {
+      "noMachines": "Proxmox on {{host}} has no virtual machines."
+    }
   }
 }

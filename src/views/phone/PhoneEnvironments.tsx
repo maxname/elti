@@ -23,13 +23,16 @@ import {
   engineOf,
   engineProduct,
   groupProfiles,
+  isVm,
   newTabKeys,
   openCounts,
+  vmEntry,
 } from "../../lib/environments";
 import { errorText } from "../../lib/errors";
 import { allPanes, notifyError, useStore } from "../../lib/store";
 import { ContainerDetails, ProfileDetails, ProfileSheet, change, engineProblem, profileActions, profileMenu } from "../EnvironmentsView";
 import { lifecycleActions, useAskedAgain, useContainerLifecycle } from "../containerLifecycle";
+import { useVmEntry } from "../vmEntry";
 import { PhoneBody, PhoneEmpty, PhoneGroup, PhoneHead, PhoneNav, PhoneNavTitle, PhoneNote, PhoneRow, PhoneSearch, PhoneState, matches, swipeActions } from "./parts";
 
 export function PhoneEnvironments() {
@@ -53,6 +56,8 @@ export function PhoneEnvironments() {
   // An engine without events (Proxmox LXC) is asked again while this is shown.
   useAskedAgain(list);
   const lifecycle = useContainerLifecycle();
+  // A virtual machine opens by its console, over SSH through its node, or says why not.
+  const entry = useVmEntry(list);
 
   const savedHosts = useStore((s) => s.vault.hosts);
   const profiles = useMemo(() => (list?.profiles ?? []).filter((p) => !p.hidden), [list]);
@@ -84,8 +89,8 @@ export function PhoneEnvironments() {
   const menu = useContextMenu();
   const actionsOf = (target: EnvironmentProfile) =>
     profileActions(target, target.id === defaultId, keys, {
-      open: (p) => openEnvironment(p.id),
-      split: (p) => openEnvironment(p.id),
+      open: (p) => entry.open(p),
+      split: (p) => entry.open(p),
       edit: setEditing,
       useForNewTabs: (p) => void change(() => api.profileSetDefault(p.id)),
       hide: (p) => void change(() => api.profileHide(p.id, p.foundKey, !p.hidden)),
@@ -103,7 +108,7 @@ export function PhoneEnvironments() {
         menu.open(
           target.name,
           at,
-          profileMenu(target, actions, lifecycleOf(target)).filter((entry) => entry !== actions.split),
+          profileMenu(target, actions, lifecycleOf(target), entry.actions(target)).filter((item) => item !== actions.split),
         ),
       swipe: {
         name: target.name,
@@ -121,6 +126,7 @@ export function PhoneEnvironments() {
     <>
       {menu.element}
       {lifecycle.element}
+      {entry.element}
       {editing && (
         <ProfileSheet
           profile={editing === "new" ? null : editing}
@@ -159,9 +165,10 @@ export function PhoneEnvironments() {
               engine={engineOf(profile, list)}
               open={counts.get(profile.id) ?? 0}
               lifecycle={lifecycleOf(profile)}
+              entry={entry.actions(profile)}
               busy={lifecycle.busy[profile.id] ?? null}
-              onOpen={() => openEnvironment(profile.id)}
-              onSplit={() => openEnvironment(profile.id)}
+              onOpen={() => entry.open(profile)}
+              onSplit={() => entry.open(profile)}
               onEdit={() => setEditing(profile)}
               onHide={() => void change(() => api.profileHide(profile.id, profile.foundKey, !profile.hidden))}
               onForget={() => setDeleting(profile)}
@@ -243,12 +250,19 @@ export function PhoneEnvironments() {
                     const running = containerRunning(p);
                     const doing = lifecycle.busy[p.id];
                     const current = p.container?.current;
+                    // Held where it is (a suspended machine) is neither running nor stopped.
+                    const state = running ? t("containers.status.runningNow") : current?.state === "paused" ? t("containers.status.paused") : t("containers.details.stopped");
                     return (
                       <PhoneRow
                         key={p.id}
                         lead={<Box size={18} className={running ? "text-ink2" : "text-ink3"} />}
                         title={p.name}
-                        detail={[containerShell(p).shell, current?.image, current?.addresses?.[0]].filter(Boolean).join(" · ")}
+                        detail={
+                          // A machine: its system and address first, as a row has room for little; that it has no console is worth the rest.
+                          isVm(p)
+                            ? [current?.image, current?.addresses?.[0], vmEntry(p) === "ssh" || vmEntry(p) === "none" ? t("vms.noConsoleShort") : null].filter(Boolean).join(" · ")
+                            : [containerShell(p).shell, current?.image, current?.addresses?.[0]].filter(Boolean).join(" · ")
+                        }
                         trail={
                           doing ? (
                             <PhoneState tone="off" hollow>
@@ -258,7 +272,7 @@ export function PhoneEnvironments() {
                             // The state in its own words, and the lock as a mark named for a screen reader: the details say by what.
                             <PhoneState tone="warn">
                               <span className="inline-flex items-center gap-1.5">
-                                {running ? t("containers.status.runningNow") : t("containers.details.stopped")}
+                                {state}
                                 <span role="img" className="flex flex-none" aria-label={t("containers.status.lockedShort", { lock: current.lock })}>
                                   <Lock aria-hidden size={12} />
                                 </span>
@@ -267,14 +281,14 @@ export function PhoneEnvironments() {
                           ) : open > 0 ? (
                             <PhoneState tone="good">{t("environments.tabsOpen", { count: open })}</PhoneState>
                           ) : (
-                            <PhoneState tone={running ? "good" : "off"} hollow={!running}>
-                              {running ? t("containers.status.runningNow") : t("containers.details.stopped")}
+                            <PhoneState tone={running ? "good" : current?.state === "paused" ? "warn" : "off"} hollow={!running}>
+                              {state}
                             </PhoneState>
                           )
                         }
                         dimmed={p.missing || !running}
                         label={t("phone.environmentList.open", { name: p.name })}
-                        onClick={p.missing ? undefined : () => openEnvironment(p.id)}
+                        onClick={p.missing ? undefined : () => entry.open(p)}
                         more={{ label: t("common.detailsOf", { name: p.name }), onClick: () => setShown(p.id) }}
                         {...rowActions(p)}
                       />
@@ -349,7 +363,11 @@ function HostState({ group }: { group: ProfileGroup }) {
         </>
       );
     }
-    return group.profiles.length === 0 ? say(undefined, t("containers.hosts.noContainers", { name: engineProduct(group.engine), host: group.label })) : null;
+    if (group.profiles.length > 0) return null;
+    return say(
+      undefined,
+      group.engine.console ? t("vms.hosts.noMachines", { host: group.label }) : t("containers.hosts.noContainers", { name: engineProduct(group.engine), host: group.label }),
+    );
   }
 
   switch (host.state) {

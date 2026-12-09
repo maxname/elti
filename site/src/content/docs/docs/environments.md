@@ -3,7 +3,7 @@ title: "Environments"
 description: "The shells and containers Elti finds on your computer and your hosts, profiles of your own, the one new tabs open, and how a local tab starts."
 ---
 
-**Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, and the Proxmox LXC containers on those hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
+**Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, and the Proxmox LXC containers and virtual machines on those hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
 
 For table resizing and visibility, see [Columns](/docs/hosts/#columns).
 
@@ -85,7 +85,7 @@ Elti lists the Docker and Podman containers on your saved hosts too: in the whol
 
 - **When:** a host is looked at while a session to it is open. Its containers show up when you connect, and while the session stays open Elti follows its engine's events, as on this computer. **Look on Hosts…** under the list looks at every saved host, four at a time, and says how far it got; **Cancel** stops it. A host not looked at yet has **Look on** *host* in its group.
 - **How:** Elti runs `docker` (or `podman`) on the host over SSH, as a command: what it lists, then `docker inspect` for the details. Nothing is installed there, and the engine's socket is not forwarded.
-- **A host with none** of Docker, Podman and Proxmox LXC says so in its group, and is not looked at again until you click **Look Again**.
+- **A host with none** of Docker, Podman and Proxmox says so in its group, and is not looked at again until you click **Look Again**.
 
 Opening a container on a host opens a new SSH connection to it, with a terminal, and runs `docker exec -it` there. Its profile says the same as one on this computer: shell, user and folder; sh with the yellow line when there is no bash; and when the container stops under the shell, the banner with **Start and Reopen**, which runs `docker start` on the host.
 
@@ -102,12 +102,12 @@ Where your user on a host is not in the `docker` group but may run sudo without 
 
 ### Proxmox LXC
 
-On a Proxmox VE host Elti lists its LXC containers too, in a group of the host with **Proxmox LXC 9.3, over SSH** beside it. Virtual machines are not listed.
+On a Proxmox VE host Elti lists its LXC containers too, in a group of the host with **Proxmox LXC 9.3, over SSH** beside it. Its virtual machines are listed [below](#proxmox-virtual-machines).
 
 - **What is shown:** each container's name, its system (`debian`, `ubuntu`, `alpine`), the address its configuration gives it, and whether it runs. A container that takes its address from DHCP shows the one it has while it runs, when the host tells it; a stopped one shows none. A container with more than one address shows the first and how many more; the inspector has the **VMID** and every address.
 - **How:** one command over SSH reads `pct list` and each container's configuration in a single pass, so a host with dozens of containers is listed as quickly as one with two. Nothing is installed on the host.
 - **Kept up to date by asking:** Proxmox reports no changes by itself. While Environments is on the screen, Elti asks the host again every 15 seconds, over a connection that is open to it anyway (a session or a container's tab), and after every action. With no connection open it asks nothing, until **Look Again**.
-- **Root:** `pct` answers only to root. Connect to the host as root, or tick **Run docker, podman and pct with sudo -n** in the host's settings. Where neither holds, the host's group says so.
+- **Root:** `pct` answers only to root. Connect to the host as root, or tick **Run docker, podman, pct and qm with sudo -n** in the host's settings. Where neither holds, the host's group says so.
 
 ![Proxmox LXC containers on a host, with their system, address and state, and the inspector of one with Start, Shut Down, Restart and Force Stop.](../../../assets/screens/en/proxmox.webp)
 
@@ -126,9 +126,68 @@ While Proxmox holds a container locked (a backup, a snapshot, a migration), its 
 
 Docker and Podman containers on a host have **Start** in the same menu.
 
+### Proxmox virtual machines
+
+The virtual machines of the same host are listed in a group of their own, under its containers, with **Proxmox VM 9.3, over SSH** beside it. They are found in the same look as the containers, and kept up to date the same way.
+
+- **What is shown:** each machine's name, its system as its configuration names it (Linux, Windows 11, Other), whether it runs, is paused or stopped, and in the inspector its **VMID**, memory and boot disk. The **Shell** column says **serial console** or **no console**.
+- **Addresses come from the guest agent only.** Proxmox does not know a machine's address by itself. Where the QEMU guest agent is turned on and the machine runs, Elti asks it after the list is shown, with a few seconds for each machine, so a silent agent never holds the list back. A machine whose agent is off, is not installed or does not answer has no address; that is not an error. The inspector says which: **Off**, **On, answers** or **On, does not answer**. Stopped machines are not asked.
+- **Root:** `qm` answers only to root, as `pct` does: connect as root, or tick **Run docker, podman, pct and qm with sudo -n**.
+
+![Proxmox virtual machines on a host under its LXC containers, with their system, console, address and state, and the inspector of one with its serial console and actions.](../../../assets/screens/en/proxmoxVm.webp)
+
+#### Getting into a machine
+
+A virtual machine has no `exec`: nothing runs a shell inside it from outside. Elti offers what there is, in this order:
+
+1. **The serial console.** A machine with a serial port opens with **Open Console**, which runs `qm terminal <vmid>` on the host. What answers is the guest's own sign-in on that port, so press <kbd>Return</kbd> if the tab stays empty. <kbd>Ctrl</kbd> <kbd>O</kbd> leaves the console, and the tab says so in its first line; everything else you type goes to the guest. Only one console can be open to a machine at a time: where one is open already, in another tab or by someone on the node, Elti says so and opens nothing. The profile has no shell, user or folder to set, because the guest asks who signs in.
+2. **SSH through the node.** Where the agent told an address, **Connect over SSH…** asks for the user and the address to use, saves the machine in **Hosts** with the Proxmox host as its [jump host](/docs/hosts/#jump-hosts), and connects. It signs in as any new host does; the next time, the saved host is used as it is. A machine with no serial port opens this way when you open it.
+3. **Neither.** A machine with no serial port and no known address cannot be entered. Elti says so with the command that adds the port, and nothing fails in a tab.
+
+![The SSH sheet of a virtual machine: the address its agent told, the user, and the Proxmox host it is reached through.](../../../assets/screens/en/proxmoxVmSsh.webp)
+
+Elti does not use `qm guest exec` for a shell: it runs single commands as the agent's user, with no terminal.
+
+<a id="serial-console"></a>
+
+#### How to turn on the serial console in a VM
+
+1. **Add the port on the Proxmox host**, as root (the inspector shows the command with the machine's VMID, to copy):
+
+   ```sh
+   qm set <vmid> -serial0 socket
+   ```
+
+2. **Shut the machine down and start it again.** New hardware appears only on a fresh start of the machine; a reboot from inside the guest is not enough.
+3. **Turn on a sign-in on the port inside the guest.** On Linux with systemd (Debian, Ubuntu, Fedora, Arch):
+
+   ```sh
+   systemctl enable --now serial-getty@ttyS0.service
+   ```
+
+   Many cloud images have it on already. To see the kernel's boot messages on the console too, add `console=ttyS0` to the kernel's command line. Windows has no sign-in on a serial port; use SSH through the node there.
+
+After that **Look Again** shows **serial console** for the machine.
+
+![A virtual machine with no serial port and no known address: the inspector says why nothing opens, with the command that adds the port.](../../../assets/screens/en/proxmoxVmNoConsole.webp)
+
+#### What can be done to a machine
+
+| Action | What it does |
+| --- | --- |
+| **Start** | `qm start`. A template is not started. |
+| **Shut Down** | `qm shutdown`, which asks the guest to stop by itself and waits up to 120 seconds. A guest with no agent and no ACPI support may not react: Elti then says that it still runs, and does nothing more. |
+| **Restart** | `qm reboot`. |
+| **Suspend**, **Resume** | `qm suspend` and `qm resume`: the machine is paused in memory, and goes on from where it was. |
+| **Force Stop…** | `qm stop`, after asking: the machine stops at once, as if the power were cut, and what the guest had not written to disk is lost. Elti never does this by itself. |
+
+A machine that Proxmox holds locked (a backup, a snapshot, a migration) has the lock in its row, as a container does, and refuses actions with that reason. When the machine stops under its console, the tab says so and offers **Start and Reopen**.
+
 ### On iPhone, iPad and Android
 
-On iOS the containers on your saved hosts are all Environments lists: iOS lets no app start a shell on the device itself. On Android they come after the system shell. Everything above works the same on both: a long press on a container opens its menu, with what its engine can do to it.
+On iOS the containers on your saved hosts are all Environments lists: iOS lets no app start a shell on the device itself. On Android they come after the system shell. Everything above works the same on both: a long press on a container or a virtual machine opens its menu, with what its engine can do to it.
+
+![Proxmox containers and virtual machines of a host on an iPhone.](../../../assets/screens/en/phone-proxmoxVm.webp)
 
 ## Hiding and removing
 

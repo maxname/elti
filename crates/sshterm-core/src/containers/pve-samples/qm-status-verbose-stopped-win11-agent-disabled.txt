@@ -1,0 +1,13 @@
+cpus: 8
+disk: 0
+maxdisk: 107374182400
+maxmem: 25769803776
+mem: 0
+memhost: 0
+name: win11
+netin: 0
+netout: 0
+qmpstatus: stopped
+status: stopped
+uptime: 0
+vmid: 113
