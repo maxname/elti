@@ -12,6 +12,7 @@ const STOPPED: &str = include_str!("pve-samples/pct-config-stopped.txt");
 const MULTI_NET: &str = include_str!("pve-samples/pct-config-multi-net-SYNTHETIC.txt");
 const RAW_LXC: &str = include_str!("pve-samples/pct-config-privileged-raw-lxc.txt");
 const LIMITS: &str = include_str!("pve-samples/pct-config-limits.txt");
+const IP_ADDR: &str = include_str!("pve-samples/ip-addr-docker-inside-SYNTHETIC.txt");
 const MISSING: &str = include_str!("pve-samples/pct-status-missing.txt");
 
 /// A line as `pct list` prints it: `"%-10s %-10s %-12s %-20s\n"`.
@@ -150,8 +151,11 @@ fn what_the_host_printed_becomes_containers_followed_by_their_vmid() {
         said.begin(&format!("config {id}"));
         config.lines().for_each(|l| said.line(l));
     }
-    // What lxc-info said of one whose config names no address.
-    said.begin("addresses 100 127.0.0.1 172.17.0.1 10.0.0.77 fe80::1 2001:db8::7");
+    // One on DHCP that runs Docker: what its devices have, asked inside it.
+    said.begin("config 100");
+    said.line("net0: name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:02:02,ip=dhcp,ip6=auto,type=veth");
+    said.begin("addresses 100");
+    IP_ADDR.lines().for_each(|l| said.line(l));
     said.begin("addresses 101");
     let listing = Pct.read_list(&said);
     assert_eq!(listing.version.as_deref(), Some("9.3.1"));
@@ -176,8 +180,35 @@ fn what_the_host_printed_becomes_containers_followed_by_their_vmid() {
     assert!(media.addresses.is_empty());
     assert_eq!(
         by_id("100").addresses,
-        ["172.17.0.1", "10.0.0.77", "2001:db8::7"],
-        "not its loopback or link-local ones"
+        ["192.0.2.202", "2001:db8::202"],
+        "its own device's, not Docker's bridges, its loopback or a link-local one"
+    );
+}
+
+#[test]
+fn a_running_container_shows_the_addresses_of_the_devices_its_config_names() {
+    let now = |config: &str| super::addresses_now(&parse_config(config), IP_ADDR);
+    // DHCP for IPv4 alone: nothing is said of IPv6 it was not asked for.
+    assert_eq!(now("net0: name=eth0,ip=dhcp"), ["192.0.2.202"]);
+    // Two devices, the second first in the file: in the order of net0, net1,
+    // IPv4 before IPv6, a given address beside one asked for.
+    assert_eq!(
+        now("net1: name=eth1,ip=dhcp\nnet0: name=eth0,ip=10.0.0.5/24,ip6=auto"),
+        ["10.0.0.5", "198.51.100.7", "2001:db8::202"]
+    );
+    // A device called otherwise in the config: none of these is its own,
+    // and none is made up.
+    assert!(now("net0: name=lan,ip=dhcp").is_empty());
+    // Nothing came back (no nsenter there, or the container just stopped).
+    let config = parse_config("net0: name=eth0,ip=dhcp,ip6=dhcp");
+    assert!(super::addresses_now(&config, "").is_empty());
+    // A device name with what it is paired with, as some versions print it.
+    assert_eq!(
+        super::addresses_now(
+            &config,
+            "2: eth0@if12    inet 192.0.2.9/24 scope global eth0"
+        ),
+        ["192.0.2.9"]
     );
 }
 
@@ -257,6 +288,17 @@ fn what_pct_complains_of_is_told_apart() {
         Failure::NoAccess
     );
     assert_eq!(Pct.classify("please run as root\n"), Failure::NoAccess);
+    // Anyone but root on PVE 9.3.1 (`pct list` as nobody, exit code 107).
+    assert_eq!(
+        Pct.classify("ipcc_send_rec[1] failed: Transport endpoint is not connected\nipcc_send_rec[2] failed: Transport endpoint is not connected\nipcc_send_rec[3] failed: Transport endpoint is not connected\nUnable to load access control list: Transport endpoint is not connected\n"),
+        Failure::NoAccess
+    );
+    // pmxcfs is down: root gets the same two lines, with why, and is not
+    // told to be root.
+    assert_eq!(
+        Pct.classify("ipcc_send_rec[1] failed: Connection refused\nUnable to load access control list: Connection refused\n"),
+        Failure::NotRunning
+    );
     assert_eq!(
         Pct.classify("ipcc_send_rec[1] failed: Connection refused\n"),
         Failure::NotRunning

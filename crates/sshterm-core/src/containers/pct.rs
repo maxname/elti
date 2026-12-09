@@ -33,6 +33,15 @@ use crate::model::Host;
 /// in seconds: Proxmox's own default, said out loud so that Elti knows it.
 pub const SHUTDOWN_SECONDS: u64 = 60;
 
+/// A shutdown that failed after at least this long ran out of that time;
+/// one that failed sooner was refused, and says why itself. (Short in
+/// tests, where the stand-in for `pct` waits a moment and not a minute.)
+#[cfg(not(test))]
+pub const SHUTDOWN_WAITED: std::time::Duration =
+    std::time::Duration::from_secs(SHUTDOWN_SECONDS - 5);
+#[cfg(test)]
+pub const SHUTDOWN_WAITED: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// How long the configs may be asked for through `pct config`, where
 /// their files cannot be read, in seconds.
 const CONFIGS_WITHIN: u64 = 8;
@@ -59,6 +68,22 @@ pub(crate) struct Config {
     pub lock: Option<String>,
     /// The addresses its network devices are given, IPv4 first.
     pub addresses: Vec<String>,
+    /// Its network devices (`net0`, `net1`, …), in that order.
+    pub nets: Vec<Net>,
+}
+
+/// A network device of a container, as its config has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Net {
+    /// What it is called inside the container (`name=eth0`).
+    pub name: String,
+    /// The address it is given, where the config names one.
+    pub v4: Option<String>,
+    pub v6: Option<String>,
+    /// It gets one by itself (`ip=dhcp`; `ip6=dhcp` or `auto`): only the
+    /// running container knows which.
+    pub asks_v4: bool,
+    pub asks_v6: bool,
 }
 
 /// The columns of `pct list` begin here (`"%-10s %-10s %-12s %-20s\n"`).
@@ -125,7 +150,7 @@ const LOCKS: &[&str] = &[
 /// (`key: value` a line; the file's `#` lines are its description).
 pub(crate) fn parse_config(text: &str) -> Config {
     let mut config = Config::default();
-    let (mut v4, mut v6) = (Vec::new(), Vec::new());
+    let mut nets: Vec<(u32, Net)> = Vec::new();
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -135,22 +160,35 @@ pub(crate) fn parse_config(text: &str) -> Config {
             "hostname" => config.hostname = Some(value.to_owned()).filter(|v| !v.is_empty()),
             "ostype" => config.ostype = Some(value.to_owned()).filter(|v| !v.is_empty()),
             "lock" => config.lock = Some(value.to_owned()).filter(|v| !v.is_empty()),
-            key if key
-                .strip_prefix("net")
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) =>
-            {
+            key => {
+                let Some(number) = key.strip_prefix("net").and_then(|n| n.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                let mut net = Net::default();
                 for field in value.split(',') {
-                    match field.split_once('=') {
-                        Some(("ip", ip)) => v4.extend(given_address(ip)),
-                        Some(("ip6", ip)) => v6.extend(given_address(ip)),
+                    match field.trim().split_once('=') {
+                        Some(("name", name)) => net.name = name.trim().to_owned(),
+                        Some(("ip", ip)) => {
+                            net.v4 = given_address(ip);
+                            net.asks_v4 = ip.trim() == "dhcp";
+                        }
+                        Some(("ip6", ip)) => {
+                            net.v6 = given_address(ip);
+                            net.asks_v6 = matches!(ip.trim(), "dhcp" | "auto");
+                        }
                         _ => {}
                     }
                 }
+                nets.push((number, net));
             }
-            _ => {}
         }
     }
-    config.addresses = v4.into_iter().chain(v6).collect();
+    nets.sort_by_key(|(number, _)| *number);
+    config.nets = nets.into_iter().map(|(_, net)| net).collect();
+    config.addresses = (config.nets.iter().filter_map(|n| n.v4.clone()))
+        .chain(config.nets.iter().filter_map(|n| n.v6.clone()))
+        .collect();
     config
 }
 
@@ -164,23 +202,49 @@ fn given_address(value: &str) -> Option<String> {
         .then(|| address.to_owned())
 }
 
-/// The addresses a running container has now (`lxc-info -iH`), for one
-/// whose config gives it none: IPv4 first, without its own loopback and
-/// link-local ones, a few at most.
-fn live_addresses(words: &str) -> Vec<String> {
-    let found: Vec<std::net::IpAddr> = words
-        .split_whitespace()
-        .filter_map(|word| word.parse().ok())
-        .filter(|ip: &std::net::IpAddr| match ip {
-            std::net::IpAddr::V4(ip) => !ip.is_loopback() && !ip.is_link_local(),
-            std::net::IpAddr::V6(ip) => !ip.is_loopback() && (ip.segments()[0] & 0xffc0) != 0xfe80,
+/// How many addresses of one kind a device shows at most: a device with
+/// IPv6 has its temporary ones beside the one it is known by.
+const LIVE_EACH: usize = 2;
+
+/// The addresses a running container's own devices have now, for those
+/// its config gives none: what `ip -o addr show` says inside its network
+/// namespace (`2: eth0    inet 192.0.2.202/24 … scope global …` a line),
+/// taken only from the devices the config names and only of the kind each
+/// asks for, so the bridges of a Docker that runs in the container
+/// (`docker0`, `br-…`) and its loopback are never among them. IPv4 first,
+/// in the order of `net0`, `net1`, …, beside the addresses the config gives.
+fn addresses_now(config: &Config, live: &str) -> Vec<String> {
+    let found: Vec<(&str, std::net::IpAddr)> = live
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let device = words.nth(1)?.trim_end_matches(':');
+            let device = device.split('@').next().unwrap_or(device);
+            let family = words.next()?;
+            let address = words.next()?.split('/').next()?.parse().ok()?;
+            let global = words.skip_while(|w| *w != "scope").nth(1) == Some("global");
+            (matches!(family, "inet" | "inet6") && global).then_some((device, address))
         })
         .collect();
-    let (v4, v6): (Vec<_>, Vec<_>) = found.into_iter().partition(std::net::IpAddr::is_ipv4);
-    v4.into_iter()
-        .chain(v6)
-        .take(4)
-        .map(|ip| ip.to_string())
+    let of = |net: &Net, v4: bool| -> Vec<String> {
+        let (given, asks) = if v4 {
+            (&net.v4, net.asks_v4)
+        } else {
+            (&net.v6, net.asks_v6)
+        };
+        match given {
+            Some(address) => vec![address.clone()],
+            None if asks && !net.name.is_empty() => found
+                .iter()
+                .filter(|(device, ip)| *device == net.name && ip.is_ipv4() == v4)
+                .take(LIVE_EACH)
+                .map(|(_, ip)| ip.to_string())
+                .collect(),
+            None => Vec::new(),
+        }
+    };
+    (config.nets.iter().flat_map(|net| of(net, true)))
+        .chain(config.nets.iter().flat_map(|net| of(net, false)))
         .collect()
 }
 
@@ -200,10 +264,11 @@ fn container(row: &Row, config: Option<&Config>, live: Option<&str>) -> Containe
         .or_else(|| config.and_then(|c| c.hostname.clone()))
         // As Proxmox names one without a hostname.
         .unwrap_or_else(|| format!("CT{}", row.id));
-    let mut addresses = config.map(|c| c.addresses.clone()).unwrap_or_default();
-    if addresses.is_empty() {
-        addresses = live.map(live_addresses).unwrap_or_default();
-    }
+    let addresses = match (config, live) {
+        (Some(config), Some(live)) => addresses_now(config, live),
+        (Some(config), None) => config.addresses.clone(),
+        _ => Vec::new(),
+    };
     Container {
         id: row.id.clone(),
         name,
@@ -244,8 +309,9 @@ fn details_script(run: &str, known: &str) -> String {
     );
     format!(
         "f=/etc/pve/lxc/$i.conf; if [ -r $f ]; then echo \"@elti config $i\"; {READ_CONFIG}; \
-         if [ \"$st\" = running ] && ! {READ_CONFIG} | grep -q \"^net[0-9]*:.*ip=[0-9]\"; \
-         then echo \"@elti addresses $i\" $(lxc-info -n $i -iH 2>/dev/null); fi; {through_pct}fi"
+         if [ \"$st\" = running ] && {READ_CONFIG} | grep -Eq \"^net[0-9]+:.*ip6?=(dhcp|auto)\"; \
+         then echo \"@elti addresses $i\"; p=$(lxc-info -n $i -pH 2>/dev/null); \
+         case $p in \"\"|*[!0-9]*) ;; *) nsenter -t $p -n ip -o addr show 2>/dev/null ;; esac; fi; {through_pct}fi"
     )
 }
 
@@ -285,10 +351,7 @@ impl HostEngine for Pct {
             .parts("config")
             .map(|(id, text)| (id, parse_config(text)))
             .collect();
-        let live: HashMap<&str, &str> = said
-            .parts("addresses")
-            .filter_map(|(rest, _)| rest.split_once(' '))
-            .collect();
+        let live: HashMap<&str, &str> = said.parts("addresses").collect();
         Listing {
             version: said.part("version").and_then(parse_version),
             containers: parse_list(said.part("list").unwrap_or_default())
@@ -317,7 +380,16 @@ impl HostEngine for Pct {
             return Failure::Locked(lock.to_owned());
         }
         let lower = said.to_lowercase();
-        // pct answers only to root: anyone else cannot read /etc/pve.
+        // The cluster file system is down, and root is told so in the same
+        // two lines anyone else gets ("ipcc_send_rec[1] failed: Connection
+        // refused", "Unable to load access control list: Connection
+        // refused"): looked at before those, or root would be told to be root.
+        if lower.contains("connection refused") {
+            return Failure::NotRunning;
+        }
+        // pct answers only to root: anyone else cannot read /etc/pve
+        // ("ipcc_send_rec[1] failed: Transport endpoint is not connected",
+        // "Unable to load access control list: …", from PVE 9.3.1).
         let root_only = [
             "please run as root",
             "permission denied",
@@ -327,8 +399,8 @@ impl HostEngine for Pct {
         if root_only.iter().any(|said| lower.contains(said)) {
             return Failure::NoAccess;
         }
-        // The cluster file system is down: pct has nothing to read.
-        if lower.contains("connection refused") || lower.contains("ipcc_send_rec") {
+        // The cluster file system did not answer for some other reason.
+        if lower.contains("ipcc_send_rec") {
             return Failure::NotRunning;
         }
         let first = said

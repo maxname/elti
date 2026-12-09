@@ -16,3 +16,5 @@ the widths of the columns and the format are as they were.
   stderr while they end with 0.
 
 `crates/sshterm-core/src/containers/pct_tests.rs` reads them.
+
+`ip-addr-docker-inside-SYNTHETIC.txt` is synthetic too: what `ip -o addr show` prints inside a container that runs Docker (the bridges before its own devices), in the format of iproute2. The case is real: `lxc-info -iH` on such a container gave `172.17.0.1 172.18.0.1 172.19.0.1 192.0.2.202`, its own address last.

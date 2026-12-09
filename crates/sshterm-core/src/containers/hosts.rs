@@ -912,10 +912,12 @@ impl HostContainers {
         let (client, own) = self.reach(spec).await?;
         let command = in_sh(&format!("{} {words}", run_of(spec)));
         let mut said = Vec::new();
+        let began = std::time::Instant::now();
         let ran = exec::run(&client, &command, Some(limit), |_, bytes| {
             said.extend_from_slice(bytes);
         })
         .await;
+        let took = began.elapsed();
         // Whatever came of it, the list says how the container is now: its
         // events would tell only where a session follows them, and an
         // engine without events tells nothing.
@@ -962,10 +964,14 @@ impl HostContainers {
                 [("name", name.to_owned()), ("lock", lock.clone())],
             ));
         }
-        // Asked to shut down, it still runs: it did not within the time
-        // it was given, and only stopping it by force would end it.
+        // Asked to shut down, it still runs after the time it was given:
+        // only stopping it by force would end it. Not what a refusal that
+        // came at once is (sudo, no access, an engine that is down, any
+        // error of the command itself): nothing was waited for then, and
+        // why is said as it is for any other action.
         let runs = matches!(&now, Some(Some(c)) if c.running());
-        if action == ContainerAction::Shutdown && runs {
+        let waited = took >= super::pct::SHUTDOWN_WAITED && matches!(failure, Failure::Failed(_));
+        if action == ContainerAction::Shutdown && runs && waited {
             let seconds = super::pct::SHUTDOWN_SECONDS.to_string();
             return Err(Error::coded(
                 "containerStillRunning",

@@ -301,7 +301,8 @@ exec "$@"
     /// `state/pct-calls`. `state/pct-mode` `nonroot` has it refuse as it
     /// does anyone but root; `state/pct-warning` is written to stderr
     /// beside the list. A locked container refuses every action;
-    /// `state/stubborn-<vmid>` has one not shut down. In a shell by
+    /// `state/stubborn-<vmid>` has one not shut down, after a wait (at
+    /// once when the file says `at-once`). In a shell by
     /// `exec`, `stop` stops the container; `hup-late` hangs the shell up
     /// while `status` still says it runs, once more.
     const FAKE_PCT: &str = r##"#!/bin/sh
@@ -333,7 +334,7 @@ case "$1" in
     case "$1" in
       start) [ "$state" = running ] && { echo "CT $2 already running" >&2; exit 255; }; set_state "$2" running ;;
       shutdown) [ "$state" = running ] || { echo "CT $2 not running" >&2; exit 255; }
-        if [ -f "$d/stubborn-$2" ]; then echo "command 'lxc-stop -n $2 --nokill --timeout 60' failed: exit code 1" >&2; exit 255; fi
+        if [ -f "$d/stubborn-$2" ]; then [ "$(cat "$d/stubborn-$2")" = at-once ] || sleep 2; echo "command 'lxc-stop -n $2 --nokill --timeout 60' failed: exit code 1" >&2; exit 255; fi
         set_state "$2" stopped ;;
       stop) set_state "$2" stopped ;;
       reboot) [ "$state" = running ] || { echo "VM $2 not running" >&2; exit 255; } ;;
@@ -354,7 +355,15 @@ esac
         "#!/bin/sh\necho \"pve-manager/9.3.1/0123456789abcdef (running kernel: 6.14.11-4-pve)\"\n";
 
     /// What a container's own addresses are asked of, as root.
-    const FAKE_LXC_INFO: &str = "#!/bin/sh\necho 127.0.0.1\necho 10.0.0.77\necho fe80::1\n";
+    /// `lxc-info -n <vmid> -pH`: the container's first process.
+    const FAKE_LXC_INFO: &str = "#!/bin/sh\necho 4242\n";
+    /// `nsenter -t 4242 -n ip -o addr show`, in a container that runs
+    /// Docker: its bridges first, its own device after five of them.
+    const FAKE_NSENTER: &str = concat!(
+        "#!/bin/sh\n[ \"$*\" = \"-t 4242 -n ip -o addr show\" ] || exit 1\ncat <<'END'\n",
+        include_str!("pve-samples/ip-addr-docker-inside-SYNTHETIC.txt"),
+        "END\n"
+    );
 
     /// The tools the fakes and the script use.
     const TOOLS: &[&str] = &[
@@ -1288,6 +1297,9 @@ esac
         let lxc_info = bin.dir.join("lxc-info");
         std::fs::write(&lxc_info, FAKE_LXC_INFO).unwrap();
         std::fs::set_permissions(&lxc_info, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let nsenter = bin.dir.join("nsenter");
+        std::fs::write(&nsenter, FAKE_NSENTER).unwrap();
+        std::fs::set_permissions(&nsenter, std::fs::Permissions::from_mode(0o755)).unwrap();
         bin.ct("100", "running", "", "web", "");
         bin.ct("101", "running", "", "dhcp", "");
         bin.ct("102", "stopped", "", "off", "");
@@ -1322,8 +1334,9 @@ esac
         // The config, not a snapshot of it, and not its description.
         assert_eq!(by_id("100").image, "debian");
         assert_eq!(by_id("100").addresses, ["192.0.2.10"]);
-        // A running one on DHCP: the address it has now, asked of LXC.
-        assert_eq!(by_id("101").addresses, ["10.0.0.77"]);
+        // A running one on DHCP, with Docker inside: the address its own
+        // device has now, not the first of Docker's bridges.
+        assert_eq!(by_id("101").addresses, ["192.0.2.202"]);
         // A stopped one has none.
         assert!(by_id("102").addresses.is_empty());
         assert_eq!(by_id("102").image, "alpine");
@@ -1498,6 +1511,28 @@ esac
             .describe();
         assert_eq!(error.code, "containerStillRunning");
         assert_eq!(error.args["seconds"], "60");
+        assert!(running(&s, "100"));
+        // A shutdown that fails at once was not waited for: why it failed
+        // is said, not that the time ran out.
+        s.bin.set("stubborn-100", "at-once");
+        let error = s
+            .hosts
+            .act(&spec, "100", "web", ContainerAction::Shutdown)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerShutdownFailed");
+        assert!(error.args["reason"].contains("lxc-stop"), "{error:?}");
+        // Nor is a refusal: pct that answers only to root.
+        s.bin.set("pct-mode", "nonroot");
+        let error = s
+            .hosts
+            .act(&spec, "100", "web", ContainerAction::Shutdown)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerShutdownFailed");
+        s.bin.set("pct-mode", "");
         assert!(running(&s, "100"));
         // Only by force, which is asked for by itself.
         assert_eq!(s.bin.pct_calls("stop 100"), 0);
