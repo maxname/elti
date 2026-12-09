@@ -2,6 +2,16 @@
 
 What changed in each version of Elti. `release.yml` puts the section of the version being released at the top of its GitHub release, and a tag whose version has no section here is not released.
 
+## 0.3.1
+
+Host Sources
+
+- A Proxmox VE source asks for its token as Proxmox VE shows it, in two fields: Token ID (`user@realm!name`) and Secret, with where to find them. A whole token pasted into either field is taken apart. A token that is not a whole one, such as the secret alone, is refused before anything is sent, with what it lacks. Saved sources work as before, and the list names the saved token's ID, never its secret, so the secret alone can be replaced.
+- When Proxmox VE does not accept the token, the message says what to check: how the token ID is written, the whole secret, an expired or deleted token or user, and Privilege Separation.
+- The user's field of a source is labelled SSH user. A Proxmox VE user typed there, such as `root@pam`, is pointed to the token ID.
+- A guest whose address cannot be read (a guest agent that does not answer, a guest the token may not read, a timeout, no address) is skipped and named, instead of failing the check of the whole source. The check, the preview and the source's last check say how many were skipped and why. A host already imported from a skipped guest stays and is not treated as missing.
+- Hetzner Cloud and DigitalOcean say under the token field which token is needed and where to make it, and AWS says that it takes the name of a profile, not an access key.
+
 ## 0.3.0
 
 Hosts
