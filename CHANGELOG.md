@@ -2,6 +2,18 @@
 
 What changed in each version of Elti. `release.yml` puts the section of the version being released at the top of its GitHub release, and a tag whose version has no section here is not released.
 
+## 0.4.0
+
+Environments
+
+- Proxmox LXC containers on saved hosts: a Proxmox VE host lists its LXC containers in Environments next to Docker and Podman, with each container's name, system, address and state. The inspector has the VMID and every address. Nothing is installed on the host, and virtual machines are not listed.
+- A container opens in a tab, with `pct exec` on the host, so the profile's shell and starting folder apply, and tabs, splits, snippets and session recording work as in any other tab. The profile follows the container's VMID and keeps its name, shell and folder when the container is renamed. When the container stops under the shell, the tab offers Start and Reopen.
+- Start, Shut Down, Restart and Force Stop… in a container's context menu, its inspector and the phone's long press. Shut Down waits up to 60 seconds and says so when the container still runs. Force Stop asks first, and Elti never does it by itself.
+- A container that Proxmox holds locked (a backup, a snapshot, a migration) has a lock after its state, the inspector says what holds it, and an action on it is refused with that reason.
+- The list is asked again every 15 seconds while Environments is on the screen and a connection to the host is open, and after every action. With no connection open nothing is asked until Look Again.
+- `pct` answers only to root: connect to the host as root, or let Elti run it with `sudo -n` in the host's settings. Where neither holds, the host's group says so.
+- Docker and Podman containers on a host have Start in the same menu.
+
 ## 0.3.1
 
 Host Sources
