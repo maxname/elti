@@ -561,7 +561,17 @@
     "teamSsoUnavailable": "Work sign-in is unavailable for this workspace.",
     "teamRecordInUse": "A shared host uses this item. Remove or update that host first.",
     "teamWorkspaceMissing": "This workspace is no longer available to your account.",
-    "teamReauthRequired": "Sign in again before linking your work account."
+    "teamReauthRequired": "Sign in again before linking your work account.",
+    "containerShutdownFailed": "{{name}} did not shut down: {{reason}}",
+    "containerShutdownTimeout": "{{name}} did not shut down in time",
+    "containerRestartFailed": "{{name}} did not restart: {{reason}}",
+    "containerRestartTimeout": "{{name}} did not restart in time",
+    "containerStopFailed": "{{name}} could not be stopped: {{reason}}",
+    "containerStopTimeout": "{{name}} did not stop in time",
+    "containerLocked": "{{name}} is locked by Proxmox ({{lock}}). Wait until that is over, then try again.",
+    "containerStillRunning": "{{name}} did not shut down within {{seconds}} seconds and still runs. Force Stop ends it at once.",
+    "containerLockedNote": "{{name}} is locked by Proxmox just now ({{lock}})",
+    "hostNeedsRoot": "Proxmox on {{host}} answers only to root, and {{user}} is not root"
   },
   "errorActions": {
     "tryAgain": "Try Again",
@@ -1367,7 +1377,7 @@
       "notHere": "{{tool}} runs only in Elti on a computer: on this phone a terminal on this host does not open."
     },
     "containers": "Containers",
-    "containersSudo": "Run docker and podman with sudo -n",
+    "containersSudo": "Run docker, podman and pct with sudo -n",
     "containersSudoHint": "For a user on {{host}} who is not in the docker group but may use sudo without a password. Elti never types a password for sudo.",
     "thisHost": "this host",
     "shellIntegration": "Shell",
@@ -3289,7 +3299,11 @@
       "image": "Image",
       "shell": "Shell",
       "ports": "Ports",
-      "status": "Status"
+      "status": "Status",
+      "system": "System",
+      "address": "Address",
+      "imageOrSystem": "Image / System",
+      "portsOrAddress": "Ports / Address"
     },
     "status": {
       "running": "Running, {{span}}",
@@ -3302,7 +3316,32 @@
       "dead": "Dead",
       "removing": "Being removed",
       "gone": "Not there",
-      "unknown": "–"
+      "unknown": "–",
+      "stopped": "Stopped",
+      "locked": "{{status}}, locked ({{lock}})",
+      "lockedShort": "Locked ({{lock}})"
+    },
+    "actions": {
+      "label": "Container actions",
+      "start": "Start",
+      "shutdown": "Shut Down",
+      "restart": "Restart",
+      "forceStop": "Force Stop…",
+      "busy": {
+        "start": "Starting…",
+        "shutdown": "Shutting down…",
+        "restart": "Restarting…",
+        "forceStop": "Stopping…"
+      },
+      "done": {
+        "start": "{{name}} started",
+        "shutdown": "{{name}} shut down",
+        "restart": "{{name}} restarted",
+        "forceStop": "{{name}} stopped"
+      },
+      "forceTitle": "Stop {{name}} without shutting it down?",
+      "forceText": "Its processes are ended at once, as if the power were cut: what they had not saved is lost. Shut Down asks the container to stop by itself first.",
+      "forceConfirm": "Force Stop"
     },
     "noBash": "no bash",
     "where": {
@@ -3354,7 +3393,11 @@
       },
       "hostSudoRefused": {
         "title": "sudo -n on {{host}} asks {{user}} for a password.",
-        "text": "Elti only runs sudo where it asks for none: allow docker for {{user}} without a password in sudoers, or turn sudo off in the settings of {{host}}."
+        "text": "Elti only runs sudo where it asks for none: allow {{user}} to run {{name}} without a password in sudoers, or turn sudo off in the settings of {{host}}."
+      },
+      "hostNeedsRoot": {
+        "title": "Proxmox on {{host}} answers only to root.",
+        "text": "{{user}} is not root there. Connect to this host as root, or let Elti use sudo -n on it, in its settings."
       }
     },
     "short": {
@@ -3368,7 +3411,8 @@
       "engineSudoRefused": "sudo refused on {{name}}",
       "hostNoAccessGroup": "No access to Docker",
       "hostEngineNotRunning": "Docker is not running",
-      "hostSudoRefused": "sudo asks for a password"
+      "hostSudoRefused": "sudo asks for a password",
+      "hostNeedsRoot": "Proxmox needs root"
     },
     "looking": "Looking for containers…",
     "lookingText": "Docker answers slowly while it starts. Containers show up here as soon as it answers.",
@@ -3425,7 +3469,15 @@
       "gone": "There is no container for this profile now: removed since, or not made yet.",
       "engineDown": "{{name}} is not answering, so whether the container is there is not known.",
       "host": "Host",
-      "hostSudo": "{{host}}, with sudo -n"
+      "hostSudo": "{{host}}, with sudo -n",
+      "vmid": "VMID",
+      "address_one": "Address",
+      "address_other": "Addresses",
+      "locked": "Proxmox holds it locked ({{lock}}). It can be started, stopped or restarted once that is over.",
+      "followsId": "container {{id}}, by its VMID",
+      "keptById": "The profile stays with the VMID: the name, shell and folder you set are kept whatever the container is renamed to.",
+      "askedAgain": "{{name}} tells of no changes by itself. Elti asks it again every 15 seconds while a session or a tab to this host is open, and when you choose Look Again.",
+      "asProxmox": "As Proxmox starts it"
     },
     "sheet": {
       "runs": "Runs",
@@ -3452,14 +3504,18 @@
       "noEngine": "Elti found no Docker or Podman on this computer.",
       "noEngineMac": "Elti found no Docker or Podman on this Mac.",
       "noEngineWindows": "Elti found no Docker or Podman on this PC.",
-      "noContainer": "This engine has no containers."
+      "noContainer": "This engine has no containers.",
+      "containerId": "{{name}} ({{id}})",
+      "followsId": "Follows the VMID: the container opens the same way whatever it is renamed to.",
+      "rootOnly": "Proxmox opens a shell in a container as root.",
+      "asProxmox": "As Proxmox starts it"
     },
     "hosts": {
       "iosNote": "iOS lets no app start a shell on the iPhone itself, so there is no local terminal here. The containers on your saved hosts are.",
       "lookOnHosts": "Look on Hosts…",
       "sweeping": "Looking on hosts: {{done}} of {{total}}",
       "looking": "Looking for containers on {{host}}…",
-      "noEngine": "Neither Docker nor Podman is installed on {{host}}.",
+      "noEngine": "No Docker, Podman or Proxmox LXC is installed on {{host}}.",
       "noEngineText": "Elti will not look there again until you ask.",
       "lookAgain": "Look Again",
       "failed": "Elti could not look on {{host}}.",

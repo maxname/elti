@@ -283,7 +283,7 @@ mockIPC(
             systemLanguages: [lang],
           };
         }
-        return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
+        return { version: "0.1.0", capabilities: { os: scene === "settings-general-linux" ? "linux" : "macos", localTerminal: true, sshAgent: true, sshConfigImport: true, ...(scene === "tabNames" || scene === "proxmox" || scene.startsWith("kube") ? { environments: true } : {}) }, home: LOCAL_HOME, vaultError: null, systemLanguages: [lang] };
       case "team_request": {
         const { operation } = a.action as { operation: string };
         if (operation === "list") return { items: [teamWorkspace], next_cursor: null };
@@ -396,6 +396,38 @@ mockIPC(
             defaultProfile: "env-sh",
             checkedAt: Date.now() - 3 * 60_000,
             loginMissing: null,
+          };
+        }
+        if (scene === "proxmox") {
+          // Proxmox LXC on a saved host: its containers by VMID, with system, address and state; one locked by a backup.
+          const engine = "ssh:pve:pct";
+          const ct = (vmid: string, name: string, image: string, addresses: string[], running = true, lock: string | null = null) => ({
+            id: `ct-${vmid}`, name, foundName: null, foundKey: `container:${engine}/id:${vmid}`, group: "container", groupLabel: "pve-01", program: "bash", args: "", cwd: "", env: [], version: null, foundBy: "pve-01",
+            hidden: false, hiddenWhy: null, inMenu: true, missing: false, firstChoice: false, wsl: null, lastOpenedAt: null, engine,
+            container: {
+              target: `id:${vmid}`, project: null, service: null, shell: { kind: "bashThenSh" }, user: "", root: false,
+              current: { id: vmid, name, image, state: running ? "running" : "exited", exitCode: null, oomKilled: false, restarts: 0, startedAt: null, finishedAt: null,
+                ports: [], compose: null, user: "", workdir: "", hasBash: null, addresses, lock },
+            },
+          });
+          return {
+            profiles: [
+              ct("101", "gitea", "debian", ["10.0.8.11"]),
+              ct("102", "postgres", "debian", ["10.0.8.12", "fd00:8::12"]),
+              ct("104", "grafana", "ubuntu", ["10.0.8.14"]),
+              ct("107", "nextcloud", "debian", ["10.0.8.17"], true, "backup"),
+              ct("110", "pihole", "alpine", ["10.0.8.20"]),
+              ct("113", "build-runner", "ubuntu", [], false),
+              ct("120", "mail.northwind.example", "debian", [], false),
+            ],
+            defaultProfile: null, checkedAt: Date.now() - 3 * 60_000, loginMissing: null,
+            engines: [{
+              id: engine, name: "pve-01", kind: "proxmoxLxc", context: null, connection: null, socket: null, rootless: false, machine: false, startWith: null, desktop: false,
+              host: "pve", sudo: false, version: "9.3.1", problem: null, running: 5, stopped: 2,
+              actions: ["start", "shutdown", "restart", "forceStop"], askedAgain: true, ownUserOnly: true,
+            }],
+            hosts: [{ host: "pve", label: "pve-01", state: "looked", checkedAt: NOW - 15_000, session: true }],
+            sweep: null, lookingForContainers: false, containersCheckedAt: NOW - 15_000,
           };
         }
         // The shells of this Mac, as Environments finds them (Settings › General › New local terminal).
@@ -1227,6 +1259,13 @@ async function main() {
     case "environments":
       store.openEnvironment(null);
       await vaultScene("environments", "zsh");
+      break;
+    case "proxmox":
+      // Proxmox LXC on a host: its containers, and what can be done to the chosen one.
+      await vaultScene("environments");
+      store.setEnvironmentFilter("container");
+      await until(() => Boolean(document.querySelector('[data-row="ct-102"]')));
+      rowNamed("postgres");
       break;
     case "kubernetes":
     case "kubePod":

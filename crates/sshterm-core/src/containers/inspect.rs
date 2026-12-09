@@ -68,6 +68,9 @@ pub fn from_inspect(value: &Value) -> Option<Container> {
         user: text(&config["User"]),
         workdir: text(&config["WorkingDir"]),
         has_bash: None,
+        addresses: Vec::new(),
+        lock: None,
+        by_id: false,
     })
 }
 

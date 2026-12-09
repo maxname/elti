@@ -1,12 +1,17 @@
-//! Containers on saved hosts, asked over SSH: the host's own `docker` or
-//! `podman`, run through `exec` on a connection to it. Nothing is forwarded
-//! (no socket, no port): what Elti learns is what the command line prints.
+//! Containers on saved hosts, asked over SSH: the host's own `docker`,
+//! `podman` or `pct`, run through `exec` on a connection to it. Nothing is
+//! forwarded (no socket, no port): what Elti learns is what the command
+//! line prints. What each engine is asked, and how its answer is read, is
+//! its description's to say ([`super::host_engines`]).
 //!
 //! A host is looked at while a session to it is open, over that session's
 //! connection, and followed (`events`) until it closes; or when the user
 //! asks, for one host or for all of them (at most [`HOSTS_AT_ONCE`] at a
 //! time, stopped by Cancel), over a connection of its own if no session is
-//! open. Elti never knocks on hosts by itself.
+//! open. Elti never knocks on hosts by itself. An engine that tells of no
+//! changes (Proxmox LXC) is asked again while its list is on the screen
+//! ([`HostContainers::look_again`]), over a connection that is open to the
+//! host anyway and never over one made for it.
 //!
 //! This is the same on every platform: on iOS and Android, where there is no
 //! engine to run, it is all there is of containers.
@@ -19,12 +24,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use super::said::{
-    BASH_PROBE, bash_answer, classify, event_changes_list, no_such_container, parse_inspect,
-};
+use super::host_engines::{self, Said};
+use super::said::bash_answer;
 use super::{
-    Container, Endpoint, EngineAction, EngineKind, EngineReport, EngineSpec, Failure, Inspected,
-    Listing, Problem, STOP_TOLD_WITHIN, problem,
+    Container, ContainerAction, Endpoint, EngineAction, EngineKind, EngineReport, EngineSpec,
+    Failure, Inspected, Listing, Problem, problem,
 };
 use crate::error::{Described, Error, Result};
 use crate::exec::{self, RunStop, Stream};
@@ -41,9 +45,8 @@ pub const HOSTS_AT_ONCE: usize = 4;
 
 /// How long a host may take to list its containers, once connected.
 const LOOK_LIMIT: Duration = Duration::from_secs(20);
-/// How long one container, or one start, may take.
+/// How long one container may take.
 const ONE_LIMIT: Duration = Duration::from_secs(10);
-const START_LIMIT: Duration = Duration::from_secs(30);
 /// How long the containers of a host may take to say whether they have bash.
 const BASH_LIMIT: Duration = Duration::from_secs(8);
 /// How long to wait for a burst of events to end before listing again.
@@ -51,8 +54,10 @@ const SETTLE: Duration = Duration::from_millis(300);
 
 /// Where the command lines of a host's engines usually are, beside what a
 /// session without a terminal has on its `PATH` (Docker Desktop on a Mac,
-/// Homebrew, snap).
-const MORE_PATH: &str = "PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin:/snap/bin\"; export PATH";
+/// Homebrew, snap), and where a system's own tools are that only root has
+/// on its `PATH` (`pct` in `/usr/sbin`).
+const MORE_PATH: &str =
+    "PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin:/snap/bin:/usr/sbin:/sbin\"; export PATH";
 
 /// The id of `kind` on `host`.
 pub fn host_engine_id(host: Id, kind: EngineKind) -> String {
@@ -62,11 +67,10 @@ pub fn host_engine_id(host: Id, kind: EngineKind) -> String {
 /// The host and kind an engine id names, when it is one on a host.
 pub fn host_of_engine(id: &str) -> Option<(Id, EngineKind)> {
     let (host, program) = id.strip_prefix(HOST_ENGINE_PREFIX)?.split_once(':')?;
-    let kind = match program {
-        "docker" => EngineKind::Docker,
-        "podman" => EngineKind::Podman,
-        _ => return None,
-    };
+    let kind = host_engines::ALL
+        .iter()
+        .map(|engine| engine.kind())
+        .find(|kind| kind.program() == program)?;
     Some((host.parse().ok()?, kind))
 }
 
@@ -75,10 +79,7 @@ pub fn host_engine(host: &Host, kind: EngineKind) -> EngineSpec {
     EngineSpec {
         id: host_engine_id(host.id, kind),
         kind,
-        name: match kind {
-            EngineKind::Docker => "Docker".into(),
-            EngineKind::Podman => "Podman".into(),
-        },
+        name: kind.product().into(),
         context: None,
         connection: None,
         socket: (kind == EngineKind::Docker).then(|| "/var/run/docker.sock".into()),
@@ -105,8 +106,8 @@ pub enum HostState {
     Looked {
         checked_at: i64,
     },
-    /// Neither Docker nor Podman is installed there. Not looked at again
-    /// until the user asks.
+    /// None of the engines Elti knows is installed there. Not looked at
+    /// again until the user asks.
     #[serde(rename_all = "camelCase")]
     NoEngine {
         checked_at: i64,
@@ -322,6 +323,31 @@ impl HostContainers {
         tokio::spawn(async move { this.look(host, false, None).await });
     }
 
+    /// Asks `host` again, for what its engines do not tell by themselves
+    /// (Proxmox LXC has no events): called now and then while its list is
+    /// on the screen. Over a connection that is open to it anyway, a
+    /// session's or a container tab's; with none, nothing is asked, as
+    /// nothing is made for this. What costs much and seldom changes is
+    /// kept from the listing before.
+    pub fn look_again(&self, host: Id) {
+        // One that refused the last time (sudo wants a password) is not
+        // asked over and over: every refusal is noted on the host.
+        let known = lock(&self.state).looks.get(&host).is_some_and(|look| {
+            matches!(look.state, HostState::Looked { .. })
+                && look
+                    .engines
+                    .iter()
+                    .any(|e| e.problem.is_none() && super::asked_again(&e.spec))
+        });
+        if !known || self.terminals.any_connection(host).is_none() {
+            return;
+        }
+        let Some(this) = self.me.upgrade() else {
+            return;
+        };
+        tokio::spawn(async move { this.look(host, false, None).await });
+    }
+
     /// Looks at one host because the user asked: over an open session, or
     /// a connection of its own.
     pub fn look_on(&self, host: Id) {
@@ -429,11 +455,27 @@ impl HostContainers {
         let Some(saved) = self.vault.host(host) else {
             return true;
         };
-        let Some(_looking) = Looking::begin(&self, host) else {
+        let Some(looking) = Looking::begin(&self, host) else {
             return false;
         };
         self.changed();
-        let open = self.terminals.connection(host);
+        // What was listed before, when this look only asks again (nobody
+        // asked for it: a session opened, a change was told, the list is
+        // on the screen): the engines say less then, and keep the rest.
+        let before: Vec<EngineReport> = match &looking.before {
+            Some(look) if !connect && matches!(look.state, HostState::Looked { .. }) => {
+                look.engines.clone()
+            }
+            _ => Vec::new(),
+        };
+        let session = self.terminals.connection(host);
+        let followed = session.is_some();
+        // A look nobody asked for may borrow a container tab's connection.
+        let open = session.or_else(|| {
+            (!connect)
+                .then(|| self.terminals.any_connection(host))
+                .flatten()
+        });
         let (client, own) = match open {
             Some(client) => (client, false),
             None if connect => match self.connect(host, stop).await {
@@ -458,7 +500,7 @@ impl HostContainers {
             // The session closed meanwhile.
             None => return true,
         };
-        let answer = ask(&client, saved.containers_sudo).await;
+        let answer = ask(&client, saved.containers_sudo, &before).await;
         // The host's own time when it began to list: its engines' events
         // are followed from then, so a change made while it listed is not
         // lost before they are.
@@ -471,7 +513,8 @@ impl HostContainers {
                 Vec::new(),
             ),
             Ok(Answer::Engines(found)) => {
-                let engines = self.reports_of(&saved, found);
+                let mut engines = self.reports_of(&saved, found);
+                keep_from(&mut engines, &before);
                 (
                     HostState::Looked {
                         checked_at: now_ms(),
@@ -501,7 +544,11 @@ impl HostContainers {
             let probe_client = client.clone();
             let probe_engines = engines.clone();
             tokio::spawn(async move { this.probe_bash(&probe_client, &probe_engines).await });
-            self.follow(host, &client, &engines, since);
+            // Followed over a session only: a container's tab ends with
+            // its container.
+            if followed {
+                self.follow(host, &client, &engines, since);
+            }
         }
         true
     }
@@ -632,9 +679,14 @@ impl HostContainers {
         }
         let script = asking
             .iter()
-            .map(|(spec, ids)| bash_script(spec, ids))
+            .filter_map(|(spec, ids)| {
+                host_engines::of(spec.kind).bash_script(&run_of(spec), &spec.id, ids)
+            })
             .collect::<Vec<_>>()
             .join("; ");
+        if script.is_empty() {
+            return;
+        }
         let mut printed = Vec::new();
         let _ = exec::run(
             client,
@@ -700,15 +752,16 @@ impl HostContainers {
             let Some(this) = self.me.upgrade() else {
                 return;
             };
+            let engine = host_engines::of(report.spec.kind);
+            // One that tells of nothing is asked again instead
+            // ([`HostContainers::look_again`]).
+            let Some(events) = engine.events_script(&run_of(&report.spec), since) else {
+                continue;
+            };
             let client = client.clone();
-            let spec = report.spec.clone();
             let task = tokio::spawn(async move {
                 let (tx, mut rx) = mpsc::unbounded_channel();
-                let since = since.map(|s| format!("--since {s} ")).unwrap_or_default();
-                let command = in_sh(&engine_command(
-                    &spec,
-                    &format!("events {since}--filter type=container --format \"{{{{json .}}}}\""),
-                ));
+                let command = in_sh(&events);
                 let watching = async {
                     let mut line = Vec::new();
                     let _ = exec::run(&client, &command, None, |stream, bytes| {
@@ -717,7 +770,7 @@ impl HostContainers {
                         }
                         for byte in bytes {
                             if *byte == b'\n' {
-                                if event_changes_list(&String::from_utf8_lossy(&line)) {
+                                if engine.event_changes_list(&String::from_utf8_lossy(&line)) {
                                     let _ = tx.send(());
                                 }
                                 line.clear();
@@ -785,7 +838,8 @@ impl HostContainers {
                 let mut now = inspect_over(&client, &spec, &container).await;
                 // Killed with it, the shell may end before the engine has
                 // put down the container's own end: asked again once it has.
-                if super::may_still_be_stopping(code, &now) {
+                let running = matches!(&now, Ok(Some(c)) if c.running());
+                if running && host_engines::of(spec.kind).may_have_stopped(code) {
                     stopped_over(&client, &spec, &container).await;
                     now = inspect_over(&client, &spec, &container).await;
                 }
@@ -812,10 +866,13 @@ impl HostContainers {
                     match now {
                         Some(now) => {
                             let has_bash = report.containers[at].has_bash;
-                            report.containers[at] = Container {
+                            let mut now = Container {
                                 has_bash: now.has_bash.or(has_bash),
                                 ..now.clone()
                             };
+                            host_engines::of(report.spec.kind)
+                                .keep(&mut now, &report.containers[at]);
+                            report.containers[at] = now;
                         }
                         None => {
                             report.containers.remove(at);
@@ -832,47 +889,118 @@ impl HostContainers {
 
     /// Starts a stopped container on a host (the user asked).
     pub async fn start(&self, spec: &EngineSpec, container: &str) -> Result<()> {
+        self.act(spec, container, container, ContainerAction::Start)
+            .await
+    }
+
+    /// Does `action` to a container on a host, because the user asked:
+    /// the engine's own command for it, with the time that may take
+    /// ([`host_engines::HostEngine::action`]). `name` is what the
+    /// container is called in what is said of it. The list is right at
+    /// once after, over the same connection.
+    pub async fn act(
+        &self,
+        spec: &EngineSpec,
+        container: &str,
+        name: &str,
+        action: ContainerAction,
+    ) -> Result<()> {
+        let engine = host_engines::of(spec.kind);
+        let Some((words, limit)) = engine.action(action, container) else {
+            return Err(Error::Unsupported("containers"));
+        };
         let (client, own) = self.reach(spec).await?;
-        let command = in_sh(&engine_command(
-            spec,
-            &format!("start {}", quote(container)),
-        ));
+        let command = in_sh(&format!("{} {words}", run_of(spec)));
         let mut said = Vec::new();
-        let ran = exec::run(&client, &command, Some(START_LIMIT), |_, bytes| {
+        let ran = exec::run(&client, &command, Some(limit), |_, bytes| {
             said.extend_from_slice(bytes);
         })
         .await;
-        // The list is right at once, over the same connection: its events
-        // would tell only where a session follows them.
-        if matches!(&ran, Ok(status) if status.exit_code == Some(0))
-            && let Ok(now) = inspect_over(&client, spec, container).await
-        {
+        // Whatever came of it, the list says how the container is now: its
+        // events would tell only where a session follows them, and an
+        // engine without events tells nothing.
+        let now = match &ran {
+            Ok(_) => inspect_over(&client, spec, container).await.ok(),
+            Err(_) => None,
+        };
+        if let Some(now) = &now {
             self.seen(&spec.id, container, now.as_ref());
         }
         if own {
             client.disconnect().await;
         }
+        let said = String::from_utf8_lossy(&said);
+        let args = |reason: Option<String>| {
+            [
+                ("name", name.to_owned()),
+                ("action", action.word().to_owned()),
+                ("reason", reason.unwrap_or_default()),
+            ]
+        };
         let failure = match ran {
-            Ok(status) if status.exit_code == Some(0) => None,
+            Ok(status) if status.exit_code == Some(0) => return Ok(()),
             Ok(status) if status.timed_out => {
+                let code = match action {
+                    ContainerAction::Start => "containerStartTimeout",
+                    ContainerAction::Shutdown => "containerShutdownTimeout",
+                    ContainerAction::Restart => "containerRestartTimeout",
+                    ContainerAction::ForceStop => "containerStopTimeout",
+                };
                 return Err(Error::coded(
-                    "containerStartTimeout",
-                    format!("{container} did not start in time"),
-                    [("name", container.to_owned())],
+                    code,
+                    format!("{name} did not {} in time", action.word()),
+                    args(None),
                 ));
             }
-            Ok(_) => Some(classify(&String::from_utf8_lossy(&said))),
-            Err(e) => Some(Failure::Failed(e.to_string())),
+            Ok(_) => engine.classify(&said),
+            Err(e) => Failure::Failed(e.to_string()),
         };
-        if let Some(failure) = failure {
-            let reason = failure.reason();
+        if let Failure::Locked(lock) = &failure {
             return Err(Error::coded(
-                "containerStartFailed",
-                format!("{container} did not start: {reason}"),
-                [("name", container.to_owned()), ("reason", reason)],
+                "containerLocked",
+                format!("{name} is locked ({lock}), so nothing can be done to it now"),
+                [("name", name.to_owned()), ("lock", lock.clone())],
             ));
         }
-        Ok(())
+        // Asked to shut down, it still runs: it did not within the time
+        // it was given, and only stopping it by force would end it.
+        let runs = matches!(&now, Some(Some(c)) if c.running());
+        if action == ContainerAction::Shutdown && runs {
+            let seconds = super::pct::SHUTDOWN_SECONDS.to_string();
+            return Err(Error::coded(
+                "containerStillRunning",
+                format!("{name} did not shut down within {seconds} seconds"),
+                [("name", name.to_owned()), ("seconds", seconds)],
+            ));
+        }
+        let reason = failure.reason();
+        let code = match action {
+            ContainerAction::Start => "containerStartFailed",
+            ContainerAction::Shutdown => "containerShutdownFailed",
+            ContainerAction::Restart => "containerRestartFailed",
+            ContainerAction::ForceStop => "containerStopFailed",
+        };
+        Err(Error::coded(
+            code,
+            format!("{name} did not {}: {reason}", action.word()),
+            args(Some(reason.clone())),
+        ))
+    }
+}
+
+/// What a listing that left things out keeps from the one `before`, for
+/// the containers that are in both.
+fn keep_from(engines: &mut [EngineReport], before: &[EngineReport]) {
+    for report in engines {
+        let Some(was) = before.iter().find(|b| b.spec.id == report.spec.id) else {
+            continue;
+        };
+        let engine = host_engines::of(report.spec.kind);
+        for now in &mut report.containers {
+            if let Some(before) = was.containers.iter().find(|c| c.id == now.id) {
+                engine.keep(now, before);
+            }
+        }
     }
 }
 
@@ -940,6 +1068,9 @@ impl Drop for Looking<'_> {
 /// Words and actions for `failure` of an engine on `host`: the usermod line
 /// for that host's user, how to start Docker there, what `sudo -n` needs.
 pub fn host_problem(spec: &EngineSpec, failure: &Failure, host: &Host) -> Problem {
+    if let Some(own) = host_engines::of(spec.kind).problem(spec, failure, host) {
+        return own;
+    }
     let coded = |code: &str, args: Vec<(&'static str, String)>, message: String| Described {
         code: code.to_owned(),
         args: args
@@ -1003,10 +1134,10 @@ pub fn host_problem(spec: &EngineSpec, failure: &Failure, host: &Host) -> Proble
     }
 }
 
-/// `program` of `spec` with `args`, with `sudo -n` where the host has it.
-fn engine_command(spec: &EngineSpec, args: &str) -> String {
+/// The program of `spec`, with `sudo -n` where the host has it.
+fn run_of(spec: &EngineSpec) -> String {
     let sudo = if spec.sudo { "sudo -n " } else { "" };
-    format!("{sudo}{} {args}", spec.kind.program())
+    format!("{sudo}{}", spec.kind.program())
 }
 
 /// `script` run by `sh`, whatever the user's login shell is (fish, csh):
@@ -1015,124 +1146,83 @@ pub(crate) fn in_sh(script: &str) -> String {
     format!("sh -c {}", quote(&format!("{MORE_PATH}; {script}")))
 }
 
-/// A word for a POSIX shell, quoted where it needs to be. A single quote
-/// inside is written `'"'"'`, which fish and csh read the same way.
-pub(crate) fn quote(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_./:=@%+,-".contains(&b));
-    if plain {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\"'\"'"))
-    }
-}
+pub(crate) use host_engines::quote;
 
 /// What asks a host for the containers of each engine installed there, in
-/// one go. Prints a line `@elti engine <program>` for each, then either
-/// `@elti failed` and what `ps` said, or the version and the JSON of
-/// `inspect`; and last `@elti found yes|no`. One line, without single
-/// quotes or backslashes, so that it can go in single quotes.
-pub(crate) fn look_script(sudo: bool) -> String {
+/// one go. Prints a line `@elti engine <program>` for each, then what its
+/// description has it print ([`host_engines::HostEngine::list_script`]:
+/// `@elti failed` and why, or its parts), `@elti end`; and last
+/// `@elti found yes|no`. One line, without single quotes or backslashes,
+/// so that it can go in single quotes. `before`: what the host's engines
+/// listed the last time, when they are only asked again.
+pub(crate) fn look_script(sudo: bool, before: &[EngineReport]) -> String {
     let s = if sudo { "sudo -n " } else { "" };
-    [
+    let mut script = vec![
         // The host's clock, before anything is listed: what its engines
         // tell from then on is followed (see [`host_clock`]).
-        "echo \"@elti now $(date +%s 2>/dev/null)\"",
-        "found=no",
-        "for p in docker podman; do command -v $p >/dev/null 2>&1 || continue",
-        "found=yes",
-        "echo \"@elti engine $p\"",
-        "if [ $p = docker ]; then f=\"{{.Server.Version}}\"; else f=\"{{.Client.Version}}\"; fi",
-        &format!("ids=$({s}$p ps --all --quiet --no-trunc 2>&1)"),
-        "if [ $? -ne 0 ]; then echo \"@elti failed\"; echo \"$ids\"; continue; fi",
-        // On success only the IDs: stderr was kept for saying why it failed,
-        // and warnings (rootless Podman's about cgroups) are not containers.
-        "keep=; for i in $ids; do case $i in *[!0-9a-f]*) ;; *) keep=\"$keep $i\" ;; esac; done; ids=$keep",
-        "echo \"@elti version\"",
-        &format!("{s}$p version --format \"$f\" 2>/dev/null"),
-        "echo \"@elti inspect\"",
-        &format!("if [ -n \"$ids\" ]; then {s}$p inspect $ids 2>/dev/null; fi"),
-        "echo \"@elti end\"; done",
-        "echo \"@elti found $found\"",
-    ]
-    .join("; ")
+        "echo \"@elti now $(date +%s 2>/dev/null)\"".to_owned(),
+        "found=no".to_owned(),
+    ];
+    for engine in host_engines::ALL {
+        let p = engine.kind().program();
+        let known: Vec<&Container> = before
+            .iter()
+            .filter(|report| report.spec.kind == engine.kind())
+            .flat_map(|report| &report.containers)
+            .collect();
+        script.push(format!(
+            "if command -v {p} >/dev/null 2>&1; then found=yes; echo \"@elti engine {p}\"; {}; echo \"@elti end\"; fi",
+            engine.list_script(s, &known)
+        ));
+    }
+    script.push("echo \"@elti found $found\"".to_owned());
+    script.join("; ")
 }
 
 /// What [`look_script`] printed, read; `None` when it did not run to the
 /// end (no `sh` to run it: a Windows host).
 pub(crate) fn parse_look(printed: &str) -> Option<Answer> {
-    enum Part {
-        Before,
-        Failed,
-        Version,
-        Inspect,
-    }
     let mut found = Vec::new();
-    let mut current: Option<(EngineKind, Part, String, String)> = None;
+    let mut current: Option<(&'static dyn host_engines::HostEngine, Said)> = None;
     let mut finished = None;
     let close =
-        |current: &mut Option<(EngineKind, Part, String, String)>,
+        |current: &mut Option<(&'static dyn host_engines::HostEngine, Said)>,
          found: &mut Vec<(EngineKind, std::result::Result<Listing, Failure>)>| {
-            if let Some((kind, part, version, text)) = current.take() {
-                let listed = match part {
-                    Part::Failed => Err(classify(&text)),
-                    Part::Before => return,
-                    Part::Version | Part::Inspect => Ok(Listing {
-                        version: Some(version.trim().to_owned()).filter(|v| !v.is_empty()),
-                        containers: parse_inspect(text.as_bytes()),
-                    }),
+            if let Some((engine, said)) = current.take() {
+                let listed = match said.part("failed") {
+                    Some(why) => Err(engine.classify(why)),
+                    None => Ok(engine.read_list(&said)),
                 };
-                found.push((kind, listed));
+                found.push((engine.kind(), listed));
             }
         };
     for line in printed.lines() {
-        if let Some(rest) = line.strip_prefix("@elti ") {
-            match rest.trim() {
-                "engine docker" | "engine podman" => {
-                    close(&mut current, &mut found);
-                    let kind = if rest.trim() == "engine docker" {
-                        EngineKind::Docker
-                    } else {
-                        EngineKind::Podman
-                    };
-                    current = Some((kind, Part::Before, String::new(), String::new()));
-                }
-                "failed" => {
-                    if let Some(c) = current.as_mut() {
-                        c.1 = Part::Failed;
-                    }
-                }
-                "version" => {
-                    if let Some(c) = current.as_mut() {
-                        c.1 = Part::Version;
-                    }
-                }
-                "inspect" => {
-                    if let Some(c) = current.as_mut() {
-                        c.1 = Part::Inspect;
-                    }
-                }
-                "end" => close(&mut current, &mut found),
-                "found yes" => finished = Some(true),
-                "found no" => finished = Some(false),
-                _ => {}
+        let Some(rest) = line.strip_prefix("@elti ") else {
+            if let Some((_, said)) = current.as_mut() {
+                said.line(line);
             }
             continue;
-        }
-        if let Some((_, part, version, text)) = current.as_mut() {
-            match part {
-                Part::Version => {
-                    version.push_str(line);
-                    version.push('\n');
+        };
+        let rest = rest.trim();
+        match rest {
+            "end" => close(&mut current, &mut found),
+            "found yes" => finished = Some(true),
+            "found no" => finished = Some(false),
+            _ => match rest.strip_prefix("engine ") {
+                Some(program) => {
+                    close(&mut current, &mut found);
+                    current = host_engines::ALL
+                        .iter()
+                        .copied()
+                        .find(|engine| engine.kind().program() == program.trim())
+                        .map(|engine| (engine, Said::default()));
                 }
-                Part::Failed | Part::Inspect => {
-                    text.push_str(line);
-                    text.push('\n');
+                None => {
+                    if let Some((_, said)) = current.as_mut() {
+                        said.begin(rest);
+                    }
                 }
-                Part::Before => {}
-            }
+            },
         }
     }
     close(&mut current, &mut found);
@@ -1156,12 +1246,13 @@ pub(crate) fn host_clock(printed: &str) -> Option<u64> {
 async fn ask(
     client: &SshClient,
     sudo: bool,
+    before: &[EngineReport],
 ) -> std::result::Result<(Answer, Option<u64>), Described> {
     let mut printed = Vec::new();
     let mut said = Vec::new();
     let ran = exec::run(
         client,
-        &in_sh(&look_script(sudo)),
+        &in_sh(&look_script(sudo, before)),
         Some(LOOK_LIMIT),
         |stream, bytes| match stream {
             Stream::Stdout => printed.extend_from_slice(bytes),
@@ -1199,31 +1290,26 @@ async fn ask(
     Ok((answer, since))
 }
 
-/// Returns once the engine on the host says `container` is not running
-/// (its `wait`), or after [`STOP_TOLD_WITHIN`]: the host ends that `wait`
+/// Returns once the engine on the host says `container` is not running,
+/// or after the time its description gives it
+/// ([`host_engines::HostEngine::stopped_script`]): the host ends the wait
 /// itself then, so that nothing is left running there when the shell
 /// alone was killed and the container runs on.
 async fn stopped_over(client: &SshClient, spec: &EngineSpec, container: &str) {
-    let wait = engine_command(spec, &format!("wait {}", quote(container)));
-    let within = STOP_TOLD_WITHIN.as_secs();
-    let script = format!(
-        "{wait} >/dev/null 2>&1 & w=$!; (sleep {within}; kill $w) >/dev/null 2>&1 & k=$!; wait $w; kill $k 2>/dev/null"
-    );
+    let engine = host_engines::of(spec.kind);
     let _ = exec::run(
         client,
-        &in_sh(&script),
-        Some(STOP_TOLD_WITHIN + Duration::from_secs(2)),
+        &in_sh(&engine.stopped_script(&run_of(spec), container)),
+        Some(engine.stop_told_within() + Duration::from_secs(2)),
         |_, _| {},
     )
     .await;
 }
 
-/// One container over `client`, by `inspect`.
+/// One container over `client`, as its engine says it is now.
 pub async fn inspect_over(client: &SshClient, spec: &EngineSpec, container: &str) -> Inspected {
-    let command = in_sh(&engine_command(
-        spec,
-        &format!("inspect {}", quote(container)),
-    ));
+    let engine = host_engines::of(spec.kind);
+    let command = in_sh(&engine.inspect_script(&run_of(spec), container));
     let mut printed = Vec::new();
     let mut said = Vec::new();
     let status = exec::run(
@@ -1240,27 +1326,16 @@ pub async fn inspect_over(client: &SshClient, spec: &EngineSpec, container: &str
     if status.timed_out {
         return Err(Failure::NotAnswering);
     }
-    if status.exit_code == Some(0) {
-        return Ok(parse_inspect(&printed).into_iter().next());
-    }
-    match classify(&String::from_utf8_lossy(&said)) {
-        Failure::Failed(said) if no_such_container(&said) => Ok(None),
-        failure => Err(failure),
-    }
-}
-
-/// What asks each of `ids` of `spec` whether it has bash: a line
-/// `@elti bash <engine id> <container id> <answer>` for each.
-fn bash_script(spec: &EngineSpec, ids: &[String]) -> String {
-    let exec = engine_command(spec, "exec");
-    format!(
-        "for i in {}; do a=$({exec} $i sh -c \"{BASH_PROBE}\" 2>/dev/null); echo \"@elti bash {} $i $a\"; done",
-        ids.iter().map(|id| quote(id)).collect::<Vec<_>>().join(" "),
-        spec.id,
+    engine.read_inspect(
+        status.exit_code == Some(0),
+        &String::from_utf8_lossy(&printed),
+        &String::from_utf8_lossy(&said),
     )
 }
 
-/// What [`bash_script`] printed: engine id, container id, and the answer.
+/// What the engines' bash scripts printed
+/// ([`host_engines::HostEngine::bash_script`]): engine id, container id,
+/// and the answer.
 fn parse_bash(printed: &str) -> Vec<(String, String, bool)> {
     printed
         .lines()
@@ -1275,8 +1350,9 @@ fn parse_bash(printed: &str) -> Vec<(String, String, bool)> {
 }
 
 /// The command a terminal on the host runs for a shell in `container`:
-/// `docker exec -it` (with `sudo -n` where the host has it), in `sh` so
-/// that the user's login shell does not matter.
+/// the engine's own (`docker exec -it`, `pct exec`; with `sudo -n` where
+/// the host has it), in `sh` so that the user's login shell does not
+/// matter.
 pub fn exec_command(
     spec: &EngineSpec,
     container: &str,
@@ -1284,26 +1360,9 @@ pub fn exec_command(
     cwd: &str,
     shell: &[String],
 ) -> String {
-    let mut words: Vec<String> = [
-        "exec",
-        "-it",
-        "-e",
-        "TERM=xterm-256color",
-        "-e",
-        "COLORTERM=truecolor",
-    ]
-    .map(String::from)
-    .to_vec();
-    if !user.trim().is_empty() {
-        words.extend(["-u".to_owned(), user.trim().to_owned()]);
-    }
-    if !cwd.trim().is_empty() {
-        words.extend(["-w".to_owned(), cwd.trim().to_owned()]);
-    }
-    words.push(container.to_owned());
-    words.extend(shell.iter().cloned());
+    let words = host_engines::of(spec.kind).shell_words(container, user, cwd, shell);
     let args = words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
-    in_sh(&format!("exec {}", engine_command(spec, &args)))
+    in_sh(&format!("exec {} {args}", run_of(spec)))
 }
 
 /// The container a profile follows on a host, from `engines`: a running one

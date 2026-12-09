@@ -63,6 +63,10 @@ mod shell_end;
 #[path = "live_sshd/containers.rs"]
 mod containers;
 
+// Proxmox LXC on a saved host: a stand-in `pct` on the server's PATH.
+#[path = "live_sshd/proxmox.rs"]
+mod proxmox;
+
 // What a terminal tells its tab: folder, branch and command over SSH with
 // the shell's hooks, the program in the foreground on this computer.
 #[path = "live_sshd/integration.rs"]

@@ -1,0 +1,2 @@
+Configuration file 'nodes/pve/lxc/999.conf' does not exist
+rc=2

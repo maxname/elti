@@ -213,14 +213,21 @@ export interface Container {
   workdir: string;
   /** Asked of running containers only; `null` until known. */
   hasBash: boolean | null;
+  /** The addresses it is reached at, where its engine says them (Proxmox LXC). */
+  addresses?: string[];
+  /** What holds it locked (Proxmox: `backup`, `migrate`, `snapshot`, …): nothing can be done to it until that is over. */
+  lock?: string | null;
 }
+
+/** Something to do to a container from its list (`sshterm_core::containers::ContainerAction`). Which of them an engine offers is in `ContainerEngine.actions`. */
+export type ContainerAction = "start" | "shutdown" | "restart" | "forceStop";
 
 /** Which shell a container profile opens. */
 export type ContainerShell = { kind: "bashThenSh" } | { kind: "sh" } | { kind: "other"; command: string };
 
 /** What a container profile follows and runs, and the container now there for it. */
 export interface ContainerProfile {
-  /** `compose:acme-api/api` or `name:redis`. */
+  /** `compose:acme-api/api`, `name:redis`, or `id:101` where the engine numbers its containers (a Proxmox VMID). */
   target: string;
   project: string | null;
   service: string | null;
@@ -238,8 +245,8 @@ export type EngineAction = { kind: "openDockerDesktop" } | { kind: "tryAgain" } 
 export interface ContainerEngine {
   /** `docker:desktop-linux`, `podman:rootless`. */
   id: string;
-  kind: "docker" | "podman";
-  /** "Docker Desktop", "colima", "Docker", "Podman". */
+  kind: "docker" | "podman" | "proxmoxLxc";
+  /** "Docker Desktop", "colima", "Docker", "Podman", "Proxmox LXC". */
   name: string;
   context: string | null;
   connection: string | null;
@@ -257,6 +264,12 @@ export interface ContainerEngine {
   problem: { reason: CoreError; actions: EngineAction[] } | null;
   running: number;
   stopped: number;
+  /** What can be done to its containers. Left out by cores from before there was more than Start. */
+  actions?: ContainerAction[];
+  /** It tells of no changes itself: its list is asked again while it is on the screen (`containerLookAgain`). */
+  askedAgain?: boolean;
+  /** A shell in its containers runs as the container's own user only (Proxmox LXC: root). */
+  ownUserOnly?: boolean;
 }
 
 /** Where a saved host stands for containers (`sshterm_core::containers::hosts::HostState`). */
@@ -1163,6 +1176,10 @@ export const api = {
   profileSetDefault: (id: Id | null) => invoke<void>("profile_set_default", { id }),
   /** Starts the stopped container a profile follows (Start and Reopen). */
   containerStart: (profile: Id) => invoke<void>("container_start", { profile }),
+  /** Does `action` to the container a profile follows: only what its engine offers. Returns when it is done, which a shutdown may take a minute for. */
+  containerAction: (profile: Id, action: ContainerAction) => invoke<void>("container_action", { profile, action }),
+  /** Asks a host again for what its engines do not tell by themselves, over a connection open to it anyway; nothing without one. */
+  containerLookAgain: (host: Id) => invoke<void>("container_look_again", { host }),
   /** Look on <host> / Look Again: over an open session, or a connection of its own. */
   containerLookHost: (host: Id) => invoke<void>("container_look_host", { host }),
   /** Look on Hosts: every saved host, four at a time; how far it got comes with the list. */

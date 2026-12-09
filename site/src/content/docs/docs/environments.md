@@ -3,7 +3,7 @@ title: "Environments"
 description: "The shells and containers Elti finds on your computer and your hosts, profiles of your own, the one new tabs open, and how a local tab starts."
 ---
 
-**Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
+**Environments** lists every shell Elti can open on this computer, the Docker and Podman containers on it and on your saved hosts, and the Proxmox LXC containers on those hosts, as profiles. It sits in the sidebar under **All Hosts**; <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> shows it (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> on Windows and Linux).
 
 For table resizing and visibility, see [Columns](/docs/hosts/#columns).
 
@@ -85,7 +85,7 @@ Elti lists the Docker and Podman containers on your saved hosts too: in the whol
 
 - **When:** a host is looked at while a session to it is open. Its containers show up when you connect, and while the session stays open Elti follows its engine's events, as on this computer. **Look on Hosts…** under the list looks at every saved host, four at a time, and says how far it got; **Cancel** stops it. A host not looked at yet has **Look on** *host* in its group.
 - **How:** Elti runs `docker` (or `podman`) on the host over SSH, as a command: what it lists, then `docker inspect` for the details. Nothing is installed there, and the engine's socket is not forwarded.
-- **A host with neither** Docker nor Podman says so in its group, and is not looked at again until you click **Look Again**.
+- **A host with none** of Docker, Podman and Proxmox LXC says so in its group, and is not looked at again until you click **Look Again**.
 
 Opening a container on a host opens a new SSH connection to it, with a terminal, and runs `docker exec -it` there. Its profile says the same as one on this computer: shell, user and folder; sh with the yellow line when there is no bash; and when the container stops under the shell, the banner with **Start and Reopen**, which runs `docker start` on the host.
 
@@ -100,9 +100,35 @@ Where your user on a host is not in the `docker` group but may run sudo without 
 - **sudo -n asks for a password:** allow docker for that user without a password in sudoers, or turn sudo off for the host.
 - **The host cannot be reached** or does not answer in time: why, and **Try Again**.
 
+### Proxmox LXC
+
+On a Proxmox VE host Elti lists its LXC containers too, in a group of the host with **Proxmox LXC 9.3, over SSH** beside it. Virtual machines are not listed.
+
+- **What is shown:** each container's name, its system (`debian`, `ubuntu`, `alpine`), the address its configuration gives it, and whether it runs. A container that takes its address from DHCP shows the one it has while it runs, when the host tells it; a stopped one shows none. The inspector adds the **VMID** and every address.
+- **How:** one command over SSH reads `pct list` and each container's configuration in a single pass, so a host with dozens of containers is listed as quickly as one with two. Nothing is installed on the host.
+- **Kept up to date by asking:** Proxmox reports no changes by itself. While Environments is on the screen, Elti asks the host again every 15 seconds, over a connection that is open to it anyway (a session or a container's tab), and after every action. With no connection open it asks nothing, until **Look Again**.
+- **Root:** `pct` answers only to root. Connect to the host as root, or tick **Run docker, podman and pct with sudo -n** in the host's settings. Where neither holds, the host's group says so.
+
+![Proxmox LXC containers on a host, with their system, address and state, and the inspector of one with Start, Shut Down, Restart and Force Stop.](../../../assets/screens/en/proxmox.webp)
+
+Opening a container runs `pct exec <vmid> -- <shell>` on the host, in a new SSH connection with a terminal. Elti uses `pct exec` and not `pct enter`, so the profile's **Shell** and **Starts in** apply: bash, then sh, or a command of your own. The shell runs as root, the only user Proxmox opens one as, so the profile has no **User**. The profile follows the container's VMID, and keeps its name, shell and folder when the container is renamed. Tabs, splits, snippets and session recording work as in any other tab. When the container stops under the shell, the tab says so and offers **Start and Reopen**.
+
+A right click on a container, or its inspector, offers what Proxmox can do to it:
+
+| Action | What it does |
+| --- | --- |
+| **Start** | `pct start`. |
+| **Shut Down** | `pct shutdown`, which asks the container to stop by itself and waits up to 60 seconds. When it still runs after that, Elti says so and leaves it running. |
+| **Restart** | `pct reboot`. |
+| **Force Stop…** | `pct stop`, after asking: the container's processes end at once, as if the power were cut. Elti never does this by itself, not even after a shutdown that ran out of time. |
+
+While Proxmox holds a container locked (a backup, a snapshot, a migration), its row says **locked** and by what, and an action on it is refused with that reason. Try again when the lock is gone.
+
+Docker and Podman containers on a host have **Start** in the same menu.
+
 ### On iPhone, iPad and Android
 
-On iOS the containers on your saved hosts are all Environments lists: iOS lets no app start a shell on the device itself. On Android they come after the system shell. Everything above works the same on both.
+On iOS the containers on your saved hosts are all Environments lists: iOS lets no app start a shell on the device itself. On Android they come after the system shell. Everything above works the same on both: a long press on a container opens its menu, with what its engine can do to it.
 
 ## Hiding and removing
 

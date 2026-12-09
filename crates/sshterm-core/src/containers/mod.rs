@@ -14,6 +14,9 @@
 //! goes ([`Engines::watch`]), and one that is not running is asked again
 //! now and then, so that it is noticed when it starts.
 //!
+//! A saved host is asked over SSH ([`hosts`]) for the engines described in
+//! [`host_engines`]: Docker and Podman there too, and Proxmox LXC ([`pct`]).
+//!
 //! A container becomes an environment profile ([`crate::environments`]) by
 //! its compose service, or by its name when it has none ([`Container::target`]):
 //! a container made anew for the same service opens the same way. A shell in
@@ -26,8 +29,10 @@ mod api;
 mod cli;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod find;
+pub(crate) mod host_engines;
 pub mod hosts;
 mod inspect;
+pub(crate) mod pct;
 pub(crate) mod said;
 
 use std::collections::HashMap;
@@ -78,6 +83,8 @@ const EVENTS_BEFORE: i64 = 2;
 pub enum EngineKind {
     Docker,
     Podman,
+    /// The LXC containers of a Proxmox VE node (`pct`). Only on hosts.
+    ProxmoxLxc,
 }
 
 impl EngineKind {
@@ -86,8 +93,74 @@ impl EngineKind {
         match self {
             Self::Docker => "docker",
             Self::Podman => "podman",
+            Self::ProxmoxLxc => "pct",
         }
     }
+
+    /// The kind whose command-line program is `program`.
+    pub fn of_program(program: &str) -> Option<Self> {
+        [Self::Docker, Self::Podman, Self::ProxmoxLxc]
+            .into_iter()
+            .find(|kind| kind.program() == program)
+    }
+
+    /// As the engine is called where its host names the group: "Docker",
+    /// "Podman", "Proxmox LXC" (never the program's name).
+    pub fn product(self) -> &'static str {
+        match self {
+            Self::Docker => "Docker",
+            Self::Podman => "Podman",
+            Self::ProxmoxLxc => "Proxmox LXC",
+        }
+    }
+}
+
+/// Something the user can do to a container from its list. Which of them
+/// an engine offers is its own to say ([`actions_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContainerAction {
+    Start,
+    /// Asks it to stop, and waits: its own shutdown.
+    Shutdown,
+    /// Shuts it down and starts it again.
+    Restart,
+    /// Stops it at once, without asking it: what it was doing is lost.
+    ForceStop,
+}
+
+impl ContainerAction {
+    /// As error messages name it (`args.action`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Shutdown => "shutdown",
+            Self::Restart => "restart",
+            Self::ForceStop => "forceStop",
+        }
+    }
+}
+
+/// What can be done to the containers of `engine`: on this computer and
+/// for Docker and Podman anywhere, a stopped one can be started; an engine
+/// on a host says more of itself ([`host_engines::HostEngine::actions`]).
+pub fn actions_of(engine: &EngineSpec) -> &'static [ContainerAction] {
+    match engine.host {
+        Some(_) => host_engines::of(engine.kind).actions(),
+        None => &[ContainerAction::Start],
+    }
+}
+
+/// Whether a shell in a container of `engine` can run as a user the
+/// profile names.
+pub fn takes_user(engine: &EngineSpec) -> bool {
+    engine.host.is_none() || host_engines::of(engine.kind).takes_user()
+}
+
+/// Whether the list of `engine` is kept up by asking it again now and then
+/// (it tells of no changes itself), while its list is on the screen.
+pub fn asked_again(engine: &EngineSpec) -> bool {
+    engine.host.is_some() && !host_engines::of(engine.kind).tells_changes()
 }
 
 /// How Elti reaches an engine.
@@ -210,6 +283,20 @@ pub struct Container {
     pub workdir: String,
     /// Whether it has bash, once asked; only running ones are asked.
     pub has_bash: Option<bool>,
+    /// The addresses it is reached at, where the engine says them (Proxmox
+    /// LXC: those of its network devices), without the prefix length.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    /// What holds it locked, where the engine locks containers (Proxmox:
+    /// `backup`, `migrate`, `snapshot`, …): nothing can be done to it until
+    /// that is over.
+    #[serde(default)]
+    pub lock: Option<String>,
+    /// Its profile follows its ID, not its name: the engine numbers its
+    /// containers itself and the number outlives a rename, while two may
+    /// have the same name (a Proxmox VMID).
+    #[serde(skip)]
+    pub by_id: bool,
 }
 
 impl Container {
@@ -223,6 +310,7 @@ impl Container {
                 )
             }
             Some(compose) => format!("compose:{}/{}", compose.project, compose.service),
+            None if self.by_id => format!("id:{}", self.id),
             None => format!("name:{}", self.name),
         }
     }
@@ -255,7 +343,11 @@ pub fn name_of_target(target: &str) -> String {
     if let Some((_, service)) = compose_of_target(target) {
         return service;
     }
-    target.strip_prefix("name:").unwrap_or(target).to_owned()
+    target
+        .strip_prefix("name:")
+        .or_else(|| target.strip_prefix("id:"))
+        .unwrap_or(target)
+        .to_owned()
 }
 
 /// One container asked for by its ID: there (`Some`), not there any more
@@ -275,6 +367,9 @@ pub enum Failure {
     /// On a host: `sudo -n` was refused (it wants a password, or the user
     /// may not use it).
     SudoRefused,
+    /// The container is locked by something the engine is doing to it
+    /// (Proxmox: a backup, a migration, a snapshot), named here.
+    Locked(String),
     /// Anything else, in the engine's words.
     Failed(String),
 }
@@ -288,6 +383,7 @@ impl Failure {
             Self::NotRunning => "the engine is not running".into(),
             Self::NotAnswering => "the engine did not answer".into(),
             Self::SudoRefused => "sudo asked for a password".into(),
+            Self::Locked(lock) => format!("it is locked ({lock})"),
         }
     }
 }
@@ -393,14 +489,17 @@ pub fn problem(engine: &EngineSpec, failure: &Failure) -> Problem {
             ),
             actions: vec![EngineAction::TryAgain],
         },
-        Failure::Failed(reason) => Problem {
-            reason: coded(
-                "engineFailed",
-                vec![("reason", reason.clone())],
-                format!("{name} did not list its containers: {reason}"),
-            ),
-            actions: vec![EngineAction::TryAgain],
-        },
+        Failure::Failed(_) | Failure::Locked(_) => {
+            let reason = failure.reason();
+            Problem {
+                reason: coded(
+                    "engineFailed",
+                    vec![("reason", reason.clone())],
+                    format!("{name} did not list its containers: {reason}"),
+                ),
+                actions: vec![EngineAction::TryAgain],
+            }
+        }
     }
 }
 

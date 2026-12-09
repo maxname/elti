@@ -236,6 +236,14 @@ pub struct EngineView {
     pub problem: Option<containers::Problem>,
     pub running: usize,
     pub stopped: usize,
+    /// What can be done to its containers ([`containers::actions_of`]).
+    pub actions: Vec<containers::ContainerAction>,
+    /// Its list is kept up by asking it again while it is on the screen:
+    /// it tells of no changes itself ([`containers::asked_again`]).
+    pub asked_again: bool,
+    /// A shell in its containers runs as the container's own user only
+    /// (Proxmox LXC: root).
+    pub own_user_only: bool,
 }
 
 /// Every profile, for the Environments screen, the + menu and the palette.
@@ -449,6 +457,9 @@ fn engine_view(report: &EngineReport) -> EngineView {
         problem: report.problem.clone(),
         running,
         stopped: report.containers.len() - running,
+        actions: containers::actions_of(&report.spec).to_vec(),
+        asked_again: containers::asked_again(&report.spec),
+        own_user_only: !containers::takes_user(&report.spec),
     }
 }
 
@@ -553,7 +564,7 @@ fn gone_container(
                     name: match (host, on_host) {
                         (Some(host), _) => host.label.clone(),
                         // A host no longer saved.
-                        (None, Some((_, kind))) => kind.program().to_owned(),
+                        (None, Some((_, kind))) => kind.product().to_owned(),
                         (None, None) => engine
                             .split_once(':')
                             .map_or(engine, |(_, name)| name)

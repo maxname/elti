@@ -1,0 +1,13 @@
+arch: amd64
+cores: 12
+description: <div align='center'>%0A  <h2>Example LXC</h2>%0A</div>%0A
+features: keyctl=1,nesting=1
+hostname: git.example.test
+memory: 4096
+net0: name=eth0,bridge=vmbr1,gw=10.0.0.10,hwaddr=BC:24:11:00:00:A7,ip=10.0.0.104/24,type=veth
+onboot: 0
+ostype: debian
+rootfs: local-zfs:subvol-104-disk-0,size=40G
+swap: 0
+tags:  
+unprivileged: 1

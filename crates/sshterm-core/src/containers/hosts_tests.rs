@@ -13,6 +13,14 @@ fn an_engine_on_a_host_is_named_by_the_host_and_the_program() {
     assert_eq!(host_of_engine("docker:desktop-linux"), None);
     assert_eq!(host_of_engine("ssh:not-an-id:docker"), None);
     assert_eq!(host_of_engine(&format!("ssh:{host}:lxc")), None);
+    // Proxmox LXC is named by its program in the id, and by itself in the list.
+    let pve = host_engine_id(host, EngineKind::ProxmoxLxc);
+    assert_eq!(pve, format!("ssh:{host}:pct"));
+    assert_eq!(host_of_engine(&pve), Some((host, EngineKind::ProxmoxLxc)));
+    assert_eq!(
+        host_engine(&saved_host(false), EngineKind::ProxmoxLxc).name,
+        "Proxmox LXC"
+    );
     // A key splits at its first slash: an engine id has none.
     let key = super::super::container_key(&id, "compose:acme/api");
     assert_eq!(
@@ -33,17 +41,27 @@ fn words_are_quoted_for_sh_only_where_they_need_it() {
 #[test]
 fn the_look_script_is_one_line_for_any_login_shell() {
     for sudo in [false, true] {
-        let script = look_script(sudo);
+        let script = look_script(sudo, &[]);
         // Single quotes go around it, and csh takes no newline in them; fish
         // reads a backslash in them as an escape.
         assert!(!script.contains('\n'));
         assert!(!script.contains('\''));
         assert!(!script.contains('\\'));
-        assert_eq!(script.contains("sudo -n $p ps"), sudo);
+        assert_eq!(script.contains("sudo -n docker ps"), sudo);
+        assert_eq!(script.contains("sudo -n podman ps"), sudo);
+        assert_eq!(script.contains("sudo -n pct list"), sudo);
+        // Every engine Elti knows is looked for, each by its program.
+        for engine in host_engines::ALL {
+            let program = engine.kind().program();
+            assert!(script.contains(&format!("command -v {program} ")));
+            assert!(script.contains(&format!("@elti engine {program}")));
+        }
     }
-    let command = in_sh(&look_script(false));
+    let command = in_sh(&look_script(false, &[]));
     assert!(command.starts_with("sh -c '"));
     assert!(command.contains("/usr/local/bin"));
+    // Where pct is, and a session without a terminal may not look.
+    assert!(command.contains(":/usr/sbin:"));
 }
 
 #[test]
@@ -84,7 +102,7 @@ fn what_the_host_printed_is_read_engine_by_engine() {
 
 #[test]
 fn the_host_says_its_time_before_it_lists() {
-    let script = look_script(false);
+    let script = look_script(false, &[]);
     assert!(script.find("@elti now").unwrap() < script.find(" ps ").unwrap());
     assert_eq!(
         host_clock("@elti now 1796392931\n@elti engine docker\n"),
@@ -199,7 +217,7 @@ mod on_a_server {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::containers::KILLED_WITH_ITS_CONTAINER;
+    use crate::containers::{KILLED_WITH_ITS_CONTAINER, STOP_TOLD_WITHIN};
     use crate::model::{HostInput, SecretChange};
     use crate::ssh::test_server::{Client, Script, Seen, TestServer};
     use crate::terminal::{TerminalEvent, TerminalSink, TerminalSize};
@@ -277,9 +295,71 @@ if [ -f "$d/sudo-password" ]; then echo "sudo: a password is required" >&2; exit
 exec "$@"
 "##;
 
+    /// A `pct` that answers from the files in `state/`: a container per
+    /// `state/ct/<vmid>` (its state, its lock and its name, a line each)
+    /// with its config in `state/conf/<vmid>`. Every call is noted in
+    /// `state/pct-calls`. `state/pct-mode` `nonroot` has it refuse as it
+    /// does anyone but root; `state/pct-warning` is written to stderr
+    /// beside the list. A locked container refuses every action;
+    /// `state/stubborn-<vmid>` has one not shut down. In a shell by
+    /// `exec`, `stop` stops the container; `hup-late` hangs the shell up
+    /// while `status` still says it runs, once more.
+    const FAKE_PCT: &str = r##"#!/bin/sh
+d=$(dirname "$0")/state
+echo "$*" >> "$d/pct-calls"
+if [ "$(cat "$d/pct-mode" 2>/dev/null)" = nonroot ]; then
+  echo "ipcc_send_rec[1] failed: Permission denied" >&2
+  echo "Unable to load access control list: Permission denied" >&2; exit 13
+fi
+set_state() { sed "1s/.*/$2/" "$d/ct/$1" > "$d/tmp-$1" && mv "$d/tmp-$1" "$d/ct/$1"; }
+missing() { echo "Configuration file 'nodes/pve/lxc/$1.conf' does not exist" >&2; exit 2; }
+case "$1" in
+  list) [ -f "$d/pct-warning" ] && cat "$d/pct-warning" >&2
+    first=1
+    for f in "$d"/ct/*; do [ -f "$f" ] || continue
+      [ $first = 1 ] && printf '%-10s %-10s %-12s %-20s\n' VMID Status Lock Name; first=0
+      printf '%-10s %-10s %-12s %-20s\n' "$(basename "$f")" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")" "$(sed -n 3p "$f")"
+    done ;;
+  status) [ -f "$d/ct/$2" ] || missing "$2"
+    echo "status: $(sed -n 1p "$d/ct/$2")"
+    if [ -f "$d/stopping-$2" ]; then rm "$d/stopping-$2"; set_state "$2" stopped; fi ;;
+  config) [ -f "$d/ct/$2" ] || missing "$2"
+    [ -f "$d/pct-warning" ] && cat "$d/pct-warning" >&2
+    cat "$d/conf/$2" 2>/dev/null ;;
+  start|shutdown|stop|reboot) [ -f "$d/ct/$2" ] || missing "$2"
+    lock=$(sed -n 2p "$d/ct/$2")
+    if [ -n "$lock" ]; then echo "CT is locked ($lock)" >&2; exit 255; fi
+    state=$(sed -n 1p "$d/ct/$2")
+    case "$1" in
+      start) [ "$state" = running ] && { echo "CT $2 already running" >&2; exit 255; }; set_state "$2" running ;;
+      shutdown) [ "$state" = running ] || { echo "CT $2 not running" >&2; exit 255; }
+        if [ -f "$d/stubborn-$2" ]; then echo "command 'lxc-stop -n $2 --nokill --timeout 60' failed: exit code 1" >&2; exit 255; fi
+        set_state "$2" stopped ;;
+      stop) set_state "$2" stopped ;;
+      reboot) [ "$state" = running ] || { echo "VM $2 not running" >&2; exit 255; } ;;
+    esac ;;
+  exec) id=$2; shift 2; [ "$1" = "--" ] && shift
+    [ "$(sed -n 1p "$d/ct/$id")" = running ] || { echo "container '$id' not running!" >&2; exit 255; }
+    echo "inside $id: $*"
+    read line
+    case "$line" in
+      hup-late*) : > "$d/stopping-$id"; exit 129 ;;
+      stop*) set_state "$id" stopped; exit 137 ;;
+      *) exit 0 ;;
+    esac ;;
+esac
+"##;
+
+    const FAKE_PVEVERSION: &str =
+        "#!/bin/sh\necho \"pve-manager/9.3.1/0123456789abcdef (running kernel: 6.14.11-4-pve)\"\n";
+
+    /// What a container's own addresses are asked of, as root.
+    const FAKE_LXC_INFO: &str = "#!/bin/sh\necho 127.0.0.1\necho 10.0.0.77\necho fe80::1\n";
+
     /// The tools the fakes and the script use.
     const TOOLS: &[&str] = &[
         "sh", "cat", "dirname", "ls", "sed", "mv", "rm", "sleep", "grep", "head", "date",
+        "basename",
     ];
 
     /// A directory that is all there is on `PATH`: the tools, a fake
@@ -290,9 +370,16 @@ exec "$@"
 
     impl Bin {
         fn new(docker: bool) -> Self {
+            Self::with(docker, false)
+        }
+
+        /// With a fake `pct` (and `pveversion`) too, when `pct`.
+        fn with(docker: bool, pct: bool) -> Self {
             use std::os::unix::fs::PermissionsExt;
             let dir = std::env::temp_dir().join(format!("elti-fake-docker-{}", Id::new_v4()));
             std::fs::create_dir_all(dir.join("state/c")).unwrap();
+            std::fs::create_dir_all(dir.join("state/ct")).unwrap();
+            std::fs::create_dir_all(dir.join("state/conf")).unwrap();
             for tool in TOOLS {
                 let found = std::process::Command::new("/bin/sh")
                     .args(["-c", &format!("command -v {tool}")])
@@ -305,6 +392,10 @@ exec "$@"
             let mut fakes = vec![("sudo", FAKE_SUDO)];
             if docker {
                 fakes.push(("docker", FAKE_DOCKER));
+            }
+            if pct {
+                fakes.push(("pct", FAKE_PCT));
+                fakes.push(("pveversion", FAKE_PVEVERSION));
             }
             for (name, text) in fakes {
                 let path = dir.join(name);
@@ -328,6 +419,24 @@ exec "$@"
             if bash {
                 std::fs::write(self.state().join(format!("bash-{id}")), "").unwrap();
             }
+        }
+
+        /// A Proxmox container: its state, its lock (empty: none), its
+        /// name, and what its config says besides.
+        fn ct(&self, id: &str, state: &str, lock: &str, name: &str, config: &str) {
+            self.set(&format!("ct/{id}"), &format!("{state}\n{lock}\n{name}\n"));
+            self.set(
+                &format!("conf/{id}"),
+                &format!("arch: amd64\nhostname: {name}\n{config}"),
+            );
+        }
+
+        /// How many times `pct` was run with a command line beginning so.
+        fn pct_calls(&self, begins: &str) -> usize {
+            self.read("pct-calls")
+                .lines()
+                .filter(|l| l.starts_with(begins))
+                .count()
         }
 
         /// The engine tells that something happened to a container, now.
@@ -375,7 +484,15 @@ exec "$@"
     }
 
     async fn setup(docker: bool) -> Setup {
-        let bin = Bin::new(docker);
+        setup_on(Bin::new(docker)).await
+    }
+
+    /// A host that is a Proxmox node: `pct` and no Docker.
+    async fn setup_pve() -> Setup {
+        setup_on(Bin::with(false, true)).await
+    }
+
+    async fn setup_on(bin: Bin) -> Setup {
         let server = TestServer::start(Script {
             path: Some(bin.dir.clone()),
             ..Script::open()
@@ -674,17 +791,22 @@ exec "$@"
 
     #[tokio::test]
     async fn a_host_without_docker_or_podman_is_not_looked_at_again_until_asked() {
-        // Where Docker is installed for real, the script would find it.
-        if [
-            "/usr/local/bin/docker",
-            "/opt/homebrew/bin/docker",
-            "/snap/bin/docker",
-            "/usr/local/bin/podman",
-            "/opt/homebrew/bin/podman",
+        // Where an engine is installed for real, the script would find it.
+        let installed = [
+            "/usr/local/bin",
+            "/opt/homebrew/bin",
+            "/snap/bin",
+            "/usr/sbin",
+            "/sbin",
         ]
         .iter()
-        .any(|p| Path::new(p).exists())
-        {
+        .flat_map(|dir| {
+            host_engines::ALL
+                .iter()
+                .map(move |engine| Path::new(dir).join(engine.kind().program()))
+        })
+        .any(|path| path.exists());
+        if installed {
             return;
         }
         let s = setup(false).await;
@@ -992,5 +1114,512 @@ exec "$@"
         // Both hosts' keys were asked about: the second never answered.
         assert_eq!(s.client.person.host_keys.lock().unwrap().len(), 2);
         drop(stalled);
+    }
+
+    fn pve_of(look: &HostLook) -> &EngineReport {
+        look.engines
+            .iter()
+            .find(|e| e.spec.kind == EngineKind::ProxmoxLxc)
+            .expect("Proxmox LXC on the host")
+    }
+
+    fn ct<'a>(report: &'a EngineReport, id: &str) -> &'a Container {
+        report
+            .containers
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap_or_else(|| panic!("no container {id} in {:?}", report.containers))
+    }
+
+    const STATIC_NET: &str = "net0: name=eth0,bridge=vmbr0,gw=192.0.2.1,hwaddr=BC:24:11:00:00:01,ip=192.0.2.10/24,type=veth\nostype: debian\n";
+    const DHCP_NET: &str =
+        "net0: name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:02,ip=dhcp,type=veth\nostype: alpine\n";
+
+    /// Three containers: a running one, a stopped one whose name has a
+    /// space, and a running one locked by a backup.
+    fn three(s: &Setup) {
+        s.bin.ct("100", "running", "", "web", STATIC_NET);
+        s.bin.ct("101", "stopped", "", "my db", STATIC_NET);
+        s.bin.ct(
+            "102",
+            "running",
+            "backup",
+            "mail.example.test-with-a-long-name",
+            DHCP_NET,
+        );
+    }
+
+    async fn closed(
+        events: &mut mpsc::UnboundedReceiver<TerminalEvent>,
+    ) -> (Option<u32>, Option<Described>) {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                match events.recv().await {
+                    Some(TerminalEvent::Closed {
+                        exit_code, error, ..
+                    }) => return (exit_code, error),
+                    Some(_) => {}
+                    None => panic!("no end"),
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_proxmox_node_lists_its_containers_with_what_their_configs_say() {
+        let mut s = setup_pve().await;
+        three(&s);
+        // What pct writes beside its list about one container's config.
+        s.bin.set(
+            "pct-warning",
+            "vm 100 - lxc.cgroup.devices.allow is deprecated, this will be a hard error in the future!\n",
+        );
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        assert!(matches!(look.state, HostState::Looked { .. }), "{look:?}");
+        let pve = pve_of(&look);
+        assert!(pve.problem.is_none(), "{:?}", pve.problem);
+        assert_eq!(pve.spec.name, "Proxmox LXC");
+        assert_eq!(pve.spec.id, host_engine_id(s.host, EngineKind::ProxmoxLxc));
+        assert_eq!(pve.version.as_deref(), Some("9.3.1"));
+        assert_eq!(pve.containers.len(), 3, "the warning is not a container");
+        let web = ct(pve, "100");
+        assert_eq!((web.name.as_str(), web.image.as_str()), ("web", "debian"));
+        assert!(web.running());
+        assert_eq!(web.addresses, ["192.0.2.10"]);
+        assert_eq!(web.target(), "id:100");
+        let db = ct(pve, "101");
+        assert_eq!(db.name, "my db");
+        assert!(!db.running());
+        assert_eq!(db.exit_code, None);
+        let mail = ct(pve, "102");
+        assert_eq!(mail.name, "mail.example.test-with-a-long-name");
+        assert_eq!(mail.lock.as_deref(), Some("backup"));
+        assert_eq!(mail.image, "alpine");
+        assert!(mail.addresses.is_empty(), "DHCP names no address");
+        // One pct for the list, one for each config (their files cannot
+        // be read here), and none to ask about bash.
+        assert_eq!(s.bin.pct_calls("list"), 1);
+        assert_eq!(s.bin.pct_calls("config"), 3);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(s.bin.pct_calls("exec"), 0);
+        // What can be done to them, and that they are asked again.
+        assert_eq!(crate::containers::actions_of(&pve.spec).len(), 4);
+        assert!(crate::containers::asked_again(&pve.spec));
+        assert!(!crate::containers::takes_user(&pve.spec));
+    }
+
+    #[tokio::test]
+    async fn a_node_without_containers_and_a_very_long_list_are_both_read() {
+        let mut s = setup_pve().await;
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        // pct list prints nothing at all then, not even its header.
+        let pve = pve_of(&look);
+        assert!(pve.problem.is_none() && pve.containers.is_empty());
+
+        for id in 1000..1300 {
+            let state = if id % 4 == 0 { "stopped" } else { "running" };
+            s.bin.set(
+                &format!("ct/{id}"),
+                &format!("{state}\n\nct-{id}.example.test\n"),
+            );
+        }
+        s.hosts.look_on(s.host);
+        let look = s.until(|l| pve_of_len(l) == 300).await;
+        let pve = pve_of(&look);
+        assert_eq!(pve.containers.iter().filter(|c| c.running()).count(), 225);
+        assert_eq!(ct(pve, "1299").name, "ct-1299.example.test");
+    }
+
+    fn pve_of_len(look: &HostLook) -> usize {
+        look.engines
+            .iter()
+            .filter(|e| e.spec.kind == EngineKind::ProxmoxLxc)
+            .map(|e| e.containers.len())
+            .sum()
+    }
+
+    /// Runs `command` as the host's login shell would, with `path` alone
+    /// on `PATH`; what it printed.
+    fn run_here(command: &str, path: &Path) -> String {
+        let output = std::process::Command::new(path.join("sh"))
+            .args(["-c", command])
+            .env_clear()
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    #[test]
+    fn pct_is_found_in_usr_sbin_where_the_path_does_not_have_it() {
+        use std::os::unix::fs::PermissionsExt;
+        // Nothing but the tools on PATH; pct where root's tools are.
+        let bin = Bin::new(false);
+        let sbin = bin.dir.join("sbin");
+        std::fs::create_dir_all(&sbin).unwrap();
+        std::os::unix::fs::symlink(bin.state(), sbin.join("state")).unwrap();
+        std::fs::write(sbin.join("pct"), FAKE_PCT).unwrap();
+        std::fs::set_permissions(sbin.join("pct"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin.ct("100", "running", "", "web", STATIC_NET);
+
+        let command = in_sh(&look_script(false, &[]));
+        let Some(Answer::NoEngine) = parse_look(&run_here(&command, &bin.dir)) else {
+            // pct (or Docker) is installed on this computer for real.
+            return;
+        };
+        let there = command.replace(":/usr/sbin:", &format!(":{}:", sbin.display()));
+        assert_ne!(there, command);
+        let Some(Answer::Engines(found)) = parse_look(&run_here(&there, &bin.dir)) else {
+            panic!("pct in /usr/sbin was not found");
+        };
+        let (kind, listed) = &found[0];
+        assert_eq!(*kind, EngineKind::ProxmoxLxc);
+        assert_eq!(listed.as_ref().unwrap().containers[0].name, "web");
+    }
+
+    #[test]
+    fn as_root_the_configs_are_read_from_their_files_without_pct() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = Bin::with(false, true);
+        let lxc_info = bin.dir.join("lxc-info");
+        std::fs::write(&lxc_info, FAKE_LXC_INFO).unwrap();
+        std::fs::set_permissions(&lxc_info, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin.ct("100", "running", "", "web", "");
+        bin.ct("101", "running", "", "dhcp", "");
+        bin.ct("102", "stopped", "", "off", "");
+        // /etc/pve/lxc, as root reads it: the description first, the
+        // snapshots after the config itself.
+        let files = bin.dir.join("etc-pve-lxc");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(
+            files.join("100.conf"),
+            format!("#A description%3A with a colon\n#net9: name=x,ip=203.0.113.9/24\narch: amd64\nhostname: web\n{STATIC_NET}\n[before-upgrade]\nhostname: old\nostype: centos\nnet0: name=eth0,ip=198.51.100.1/24\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            files.join("101.conf"),
+            format!("hostname: dhcp\n{DHCP_NET}"),
+        )
+        .unwrap();
+        std::fs::write(files.join("102.conf"), format!("hostname: off\n{DHCP_NET}")).unwrap();
+
+        let command = in_sh(&look_script(false, &[]))
+            .replace("/etc/pve/lxc/", &format!("{}/", files.display()));
+        let printed = run_here(&command, &bin.dir);
+        let Some(Answer::Engines(found)) = parse_look(&printed) else {
+            panic!("no engines in {printed}");
+        };
+        let listing = found
+            .iter()
+            .find(|(kind, _)| *kind == EngineKind::ProxmoxLxc)
+            .and_then(|(_, listed)| listed.as_ref().ok())
+            .unwrap_or_else(|| panic!("no Proxmox LXC in {printed}"));
+        let by_id = |id: &str| listing.containers.iter().find(|c| c.id == id).unwrap();
+        // The config, not a snapshot of it, and not its description.
+        assert_eq!(by_id("100").image, "debian");
+        assert_eq!(by_id("100").addresses, ["192.0.2.10"]);
+        // A running one on DHCP: the address it has now, asked of LXC.
+        assert_eq!(by_id("101").addresses, ["10.0.0.77"]);
+        // A stopped one has none.
+        assert!(by_id("102").addresses.is_empty());
+        assert_eq!(by_id("102").image, "alpine");
+        assert_eq!(bin.pct_calls("list"), 1);
+        assert_eq!(bin.pct_calls("config"), 0, "{}", bin.read("pct-calls"));
+    }
+
+    #[tokio::test]
+    async fn pct_runs_with_sudo_n_where_allowed_and_nothing_else_does() {
+        let mut s = setup_pve().await;
+        three(&s);
+        // Not root, and no sudo: pct refuses, and what helps is said.
+        s.bin.set("pct-mode", "nonroot");
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let problem = pve_of(&look).problem.clone().expect("not root");
+        assert_eq!(problem.reason.code, "hostNeedsRoot");
+        assert_eq!(problem.reason.args["user"], "tester");
+        assert_eq!(problem.reason.args["name"], "Proxmox LXC");
+        assert!(s.bin.read("sudo").is_empty(), "sudo without being allowed");
+
+        s.bin.set("pct-mode", "");
+        s.sudo(true);
+        s.hosts.look_on(s.host);
+        let look = s
+            .until(|l| {
+                l.engines
+                    .first()
+                    .is_some_and(|e| e.spec.sudo && e.problem.is_none())
+            })
+            .await;
+        assert_eq!(pve_of(&look).containers.len(), 3);
+        let sudo = s.bin.read("sudo");
+        assert!(sudo.contains("-n pct list"), "{sudo}");
+        assert!(sudo.contains("-n pct config 100"), "{sudo}");
+        // Only pct: a sudo that allows nothing else is not asked for more
+        // (every refusal is logged on the host).
+        assert!(sudo.lines().all(|l| l.starts_with("-n pct ")), "{sudo}");
+
+        s.bin.set("sudo-password", "");
+        s.hosts.look_on(s.host);
+        let look = s
+            .until(|l| l.engines.first().is_some_and(|e| e.problem.is_some()))
+            .await;
+        assert_eq!(
+            pve_of(&look).problem.as_ref().unwrap().reason.code,
+            "hostSudoRefused"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shell_in_a_proxmox_container_is_pct_exec_and_says_when_it_stopped() {
+        let mut s = setup_pve().await;
+        three(&s);
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let spec = pve_of(&look).spec.clone();
+        let command = exec_command(&spec, "100", "ignored", "", &["bash".into()]);
+        assert!(
+            command.contains("exec pct exec 100 -- env TERM=xterm-256color"),
+            "{command}"
+        );
+        let check = s
+            .hosts
+            .end_check(spec.clone(), "100".into(), "web".into(), "pve".into());
+        let (sink, mut events) = sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, sink, command, Some(check))
+            .await
+            .unwrap();
+        output_until(
+            &mut events,
+            "inside 100: env TERM=xterm-256color COLORTERM=truecolor bash",
+        )
+        .await;
+        assert!(s.server.seen().contains(&Seen::Pty { cols: 80, rows: 24 }));
+
+        s.terminals.write(id, b"stop\n".to_vec()).unwrap();
+        let (code, error) = closed(&mut events).await;
+        assert_eq!(code, Some(137));
+        let error = error.expect("why it ended");
+        assert_eq!(error.code, "containerStopped");
+        assert_eq!(error.args["name"], "web");
+        // Proxmox keeps no exit code of a container.
+        assert_eq!(error.args["code"], "");
+        // The list says it at once, with what was known of it kept.
+        let reports = s.hosts.reports();
+        let web = ct(&reports[0], "100");
+        assert!(!web.running());
+        assert_eq!((web.name.as_str(), web.image.as_str()), ("web", "debian"));
+
+        // A folder to start in: by cd in the container's own sh.
+        let command = exec_command(&spec, "102", "", "/srv/my app", &["sh".into()]);
+        let (second, mut events) = self::sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, second, command, None)
+            .await
+            .unwrap();
+        output_until(&mut events, "sh /srv/my app sh").await;
+        s.terminals.write(id, b"bye\n".to_vec()).unwrap();
+        assert_eq!(closed(&mut events).await, (Some(0), None));
+    }
+
+    #[tokio::test]
+    async fn a_shell_hung_up_while_pct_still_says_running_is_told_stopped_once_it_is() {
+        let mut s = setup_pve().await;
+        three(&s);
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let spec = pve_of(&look).spec.clone();
+        let command = exec_command(&spec, "100", "", "", &["bash".into()]);
+        let check = s
+            .hosts
+            .end_check(spec, "100".into(), "web".into(), "pve".into());
+        let (sink, mut events) = sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, sink, command, Some(check))
+            .await
+            .unwrap();
+        output_until(&mut events, "inside 100:").await;
+        let statuses = s.bin.pct_calls("status");
+        s.terminals.write(id, b"hup-late\n".to_vec()).unwrap();
+        let (code, error) = closed(&mut events).await;
+        assert_eq!(code, Some(129));
+        assert_eq!(error.expect("the stop is told").code, "containerStopped");
+        // Asked, waited for with pct status, and asked again.
+        assert!(s.bin.pct_calls("status") >= statuses + 3);
+    }
+
+    #[tokio::test]
+    async fn a_proxmox_container_is_started_shut_down_restarted_and_stopped_by_pct() {
+        let mut s = setup_pve().await;
+        three(&s);
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let spec = pve_of(&look).spec.clone();
+        let running = |s: &Setup, id: &str| ct(&s.hosts.reports()[0], id).running();
+
+        s.hosts
+            .act(&spec, "101", "my db", ContainerAction::Start)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.pct_calls("start 101"), 1);
+        // The list is right at once: nothing tells of it otherwise.
+        assert!(running(&s, "101"));
+        assert_eq!(ct(&s.hosts.reports()[0], "101").name, "my db");
+
+        s.hosts
+            .act(&spec, "101", "my db", ContainerAction::Restart)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.pct_calls("reboot 101 --timeout 60"), 1);
+        assert!(running(&s, "101"));
+
+        s.hosts
+            .act(&spec, "101", "my db", ContainerAction::Shutdown)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.pct_calls("shutdown 101 --timeout 60"), 1);
+        assert!(!running(&s, "101"));
+
+        // One that does not shut down: said so, and it still runs.
+        s.bin.set("stubborn-100", "");
+        let error = s
+            .hosts
+            .act(&spec, "100", "web", ContainerAction::Shutdown)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerStillRunning");
+        assert_eq!(error.args["seconds"], "60");
+        assert!(running(&s, "100"));
+        // Only by force, which is asked for by itself.
+        assert_eq!(s.bin.pct_calls("stop 100"), 0);
+        s.hosts
+            .act(&spec, "100", "web", ContainerAction::ForceStop)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.pct_calls("stop 100"), 1);
+        assert!(!running(&s, "100"));
+
+        // Locked by a backup: nothing is done to it, and why is said.
+        for action in [
+            ContainerAction::Shutdown,
+            ContainerAction::Restart,
+            ContainerAction::ForceStop,
+        ] {
+            let error = s
+                .hosts
+                .act(&spec, "102", "mail", action)
+                .await
+                .unwrap_err()
+                .describe();
+            assert_eq!(error.code, "containerLocked", "{action:?}");
+            assert_eq!(error.args["lock"], "backup");
+            assert_eq!(error.args["name"], "mail");
+        }
+        assert!(running(&s, "102"));
+
+        // Started already, by someone else: pct's own words.
+        s.bin.ct("101", "running", "", "my db", STATIC_NET);
+        let error = s
+            .hosts
+            .act(&spec, "101", "my db", ContainerAction::Start)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerStartFailed");
+        assert_eq!(error.args["reason"], "CT 101 already running");
+        // Gone meanwhile.
+        let error = s
+            .hosts
+            .act(&spec, "999", "gone", ContainerAction::ForceStop)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerStopFailed");
+        assert_eq!(error.args["action"], "forceStop");
+        // Docker on a host offers no stop: it is not run as one.
+        let docker = host_engine(&saved_host(false), EngineKind::Docker);
+        assert!(
+            s.hosts
+                .act(&docker, "x", "x", ContainerAction::Shutdown)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_proxmox_list_is_asked_again_only_over_a_connection_already_open() {
+        let mut s = setup_pve().await;
+        three(&s);
+        s.sudo(true);
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let spec = pve_of(&look).spec.clone();
+        assert_eq!(s.bin.pct_calls("list"), 1);
+        assert_eq!(s.bin.pct_calls("config"), 3);
+        let connections = s.server.connections();
+
+        // Nothing is open to the host: asking again connects to nothing.
+        s.hosts.look_again(s.host);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(s.bin.pct_calls("list"), 1);
+        assert_eq!(s.server.connections(), connections);
+
+        // A tab in a container is a connection to the host: over that.
+        let command = exec_command(&spec, "100", "", "", &["bash".into()]);
+        let (sink, mut events) = sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, sink, command, None)
+            .await
+            .unwrap();
+        output_until(&mut events, "inside 100:").await;
+        let connections = s.server.connections();
+        // Someone starts one container, and makes another, on the node.
+        s.bin.ct("101", "running", "", "my db", STATIC_NET);
+        s.bin.ct("103", "running", "", "new", DHCP_NET);
+        s.hosts.look_again(s.host);
+        let look = s
+            .until(|l| matches!(l.state, HostState::Looked { .. }) && pve_of_len(l) == 4)
+            .await;
+        let pve = pve_of(&look);
+        assert!(ct(pve, "101").running());
+        assert_eq!(
+            s.server.connections(),
+            connections,
+            "no connection of its own"
+        );
+        assert_eq!(s.bin.pct_calls("list"), 2);
+        // The configs known already are not asked for again (a pct each);
+        // the new container's is.
+        assert_eq!(s.bin.pct_calls("config"), 4, "{}", s.bin.read("pct-calls"));
+        assert_eq!(s.bin.pct_calls("config 103"), 1);
+        assert_eq!(ct(pve, "100").image, "debian");
+        assert_eq!(ct(pve, "100").addresses, ["192.0.2.10"]);
+        assert_eq!(ct(pve, "103").image, "alpine");
+        // Not followed as a session is: no events to follow.
+        assert!(lock(&s.hosts.state).following.is_empty());
+
+        // The tab closed: nothing more is asked.
+        s.terminals.write(id, b"bye\n".to_vec()).unwrap();
+        closed(&mut events).await;
+        tokio::time::timeout(WAIT, async {
+            while s.terminals.any_connection(s.host).is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the tab's connection never closed");
+        s.hosts.look_again(s.host);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(s.bin.pct_calls("list"), 2);
     }
 }

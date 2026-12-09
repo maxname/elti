@@ -210,3 +210,52 @@ export function macList(): EnvironmentList {
     sweep: null,
   };
 }
+
+/** The id of the Proxmox LXC engine on the saved host pve of {@link pveList}. */
+export const PVE = "ssh:h-pve:pct";
+
+/** The profile of a found Proxmox container: it follows the VMID. */
+export function ctProfile(id: string, current: Container): EnvironmentProfile {
+  return {
+    ...boxProfile(id, current, PVE),
+    foundKey: `container:${PVE}/id:${current.id}`,
+    foundBy: "pve",
+    groupLabel: "pve",
+    program: "bash",
+    container: { target: `id:${current.id}`, project: null, service: null, current, shell: { kind: "bashThenSh" }, user: "", root: false },
+  };
+}
+
+/**
+ * {@link macList} with a saved host pve that has Proxmox LXC: web (101)
+ * running at two addresses, db (102) stopped, and backup (107) running while
+ * a backup holds it locked.
+ */
+export function pveList(): EnvironmentList {
+  const list = macList();
+  const ct = (id: string, name: string, patch: Partial<Container> = {}) =>
+    container({ id, name, image: "debian", hasBash: null, startedAt: null, addresses: [], lock: null, ...patch });
+  list.profiles.push(
+    ctProfile("ct-web", ct("101", "web", { addresses: ["10.0.0.11", "fd00::11"] })),
+    ctProfile("ct-db", ct("102", "db", { state: "exited", image: "ubuntu" })),
+    ctProfile("ct-backup", ct("107", "backup", { lock: "backup", addresses: ["10.0.0.17"] })),
+  );
+  list.engines = [
+    engine({
+      id: PVE,
+      name: "pve",
+      kind: "proxmoxLxc",
+      host: "h-pve",
+      context: null,
+      version: "9.3.1",
+      running: 2,
+      stopped: 1,
+      actions: ["start", "shutdown", "restart", "forceStop"],
+      askedAgain: true,
+      ownUserOnly: true,
+    }),
+  ];
+  list.hosts = [{ host: "h-pve", label: "pve", state: "looked", checkedAt: Date.now(), session: true }];
+  list.containersCheckedAt = Date.now();
+  return list;
+}

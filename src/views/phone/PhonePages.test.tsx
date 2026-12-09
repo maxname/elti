@@ -14,7 +14,7 @@ import { ACCOUNT } from "../../lib/features";
 import { applyLanguageSetting } from "../../lib/i18n";
 import { lockLine } from "../../lib/lock";
 import { HOME, newPane, singlePaneTab, useStore } from "../../lib/store";
-import { SAVED_HOSTS, hostsList } from "../../test/environments";
+import { SAVED_HOSTS, hostsList, pveList } from "../../test/environments";
 import { KeysView } from "../KeysView";
 import { PhoneEnvironments } from "./PhoneEnvironments";
 import { PhoneHosts, hostGroups } from "./PhoneHosts";
@@ -404,7 +404,7 @@ describe("environments on Android", () => {
     expect(look).toHaveBeenLastCalledWith("h-nas");
     // Neither engine there: said, with Look Again.
     const pi = within(screen.getByRole("group", { name: "pi-hole" }));
-    expect(pi.getByText(/Neither Docker nor Podman/)).toBeInTheDocument();
+    expect(pi.getByText(/No Docker, Podman or Proxmox LXC/)).toBeInTheDocument();
     expect(pi.getByRole("button", { name: "Look Again" })).toBeInTheDocument();
     // One's own profile last.
     const groups = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
@@ -412,6 +412,44 @@ describe("environments on Android", () => {
     // A container's details on a page of their own.
     fireEvent.click(staging.getByRole("button", { name: "Details of nginx" }));
     expect(screen.getByRole("button", { name: "Back to Environments" })).toBeInTheDocument();
+  });
+});
+
+describe("Proxmox LXC on a phone", () => {
+  it("lists a host's containers with their address and state, and does to one what its engine offers", async () => {
+    const all = pveList();
+    const list: EnvironmentList = { ...all, profiles: all.profiles.filter((p) => p.group === "container") };
+    vi.spyOn(api, "environments").mockResolvedValue(list);
+    const action = vi.spyOn(api, "containerAction").mockResolvedValue();
+    useStore.setState({ environments: list, openEnvironment: vi.fn(), info: info("ios"), vault: { ...EMPTY, hosts: [host("pve", { id: "h-pve" })] } });
+    render(<PhoneEnvironments />);
+    const pve = within(screen.getByRole("group", { name: "pve" }));
+    // By the product's name, never the program's.
+    expect(pve.getByText("Proxmox LXC")).toBeInTheDocument();
+    expect(pve.getByText(/debian · 10\.0\.0\.11/)).toBeInTheDocument();
+    expect(pve.getByText("Locked (backup)")).toBeInTheDocument();
+    expect(pve.getByText("Stopped")).toBeInTheDocument();
+    // A long press: what can be done to it, among the rest.
+    const row = pve.getByRole("button", { name: "Open web" }).closest<HTMLElement>(".phone-swipe")!;
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row.querySelector(".phone-row")!, { clientX: 100, clientY: 200, pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(row.querySelector(".phone-row")!);
+    fireEvent.click(row.querySelector(".phone-row")!);
+    vi.useRealTimers();
+    const items = within(screen.getByRole("menu", { name: "web" })).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items.slice(0, 5)).toEqual(["Open", "Start", "Shut Down", "Restart", "Force Stop…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Shut Down" }));
+    await act(async () => {});
+    expect(action).toHaveBeenCalledWith("ct-web", "shutdown");
+    // Stopping by force asks first, from the details too.
+    fireEvent.click(pve.getByRole("button", { name: "Details of web" }));
+    fireEvent.click(screen.getByRole("button", { name: "Force Stop…" }));
+    const sheet = screen.getByRole("dialog", { name: "Stop web without shutting it down?" });
+    expect(action).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Force Stop" }));
+    await act(async () => {});
+    expect(action).toHaveBeenLastCalledWith("ct-web", "forceStop");
   });
 });
 

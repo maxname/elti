@@ -557,7 +557,17 @@
     "teamSsoUnavailable": "此工作区无法使用工作账户登录。",
     "teamRecordInUse": "共享主机正在使用此项目。请先移除或更新该主机。",
     "teamWorkspaceMissing": "你的账户已无法访问此工作区。",
-    "teamReauthRequired": "请重新登录后再关联工作账户。"
+    "teamReauthRequired": "请重新登录后再关联工作账户。",
+    "containerShutdownFailed": "{{name}} 未能关机：{{reason}}",
+    "containerShutdownTimeout": "{{name}} 未能及时关机",
+    "containerRestartFailed": "{{name}} 未能重启：{{reason}}",
+    "containerRestartTimeout": "{{name}} 未能及时重启",
+    "containerStopFailed": "无法停止 {{name}}：{{reason}}",
+    "containerStopTimeout": "{{name}} 未能及时停止",
+    "containerLocked": "{{name}} 被 Proxmox 锁定（{{lock}}）。请等锁定解除后重试。",
+    "containerStillRunning": "{{name}} 在 {{seconds}} 秒内没有关机，仍在运行。“强制停止”会立即结束它。",
+    "containerLockedNote": "{{name}} 目前被 Proxmox 锁定（{{lock}}）",
+    "hostNeedsRoot": "{{host}} 上的 Proxmox 只响应 root，而 {{user}} 不是 root"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -1319,7 +1329,7 @@
       "notHere": "{{tool}} 只能在电脑上的 Elti 中运行：在此手机上无法打开此主机的终端。"
     },
     "containers": "容器",
-    "containersSudo": "使用 sudo -n 运行 docker 和 podman",
+    "containersSudo": "使用 sudo -n 运行 docker、podman 和 pct",
     "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
     "thisHost": "此主机",
     "shellIntegration": "Shell",
@@ -3145,7 +3155,11 @@
       "image": "镜像",
       "shell": "Shell",
       "ports": "端口",
-      "status": "状态"
+      "status": "状态",
+      "system": "系统",
+      "address": "地址",
+      "imageOrSystem": "镜像 / 系统",
+      "portsOrAddress": "端口 / 地址"
     },
     "status": {
       "running": "运行中，{{span}}",
@@ -3158,7 +3172,32 @@
       "dead": "已失效",
       "removing": "正在删除",
       "gone": "不存在",
-      "unknown": "–"
+      "unknown": "–",
+      "stopped": "已停止",
+      "locked": "{{status}}，已锁定（{{lock}}）",
+      "lockedShort": "已锁定（{{lock}}）"
+    },
+    "actions": {
+      "label": "容器操作",
+      "start": "启动",
+      "shutdown": "关机",
+      "restart": "重启",
+      "forceStop": "强制停止…",
+      "busy": {
+        "start": "正在启动…",
+        "shutdown": "正在关机…",
+        "restart": "正在重启…",
+        "forceStop": "正在停止…"
+      },
+      "done": {
+        "start": "{{name}} 已启动",
+        "shutdown": "{{name}} 已关机",
+        "restart": "{{name}} 已重启",
+        "forceStop": "{{name}} 已停止"
+      },
+      "forceTitle": "不等 {{name}} 关机就停止它吗？",
+      "forceText": "它的进程会立即结束，如同断电：尚未保存的内容会丢失。“关机”会先请容器自行停止。",
+      "forceConfirm": "强制停止"
     },
     "noBash": "没有 bash",
     "where": {
@@ -3210,7 +3249,11 @@
       },
       "hostSudoRefused": {
         "title": "{{host}} 上的 sudo -n 要求 {{user}} 输入密码。",
-        "text": "Elti 只在不要求密码时使用 sudo：在 sudoers 中允许 {{user}} 无密码运行 docker，或在 {{host}} 的设置中关闭 sudo。"
+        "text": "Elti 只在不要求密码时使用 sudo：在 sudoers 中允许 {{user}} 无密码运行 {{name}}，或在 {{host}} 的设置中关闭 sudo。"
+      },
+      "hostNeedsRoot": {
+        "title": "{{host}} 上的 Proxmox 只响应 root。",
+        "text": "{{user}} 在那里不是 root。请以 root 身份连接这台主机，或在它的设置中允许 Elti 使用 sudo -n。"
       }
     },
     "short": {
@@ -3224,7 +3267,8 @@
       "engineSudoRefused": "{{name}} 上的 sudo 被拒绝",
       "hostNoAccessGroup": "无权访问 Docker",
       "hostEngineNotRunning": "Docker 没有在运行",
-      "hostSudoRefused": "sudo 要求输入密码"
+      "hostSudoRefused": "sudo 要求输入密码",
+      "hostNeedsRoot": "Proxmox 需要 root"
     },
     "looking": "正在查找容器…",
     "lookingText": "Docker 启动时响应较慢。它一响应，容器就会显示在这里。",
@@ -3278,7 +3322,14 @@
       "gone": "这个配置文件现在没有对应的容器：可能已被删除，或尚未创建。",
       "engineDown": "{{name}} 没有响应，因此无法知道容器是否还在。",
       "host": "主机",
-      "hostSudo": "{{host}}，使用 sudo -n"
+      "hostSudo": "{{host}}，使用 sudo -n",
+      "vmid": "VMID",
+      "address_other": "地址",
+      "locked": "Proxmox 锁定了它（{{lock}}）。锁定解除后才能启动、停止或重启它。",
+      "followsId": "容器 {{id}}，按它的 VMID",
+      "keptById": "配置文件跟随 VMID：无论容器如何改名，你设置的名称、Shell 和文件夹都会保留。",
+      "askedAgain": "{{name}} 不会自己通知变化。只要有到这台主机的会话或标签页打开，Elti 就每 15 秒重新询问一次；你选择“重新查找”时也会询问。",
+      "asProxmox": "按 Proxmox 的启动方式"
     },
     "sheet": {
       "runs": "运行",
@@ -3305,14 +3356,18 @@
       "noEngine": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
       "noEngineMac": "Elti 在这台 Mac 上没有找到 Docker 或 Podman。",
       "noEngineWindows": "Elti 在这台电脑上没有找到 Docker 或 Podman。",
-      "noContainer": "这个引擎没有容器。"
+      "noContainer": "这个引擎没有容器。",
+      "containerId": "{{name}}（{{id}}）",
+      "followsId": "跟随 VMID：无论容器如何改名，都会以同样方式打开。",
+      "rootOnly": "Proxmox 以 root 身份在容器中打开 Shell。",
+      "asProxmox": "按 Proxmox 的启动方式"
     },
     "hosts": {
       "iosNote": "iOS 不允许任何应用在 iPhone 本身上启动 shell，所以这里没有本地终端。这里是你已保存主机上的容器。",
       "lookOnHosts": "在主机上查找…",
       "sweeping": "正在主机上查找：{{done}}/{{total}}",
       "looking": "正在 {{host}} 上查找容器…",
-      "noEngine": "{{host}} 上既没有安装 Docker，也没有安装 Podman。",
+      "noEngine": "{{host}} 上没有安装 Docker、Podman 或 Proxmox LXC。",
       "noEngineText": "在你要求之前，Elti 不会再去那里查找。",
       "lookAgain": "重新查找",
       "failed": "Elti 无法在 {{host}} 上查找。",

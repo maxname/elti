@@ -181,6 +181,28 @@ pub async fn container_start(state: State<'_, AppState>, profile: Id) -> Cmd<()>
         .map_err(message)
 }
 
+/// Does something to the container a profile follows: shuts it down,
+/// restarts it, stops it by force (what its engine offers).
+#[tauri::command]
+pub async fn container_action(
+    state: State<'_, AppState>,
+    profile: Id,
+    action: sshterm_core::containers::ContainerAction,
+) -> Cmd<()> {
+    core(&state)?
+        .container_action(profile, action)
+        .await
+        .map_err(message)
+}
+
+/// Asks a host again for the containers its engines do not tell of by
+/// themselves, while they are on the screen; nothing without a connection
+/// open to it.
+#[tauri::command]
+pub fn container_look_again(state: State<'_, AppState>, host: Id) -> Cmd<()> {
+    core(&state)?.look_again_on_host(host).map_err(message)
+}
+
 /// Looks for containers on one saved host (Look on <host>, Look Again):
 /// over an open session, or a connection of its own.
 #[tauri::command]
