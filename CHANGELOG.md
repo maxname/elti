@@ -2,6 +2,64 @@
 
 What changed in each version of Elti. `release.yml` puts the section of the version being released at the top of its GitHub release, and a tag whose version has no section here is not released.
 
+## 0.3.0
+
+Hosts
+
+- Host Sources: the clouds and inventories that hosts come from have a list of their own, with each source's provider, where it reads, the hosts imported from it and how its last check ended. A saved source can be edited, checked, previewed and forgotten, keeping its hosts or with them. Check Connection saves nothing and says what is wrong: a refused token, a token without access, an address that does not answer, a TLS certificate that is not trusted, a timeout, a missing command line tool or inventory file. A new source is saved only by Save or with the import of its hosts.
+- A source's saved token is not sent to a changed address, and not kept for it, until you allow it next to the token field.
+- Quick connect: an address such as `user@host:2222` typed into the palette offers Connect to… first. The host is not saved, the tab says so, and Save Host… adds it without restarting the terminal.
+- The Address field of a host reads `user@host:port`, an `ssh` command with `-p` and IPv6 in brackets, and fills in the user, the port and the name. Enter in a new host is Save and Connect; Save keeps the host in the list without connecting.
+- New Host and Edit Host show what a connection needs first. The rest is under Advanced, which counts the settings changed from their defaults and opens by itself when one of its fields is wrong.
+- Several hosts selected at once, with Shift, ⌘ or Ctrl, ⌘A and the keyboard: Connect to All, Move to Group…, Tags… and Delete… for all of them, with one question. Hosts are dragged onto a group in the sidebar or in the list, and + beside Groups makes a group.
+- Duplicate makes a copy of a host with its address, user, key, jump host, group, tags and settings. The password is not copied, and agent access is off for the copy.
+
+Tabs and terminal
+
+- The tab strip scrolls when its tabs no longer fit, keeps the tab in front in view and ends with an All tabs list, searchable from ten tabs. A tab is dragged to another place or moved with Ctrl+Shift+Page Up and Page Down. Ctrl+Tab and Ctrl+Shift+Tab go between tabs on every system.
+- On Windows and Linux Ctrl+Shift+C copies the selection, and paste reads the system clipboard, also where the web view would not hand it over.
+- ⌘ or Ctrl with +, − and 0 change the terminal's font size.
+- Context menus on hosts, environments, snippets, forwarding rules, files, tabs and the terminal, with the actions of their inspectors: a right click, the menu key or Shift+F10. On a phone a long press on a host or a snippet opens the same actions as a sheet.
+- Search in a terminal with a light theme no longer covers the match with a black rectangle.
+- Icon buttons show their keyboard shortcuts in their tooltips.
+
+Tables and files
+
+- Columns in the desktop tables are resized by dragging a heading's edge or from the keyboard, fitted to their contents with a double click, and shown or hidden from the heading's menu, with Reset Columns. Each table remembers its own, and the two file panes separately.
+- Files are dragged from one pane to the other, with the same questions about overwriting and the same queue as Upload and Download.
+- Port Forwarding keeps the port in view when an address does not fit, and the full address is in the tooltip.
+
+Window and messages
+
+- View and Help in the menu bar, with the same commands in the palette on every system.
+- Keyboard Shortcuts: a window with the shortcuts in groups and a search, opened from Help, the palette and Settings.
+- Interface size from 90 to 125% in Settings › General, and with Shift and the keys of the terminal's font size. In a terminal on Windows and Linux Ctrl+Shift+− stays the shell's undo.
+- Message History: the status bar keeps the last 20 messages with their time and full text, to read again and copy, and marks errors not yet read. Passwords and tokens in addresses and headers are left out of what is shown and kept.
+- An error stays until it is closed, instead of going away after a few seconds.
+- Settings fits a short screen.
+
+Phone
+
+- Messages: a strip over the bottom bar says how the last action went. An error stays until it is closed, long text opens in full and can be copied, and All Messages opens the history, which is also under Settings › Message History.
+- Port Forwarding is a section of the bottom bar, beside Hosts, Environments, Snippets and Settings.
+- A swipe to the left on a host, an environment, a snippet or a forwarding rule shows its most used actions.
+- Buttons, fields, switches, checkboxes and colours are at least 44 pt to touch, and Delete Host… has a section of its own at the end of the form.
+- The row of keys over the keyboard has pages: keys, the symbols `| / ~ - _ :` and Paste from the system clipboard, with the question before a paste of several lines. Ctrl and Alt hold for the next key or lock with two taps, and arrows repeat while held. Settings › Terminal chooses the keys and their order.
+- The host's readings have a line of their own under its name.
+
+Tablet
+
+- An iPad or an Android tablet has two columns: the sections on the left, the sessions under their tabs on the right. A narrow window keeps the phone's layout, and turning the tablet or resizing the window closes no session.
+- A split terminal shows its panes side by side, with dividers a finger can drag. The row of keys hides while a hardware keyboard is in use, and an iPad's keyboard has the desktop's shortcuts with Command.
+
+Environments
+
+- The list of containers no longer misses a change made while it was being read, and a container that stops under an open shell is reported also when the engine is late to say so, on this computer and on a host.
+
+Installing
+
+- Each release carries `release-info.json`, from which elti.sh/download takes the version, the files and their sizes.
+
 ## 0.2.0
 
 Hosts and keys
