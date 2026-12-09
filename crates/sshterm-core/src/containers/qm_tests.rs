@@ -425,7 +425,7 @@ fn the_console_is_qm_terminal_unless_it_is_taken() {
     assert!(script.ends_with("exec sudo -n qm terminal 200"), "{script}");
     // What finds an attached console does not find itself.
     assert!(
-        script.contains("pgrep -f \"[/]var/run/qemu-server/200[.]serial[0-3]\""),
+        script.contains("pgrep -f \"socat UNIX-CONNECT:/var/run/qemu-server/200[.]serial[0-3]\""),
         "{script}"
     );
     assert!(script.contains("exit 75"));

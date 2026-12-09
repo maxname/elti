@@ -526,10 +526,16 @@ impl HostEngine for Qm {
     }
 
     /// The console, unless something is attached to it already: `qm
-    /// terminal` is `socat` on the socket of the machine's serial port
-    /// (`/var/run/qemu-server/<vmid>.serial0`), QEMU serves one at a time,
-    /// and a second would wait without a word until the first is gone.
-    /// (The brackets keep `pgrep` from finding this very line.)
+    /// terminal` runs `socat UNIX-CONNECT:/var/run/qemu-server/<vmid>.serial0
+    /// STDIO,raw,echo=0,escape=0x0f`, QEMU serves one at a time, and a second
+    /// would wait without a word until the first is gone.
+    ///
+    /// It is that `socat` that is looked for, by its whole beginning: the
+    /// path of the socket alone is in the command line of the machine's own
+    /// QEMU too (`-chardev socket,id=serial0,path=…`), which runs whether
+    /// anyone is attached or not. The `/` before the VMID and the dot after
+    /// it keep machine 20 apart from 200, and the brackets keep `pgrep` from
+    /// finding the shell that runs this very line.
     fn shell_script(
         &self,
         run: &str,
@@ -540,7 +546,7 @@ impl HostEngine for Qm {
     ) -> String {
         let id = quote(container);
         format!(
-            "if pgrep -f \"[/]var/run/qemu-server/{id}[.]serial[0-3]\" >/dev/null 2>&1; then exit {CONSOLE_BUSY}; fi; exec {run} terminal {id}"
+            "if pgrep -f \"socat UNIX-CONNECT:/var/run/qemu-server/{id}[.]serial[0-3]\" >/dev/null 2>&1; then exit {CONSOLE_BUSY}; fi; exec {run} terminal {id}"
         )
     }
 

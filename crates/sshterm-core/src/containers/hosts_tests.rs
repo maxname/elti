@@ -405,7 +405,7 @@ case "$1" in
   terminal) id=$2; [ -f "$d/vm/$id" ] || missing "$id"
     [ "$(st "$id")" = stopped ] && { echo "VM $id not running" >&2; exit 255; }
     grep -q '^serial[0-3]: socket' "$d/qconf/$id" || { echo "unable to find a serial interface" >&2; exit 255; }
-    : > "$d/console-$id"
+    echo "socat UNIX-CONNECT:/var/run/qemu-server/$id.serial0 STDIO,raw,echo=0,escape=0x0f" > "$d/console-$id"
     echo "starting serial terminal on interface serial0 (press Ctrl+O to exit)"
     while read line; do
       case "$line" in
@@ -418,12 +418,24 @@ case "$1" in
 esac
 "##;
 
-    /// `pgrep -f <what attaches to the console of a machine>`: found while
-    /// the stand-in `qm terminal` of that machine runs.
+    /// `pgrep -f <pattern>` over the command lines a node has: the QEMU
+    /// of every machine, which names the socket of its serial port whether
+    /// anyone is attached or not; the `socat` of each console that is open
+    /// (`state/console-<vmid>`, written by the stand-in `qm terminal` or by
+    /// a test for someone else on the node); and the shell that runs the
+    /// check, with the pattern itself in its line.
     const FAKE_PGREP: &str = r##"#!/bin/sh
 d=$(dirname "$0")/state
-id=$(echo "$2" | sed 's/.*qemu-server.\([0-9]*\).*/\1/')
-[ -f "$d/console-$id" ]
+{
+  for c in "$d"/qconf/*; do
+    [ -f "$c" ] || continue
+    i=${c##*/}
+    echo "/usr/bin/kvm -id $i -name vm$i,debug-threads=on -chardev socket,id=serial0,path=/var/run/qemu-server/$i.serial0,server=on,wait=off -device isa-serial,chardev=serial0"
+    echo "/usr/bin/perl /usr/sbin/qm terminal $i"
+  done
+  for f in "$d"/console-*; do [ -f "$f" ] && cat "$f"; done
+  echo "sh -c if pgrep -f \"$2\" >/dev/null 2>&1; then exit 75; fi; exec qm terminal"
+} | grep -E -q -- "$2"
 "##;
 
     const FAKE_PVEVERSION: &str =
@@ -2063,6 +2075,66 @@ id=$(echo "$2" | sed 's/.*qemu-server.\([0-9]*\).*/\1/')
         // What its config said is kept; what its agent said is not.
         assert!(linux.vm.as_ref().unwrap().serial);
         assert!(linux.addresses.is_empty());
+    }
+
+    /// The check for a console that is taken finds the `socat` of that
+    /// machine's console and nothing else: not the machine's own QEMU, whose
+    /// command line names the same socket, and not the console of a machine
+    /// whose VMID only begins the same.
+    #[tokio::test]
+    async fn a_console_is_taken_only_while_socat_holds_the_socket_of_that_machine() {
+        let mut s = setup_node().await;
+        machines(&s);
+        let look = looked_and_asked(&mut s).await;
+        let spec = vms_of(&look).spec.clone();
+        let open = |s: &Setup| {
+            let command = exec_command(&spec, "200", "", "", &[]);
+            let check =
+                s.hosts
+                    .end_check(spec.clone(), "200".into(), "k8s-vm".into(), "pve".into());
+            let (sink, events) = sink();
+            let terminals = s.terminals.clone();
+            let ctx = s.client.ctx.clone();
+            let host = s.host;
+            async move {
+                let id = terminals
+                    .open_ssh_command(&ctx, host, SIZE, sink, command, Some(check))
+                    .await
+                    .unwrap();
+                (id, events)
+            }
+        };
+        let state = s.bin.dir.join("state");
+        let socat = |id: &str| {
+            format!(
+                "socat UNIX-CONNECT:/var/run/qemu-server/{id}.serial0 STDIO,raw,echo=0,escape=0x0f\n"
+            )
+        };
+
+        // Someone on the node holds the console of machine 2000 and of 20:
+        // neither is this one's, though both begin or end as its VMID does.
+        std::fs::write(state.join("console-2000"), socat("2000")).unwrap();
+        std::fs::write(state.join("console-20"), socat("20")).unwrap();
+        let (id, mut events) = open(&s).await;
+        output_until(&mut events, "starting serial terminal on interface serial0").await;
+        s.terminals.write(id, b"\x0f\n".to_vec()).unwrap();
+        assert_eq!(closed(&mut events).await, (Some(0), None));
+
+        // Someone on the node holds this one's: said, and qm is not run.
+        let before = s.bin.qm_calls("terminal 200");
+        std::fs::write(state.join("console-200"), socat("200")).unwrap();
+        let (_, mut events) = open(&s).await;
+        let (code, error) = closed(&mut events).await;
+        assert_eq!(code, Some(75));
+        assert_eq!(error.expect("why it did not open").code, "vmConsoleBusy");
+        assert_eq!(s.bin.qm_calls("terminal 200"), before);
+
+        // Gone: it opens again.
+        std::fs::remove_file(state.join("console-200")).unwrap();
+        let (id, mut events) = open(&s).await;
+        output_until(&mut events, "starting serial terminal on interface serial0").await;
+        s.terminals.write(id, b"\x0f\n".to_vec()).unwrap();
+        assert_eq!(closed(&mut events).await, (Some(0), None));
     }
 
     #[tokio::test]

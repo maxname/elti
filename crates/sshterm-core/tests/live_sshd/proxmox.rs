@@ -89,19 +89,23 @@ case "$1" in
     grep -q '^serial[0-3]: socket' "$d/qconf/$id" || { echo "unable to find a serial interface" >&2; exit 255; }
     echo "starting serial terminal on interface serial0 (press Ctrl+O to exit)"
     echo $$ > "$d/console-pid-$id"
-    exec sh "$d/../console" "/var/run/qemu-server/$id.serial0" "$id" ;;
+    exec "$d/../socat" "UNIX-CONNECT:/var/run/qemu-server/$id.serial0" "STDIO,raw,echo=0,escape=0x0f" "$id" ;;
 esac
 "##;
 
-/// What `qm terminal` attaches with (socat, for real): every byte goes to
-/// the guest as it is, and Ctrl+O alone ends it.
-const CONSOLE: &str = r##"stty raw -echo 2>/dev/null
+/// What `qm terminal` attaches with, under its real name and arguments
+/// (`socat UNIX-CONNECT:/var/run/qemu-server/<vmid>.serial0 STDIO,…`), so
+/// that the real `pgrep` of the check for a taken console finds it by its
+/// command line: every byte goes to the guest as it is, and Ctrl+O alone
+/// ends it.
+const SOCAT: &str = r##"#!/bin/sh
+stty raw -echo 2>/dev/null
 printf 'login: '
 while :; do
   c=$(dd bs=1 count=1 2>/dev/null | od -An -to1 | tr -d ' \n')
   [ -n "$c" ] || break
   [ "$c" = 017 ] && break
-  [ "$c" = 015 ] && printf '\r\nguest %s heard enter\r\nlogin: ' "$2"
+  [ "$c" = 015 ] && printf '\r\nguest %s heard enter\r\nlogin: ' "$3"
 done
 stty sane 2>/dev/null
 exit 0
@@ -109,6 +113,37 @@ exit 0
 
 const PVEVERSION: &str =
     "#!/bin/sh\necho \"pve-manager/9.3.1/0123456789abcdef (running kernel: 6.14.11-4-pve)\"\n";
+
+/// A process with the command line of a machine's QEMU, as `pgrep -f` on a
+/// node sees it, until it is dropped.
+struct Qemu(std::process::Child);
+
+impl Qemu {
+    fn of(id: &str) -> Self {
+        let child = std::process::Command::new("sh")
+            .args(["-c", "while :; do sleep 1; done", "/usr/bin/kvm", "-id", id])
+            .args(["-name", &format!("vm{id},debug-threads=on")])
+            .args([
+                "-chardev",
+                &format!(
+                    "socket,id=serial0,path=/var/run/qemu-server/{id}.serial0,server=on,wait=off"
+                ),
+            ])
+            .args(["-device", "isa-serial,chardev=serial0"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a stand-in for QEMU");
+        Self(child)
+    }
+}
+
+impl Drop for Qemu {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 
 /// A folder with the stand-ins, first on the server's `PATH`.
 struct Node {
@@ -126,7 +161,7 @@ impl Node {
             ("pct", PCT),
             ("pveversion", PVEVERSION),
             ("qm", QM),
-            ("console", CONSOLE),
+            ("socat", SOCAT),
         ] {
             let path = dir.join(name);
             std::fs::write(&path, text).unwrap();
@@ -523,6 +558,11 @@ async fn the_machines_of_a_proxmox_node_are_listed_entered_by_their_console_and_
         .await
         .unwrap_err();
     assert_eq!(refused.describe().code, "containerNotRunning");
+
+    // The machine's own QEMU runs all the while, and its command line names
+    // the socket of the serial port as a real one's does: the real `pgrep`
+    // of the check must not take it for someone attached to the console.
+    let _qemu = Qemu::of("200");
 
     // The serial console, in a terminal: the tab says first how it is
     // left, and what is typed goes to the guest as it is.
