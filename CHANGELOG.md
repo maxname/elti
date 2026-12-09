@@ -2,6 +2,19 @@
 
 What changed in each version of Elti. `release.yml` puts the section of the version being released at the top of its GitHub release, and a tag whose version has no section here is not released.
 
+## 0.5.0
+
+Environments
+
+- Proxmox virtual machines on saved hosts: a Proxmox VE host lists its virtual machines in a group of their own, under its LXC containers, with each machine's name, system, console, address and state. The inspector has the VMID, memory, the boot disk and the guest agent. Nothing is installed on the host.
+- A machine's address comes from the QEMU guest agent only, asked after the list is shown, so an agent that does not answer never holds the list back. A machine whose agent is off or silent has no address, and the inspector says which. Stopped machines are not asked.
+- Open Console opens a machine with a serial port in a tab, with `qm terminal` on the host. The tab's first line says that Ctrl+O leaves the console; everything else typed goes to the guest. Only one console can be open to a machine at a time: where one is open already, in another tab or by someone on the node, Elti says so instead of opening a tab that hangs.
+- Connect over SSH…, for a machine with no serial port whose agent told its address: it asks for the user and the address, saves the machine in Hosts with the Proxmox host as its jump host, and connects. A host saved this way before is used as it is.
+- A machine with no serial port and no known address opens nothing. Elti says why, with the command that adds the port (`qm set <vmid> -serial0 socket`) and a link to How to Turn On the Serial Console in the documentation.
+- Start, Shut Down, Restart, Suspend, Resume and Force Stop… in a machine's context menu, its inspector and the phone's long press. Shut Down waits up to 120 seconds and says so when the machine still runs. Force Stop asks first, and Elti never does it by itself. A template is not started.
+- A machine that Proxmox holds locked (a backup, a snapshot, a migration) has the lock in its row and refuses actions with that reason, as a container does. When a machine stops under its console, the tab offers Start and Reopen.
+- `qm` answers only to root, as `pct` does: connect to the host as root, or let Elti run it with `sudo -n` in the host's settings, which now names `qm` too.
+
 ## 0.4.0
 
 Environments
