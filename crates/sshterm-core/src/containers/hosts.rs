@@ -1,5 +1,5 @@
 //! Containers on saved hosts, asked over SSH: the host's own `docker`,
-//! `podman` or `pct`, run through `exec` on a connection to it. Nothing is
+//! `podman`, `pct` or `qm`, run through `exec` on a connection to it. Nothing is
 //! forwarded (no socket, no port): what Elti learns is what the command
 //! line prints. What each engine is asked, and how its answer is read, is
 //! its description's to say ([`super::host_engines`]).
@@ -49,6 +49,9 @@ const LOOK_LIMIT: Duration = Duration::from_secs(20);
 const ONE_LIMIT: Duration = Duration::from_secs(10);
 /// How long the containers of a host may take to say whether they have bash.
 const BASH_LIMIT: Duration = Duration::from_secs(8);
+/// How long what is asked after the list may take
+/// ([`host_engines::HostEngine::after_script`]).
+const AFTER_LIMIT: Duration = Duration::from_secs(25);
 /// How long to wait for a burst of events to end before listing again.
 const SETTLE: Duration = Duration::from_millis(300);
 
@@ -199,6 +202,8 @@ struct State {
     /// Hosts asked about while being looked at: to look at again after,
     /// over a connection of their own if one asking wanted that.
     again: HashMap<Id, bool>,
+    /// Hosts being asked what is asked after the list: one at a time each.
+    asking_after: HashSet<Id>,
 }
 
 impl HostContainers {
@@ -538,12 +543,16 @@ impl HostContainers {
         if own {
             // The connection goes once bash is known: it was made for this.
             self.probe_bash(&client, &engines).await;
+            self.ask_after(&client, &engines, connect).await;
             client.disconnect().await;
         } else {
             let this = self.clone();
             let probe_client = client.clone();
             let probe_engines = engines.clone();
-            tokio::spawn(async move { this.probe_bash(&probe_client, &probe_engines).await });
+            tokio::spawn(async move {
+                this.probe_bash(&probe_client, &probe_engines).await;
+                this.ask_after(&probe_client, &probe_engines, connect).await;
+            });
             // Followed over a session only: a container's tab ends with
             // its container.
             if followed {
@@ -730,6 +739,63 @@ impl HostContainers {
         }
     }
 
+    /// Asks the engines what they are asked only once their list is on the
+    /// screen ([`host_engines::HostEngine::after_script`]: the addresses of
+    /// virtual machines, from their guest agents), all in one go, and puts
+    /// what they say in the look. `asked`: the user asked for the look.
+    async fn ask_after(&self, client: &SshClient, engines: &[EngineReport], asked: bool) {
+        let Some(host) = engines.first().and_then(|e| e.spec.host) else {
+            return;
+        };
+        let script = engines
+            .iter()
+            .filter(|e| e.problem.is_none())
+            .filter_map(|e| {
+                let engine = host_engines::of(e.spec.kind);
+                let script = engine.after_script(&run_of(&e.spec), &e.containers, asked)?;
+                Some(format!(
+                    "echo \"@elti engine {}\"; {script}; echo \"@elti end\"",
+                    e.spec.kind.program()
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        if script.is_empty() || !lock(&self.state).asking_after.insert(host) {
+            return;
+        }
+        let mut printed = Vec::new();
+        // What it printed before its time ran out is read all the same.
+        let _ = exec::run(
+            client,
+            &in_sh(&script),
+            Some(AFTER_LIMIT),
+            |stream, bytes| {
+                if stream == Stream::Stdout {
+                    printed.extend_from_slice(bytes);
+                }
+            },
+        )
+        .await;
+        let said = by_engine(&String::from_utf8_lossy(&printed));
+        let modified = {
+            let mut state = lock(&self.state);
+            state.asking_after.remove(&host);
+            let mut any = false;
+            if let Some(look) = state.looks.get_mut(&host) {
+                for report in &mut look.engines {
+                    let engine = host_engines::of(report.spec.kind);
+                    for (_, said) in said.iter().filter(|(kind, _)| *kind == report.spec.kind) {
+                        any |= engine.read_after(said, &mut report.containers);
+                    }
+                }
+            }
+            any
+        };
+        if modified {
+            self.changed();
+        }
+    }
+
     /// Follows the engines that answered over the open session `client`
     /// until it closes: every change to their containers lists the host
     /// again. `since` (the host's time, in seconds, when the look that
@@ -835,6 +901,10 @@ impl HostContainers {
         let me = self.me.clone();
         Box::new(move |client: Arc<SshClient>, code: Option<u32>| {
             async move {
+                let described = host_engines::of(spec.kind);
+                if let Some(refused) = described.shell_refused(code, &name, &container) {
+                    return Some(refused);
+                }
                 let mut now = inspect_over(&client, &spec, &container).await;
                 // Killed with it, the shell may end before the engine has
                 // put down the container's own end: asked again once it has.
@@ -846,7 +916,7 @@ impl HostContainers {
                 if let (Ok(seen), Some(this)) = (&now, me.upgrade()) {
                     this.seen(&spec.id, &container, seen.as_ref());
                 }
-                super::stopped_under(&name, &engine, &now)
+                super::stopped_under(&name, &engine, &now).map(|ended| described.told(ended))
             }
             .boxed()
         })
@@ -947,6 +1017,8 @@ impl HostContainers {
                     ContainerAction::Shutdown => "containerShutdownTimeout",
                     ContainerAction::Restart => "containerRestartTimeout",
                     ContainerAction::ForceStop => "containerStopTimeout",
+                    ContainerAction::Suspend => "containerSuspendTimeout",
+                    ContainerAction::Resume => "containerResumeTimeout",
                 };
                 return Err(Error::coded(
                     code,
@@ -970,11 +1042,11 @@ impl HostContainers {
         // error of the command itself): nothing was waited for then, and
         // why is said as it is for any other action.
         let runs = matches!(&now, Some(Some(c)) if c.running());
-        let waited = took >= super::pct::SHUTDOWN_WAITED && matches!(failure, Failure::Failed(_));
+        let waited = took >= engine.shutdown_waited() && matches!(failure, Failure::Failed(_));
         if action == ContainerAction::Shutdown && runs && waited {
-            let seconds = super::pct::SHUTDOWN_SECONDS.to_string();
+            let seconds = engine.shutdown_seconds().to_string();
             return Err(Error::coded(
-                "containerStillRunning",
+                engine.still_running(),
                 format!("{name} did not shut down within {seconds} seconds"),
                 [("name", name.to_owned()), ("seconds", seconds)],
             ));
@@ -985,6 +1057,8 @@ impl HostContainers {
             ContainerAction::Shutdown => "containerShutdownFailed",
             ContainerAction::Restart => "containerRestartFailed",
             ContainerAction::ForceStop => "containerStopFailed",
+            ContainerAction::Suspend => "containerSuspendFailed",
+            ContainerAction::Resume => "containerResumeFailed",
         };
         Err(Error::coded(
             code,
@@ -1238,6 +1312,34 @@ pub(crate) fn parse_look(printed: &str) -> Option<Answer> {
     }
 }
 
+/// What a script printed for each engine, between its `@elti engine
+/// <program>` and `@elti end`: the engine, and its parts.
+fn by_engine(printed: &str) -> Vec<(EngineKind, Said)> {
+    let mut out: Vec<(EngineKind, Said)> = Vec::new();
+    let mut open = false;
+    for line in printed.lines() {
+        let Some(rest) = line.strip_prefix("@elti ") else {
+            if let (true, Some((_, said))) = (open, out.last_mut()) {
+                said.line(line);
+            }
+            continue;
+        };
+        let rest = rest.trim();
+        if rest == "end" {
+            open = false;
+        } else if let Some(program) = rest.strip_prefix("engine ") {
+            open = false;
+            if let Some(kind) = EngineKind::of_program(program.trim()) {
+                out.push((kind, Said::default()));
+                open = true;
+            }
+        } else if let (true, Some((_, said))) = (open, out.last_mut()) {
+            said.begin(rest);
+        }
+    }
+    out
+}
+
 /// The host's time, in seconds, when [`look_script`] began; `None` where
 /// its `date` could not say.
 pub(crate) fn host_clock(printed: &str) -> Option<u64> {
@@ -1366,9 +1468,8 @@ pub fn exec_command(
     cwd: &str,
     shell: &[String],
 ) -> String {
-    let words = host_engines::of(spec.kind).shell_words(container, user, cwd, shell);
-    let args = words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
-    in_sh(&format!("exec {} {args}", run_of(spec)))
+    let engine = host_engines::of(spec.kind);
+    in_sh(&engine.shell_script(&run_of(spec), container, user, cwd, shell))
 }
 
 /// The container a profile follows on a host, from `engines`: a running one

@@ -1,0 +1,3 @@
+# stdout пустой; ниже stderr; код возврата 2
+VM 113 is not running
+rc=2

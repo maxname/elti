@@ -567,7 +567,15 @@
     "containerLocked": "{{name}} 被 Proxmox 锁定（{{lock}}）。请等锁定解除后重试。",
     "containerStillRunning": "{{name}} 在 {{seconds}} 秒内没有关机，仍在运行。“强制停止”会立即结束它。",
     "containerLockedNote": "{{name}} 目前被 Proxmox 锁定（{{lock}}）",
-    "hostNeedsRoot": "{{host}} 上的 Proxmox 只响应 root，而 {{user}} 不是 root"
+    "hostNeedsRoot": "{{host}} 上的 Proxmox 只响应 root，而 {{user}} 不是 root",
+    "containerSuspendFailed": "无法挂起 {{name}}：{{reason}}",
+    "containerSuspendTimeout": "{{name}} 未能及时挂起",
+    "containerResumeFailed": "无法恢复 {{name}}：{{reason}}",
+    "containerResumeTimeout": "{{name}} 未能及时恢复",
+    "vmStillRunning": "{{name}} 未在 {{seconds}} 秒内关机，仍在运行：访客系统没有响应关机请求。",
+    "vmConsoleBusy": "{{name}} 的串行控制台已经打开：在另一个标签页中，或由 Proxmox 节点上的其他人打开。同时只能打开一个：请先关闭它，然后重试。",
+    "vmNoSerial": "{{name}} 没有串行端口，因此没有可打开的控制台。请在 Proxmox 节点上运行 {{command}}，重启虚拟机，并在访客系统中启用 getty。",
+    "vmConsoleNote": "{{name}} 的串行控制台：按 Ctrl+O 退出"
   },
   "errorActions": {
     "tryAgain": "重试",
@@ -629,7 +637,9 @@
     "seconds": "{{count}} 秒",
     "minutes": "{{count}} 分钟",
     "hours": "{{count}} 小时",
-    "days": "{{count}} 天"
+    "days": "{{count}} 天",
+    "mib": "{{value}} MiB",
+    "gib": "{{value}} GiB"
   },
   "when": {
     "justNow": "刚刚",
@@ -1329,7 +1339,7 @@
       "notHere": "{{tool}} 只能在电脑上的 Elti 中运行：在此手机上无法打开此主机的终端。"
     },
     "containers": "容器",
-    "containersSudo": "使用 sudo -n 运行 docker、podman 和 pct",
+    "containersSudo": "使用 sudo -n 运行 docker、podman、pct 和 qm",
     "containersSudoHint": "适用于 {{host}} 上不在 docker 组中、但可以无密码使用 sudo 的用户。Elti 从不为 sudo 输入密码。",
     "thisHost": "此主机",
     "shellIntegration": "Shell",
@@ -2430,7 +2440,8 @@
       "reconnected": "已于 {{time}} 重新连接。",
       "restarted": "已于 {{time}} 重启。",
       "containerStopped": "容器于 {{time}} 停止（退出代码 {{code}}）。",
-      "containerStoppedNoCode": "容器于 {{time}} 停止。"
+      "containerStoppedNoCode": "容器于 {{time}} 停止。",
+      "vmStopped": "虚拟机已于 {{time}} 停止。"
     },
     "noReply": "{{after}}无响应",
     "latency": "服务器的响应时间",
@@ -2466,7 +2477,8 @@
     "onPhone": "这部手机",
     "notes": {
       "noBash": "这个容器中没有 bash，所以 Elti 打开了 sh。",
-      "shellIntegrationDidNotStart": "Shell 集成未能在此主机上启动。请重新连接以打开普通 shell。"
+      "shellIntegrationDidNotStart": "Shell 集成未能在此主机上启动。请重新连接以打开普通 shell。",
+      "vmConsoleNote": "这是此虚拟机的串行控制台。如果没有任何显示，请按回车键。按 Ctrl+O 退出控制台；您输入的其他内容都会发送给访客系统。"
     },
     "container": {
       "stoppedTitle": "容器 {{name}} 已于 {{time}} 停止。",
@@ -2531,6 +2543,12 @@
         "persistent": "设置了持久会话的主机不记录命令日志：Elti 的 Shell 钩子不会在 tmux、screen、Mosh 或 Eternal Terminal 中运行。"
       },
       "truncated": "这条命令过长，只保存了开头部分，无法再次运行。"
+    },
+    "vm": {
+      "stoppedTitle": "虚拟机 {{name}} 已于 {{time}} 停止。",
+      "stoppedNote": "它的控制台随之结束。Elti 不会自行启动虚拟机。",
+      "removedTitle": "虚拟机 {{name}} 已被删除。",
+      "removedNote": "它的控制台随之消失。"
     }
   },
   "connect": {
@@ -3187,17 +3205,23 @@
         "start": "正在启动…",
         "shutdown": "正在关机…",
         "restart": "正在重启…",
-        "forceStop": "正在停止…"
+        "forceStop": "正在停止…",
+        "suspend": "正在挂起…",
+        "resume": "正在恢复…"
       },
       "done": {
         "start": "{{name}} 已启动",
         "shutdown": "{{name}} 已关机",
         "restart": "{{name}} 已重启",
-        "forceStop": "{{name}} 已停止"
+        "forceStop": "{{name}} 已停止",
+        "suspend": "{{name}} 已挂起",
+        "resume": "{{name}} 已恢复运行"
       },
       "forceTitle": "不等 {{name}} 关机就停止它吗？",
       "forceText": "它的进程会立即结束，如同断电：尚未保存的内容会丢失。“关机”会先请容器自行停止。",
-      "forceConfirm": "强制停止"
+      "forceConfirm": "强制停止",
+      "suspend": "挂起",
+      "resume": "恢复"
     },
     "noBash": "没有 bash",
     "where": {
@@ -3367,7 +3391,7 @@
       "lookOnHosts": "在主机上查找…",
       "sweeping": "正在主机上查找：{{done}}/{{total}}",
       "looking": "正在 {{host}} 上查找容器…",
-      "noEngine": "{{host}} 上没有安装 Docker、Podman 或 Proxmox LXC。",
+      "noEngine": "{{host}} 上没有安装 Docker、Podman 或 Proxmox。",
       "noEngineText": "在你要求之前，Elti 不会再去那里查找。",
       "lookAgain": "重新查找",
       "failed": "Elti 无法在 {{host}} 上查找。",
@@ -3611,5 +3635,66 @@
     "tab": "标签页 {{name}}",
     "folder": "文件夹 {{name}}",
     "selection_other": "{{count}} 个选中的项目"
+  },
+  "vms": {
+    "consoleShort": "串行控制台",
+    "noConsoleShort": "无控制台",
+    "columns": {
+      "console": "控制台",
+      "shellOrConsole": "Shell / 控制台"
+    },
+    "details": {
+      "machine": "虚拟机",
+      "openConsole": "打开控制台",
+      "memory": "内存",
+      "disk": "启动盘",
+      "agent": "访客代理",
+      "agentOff": "已关闭",
+      "agentOn": "已开启",
+      "agentAnswers": "已开启，有响应",
+      "agentSilent": "已开启，无响应",
+      "template": "这是模板：Proxmox 用它创建虚拟机，但不会启动它。",
+      "console": "控制台",
+      "serial": "串行端口",
+      "serialYes": "套接字（qm terminal）",
+      "serialNo": "无",
+      "unknown": "未知",
+      "leave": "退出",
+      "consoleHint": "控制台里应答的是访客系统自己在串行端口上的登录提示。如果标签页一直是空的，请按回车键。一台虚拟机同时只能打开一个控制台。",
+      "noSerial": "这台虚拟机没有串行端口，因此没有可打开的控制台。请在 Proxmox 节点上添加端口，重启虚拟机，并在访客系统中启用 getty：",
+      "noSerialSsh": "访客代理已报告它的地址，因此可以改为通过 {{host}} 以 SSH 连接。",
+      "noAddress": "它的地址也未知：访客代理已关闭或没有响应，因此 Elti 无法提供经由节点的 SSH 连接。",
+      "guide": "如何启用串行控制台",
+      "connectSsh": "通过 SSH 连接…",
+      "followsId": "虚拟机 {{id}}（按 VMID）",
+      "keptById": "配置跟随 VMID：无论虚拟机改成什么名字，您设置的名称都会保留。",
+      "gone": "现在没有与此配置对应的虚拟机：它已被删除。"
+    },
+    "sheet": {
+      "consoleOnly": "虚拟机通过串行控制台打开。无需选择 shell、用户或文件夹：由访客系统询问登录身份。"
+    },
+    "none": {
+      "title": "{{name}} 没有可打开的控制台",
+      "text": "它没有串行端口，访客代理也没有报告可用于 SSH 连接的地址。请在 Proxmox 节点上添加串行端口，重启虚拟机，并在访客系统中启用 getty："
+    },
+    "ssh": {
+      "title": "通过 SSH 连接 {{name}}",
+      "address": "地址",
+      "user": "用户",
+      "through": "经由",
+      "hint": "Elti 会把 {{name}} 保存到“主机”，以 {{node}} 作为跳板机，然后连接。登录方式与新建主机相同；密钥或密码可在“主机”中更改。",
+      "saved": "{{host}} 已在“主机”中：{{user}}@{{address}}，经由 {{node}}。Elti 将按已保存的设置连接。",
+      "connect": "连接",
+      "userRequired": "请输入登录用户。",
+      "noAddress": "访客代理没有报告可连接的地址。",
+      "noNode": "这台虚拟机所在的 Proxmox 主机已不在“主机”中。"
+    },
+    "actions": {
+      "label": "虚拟机操作",
+      "forceText": "虚拟机会立即停止，如同断电：访客系统尚未写入磁盘的内容将丢失。“关机”会先请访客系统自行停止。"
+    },
+    "hosts": {
+      "noMachines": "{{host}} 上的 Proxmox 没有虚拟机。"
+    }
   }
 }

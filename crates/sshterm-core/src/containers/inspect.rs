@@ -71,6 +71,7 @@ pub fn from_inspect(value: &Value) -> Option<Container> {
         addresses: Vec::new(),
         lock: None,
         by_id: false,
+        vm: None,
     })
 }
 

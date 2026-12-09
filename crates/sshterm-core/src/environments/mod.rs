@@ -244,6 +244,10 @@ pub struct EngineView {
     /// A shell in its containers runs as the container's own user only
     /// (Proxmox LXC: root).
     pub own_user_only: bool,
+    /// What opens in one of its containers is its console, not a shell run
+    /// in it (a Proxmox VM's serial console): no shell, user or folder is
+    /// chosen ([`containers::is_console`]).
+    pub console: bool,
 }
 
 /// Every profile, for the Environments screen, the + menu and the palette.
@@ -460,6 +464,7 @@ fn engine_view(report: &EngineReport) -> EngineView {
         actions: containers::actions_of(&report.spec).to_vec(),
         asked_again: containers::asked_again(&report.spec),
         own_user_only: !containers::takes_user(&report.spec),
+        console: containers::is_console(&report.spec),
     }
 }
 
@@ -493,6 +498,8 @@ fn container_view(
         .unwrap_or_else(|| containers::name_of_target(target));
     let renamed = kept.map(|p| p.name.trim()).filter(|name| !name.is_empty());
     let program = match &shell {
+        // A console is no program of the profile's choosing.
+        _ if containers::is_console(&report.spec) => String::new(),
         ContainerShell::BashThenSh if current.and_then(|c| c.has_bash) == Some(false) => {
             "sh".into()
         }

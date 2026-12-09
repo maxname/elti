@@ -15,7 +15,8 @@
 //! now and then, so that it is noticed when it starts.
 //!
 //! A saved host is asked over SSH ([`hosts`]) for the engines described in
-//! [`host_engines`]: Docker and Podman there too, and Proxmox LXC ([`pct`]).
+//! [`host_engines`]: Docker and Podman there too, Proxmox LXC ([`pct`]) and
+//! the virtual machines of Proxmox ([`qm`]).
 //!
 //! A container becomes an environment profile ([`crate::environments`]) by
 //! its compose service, or by its name when it has none ([`Container::target`]):
@@ -33,6 +34,7 @@ pub(crate) mod host_engines;
 pub mod hosts;
 mod inspect;
 pub(crate) mod pct;
+pub(crate) mod qm;
 pub(crate) mod said;
 
 use std::collections::HashMap;
@@ -85,6 +87,8 @@ pub enum EngineKind {
     Podman,
     /// The LXC containers of a Proxmox VE node (`pct`). Only on hosts.
     ProxmoxLxc,
+    /// The virtual machines of a Proxmox VE node (`qm`). Only on hosts.
+    ProxmoxVm,
 }
 
 impl EngineKind {
@@ -94,14 +98,20 @@ impl EngineKind {
             Self::Docker => "docker",
             Self::Podman => "podman",
             Self::ProxmoxLxc => "pct",
+            Self::ProxmoxVm => "qm",
         }
     }
 
     /// The kind whose command-line program is `program`.
     pub fn of_program(program: &str) -> Option<Self> {
-        [Self::Docker, Self::Podman, Self::ProxmoxLxc]
-            .into_iter()
-            .find(|kind| kind.program() == program)
+        [
+            Self::Docker,
+            Self::Podman,
+            Self::ProxmoxLxc,
+            Self::ProxmoxVm,
+        ]
+        .into_iter()
+        .find(|kind| kind.program() == program)
     }
 
     /// As the engine is called where its host names the group: "Docker",
@@ -111,6 +121,7 @@ impl EngineKind {
             Self::Docker => "Docker",
             Self::Podman => "Podman",
             Self::ProxmoxLxc => "Proxmox LXC",
+            Self::ProxmoxVm => "Proxmox VM",
         }
     }
 }
@@ -127,6 +138,11 @@ pub enum ContainerAction {
     Restart,
     /// Stops it at once, without asking it: what it was doing is lost.
     ForceStop,
+    /// Freezes it where it is (a virtual machine: its processor stops, its
+    /// memory stays).
+    Suspend,
+    /// Lets a suspended one go on.
+    Resume,
 }
 
 impl ContainerAction {
@@ -137,6 +153,21 @@ impl ContainerAction {
             Self::Shutdown => "shutdown",
             Self::Restart => "restart",
             Self::ForceStop => "forceStop",
+            Self::Suspend => "suspend",
+            Self::Resume => "resume",
+        }
+    }
+
+    /// Whether it can be done to a container in `state`: nothing to start
+    /// in one that runs, nothing to stop in one that does not.
+    pub fn fits(self, state: ContainerState) -> bool {
+        let running = state == ContainerState::Running;
+        let paused = state == ContainerState::Paused;
+        match self {
+            Self::Start => !running && !paused,
+            Self::Shutdown | Self::Restart | Self::Suspend => running,
+            Self::ForceStop => running || paused,
+            Self::Resume => paused,
         }
     }
 }
@@ -155,6 +186,13 @@ pub fn actions_of(engine: &EngineSpec) -> &'static [ContainerAction] {
 /// profile names.
 pub fn takes_user(engine: &EngineSpec) -> bool {
     engine.host.is_none() || host_engines::of(engine.kind).takes_user()
+}
+
+/// Whether what opens in a container of `engine` is its console and not a
+/// shell run in it (a Proxmox VM's serial console): there is no shell, user
+/// or folder to choose.
+pub fn is_console(engine: &EngineSpec) -> bool {
+    engine.host.is_some() && host_engines::of(engine.kind).console()
 }
 
 /// Whether the list of `engine` is kept up by asking it again now and then
@@ -297,6 +335,39 @@ pub struct Container {
     /// have the same name (a Proxmox VMID).
     #[serde(skip)]
     pub by_id: bool,
+    /// What only a virtual machine has; `None` for a container.
+    #[serde(default)]
+    pub vm: Option<Machine>,
+}
+
+/// What is known of a virtual machine besides what any container has: how
+/// it can be entered, and how big it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Machine {
+    /// Its config was read: `serial`, `agent` and `template` are as it
+    /// says. Not read (no time left for it), they say nothing.
+    pub config_known: bool,
+    /// It has a serial port that is a socket (`serial0: socket`): its
+    /// console can be opened in a terminal.
+    pub serial: bool,
+    /// The guest agent is turned on in its config.
+    pub agent: bool,
+    /// Whether the agent answered when it was last asked for the
+    /// addresses; `None`: not asked (stopped, turned off, or not yet).
+    pub agent_answers: Option<bool>,
+    /// A template: it cannot be started.
+    pub template: bool,
+    /// Its memory and its boot disk, in MiB.
+    pub memory_mb: Option<u64>,
+    pub disk_mb: Option<u64>,
+    /// The MAC addresses of its network devices, `net0` first, in lower
+    /// case: the agent's answer is read by them.
+    #[serde(skip)]
+    pub macs: Vec<String>,
+    /// When the agent was last asked, in milliseconds since the Unix epoch.
+    #[serde(skip)]
+    pub agent_asked_at: Option<i64>,
 }
 
 impl Container {

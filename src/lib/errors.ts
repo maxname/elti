@@ -200,6 +200,17 @@ export const REMEDIES: Readonly<Record<string, readonly ErrorAction[]>> = {
   containerStopTimeout: ["tryAgain"],
   containerLocked: ["tryAgain"],
   containerStillRunning: [],
+  containerSuspendFailed: ["tryAgain"],
+  containerSuspendTimeout: ["tryAgain"],
+  containerResumeFailed: ["tryAgain"],
+  containerResumeTimeout: ["tryAgain"],
+  // A virtual machine: one whose guest did not shut down is only said so
+  // (Force Stop is the user's own to choose); a console that is taken, or
+  // that the machine has no port for, is explained where it was asked for.
+  vmStillRunning: [],
+  vmConsoleBusy: ["tryAgain"],
+  vmNoSerial: [],
+  vmConsoleNote: [],
   containerLockedNote: [],
   noBash: [],
   shellIntegrationDidNotStart: [],

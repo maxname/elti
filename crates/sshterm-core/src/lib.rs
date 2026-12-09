@@ -419,6 +419,9 @@ impl Core {
     ) -> Result<TerminalId> {
         let container = view.container.as_ref().ok_or(Error::NotFound("profile"))?;
         let host = spec.host.ok_or(Error::NotFound("host"))?;
+        if containers::is_console(spec) {
+            return self.open_console(view, spec, current, size, sink).await;
+        }
         let (shell, no_bash) = match &container.shell {
             // Not known yet: sh decides in the container, and says nothing.
             model::ContainerShell::BashThenSh => containers::bash_then_sh(current.has_bash),
@@ -449,6 +452,70 @@ impl Core {
         if no_bash {
             sink(no_bash_note(&view.name));
         }
+        let engine = view
+            .group_label
+            .clone()
+            .unwrap_or_else(|| spec.name.clone());
+        let check =
+            self.hosts
+                .end_check(spec.clone(), current.id.clone(), view.name.clone(), engine);
+        self.terminals
+            .open_ssh_command(&self.ssh(), host, size, sink, command, Some(check))
+            .await
+    }
+
+    /// The serial console of a virtual machine on a host (`qm terminal`),
+    /// in a terminal over a connection of its own. Refused where the
+    /// machine's config has no serial port to attach to, with what adds
+    /// one; the tab says first how the console is left.
+    async fn open_console(
+        &self,
+        view: &ProfileView,
+        spec: &containers::EngineSpec,
+        current: &containers::Container,
+        size: TerminalSize,
+        sink: TerminalSink,
+    ) -> Result<TerminalId> {
+        let host = spec.host.ok_or(Error::NotFound("host"))?;
+        // Not known (its config could not be read in time): `qm` says so
+        // itself if there is none.
+        if current
+            .vm
+            .as_ref()
+            .is_some_and(|vm| vm.config_known && !vm.serial)
+        {
+            return Err(Error::coded(
+                "vmNoSerial",
+                format!("{} has no serial port to open a console on", view.name),
+                [
+                    ("name", view.name.clone()),
+                    ("id", current.id.clone()),
+                    ("command", format!("qm set {} -serial0 socket", current.id)),
+                ],
+            ));
+        }
+        let command = host_containers::exec_command(spec, &current.id, "", "", &[]);
+        if let Some(lock) = &current.lock {
+            sink(terminal::TerminalEvent::Note(
+                Error::coded(
+                    "containerLockedNote",
+                    format!("{} is locked ({lock})", view.name),
+                    [("name", view.name.clone()), ("lock", lock.clone())],
+                )
+                .describe(),
+            ));
+        }
+        sink(terminal::TerminalEvent::Note(
+            Error::coded(
+                "vmConsoleNote",
+                format!(
+                    "the serial console of {}: Ctrl+O leaves it, Enter wakes it",
+                    view.name
+                ),
+                [("name", view.name.clone())],
+            )
+            .describe(),
+        ));
         let engine = view
             .group_label
             .clone()
@@ -531,8 +598,9 @@ impl Core {
         if !containers::actions_of(&spec).contains(&action) {
             return Err(Error::Unsupported("containers"));
         }
-        // Stopped since, by someone else: nothing to stop.
-        if !current.running() {
+        // Stopped since, by someone else: nothing to stop (and nothing to
+        // let go on in one that is not suspended).
+        if !action.fits(current.state) {
             return Err(Error::coded(
                 "containerNotRunning",
                 format!("{} is not running", view.name),

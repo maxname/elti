@@ -202,9 +202,9 @@ describe("containers on saved hosts", () => {
     expect(screen.getByText("Elti looks for containers on a host while a session to it is open, or when you ask.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Look on nas" }));
     expect(api.containerLookHost).toHaveBeenCalledWith("h-nas");
-    expect(screen.getByText("No Docker, Podman or Proxmox LXC is installed on pi-hole.")).toBeInTheDocument();
+    expect(screen.getByText("No Docker, Podman or Proxmox is installed on pi-hole.")).toBeInTheDocument();
     expect(screen.getByText("Elti will not look there again until you ask.")).toBeInTheDocument();
-    const nothing = screen.getByText("No Docker, Podman or Proxmox LXC is installed on pi-hole.").closest("[role=row]") as HTMLElement;
+    const nothing = screen.getByText("No Docker, Podman or Proxmox is installed on pi-hole.").closest("[role=row]") as HTMLElement;
     fireEvent.click(within(nothing).getByRole("button", { name: "Look Again" }));
     expect(api.containerLookHost).toHaveBeenCalledWith("h-pi");
   });

@@ -351,6 +351,81 @@ case "$1" in
 esac
 "##;
 
+    /// A `qm` that answers from the files in `state/`: a machine per
+    /// `state/vm/<vmid>` (its state and its name, a line each) with its
+    /// config in `state/qconf/<vmid>` (a `lock:` there refuses every
+    /// action). Every call is noted in `state/qm-calls`. The guest agent
+    /// of a running machine answers what `state/agent-<vmid>` has; with
+    /// no such file it does not answer, at once or (`state/agent-hangs`)
+    /// never. `state/stubborn-<vmid>` has one not shut down, after a
+    /// wait. `terminal` is the serial console: attached while
+    /// `state/console-<vmid>` is there; a line with Ctrl+O leaves it,
+    /// `stop` stops the machine under it.
+    const FAKE_QM: &str = r##"#!/bin/sh
+d=$(dirname "$0")/state
+echo "$*" >> "$d/qm-calls"
+if [ "$(cat "$d/pct-mode" 2>/dev/null)" = nonroot ]; then
+  echo "ipcc_send_rec[1] failed: Permission denied" >&2
+  echo "Unable to load access control list: Permission denied" >&2; exit 13
+fi
+st() { sed -n 1p "$d/vm/$1"; }
+set_state() { sed "1s/.*/$2/" "$d/vm/$1" > "$d/tmp-$1" && mv "$d/tmp-$1" "$d/vm/$1"; }
+missing() { echo "Configuration file 'nodes/pve/qemu-server/$1.conf' does not exist" >&2; exit 2; }
+row() { printf '%10s %-20s %-10s %-10s %12s %-10s\n' "$@"; }
+case "$1" in
+  list) first=1
+    for f in "$d"/vm/*; do [ -f "$f" ] || continue
+      [ $first = 1 ] && row VMID NAME STATUS 'MEM(MiB)' 'BOOTDISK(GiB)' PID; first=0
+      row "$(basename "$f")" "$(sed -n 2p "$f")" "$(sed -n 1p "$f")" 2048 32.00 0
+    done ;;
+  status) [ -f "$d/vm/$2" ] || missing "$2"
+    s=$(st "$2"); echo "name: $(sed -n 2p "$d/vm/$2")"; echo "qmpstatus: $s"
+    case $s in stopped) echo "status: stopped" ;; *) echo "status: running" ;; esac ;;
+  config) [ -f "$d/vm/$2" ] || missing "$2"; cat "$d/qconf/$2" 2>/dev/null ;;
+  guest) [ -f "$d/vm/$3" ] || missing "$3"
+    [ "$(st "$3")" = stopped ] && { echo "VM $3 is not running" >&2; exit 2; }
+    grep -q '^agent:' "$d/qconf/$3" || { echo "No QEMU guest agent configured" >&2; exit 255; }
+    if [ -f "$d/agent-$3" ]; then cat "$d/agent-$3"; exit 0; fi
+    [ -f "$d/agent-hangs" ] && sleep 30
+    echo "QEMU guest agent is not running" >&2; exit 255 ;;
+  start|shutdown|stop|reboot|suspend|resume) [ -f "$d/vm/$2" ] || missing "$2"
+    lock=$(sed -n 's/^lock: //p' "$d/qconf/$2")
+    if [ -n "$lock" ]; then echo "VM is locked ($lock)" >&2; exit 255; fi
+    s=$(st "$2")
+    case "$1" in
+      start) [ "$s" = stopped ] || { echo "VM $2 already running" >&2; exit 255; }; set_state "$2" running ;;
+      shutdown) [ "$s" = running ] || { echo "VM $2 not running" >&2; exit 255; }
+        if [ -f "$d/stubborn-$2" ]; then sleep 2; echo "VM quit/powerdown failed - got timeout" >&2; exit 255; fi
+        set_state "$2" stopped ;;
+      stop) set_state "$2" stopped ;;
+      reboot) [ "$s" = running ] || { echo "VM $2 not running" >&2; exit 255; } ;;
+      suspend) [ "$s" = running ] || { echo "VM $2 not running" >&2; exit 255; }; set_state "$2" paused ;;
+      resume) set_state "$2" running ;;
+    esac ;;
+  terminal) id=$2; [ -f "$d/vm/$id" ] || missing "$id"
+    [ "$(st "$id")" = stopped ] && { echo "VM $id not running" >&2; exit 255; }
+    grep -q '^serial[0-3]: socket' "$d/qconf/$id" || { echo "unable to find a serial interface" >&2; exit 255; }
+    : > "$d/console-$id"
+    echo "starting serial terminal on interface serial0 (press Ctrl+O to exit)"
+    while read line; do
+      case "$line" in
+        *$(printf '\017')*) break ;;
+        stop*) set_state "$id" stopped; break ;;
+        *) echo "guest $id heard: $line" ;;
+      esac
+    done
+    rm -f "$d/console-$id"; exit 0 ;;
+esac
+"##;
+
+    /// `pgrep -f <what attaches to the console of a machine>`: found while
+    /// the stand-in `qm terminal` of that machine runs.
+    const FAKE_PGREP: &str = r##"#!/bin/sh
+d=$(dirname "$0")/state
+id=$(echo "$2" | sed 's/.*qemu-server.\([0-9]*\).*/\1/')
+[ -f "$d/console-$id" ]
+"##;
+
     const FAKE_PVEVERSION: &str =
         "#!/bin/sh\necho \"pve-manager/9.3.1/0123456789abcdef (running kernel: 6.14.11-4-pve)\"\n";
 
@@ -368,7 +443,7 @@ esac
     /// The tools the fakes and the script use.
     const TOOLS: &[&str] = &[
         "sh", "cat", "dirname", "ls", "sed", "mv", "rm", "sleep", "grep", "head", "date",
-        "basename",
+        "basename", "timeout",
     ];
 
     /// A directory that is all there is on `PATH`: the tools, a fake
@@ -389,6 +464,8 @@ esac
             std::fs::create_dir_all(dir.join("state/c")).unwrap();
             std::fs::create_dir_all(dir.join("state/ct")).unwrap();
             std::fs::create_dir_all(dir.join("state/conf")).unwrap();
+            std::fs::create_dir_all(dir.join("state/vm")).unwrap();
+            std::fs::create_dir_all(dir.join("state/qconf")).unwrap();
             for tool in TOOLS {
                 let found = std::process::Command::new("/bin/sh")
                     .args(["-c", &format!("command -v {tool}")])
@@ -438,6 +515,37 @@ esac
                 &format!("conf/{id}"),
                 &format!("arch: amd64\nhostname: {name}\n{config}"),
             );
+        }
+
+        /// A Proxmox node with virtual machines: `pct`, `qm`, and the
+        /// `pgrep` that tells whether a console is attached.
+        fn node() -> Self {
+            let bin = Self::with(false, true);
+            bin.add("qm", FAKE_QM);
+            bin.add("pgrep", FAKE_PGREP);
+            bin
+        }
+
+        /// One more program on `PATH`.
+        fn add(&self, name: &str, text: &str) {
+            use std::os::unix::fs::PermissionsExt;
+            let path = self.dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        /// A virtual machine: its state, its name, and its config.
+        fn vm(&self, id: &str, state: &str, name: &str, config: &str) {
+            self.set(&format!("vm/{id}"), &format!("{state}\n{name}\n"));
+            self.set(&format!("qconf/{id}"), &format!("name: {name}\n{config}"));
+        }
+
+        /// How many times `qm` was run with a command line beginning so.
+        fn qm_calls(&self, begins: &str) -> usize {
+            self.read("qm-calls")
+                .lines()
+                .filter(|l| l.starts_with(begins))
+                .count()
         }
 
         /// How many times `pct` was run with a command line beginning so.
@@ -1656,5 +1764,462 @@ esac
         s.hosts.look_again(s.host);
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(s.bin.pct_calls("list"), 2);
+    }
+
+    fn vms_of(look: &HostLook) -> &EngineReport {
+        look.engines
+            .iter()
+            .find(|e| e.spec.kind == EngineKind::ProxmoxVm)
+            .expect("Proxmox VM on the host")
+    }
+
+    const AGENT_ANSWER: &str =
+        include_str!("pve-samples/qm-guest-network-get-interfaces-running.json");
+    const LINUX_VM: &str =
+        "agent: 1\nnet0: virtio=BC:24:11:00:00:03,bridge=vmbr0\nostype: l26\nserial0: socket\n";
+    const WINDOWS_VM: &str =
+        "agent: 1\nnet0: virtio=BC:24:11:00:00:02,bridge=vmbr0\nostype: win10\n";
+
+    /// The machines of the samples' node, and one more: a Windows one that
+    /// is stopped with its agent turned off, a running Windows one whose
+    /// agent is on and does not answer, a Linux one whose agent does and
+    /// that has a serial port, and a running one locked by a backup.
+    fn machines(s: &Setup) {
+        s.bin.vm(
+            "113",
+            "stopped",
+            "win11",
+            "agent: enabled=0,fstrim_cloned_disks=1\nnet0: virtio=BC:24:11:00:00:01,bridge=vmbr0\nostype: win11\n",
+        );
+        s.bin.vm("119", "running", "win10", WINDOWS_VM);
+        s.bin.vm("200", "running", "k8s-vm.example.test", LINUX_VM);
+        s.bin.set("agent-200", AGENT_ANSWER);
+        s.bin.vm(
+            "201",
+            "running",
+            "db",
+            "lock: backup\nostype: l26\nserial0: socket\n",
+        );
+    }
+
+    async fn setup_node() -> Setup {
+        setup_on(Bin::node()).await
+    }
+
+    /// Looks, and waits until every agent that is asked has been.
+    async fn looked_and_asked(s: &mut Setup) -> HostLook {
+        s.hosts.look_on(s.host);
+        s.until(|l| {
+            matches!(l.state, HostState::Looked { .. })
+                && l.engines
+                    .iter()
+                    .filter(|e| e.spec.kind == EngineKind::ProxmoxVm)
+                    .flat_map(|e| &e.containers)
+                    .filter_map(|c| c.vm.as_ref().filter(|vm| vm.agent && c.running()))
+                    .all(|vm| vm.agent_answers.is_some())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_proxmox_node_lists_its_machines_and_asks_their_agents_after_the_list() {
+        let mut s = setup_node().await;
+        machines(&s);
+        s.bin.ct("100", "running", "", "web", STATIC_NET);
+        let look = looked_and_asked(&mut s).await;
+        // Beside its containers, in a group of their own.
+        assert_eq!(pve_of(&look).containers.len(), 1);
+        let vms = vms_of(&look);
+        assert!(vms.problem.is_none(), "{:?}", vms.problem);
+        assert_eq!(vms.spec.name, "Proxmox VM");
+        assert_eq!(vms.spec.id, host_engine_id(s.host, EngineKind::ProxmoxVm));
+        assert_eq!(vms.spec.id, format!("ssh:{}:qm", s.host));
+        assert_eq!(vms.version.as_deref(), Some("9.3.1"));
+        assert_eq!(vms.containers.len(), 4);
+
+        let win11 = ct(vms, "113");
+        assert_eq!(
+            (win11.name.as_str(), win11.image.as_str()),
+            ("win11", "Windows 11")
+        );
+        assert!(!win11.running());
+        let facts = win11.vm.as_ref().unwrap();
+        // The line is there; the agent is off, and a stopped one is not asked.
+        assert!(!facts.agent && !facts.serial && facts.config_known);
+        assert_eq!(facts.agent_answers, None);
+        assert_eq!(
+            (facts.memory_mb, facts.disk_mb),
+            (Some(2048), Some(32 * 1024))
+        );
+
+        // An agent that is on and does not answer: no address, no error.
+        let win10 = ct(vms, "119");
+        assert!(win10.running() && win10.addresses.is_empty());
+        assert_eq!(win10.vm.as_ref().unwrap().agent_answers, Some(false));
+
+        // One that answers: the address of the machine's own device.
+        let linux = ct(vms, "200");
+        assert_eq!(linux.name, "k8s-vm.example.test");
+        assert_eq!(linux.image, "Linux");
+        assert_eq!(linux.addresses, ["192.0.2.8"]);
+        assert_eq!(linux.target(), "id:200");
+        let facts = linux.vm.as_ref().unwrap();
+        assert!(facts.serial && facts.agent);
+        assert_eq!(facts.agent_answers, Some(true));
+
+        let db = ct(vms, "201");
+        assert_eq!(db.lock.as_deref(), Some("backup"));
+        assert_eq!(db.vm.as_ref().unwrap().agent_answers, None, "no agent line");
+
+        // One qm for the list, one for each config (their files cannot be
+        // read here), and an agent asked only where it is on in a machine
+        // that runs.
+        assert_eq!(s.bin.qm_calls("list"), 1);
+        assert_eq!(s.bin.qm_calls("config"), 4);
+        assert_eq!(s.bin.qm_calls("guest cmd"), 2, "{}", s.bin.read("qm-calls"));
+        assert_eq!(s.bin.qm_calls("guest cmd 119 network-get-interfaces"), 1);
+        assert_eq!(s.bin.qm_calls("guest cmd 200 network-get-interfaces"), 1);
+        assert_eq!(s.bin.qm_calls("guest exec"), 0);
+
+        assert_eq!(crate::containers::actions_of(&vms.spec).len(), 6);
+        assert!(crate::containers::asked_again(&vms.spec));
+        assert!(crate::containers::is_console(&vms.spec));
+        assert!(!crate::containers::is_console(&pve_of(&look).spec));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_never_answers_does_not_hold_the_list() {
+        let mut s = setup_node().await;
+        machines(&s);
+        s.bin.set("agent-hangs", "");
+        let began = std::time::Instant::now();
+        s.hosts.look_on(s.host);
+        // Listed before the agents are done with.
+        let look = s
+            .until(|l| matches!(l.state, HostState::Looked { .. }))
+            .await;
+        assert!(
+            began.elapsed() < Duration::from_millis(900),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(vms_of(&look).containers.len(), 4);
+        assert_eq!(
+            ct(vms_of(&look), "119").vm.as_ref().unwrap().agent_answers,
+            None
+        );
+        // Given up on after its time: no address, and the one after it is
+        // asked all the same.
+        let look = s
+            .until(|l| ct(vms_of(l), "119").vm.as_ref().unwrap().agent_answers == Some(false))
+            .await;
+        assert!(ct(vms_of(&look), "119").addresses.is_empty());
+        let look = s
+            .until(|l| !ct(vms_of(l), "200").addresses.is_empty())
+            .await;
+        assert_eq!(ct(vms_of(&look), "200").addresses, ["192.0.2.8"]);
+        assert!(vms_of(&look).problem.is_none());
+    }
+
+    #[test]
+    fn as_root_the_machines_configs_are_read_from_their_files_without_qm() {
+        let bin = Bin::node();
+        bin.vm("200", "running", "k8s-vm.example.test", "");
+        bin.vm("113", "stopped", "win11", "");
+        let files = bin.dir.join("etc-pve-qemu-server");
+        std::fs::create_dir_all(&files).unwrap();
+        // The description first, the snapshots and what is pending after.
+        std::fs::write(
+            files.join("200.conf"),
+            format!("#serial9%3A socket\n#agent: 0\n{LINUX_VM}\n[PENDING]\nserial0: /dev/ttyS0\n[before]\nostype: win10\nagent: 0\n"),
+        )
+        .unwrap();
+        std::fs::write(files.join("113.conf"), "ostype: win11\nlock: snapshot\n").unwrap();
+        let command = in_sh(&look_script(false, &[]))
+            .replace("/etc/pve/qemu-server/", &format!("{}/", files.display()));
+        let printed = run_here(&command, &bin.dir);
+        let Some(Answer::Engines(found)) = parse_look(&printed) else {
+            panic!("no engines in {printed}");
+        };
+        let listing = found
+            .iter()
+            .find(|(kind, _)| *kind == EngineKind::ProxmoxVm)
+            .and_then(|(_, listed)| listed.as_ref().ok())
+            .unwrap_or_else(|| panic!("no Proxmox VM in {printed}"));
+        let by_id = |id: &str| listing.containers.iter().find(|c| c.id == id).unwrap();
+        let linux = by_id("200");
+        assert_eq!(linux.image, "Linux");
+        let facts = linux.vm.as_ref().unwrap();
+        assert!(facts.serial && facts.agent);
+        assert_eq!(facts.macs, ["bc:24:11:00:00:03"]);
+        assert_eq!(by_id("113").lock.as_deref(), Some("snapshot"));
+        assert_eq!(bin.qm_calls("list"), 1);
+        assert_eq!(bin.qm_calls("config"), 0, "{}", bin.read("qm-calls"));
+    }
+
+    #[tokio::test]
+    async fn qm_runs_with_sudo_n_where_allowed_and_says_what_helps_where_not() {
+        let mut s = setup_node().await;
+        machines(&s);
+        s.bin.set("pct-mode", "nonroot");
+        s.hosts.look_on(s.host);
+        let look = s.looked().await;
+        let problem = vms_of(&look).problem.clone().expect("not root");
+        assert_eq!(problem.reason.code, "hostNeedsRoot");
+        assert_eq!(problem.reason.args["name"], "Proxmox VM");
+        assert!(s.bin.read("sudo").is_empty(), "sudo without being allowed");
+
+        s.bin.set("pct-mode", "");
+        s.sudo(true);
+        s.hosts.look_on(s.host);
+        let look = s
+            .until(|l| {
+                l.engines
+                    .iter()
+                    .filter(|e| e.spec.kind == EngineKind::ProxmoxVm)
+                    .flat_map(|e| &e.containers)
+                    .any(|c| c.id == "200" && !c.addresses.is_empty())
+            })
+            .await;
+        assert_eq!(ct(vms_of(&look), "200").addresses, ["192.0.2.8"]);
+        let sudo = s.bin.read("sudo");
+        assert!(sudo.contains("-n qm list"), "{sudo}");
+        assert!(sudo.contains("-n qm config 200"), "{sudo}");
+        assert!(
+            sudo.contains("-n qm guest cmd 200 network-get-interfaces"),
+            "{sudo}"
+        );
+        // Only pct and qm: a sudo that allows nothing else is asked no more.
+        assert!(
+            sudo.lines()
+                .all(|l| l.starts_with("-n pct ") || l.starts_with("-n qm ")),
+            "{sudo}"
+        );
+        let command = exec_command(&vms_of(&look).spec, "200", "", "", &[]);
+        assert!(
+            command.contains("exec sudo -n qm terminal 200"),
+            "{command}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_console_of_a_machine_is_qm_terminal_left_with_ctrl_o_and_one_at_a_time() {
+        let mut s = setup_node().await;
+        machines(&s);
+        let look = looked_and_asked(&mut s).await;
+        let spec = vms_of(&look).spec.clone();
+        let command = exec_command(&spec, "200", "ignored", "/ignored", &["bash".into()]);
+        assert!(command.contains("exec qm terminal 200"), "{command}");
+        let open = |s: &Setup| {
+            let check =
+                s.hosts
+                    .end_check(spec.clone(), "200".into(), "k8s-vm".into(), "pve".into());
+            let (sink, events) = sink();
+            let terminals = s.terminals.clone();
+            let ctx = s.client.ctx.clone();
+            let (host, command) = (s.host, command.clone());
+            async move {
+                let id = terminals
+                    .open_ssh_command(&ctx, host, SIZE, sink, command, Some(check))
+                    .await
+                    .unwrap();
+                (id, events)
+            }
+        };
+        let (id, mut events) = open(&s).await;
+        output_until(&mut events, "starting serial terminal on interface serial0").await;
+        assert!(s.server.seen().contains(&Seen::Pty { cols: 80, rows: 24 }));
+        // What is typed goes to the guest as it is.
+        s.terminals.write(id, b"root\n".to_vec()).unwrap();
+        output_until(&mut events, "guest 200 heard: root").await;
+
+        // A second one, while the first is attached: said, not left hanging.
+        let (_, mut second) = open(&s).await;
+        let (code, error) = closed(&mut second).await;
+        assert_eq!(code, Some(75));
+        let error = error.expect("why it did not open");
+        assert_eq!(error.code, "vmConsoleBusy");
+        assert_eq!(error.args["name"], "k8s-vm");
+        assert_eq!(s.bin.qm_calls("terminal 200"), 1, "qm was not run for it");
+
+        // Ctrl+O leaves it: an end of the user's own, with nothing to say.
+        s.terminals.write(id, b"\x0f\n".to_vec()).unwrap();
+        assert_eq!(closed(&mut events).await, (Some(0), None));
+        assert!(ct(vms_of(&s.look().unwrap()), "200").running());
+
+        // Free again; and the machine stopping under it is told as that.
+        let (id, mut events) = open(&s).await;
+        output_until(&mut events, "starting serial terminal").await;
+        s.terminals.write(id, b"stop\n".to_vec()).unwrap();
+        let (code, error) = closed(&mut events).await;
+        assert_eq!(code, Some(0));
+        let error = error.expect("why it ended");
+        assert_eq!(error.code, "containerStopped");
+        assert_eq!(error.args["kind"], "vm");
+        assert_eq!(error.args["name"], "k8s-vm");
+        let now = s.look().unwrap();
+        let linux = ct(vms_of(&now), "200");
+        assert!(!linux.running());
+        // What its config said is kept; what its agent said is not.
+        assert!(linux.vm.as_ref().unwrap().serial);
+        assert!(linux.addresses.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_machine_is_started_suspended_shut_down_and_stopped_by_qm() {
+        let mut s = setup_node().await;
+        machines(&s);
+        let look = looked_and_asked(&mut s).await;
+        let spec = vms_of(&look).spec.clone();
+        let state = |s: &Setup, id: &str| ct(vms_of(&s.look().unwrap()), id).state;
+        use crate::containers::ContainerState;
+
+        s.hosts
+            .act(&spec, "113", "win11", ContainerAction::Start)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.qm_calls("start 113"), 1);
+        assert_eq!(state(&s, "113"), ContainerState::Running);
+        assert_eq!(ct(vms_of(&s.look().unwrap()), "113").name, "win11");
+
+        s.hosts
+            .act(&spec, "200", "k8s", ContainerAction::Suspend)
+            .await
+            .unwrap();
+        assert_eq!(state(&s, "200"), ContainerState::Paused);
+        // Its agent is not there to answer while it is held.
+        assert!(ct(vms_of(&s.look().unwrap()), "200").addresses.is_empty());
+        s.hosts
+            .act(&spec, "200", "k8s", ContainerAction::Resume)
+            .await
+            .unwrap();
+        assert_eq!(state(&s, "200"), ContainerState::Running);
+        assert_eq!(s.bin.qm_calls("suspend 200"), 1);
+        assert_eq!(s.bin.qm_calls("resume 200"), 1);
+
+        s.hosts
+            .act(&spec, "200", "k8s", ContainerAction::Restart)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.qm_calls("reboot 200 --timeout 120"), 1);
+        s.hosts
+            .act(&spec, "200", "k8s", ContainerAction::Shutdown)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.qm_calls("shutdown 200 --timeout 120"), 1);
+        assert_eq!(state(&s, "200"), ContainerState::Exited);
+
+        // A guest that does not react: said so, with the time it was
+        // given, and nothing is stopped by force for it.
+        s.bin.set("stubborn-119", "");
+        let error = s
+            .hosts
+            .act(&spec, "119", "win10", ContainerAction::Shutdown)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "vmStillRunning");
+        assert_eq!(error.args["seconds"], "120");
+        assert_eq!(error.args["name"], "win10");
+        assert_eq!(state(&s, "119"), ContainerState::Running);
+        assert_eq!(s.bin.qm_calls("stop"), 0);
+        s.hosts
+            .act(&spec, "119", "win10", ContainerAction::ForceStop)
+            .await
+            .unwrap();
+        assert_eq!(s.bin.qm_calls("stop 119"), 1);
+        assert_eq!(state(&s, "119"), ContainerState::Exited);
+
+        // Locked by a backup: nothing is done to it, and why is said.
+        for action in [
+            ContainerAction::Shutdown,
+            ContainerAction::Restart,
+            ContainerAction::Suspend,
+            ContainerAction::ForceStop,
+        ] {
+            let error = s
+                .hosts
+                .act(&spec, "201", "db", action)
+                .await
+                .unwrap_err()
+                .describe();
+            assert_eq!(error.code, "containerLocked", "{action:?}");
+            assert_eq!(error.args["lock"], "backup");
+        }
+        assert_eq!(state(&s, "201"), ContainerState::Running);
+        // Started already, by someone else: qm's own words.
+        let error = s
+            .hosts
+            .act(&spec, "113", "win11", ContainerAction::Start)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerStartFailed");
+        assert_eq!(error.args["reason"], "VM 113 already running");
+        // Not suspended: nothing to let go on is qm's to say, too.
+        let error = s
+            .hosts
+            .act(&spec, "999", "gone", ContainerAction::Suspend)
+            .await
+            .unwrap_err()
+            .describe();
+        assert_eq!(error.code, "containerSuspendFailed");
+        // Containers cannot be suspended.
+        assert!(
+            s.hosts
+                .act(&pve_of(&look).spec, "100", "x", ContainerAction::Suspend)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn asked_again_the_machines_are_listed_without_their_configs_or_agents() {
+        let mut s = setup_node().await;
+        machines(&s);
+        s.sudo(true);
+        let look = looked_and_asked(&mut s).await;
+        let spec = vms_of(&look).spec.clone();
+        assert_eq!(s.bin.qm_calls("config"), 4);
+        assert_eq!(s.bin.qm_calls("guest cmd"), 2);
+        // A console is a connection to the host: asked again over it.
+        let command = exec_command(&spec, "200", "", "", &[]);
+        let (sink, mut events) = sink();
+        let id = s
+            .terminals
+            .open_ssh_command(&s.client.ctx, s.host, SIZE, sink, command, None)
+            .await
+            .unwrap();
+        output_until(&mut events, "starting serial terminal").await;
+        s.bin.vm("202", "running", "new", WINDOWS_VM);
+        s.hosts.look_again(s.host);
+        let look = s
+            .until(|l| {
+                matches!(l.state, HostState::Looked { .. })
+                    && vms_of(l).containers.len() == 5
+                    && ct(vms_of(l), "202")
+                        .vm
+                        .as_ref()
+                        .unwrap()
+                        .agent_answers
+                        .is_some()
+            })
+            .await;
+        assert_eq!(s.bin.qm_calls("list"), 2);
+        // Only the new one's config, and only the new one's agent: those
+        // asked a moment ago keep what they said.
+        assert_eq!(s.bin.qm_calls("config"), 5, "{}", s.bin.read("qm-calls"));
+        assert_eq!(s.bin.qm_calls("guest cmd"), 3, "{}", s.bin.read("qm-calls"));
+        assert_eq!(s.bin.qm_calls("guest cmd 202"), 1);
+        let vms = vms_of(&look);
+        assert_eq!(ct(vms, "200").addresses, ["192.0.2.8"]);
+        assert_eq!(ct(vms, "200").image, "Linux");
+        assert_eq!(ct(vms, "201").lock.as_deref(), Some("backup"));
+        assert_eq!(
+            ct(vms, "119").vm.as_ref().unwrap().agent_answers,
+            Some(false)
+        );
+        s.terminals.write(id, b"\x0f\n".to_vec()).unwrap();
+        closed(&mut events).await;
     }
 }

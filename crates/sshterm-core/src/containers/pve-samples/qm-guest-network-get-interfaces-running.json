@@ -1,0 +1,1009 @@
+[
+   {
+      "hardware-address" : "00:00:00:00:00:00",
+      "ip-addresses" : [
+         {
+            "ip-address" : "127.0.0.1",
+            "ip-address-type" : "ipv4",
+            "prefix" : 8
+         },
+         {
+            "ip-address" : "::1",
+            "ip-address-type" : "ipv6",
+            "prefix" : 128
+         }
+      ],
+      "name" : "lo",
+      "statistics" : {
+         "rx-bytes" : 9073672546,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 25307729,
+         "tx-bytes" : 9073672546,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 25307729
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:03",
+      "ip-addresses" : [
+         {
+            "ip-address" : "192.0.2.8",
+            "ip-address-type" : "ipv4",
+            "prefix" : 24
+         },
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "enp6s18",
+      "statistics" : {
+         "rx-bytes" : 9179636833,
+         "rx-dropped" : 1751,
+         "rx-errs" : 0,
+         "rx-packets" : 11435815,
+         "tx-bytes" : 731072618,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 6054008
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:04",
+      "ip-addresses" : [
+         {
+            "ip-address" : "10.42.0.0",
+            "ip-address-type" : "ipv4",
+            "prefix" : 32
+         },
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "flannel.1",
+      "statistics" : {
+         "rx-bytes" : 0,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 0,
+         "tx-bytes" : 0,
+         "tx-dropped" : 15,
+         "tx-errs" : 0,
+         "tx-packets" : 0
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:05",
+      "ip-addresses" : [
+         {
+            "ip-address" : "10.42.0.1",
+            "ip-address-type" : "ipv4",
+            "prefix" : 24
+         },
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:3",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "cni0",
+      "statistics" : {
+         "rx-bytes" : 10207619595,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 66499049,
+         "tx-bytes" : 26040637962,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 73529082
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:06",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:4",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth8c7d1f72",
+      "statistics" : {
+         "rx-bytes" : 20858,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 297,
+         "tx-bytes" : 957232,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 14360
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:07",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:5",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth68ec4f05",
+      "statistics" : {
+         "rx-bytes" : 2204052401,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 7040197,
+         "tx-bytes" : 2062034784,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 8725879
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:08",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:6",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth3b9427c2",
+      "statistics" : {
+         "rx-bytes" : 9799451,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 124710,
+         "tx-bytes" : 15903456,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 122028
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:09",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:7",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethd3c91f17",
+      "statistics" : {
+         "rx-bytes" : 382037332,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 2546304,
+         "tx-bytes" : 412396748,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2399327
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0a",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:8",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethce2d26dd",
+      "statistics" : {
+         "rx-bytes" : 288501480,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1805043,
+         "tx-bytes" : 507377664,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1809556
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0b",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:9",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth0e6e0921",
+      "statistics" : {
+         "rx-bytes" : 159456104,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1614160,
+         "tx-bytes" : 612679395,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1278276
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0c",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:a",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethec6b85f5",
+      "statistics" : {
+         "rx-bytes" : 33484875,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 434015,
+         "tx-bytes" : 541348517,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 650025
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0d",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:b",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth1ef9b104",
+      "statistics" : {
+         "rx-bytes" : 8376853,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 110478,
+         "tx-bytes" : 11327281,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 104552
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0e",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:c",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethd7979ed7",
+      "statistics" : {
+         "rx-bytes" : 1260845964,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 9551087,
+         "tx-bytes" : 13811574941,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 8376097
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:0f",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:d",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethe82ee40a",
+      "statistics" : {
+         "rx-bytes" : 110791015,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 680794,
+         "tx-bytes" : 198657967,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 634449
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:10",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:e",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth9e64dbd4",
+      "statistics" : {
+         "rx-bytes" : 136344995,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1570967,
+         "tx-bytes" : 155809719,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1755662
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:11",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:f",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vetheac9c2dc",
+      "statistics" : {
+         "rx-bytes" : 114817946,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 707627,
+         "tx-bytes" : 214048786,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 671198
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:12",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:10",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth30cccab7",
+      "statistics" : {
+         "rx-bytes" : 764721290,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 4145881,
+         "tx-bytes" : 1036022156,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 4498008
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:13",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:11",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vetha4332e56",
+      "statistics" : {
+         "rx-bytes" : 504393124,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 4566020,
+         "tx-bytes" : 999241975,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 7441073
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:14",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:12",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth55a0a49f",
+      "statistics" : {
+         "rx-bytes" : 21945478,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 270429,
+         "tx-bytes" : 518299527,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 283645
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:15",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:13",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth081f7f5a",
+      "statistics" : {
+         "rx-bytes" : 102697828,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 659429,
+         "tx-bytes" : 81223978,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 894397
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:16",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:14",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth4b0d4346",
+      "statistics" : {
+         "rx-bytes" : 178540144,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1543660,
+         "tx-bytes" : 180893241,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2123063
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:17",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:15",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth279d4fd4",
+      "statistics" : {
+         "rx-bytes" : 147309482,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1036876,
+         "tx-bytes" : 159936796,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1282400
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:18",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:16",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth5c2eab5f",
+      "statistics" : {
+         "rx-bytes" : 178564486,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1544025,
+         "tx-bytes" : 217846190,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2118070
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:19",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:17",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth819408af",
+      "statistics" : {
+         "rx-bytes" : 178375812,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1541411,
+         "tx-bytes" : 178097811,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2125028
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1a",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:18",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth0a2398d8",
+      "statistics" : {
+         "rx-bytes" : 177644244,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1529383,
+         "tx-bytes" : 189217483,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2137143
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1b",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:19",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth3a1ff18f",
+      "statistics" : {
+         "rx-bytes" : 29714914,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 306633,
+         "tx-bytes" : 119092314,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 313721
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1c",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1a",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethdeaf16d2",
+      "statistics" : {
+         "rx-bytes" : 761664190,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 2085409,
+         "tx-bytes" : 188453864,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2118880
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1d",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1b",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethd914039d",
+      "statistics" : {
+         "rx-bytes" : 92623656,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 842784,
+         "tx-bytes" : 97877400,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1189839
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1e",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1c",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth616108d5",
+      "statistics" : {
+         "rx-bytes" : 468140053,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 2636430,
+         "tx-bytes" : 490325665,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2565863
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:1f",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1d",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethf7ac3df9",
+      "statistics" : {
+         "rx-bytes" : 178722741,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1546431,
+         "tx-bytes" : 180689349,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2120009
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:20",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1e",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth465ca3a3",
+      "statistics" : {
+         "rx-bytes" : 1110345730,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 8571242,
+         "tx-bytes" : 856204596,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 5738727
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:21",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:1f",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vethc078027c",
+      "statistics" : {
+         "rx-bytes" : 177388056,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1526444,
+         "tx-bytes" : 178810011,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2135699
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:22",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:20",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth74617b11",
+      "statistics" : {
+         "rx-bytes" : 177619210,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1529939,
+         "tx-bytes" : 178706412,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2134141
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:23",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:21",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth1ecf1a05",
+      "statistics" : {
+         "rx-bytes" : 179083500,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1550677,
+         "tx-bytes" : 184157374,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2118161
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:24",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:22",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth1be0df36",
+      "statistics" : {
+         "rx-bytes" : 811674341,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 2126202,
+         "tx-bytes" : 195199521,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2177786
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:25",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:23",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth86228da2",
+      "statistics" : {
+         "rx-bytes" : 433288717,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 4011636,
+         "tx-bytes" : 380024478,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 4232149
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:26",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:24",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth8c806189",
+      "statistics" : {
+         "rx-bytes" : 376196955,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 3892940,
+         "tx-bytes" : 847355217,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 6612754
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:27",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:25",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vetheab41d28",
+      "statistics" : {
+         "rx-bytes" : 178469732,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1542598,
+         "tx-bytes" : 217952672,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2119709
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:28",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:26",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth277dbc52",
+      "statistics" : {
+         "rx-bytes" : 76506726,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 659097,
+         "tx-bytes" : 80133565,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 878190
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:29",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:27",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth41c17cd1",
+      "statistics" : {
+         "rx-bytes" : 236504340,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 1458609,
+         "tx-bytes" : 265786841,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1670040
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2a",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:28",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth55e2ba4c",
+      "statistics" : {
+         "rx-bytes" : 709039383,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 3179033,
+         "tx-bytes" : 1159851467,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 2705766
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2b",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:29",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth5d9a3741",
+      "statistics" : {
+         "rx-bytes" : 1434404581,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 9356098,
+         "tx-bytes" : 1537431839,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 6432754
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2c",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2a",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "vetha9a11ce7",
+      "statistics" : {
+         "rx-bytes" : 58260372,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 757316,
+         "tx-bytes" : 347633384,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1419436
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2d",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2b",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth392276f4",
+      "statistics" : {
+         "rx-bytes" : 2285305622,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 20774062,
+         "tx-bytes" : 2214904988,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 20800176
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2e",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2c",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth486f4cc0",
+      "statistics" : {
+         "rx-bytes" : 187666163,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 985006,
+         "tx-bytes" : 183923908,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 1016877
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:2f",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2d",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth8869500c",
+      "statistics" : {
+         "rx-bytes" : 3132749373,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 28699972,
+         "tx-bytes" : 3061447866,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 28727590
+      }
+   },
+   {
+      "hardware-address" : "bc:24:11:00:00:30",
+      "ip-addresses" : [
+         {
+            "ip-address" : "fe80::be24:11ff:fe00:2e",
+            "ip-address-type" : "ipv6",
+            "prefix" : 64
+         }
+      ],
+      "name" : "veth01c6a70c",
+      "statistics" : {
+         "rx-bytes" : 1899781205,
+         "rx-dropped" : 0,
+         "rx-errs" : 0,
+         "rx-packets" : 17167253,
+         "tx-bytes" : 1829792901,
+         "tx-dropped" : 0,
+         "tx-errs" : 0,
+         "tx-packets" : 17198452
+      }
+   }
+]

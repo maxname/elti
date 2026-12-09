@@ -62,7 +62,9 @@ pub(super) async fn list(engine: &EngineSpec) -> std::result::Result<Listing, Fa
         EngineKind::Docker => "{{.Server.Version}}",
         // Without a remote, Podman's version has no server part.
         // Proxmox LXC is asked on hosts only ([`super::pct`]), never here.
-        EngineKind::Podman | EngineKind::ProxmoxLxc => "{{.Client.Version}}",
+        EngineKind::Podman | EngineKind::ProxmoxLxc | EngineKind::ProxmoxVm => {
+            "{{.Client.Version}}"
+        }
     };
     let version = run(engine, &["version", "--format", format])
         .await

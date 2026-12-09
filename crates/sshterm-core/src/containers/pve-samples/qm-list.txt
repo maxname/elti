@@ -1,0 +1,4 @@
+      VMID NAME                 STATUS     MEM(MiB)   BOOTDISK(GiB) PID       
+       113 win11                stopped    24576            100.00 0         
+       119 win10                stopped    8196              32.00 0         
+       200 k8s-vm.example.test  running    65536            300.00 4242      
